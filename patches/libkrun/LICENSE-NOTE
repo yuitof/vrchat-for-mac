@@ -1,0 +1,3 @@
+Patches in this directory modify libkrun (https://github.com/libkrun/libkrun)
+and are licensed under libkrun's license, Apache-2.0, not under this
+repository's MIT License.

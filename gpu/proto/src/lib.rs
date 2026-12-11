@@ -130,7 +130,13 @@ pub struct Caps { pub magic: u32, pub size: u32, pub macos_major: u32, pub macos
     pub device_name: [u8; 64], pub reserved: [u64; 8] }
 pub mod family { pub const APPLE7: u32 = 0; pub const APPLE8: u32 = 1; pub const APPLE9: u32 = 2; pub const APPLE10: u32 = 3; pub const MAC2: u32 = 8; pub const METAL3: u32 = 16; pub const METAL4: u32 = 17; }
 
+pub const VGPU_RING_KICK: u32 = 0;
+pub const VGPU_RING_WAIT: u32 = 1;
+pub mod vgpu { pub const KICK: u32 = 1; pub const WAIT_REPLY: u32 = 2; pub const WAIT_EVENT: u32 = 3; pub const WAIT_SPACE: u32 = 4; }
+#[repr(C)] #[derive(Clone, Copy, Debug, Default)] pub struct VgpuCmd { pub ty: u32, pub index: u32, pub value: u64, pub reserved: u64 }
+
 const _: () = {
+    assert!(size_of::<VgpuCmd>() == 24);
     assert!(size_of::<Header>() == 64);
     assert!(size_of::<RingCtrl>() == 256);
     assert!(size_of::<ReplySlot>() == 64 + REPLY_SLOT_DATA);

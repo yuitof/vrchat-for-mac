@@ -26,6 +26,7 @@ struct Args {
     vnc: bool,
     dev_ssh: bool,
     geometry: String,
+    gpu_provider: Option<String>,
 }
 
 const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] [--ram-mib N]
@@ -34,7 +35,9 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
 
   --vnc  start the development desktop; VNC on the Mac at 127.0.0.1:5905 with a
          random per-boot password (printed below)
-  --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222";
+  --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
+  --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
+                      next to vfm-vmm, if present)";
 
 /// VNC port on the Mac for the development desktop (guest 5900).
 const VNC_HOST_PORT: u16 = 5905;
@@ -52,6 +55,7 @@ fn parse_args() -> Args {
         forwards: Vec::new(),
         vnc: false,
         dev_ssh: false,
+        gpu_provider: None,
         geometry: "1920x1080".into(),
     };
     let mut it = std::env::args().skip(1);
@@ -74,6 +78,7 @@ fn parse_args() -> Args {
             "--forward" => a.forwards.push(value("--forward")),
             "--vnc" => a.vnc = true,
             "--dev-ssh" => a.dev_ssh = true,
+            "--gpu-provider" => a.gpu_provider = Some(value("--gpu-provider")),
             "--geometry" => a.geometry = value("--geometry"),
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -226,6 +231,18 @@ fn main() {
     }
 
     if args.gpu {
+        // libkrun loads the vfm-gpu context provider (patches/libkrun/0001) from this
+        // variable when the GPU device is created.
+        let provider = args.gpu_provider.clone().or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            let lib = exe.parent()?.join("libvfm_gpu_provider.dylib");
+            lib.exists().then(|| lib.to_string_lossy().into_owned())
+        });
+        if let Some(lib) = &provider {
+            // SAFETY: single-threaded at this point (before libkrun starts its threads).
+            unsafe { std::env::set_var("KRUN_GPU_CONTEXT_PROVIDER", lib) };
+            eprintln!("vfm-vmm: vfm-gpu provider {lib}");
+        }
         let mut gpu = krun::GpuDevice::new(krun::GpuCapset::empty()).unwrap_or_else(|e| fail("gpu", e));
         gpu.set_display_backend(krun::DisplayBackend::new_noop());
         devices.add(gpu);

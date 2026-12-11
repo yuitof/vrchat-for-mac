@@ -57,6 +57,7 @@ fn c_and_rust_layouts_match() {
         RecSetVertexBytes => "vfmg_rec_set_vertex_bytes" { rec, index, length }
         RecSetViewport => "vfmg_rec_set_viewport" { rec, origin_x, origin_y, width, height, znear, zfar }
         RecDraw => "vfmg_rec_draw" { rec, primitive, instance_count, vertex_start, vertex_count, base_instance }
+        VgpuCmd => "vfmg_vgpu_cmd" { index, value, reserved }
         Caps => "vfmg_caps" { magic, size, macos_major, unified_memory, gpu_families, registry_id, max_buffer_length, recommended_working_set, argument_buffers_tier, device_name, reserved }
     };
     // Constants that both sides derive.

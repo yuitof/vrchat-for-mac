@@ -13,8 +13,8 @@ link them here when a milestone closes.
 | M5 | Native Metal triangle (host only) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
 | M6 | Remoting protocol design → implementation-ready spec and headers | ✅ (L1: 158 C/Rust layout checks) |
 | M7 | Protocol over loopback transports (T0, T1) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
-| M8 | virtio-gpu transport (libkrun external context, T2) | ⏳ |
-| M9 | Apple-GPU rendering from an ARM64 Linux guest | ⏳ |
+| M8 | virtio-gpu transport (libkrun external context, T2) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
+| M9 | Apple-GPU rendering from an ARM64 Linux guest | ✅ G1, G2 pass |
 | M10 | DXMT integration (full winemetal call table) | ⏳ |
 | M11 | Standalone D3D11 programs through Proton (ARM64EC, then x86-64 + FEX) | ⏳ |
 | M12 | Steam installation and updates in the guest | 🔜 spike: client installs, updates, reaches sign-in ([notes](research/steam-arm64.md)) |

@@ -1,0 +1,467 @@
+From: VRChat for Mac
+Subject: [PATCH] virtio/gpu: external context provider (KRUN_GPU_CONTEXT_PROVIDER)
+
+A shared library named by KRUN_GPU_CONTEXT_PROVIDER can implement one extra
+virtio-gpu context type outside rutabaga. libkrun advertises its capset and
+routes contexts of that capset to it: create/destroy/attach, SUBMIT_3D,
+fences (completed through the normal fence path), and host-visible blobs
+that the provider allocates and libkrun maps into the guest with
+GpuAddMapping. No public API or generated binding changes.
+
+Assisted-by: Claude Code: claude-opus-5-5
+---
+diff --git a/src/devices/src/virtio/gpu/device.rs b/src/devices/src/virtio/gpu/device.rs
+index 72ce97d5..e599aaf0 100644
+--- a/src/devices/src/virtio/gpu/device.rs
++++ b/src/devices/src/virtio/gpu/device.rs
+@@ -61,7 +61,8 @@ impl Gpu {
+             acked_features: 0,
+             device_state: DeviceState::Inactive,
+             shm_region: None,
+-            num_capsets: backend_config.capset_mask.count_ones(),
++            num_capsets: backend_config.capset_mask.count_ones()
++                + super::provider::get().map_or(0, |_| 1),
+             backend_config: Some(backend_config),
+             #[cfg(target_os = "macos")]
+             map_sender,
+diff --git a/src/devices/src/virtio/gpu/mod.rs b/src/devices/src/virtio/gpu/mod.rs
+index c252a268..1c516a24 100644
+--- a/src/devices/src/virtio/gpu/mod.rs
++++ b/src/devices/src/virtio/gpu/mod.rs
+@@ -1,4 +1,5 @@
+ mod device;
++pub mod provider;
+ mod protocol;
+ pub(crate) mod virtio_gpu;
+ mod worker;
+diff --git a/src/devices/src/virtio/gpu/provider.rs b/src/devices/src/virtio/gpu/provider.rs
+new file mode 100644
+index 00000000..1d40682e
+--- /dev/null
++++ b/src/devices/src/virtio/gpu/provider.rs
+@@ -0,0 +1,198 @@
++//! External virtio-gpu context provider.
++//!
++//! A shared library named by `KRUN_GPU_CONTEXT_PROVIDER` can implement one
++//! additional virtio-gpu context type (capset) outside rutabaga. libkrun routes
++//! contexts of that capset to it: context lifetime, SUBMIT_3D, fences, and
++//! host-visible blobs, which the provider allocates and libkrun maps into the
++//! guest's shared-memory window. The library exports
++//! `krun_gpu_context_provider_v1`, returning a `ProviderV1` table.
++
++use std::collections::{HashMap, HashSet};
++use std::ffi::c_void;
++use std::sync::{Mutex, OnceLock};
++
++use log::{error, info};
++
++pub const PROVIDER_ABI_VERSION: u32 = 1;
++pub const CONTEXT_INIT_CAPSET_ID_MASK: u32 = 0xff;
++
++/// Called by the provider, from any thread, when a fence completes.
++pub type FenceSignalFn =
++    unsafe extern "C" fn(sink: *mut c_void, ctx_id: u32, ring_idx: u32, fence_id: u64);
++
++#[repr(C)]
++pub struct FenceSink {
++    pub sink: *mut c_void,
++    pub signal: FenceSignalFn,
++}
++
++#[repr(C)]
++pub struct ProviderV1 {
++    pub version: u32,
++    pub capset_id: u32,
++    pub capset_version: u32,
++    pub caps_len: u32,
++    pub caps: *const u8,
++    pub opaque: *mut c_void,
++    pub init: unsafe extern "C" fn(opaque: *mut c_void, sink: FenceSink) -> i32,
++    pub create_context: unsafe extern "C" fn(opaque: *mut c_void, ctx_id: u32) -> i32,
++    pub destroy_context: unsafe extern "C" fn(opaque: *mut c_void, ctx_id: u32),
++    pub submit:
++        unsafe extern "C" fn(opaque: *mut c_void, ctx_id: u32, cmd: *const u8, len: u32) -> i32,
++    pub create_fence: unsafe extern "C" fn(
++        opaque: *mut c_void,
++        ctx_id: u32,
++        ring_idx: u32,
++        fence_id: u64,
++    ) -> i32,
++    /// Allocate a host-visible blob; `*host_ptr` must be host-page aligned and
++    /// stay mapped until `destroy_blob`.
++    pub create_blob: unsafe extern "C" fn(
++        opaque: *mut c_void,
++        ctx_id: u32,
++        resource_id: u32,
++        blob_id: u64,
++        size: u64,
++        host_ptr: *mut *mut c_void,
++    ) -> i32,
++    pub destroy_blob: unsafe extern "C" fn(opaque: *mut c_void, resource_id: u32),
++}
++
++pub struct Provider {
++    table: &'static ProviderV1,
++    _library: libloading::Library,
++    contexts: Mutex<HashSet<u32>>,
++    blobs: Mutex<HashMap<u32, (u64, u64)>>,
++}
++
++// The table is immutable and its functions are thread-safe by contract.
++unsafe impl Send for Provider {}
++unsafe impl Sync for Provider {}
++
++static PROVIDER: OnceLock<Option<Provider>> = OnceLock::new();
++
++/// The provider named by `KRUN_GPU_CONTEXT_PROVIDER`, if any.
++pub fn get() -> Option<&'static Provider> {
++    PROVIDER.get_or_init(load).as_ref()
++}
++
++fn load() -> Option<Provider> {
++    let path = std::env::var_os("KRUN_GPU_CONTEXT_PROVIDER")?;
++    // SAFETY: loading a library the embedder explicitly configured.
++    let library = match unsafe { libloading::Library::new(&path) } {
++        Ok(l) => l,
++        Err(e) => {
++            error!("gpu context provider {path:?}: {e}");
++            return None;
++        }
++    };
++    let table = unsafe {
++        let entry: libloading::Symbol<unsafe extern "C" fn() -> *const ProviderV1> =
++            match library.get(b"krun_gpu_context_provider_v1") {
++                Ok(f) => f,
++                Err(e) => {
++                    error!("gpu context provider {path:?}: {e}");
++                    return None;
++                }
++            };
++        entry().as_ref()?
++    };
++    if table.version != PROVIDER_ABI_VERSION || table.capset_id == 0 || table.capset_id >= 64 {
++        error!("gpu context provider {path:?}: unsupported table");
++        return None;
++    }
++    info!(
++        "gpu context provider {path:?}: capset {}",
++        table.capset_id
++    );
++    Some(Provider {
++        table,
++        _library: library,
++        contexts: Mutex::new(HashSet::new()),
++        blobs: Mutex::new(HashMap::new()),
++    })
++}
++
++impl Provider {
++    pub fn capset_id(&self) -> u32 {
++        self.table.capset_id
++    }
++
++    pub fn capset_version(&self) -> u32 {
++        self.table.capset_version
++    }
++
++    pub fn caps(&self) -> Vec<u8> {
++        if self.table.caps.is_null() {
++            return Vec::new();
++        }
++        // SAFETY: the provider guarantees `caps_len` readable bytes.
++        unsafe { std::slice::from_raw_parts(self.table.caps, self.table.caps_len as usize) }
++            .to_vec()
++    }
++
++    pub fn init(&self, sink: FenceSink) -> bool {
++        unsafe { (self.table.init)(self.table.opaque, sink) == 0 }
++    }
++
++    pub fn wants_context(&self, context_init: u32) -> bool {
++        context_init & CONTEXT_INIT_CAPSET_ID_MASK == self.table.capset_id
++    }
++
++    pub fn owns_context(&self, ctx_id: u32) -> bool {
++        self.contexts.lock().unwrap().contains(&ctx_id)
++    }
++
++    pub fn create_context(&self, ctx_id: u32) -> bool {
++        let ok = unsafe { (self.table.create_context)(self.table.opaque, ctx_id) == 0 };
++        if ok {
++            self.contexts.lock().unwrap().insert(ctx_id);
++        }
++        ok
++    }
++
++    pub fn destroy_context(&self, ctx_id: u32) {
++        if self.contexts.lock().unwrap().remove(&ctx_id) {
++            unsafe { (self.table.destroy_context)(self.table.opaque, ctx_id) }
++        }
++    }
++
++    pub fn submit(&self, ctx_id: u32, cmd: &[u8]) -> bool {
++        unsafe {
++            (self.table.submit)(self.table.opaque, ctx_id, cmd.as_ptr(), cmd.len() as u32) == 0
++        }
++    }
++
++    pub fn create_fence(&self, ctx_id: u32, ring_idx: u32, fence_id: u64) -> bool {
++        unsafe {
++            (self.table.create_fence)(self.table.opaque, ctx_id, ring_idx, fence_id) == 0
++        }
++    }
++
++    /// Returns the host address of the new blob.
++    pub fn create_blob(&self, ctx_id: u32, resource_id: u32, blob_id: u64, size: u64) -> Option<u64> {
++        let mut ptr: *mut c_void = std::ptr::null_mut();
++        let ok = unsafe {
++            (self.table.create_blob)(self.table.opaque, ctx_id, resource_id, blob_id, size, &mut ptr)
++                == 0
++        };
++        if !ok || ptr.is_null() {
++            return None;
++        }
++        self.blobs.lock().unwrap().insert(resource_id, (ptr as u64, size));
++        Some(ptr as u64)
++    }
++
++    pub fn blob(&self, resource_id: u32) -> Option<(u64, u64)> {
++        self.blobs.lock().unwrap().get(&resource_id).copied()
++    }
++
++    pub fn destroy_blob(&self, resource_id: u32) -> bool {
++        if self.blobs.lock().unwrap().remove(&resource_id).is_some() {
++            unsafe { (self.table.destroy_blob)(self.table.opaque, resource_id) };
++            true
++        } else {
++            false
++        }
++    }
++}
+diff --git a/src/devices/src/virtio/gpu/virtio_gpu.rs b/src/devices/src/virtio/gpu/virtio_gpu.rs
+index 8ccaa5e4..65e74cf0 100644
+--- a/src/devices/src/virtio/gpu/virtio_gpu.rs
++++ b/src/devices/src/virtio/gpu/virtio_gpu.rs
+@@ -40,7 +40,8 @@ use rutabaga_gfx::{
+     RUTABAGA_MAP_ACCESS_RW, RUTABAGA_MAP_ACCESS_WRITE, RUTABAGA_PATH_TYPE_GPU, RutabagaPath,
+ };
+ use rutabaga_gfx::{
+-    RUTABAGA_CAPSET_VENUS, RUTABAGA_MAP_CACHE_MASK, ResourceCreate3D, ResourceCreateBlob, Rutabaga,
++    RUTABAGA_CAPSET_VENUS, RUTABAGA_FLAG_FENCE, RUTABAGA_FLAG_INFO_RING_IDX, RUTABAGA_MAP_CACHE_CACHED,
++    RUTABAGA_MAP_CACHE_MASK, ResourceCreate3D, ResourceCreateBlob, Rutabaga,
+     RutabagaBuilder, RutabagaComponentType, RutabagaDescriptor, RutabagaFence,
+     RutabagaFenceHandler, RutabagaIovec, RutabagaResult, Transfer3D, VirtioFsLookup,
+ };
+@@ -330,6 +331,18 @@ pub struct VirtioGpu {
+     display_backend: DisplayBackendInstance,
+ }
+ 
++/// Fence completion callback handed to the context provider.
++unsafe extern "C" fn provider_fence_signal(sink: *mut c_void, ctx_id: u32, ring_idx: u32, fence_id: u64) {
++    // SAFETY: `sink` is the boxed handler created in VirtioGpu::new, never freed.
++    let handler = unsafe { &*(sink as *const RutabagaFenceHandler) };
++    handler.call(RutabagaFence {
++        flags: RUTABAGA_FLAG_FENCE | RUTABAGA_FLAG_INFO_RING_IDX,
++        fence_id,
++        ctx_id,
++        ring_idx: ring_idx as u8,
++    });
++}
++
+ impl VirtioGpu {
+     fn create_fence_handler(
+         mem: GuestMemoryMmap,
+@@ -478,6 +491,23 @@ impl VirtioGpu {
+             }
+         };
+ 
++        if let Some(provider) = super::provider::get() {
++            // The provider completes its fences through the same path as rutabaga.
++            let handler = Box::new(Self::create_fence_handler(
++                mem.clone(),
++                queue_ctl.clone(),
++                fence_state.clone(),
++                interrupt.clone(),
++            ));
++            let sink = super::provider::FenceSink {
++                sink: Box::into_raw(handler) as *mut c_void,
++                signal: provider_fence_signal,
++            };
++            if !provider.init(sink) {
++                error!("gpu context provider: init failed");
++            }
++        }
++
+         let display_backend = display_backend
+             .create_instance()
+             .expect("Failed to create display backend instance!");
+@@ -556,6 +586,10 @@ impl VirtioGpu {
+             .remove(&resource_id)
+             .ok_or(ErrInvalidResourceId)?;
+ 
++        if super::provider::get().is_some_and(|p| p.destroy_blob(resource_id)) {
++            return Ok(OkNoData);
++        }
++
+         if resource.scanouts.has_any_enabled() {
+             warn!(
+                 "The driver requested unref_resource, but resource {resource_id} has \
+@@ -783,6 +817,15 @@ impl VirtioGpu {
+ 
+     /// Gets rutabaga's capset information associated with `index`.
+     pub fn get_capset_info(&self, index: u32) -> VirtioGpuResult {
++        if let Some(provider) = super::provider::get()
++            && index == self.rutabaga.get_num_capsets()
++        {
++            return Ok(OkCapsetInfo {
++                capset_id: provider.capset_id(),
++                version: provider.capset_version(),
++                size: provider.caps().len() as u32,
++            });
++        }
+         let (capset_id, version, size) = self.rutabaga.get_capset_info(index)?;
+         Ok(OkCapsetInfo {
+             capset_id,
+@@ -793,6 +836,11 @@ impl VirtioGpu {
+ 
+     /// Gets a capset from rutabaga.
+     pub fn get_capset(&self, capset_id: u32, version: u32) -> VirtioGpuResult {
++        if let Some(provider) = super::provider::get()
++            && capset_id == provider.capset_id()
++        {
++            return Ok(OkCapset(provider.caps()));
++        }
+         let capset = self.rutabaga.get_capset(capset_id, version)?;
+         Ok(OkCapset(capset))
+     }
+@@ -804,6 +852,11 @@ impl VirtioGpu {
+         context_init: u32,
+         context_name: Option<&str>,
+     ) -> VirtioGpuResult {
++        if let Some(provider) = super::provider::get()
++            && provider.wants_context(context_init)
++        {
++            return if provider.create_context(ctx_id) { Ok(OkNoData) } else { Err(ErrUnspec) };
++        }
+         self.rutabaga
+             .create_context(ctx_id, context_init, context_name)?;
+         Ok(OkNoData)
+@@ -811,18 +864,30 @@ impl VirtioGpu {
+ 
+     /// Destroys a rutabaga context.
+     pub fn destroy_context(&mut self, ctx_id: u32) -> VirtioGpuResult {
++        if let Some(provider) = super::provider::get()
++            && provider.owns_context(ctx_id)
++        {
++            provider.destroy_context(ctx_id);
++            return Ok(OkNoData);
++        }
+         self.rutabaga.destroy_context(ctx_id)?;
+         Ok(OkNoData)
+     }
+ 
+     /// Attaches a resource to a rutabaga context.
+     pub fn context_attach_resource(&mut self, ctx_id: u32, resource_id: u32) -> VirtioGpuResult {
++        if super::provider::get().is_some_and(|p| p.owns_context(ctx_id)) {
++            return Ok(OkNoData);
++        }
+         self.rutabaga.context_attach_resource(ctx_id, resource_id)?;
+         Ok(OkNoData)
+     }
+ 
+     /// Detaches a resource from a rutabaga context.
+     pub fn context_detach_resource(&mut self, ctx_id: u32, resource_id: u32) -> VirtioGpuResult {
++        if super::provider::get().is_some_and(|p| p.owns_context(ctx_id)) {
++            return Ok(OkNoData);
++        }
+         self.rutabaga.context_detach_resource(ctx_id, resource_id)?;
+         Ok(OkNoData)
+     }
+@@ -834,6 +899,11 @@ impl VirtioGpu {
+         commands: &mut [u8],
+         fence_ids: &[u64],
+     ) -> VirtioGpuResult {
++        if let Some(provider) = super::provider::get()
++            && provider.owns_context(ctx_id)
++        {
++            return if provider.submit(ctx_id, commands) { Ok(OkNoData) } else { Err(ErrUnspec) };
++        }
+         self.rutabaga.submit_command(ctx_id, commands, fence_ids)?;
+         Ok(OkNoData)
+     }
+@@ -841,6 +911,16 @@ impl VirtioGpu {
+     /// Creates a fence with the RutabagaFence that can be used to determine when the previous
+     /// command completed.
+     pub fn create_fence(&mut self, rutabaga_fence: RutabagaFence) -> VirtioGpuResult {
++        if let Some(provider) = super::provider::get()
++            && provider.owns_context(rutabaga_fence.ctx_id)
++        {
++            let ok = provider.create_fence(
++                rutabaga_fence.ctx_id,
++                rutabaga_fence.ring_idx as u32,
++                rutabaga_fence.fence_id,
++            );
++            return if ok { Ok(OkNoData) } else { Err(ErrUnspec) };
++        }
+         self.rutabaga.create_fence(rutabaga_fence)?;
+         Ok(OkNoData)
+     }
+@@ -890,6 +970,28 @@ impl VirtioGpu {
+         vecs: Vec<(GuestAddress, usize)>,
+         mem: &GuestMemoryMmap,
+     ) -> VirtioGpuResult {
++        if let Some(provider) = super::provider::get()
++            && provider.owns_context(ctx_id)
++        {
++            if resource_create_blob.blob_mem != VIRTIO_GPU_BLOB_MEM_HOST3D
++                || self.resources.contains_key(&resource_id)
++            {
++                return Err(ErrUnspec);
++            }
++            provider
++                .create_blob(
++                    ctx_id,
++                    resource_id,
++                    resource_create_blob.blob_id,
++                    resource_create_blob.size,
++                )
++                .ok_or(ErrUnspec)?;
++            let resource =
++                VirtioGpuResource::new(resource_id, 0, 0, None, resource_create_blob.size);
++            self.resources.insert(resource_id, resource);
++            return Ok(OkNoData);
++        }
++
+         let mut rutabaga_iovecs = None;
+ 
+         if resource_create_blob.blob_flags & VIRTIO_GPU_BLOB_FLAG_CREATE_GUEST_HANDLE != 0 {
+@@ -1065,6 +1167,29 @@ impl VirtioGpu {
+             .get_mut(&resource_id)
+             .ok_or(ErrInvalidResourceId)?;
+ 
++        if let Some((host_ptr, size)) = super::provider::get().and_then(|p| p.blob(resource_id)) {
++            let guest_addr =
++                checked_blob_map_addr(shm_region.guest_addr, offset, size, shm_region.size as u64)
++                    .ok_or(ErrUnspec)?;
++            let (reply_sender, reply_receiver) = unbounded();
++            self.map_sender
++                .send(WorkerMessage::GpuAddMapping(
++                    reply_sender,
++                    host_ptr,
++                    guest_addr,
++                    size,
++                    true,
++                ))
++                .unwrap();
++            if !reply_receiver.recv().unwrap() {
++                return Err(ErrUnspec);
++            }
++            resource.shmem_offset = Some(offset);
++            return Ok(OkMapInfo {
++                map_info: RUTABAGA_MAP_CACHE_CACHED,
++            });
++        }
++
+         let map_info = self.rutabaga.map_info(resource_id).map_err(|_| ErrUnspec)?;
+         let map_ptr = self.rutabaga.map(resource_id).map_err(|_| ErrUnspec)?.ptr;
+ 

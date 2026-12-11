@@ -111,6 +111,11 @@ Behaviour required in `virtio_gpu.rs`:
 
 Everything about the protocol, executor and shared memory lives in our crates, outside libkrun.
 
+### Implemented (M8, 2026-12-11)
+`patches/libkrun/0001-virtio-gpu-external-context-provider.patch` implements E2 as a `dlopen`ed
+provider (`KRUN_GPU_CONTEXT_PROVIDER`, C table `krun_gpu_context_provider_v1`) instead of a new
+public API, so libkrun's generated bindings are unchanged. Our provider is `gpu/provider`.
+
 ## 5. Other libkrun changes we expect to need
 
 | Need | Why | Status |

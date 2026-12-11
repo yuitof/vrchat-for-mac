@@ -349,6 +349,26 @@ enum vfmg_family_bit {
     VFMG_FAMILY_MAC2 = 8, VFMG_FAMILY_METAL3 = 16, VFMG_FAMILY_METAL4 = 17,
 };
 
+/* ---- virtio-gpu transport (T2): EXECBUFFER commands -------------------------- */
+
+/* Rings of the virtio-gpu context (VIRTGPU_CONTEXT_PARAM_NUM_RINGS = 2). */
+#define VFMG_VGPU_RING_KICK 0u   /* doorbells, no fence needed */
+#define VFMG_VGPU_RING_WAIT 1u   /* waits; the fence signals when the condition holds */
+
+enum vfmg_vgpu_cmd_type {
+    VFMG_VGPU_KICK = 1,         /* the ring has new messages */
+    VFMG_VGPU_WAIT_REPLY = 2,   /* fence when reply slot `index` has done_seq >= value */
+    VFMG_VGPU_WAIT_EVENT = 3,   /* fence when event mirror slot `index` >= value */
+    VFMG_VGPU_WAIT_SPACE = 4,   /* fence when ring tail >= value (backpressure) */
+};
+
+struct vfmg_vgpu_cmd {          /* 24 bytes, one per EXECBUFFER */
+    uint32_t type;              /* enum vfmg_vgpu_cmd_type */
+    uint32_t index;
+    uint64_t value;
+    uint64_t reserved;          /* 0 */
+};
+
 /* ---- layout assertions (mirrored in Rust) ---------------------------------- */
 
 VFMG_STATIC_ASSERT(sizeof(struct vfmg_header) == 64, "vfmg_header");
@@ -368,6 +388,7 @@ VFMG_STATIC_ASSERT(sizeof(struct vfmg_texture_read) == 56, "vfmg_texture_read");
 VFMG_STATIC_ASSERT(sizeof(struct vfmg_rec_draw) == 40, "vfmg_rec_draw");
 VFMG_STATIC_ASSERT(sizeof(struct vfmg_rec_set_viewport) == 56, "vfmg_rec_set_viewport");
 VFMG_STATIC_ASSERT(sizeof(struct vfmg_caps) == 192, "vfmg_caps");
+VFMG_STATIC_ASSERT(sizeof(struct vfmg_vgpu_cmd) == 24, "vfmg_vgpu_cmd");
 VFMG_STATIC_ASSERT(VFMG_OFF_CAPS + sizeof(struct vfmg_caps) <= VFMG_CONTROL_BLOB_BYTES, "control blob too small");
 
 #ifdef __cplusplus
