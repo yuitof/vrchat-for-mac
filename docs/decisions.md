@@ -141,3 +141,19 @@ shared libraries, with source and patches available, to satisfy the LGPL. Do not
 patches upstream. If a change should go upstream, a human maintainer writes and submits it
 independently. Our MIT code interacts with DXMT through its existing interfaces (the unix-call table
 and its exported Unix functions).
+
+## ADR-0012: Guest networking on virtio-net with user-mode NAT (libslirp), not TSI (accepted)
+
+**Context.** libkrun's TSI hijacks guest AF_INET sockets onto vsock. Steam's client checks its
+loopback IPC peers with `lsof`, which cannot see TSI sockets, so Steam's UI never attaches
+([steam-arm64.md](research/steam-arm64.md)). TSI also publishes guest listeners on the Mac at the
+address the guest binds (0.0.0.0 would reach the LAN). Running a downloaded gvproxy binary was not
+acceptable in this environment.
+
+**Decision.** virtio-net (no offloads) over a datagram socketpair to libslirp running inside
+`vfm-vmm` (`vmm/src/net_slirp.c`): guest 10.0.2.15/24 by DHCP, DNS proxy 10.0.2.3, no access to the
+Mac's loopback, host forwards bound to 127.0.0.1 only.
+
+**Consequences.** Real guest TCP/IP semantics (loopback, `/proc/net`, UDP for VRChat's Photon).
+libslirp (BSD-3, depends on glib) must be bundled for release. Throughput is lower than a kernel
+path; measure in M18.

@@ -15,6 +15,7 @@
 | [research/remoting-boundary.md](research/remoting-boundary.md) | Comparison of remoting boundaries (DXMT unixlib vs D3D11 API) |
 | [research/libkrun-virtio-gpu.md](research/libkrun-virtio-gpu.md) | libkrun virtio-gpu extensibility and required extensions |
 | [research/arm64ec-proton-and-eac.md](research/arm64ec-proton-and-eac.md) | ARM64EC vs x86-64 Proton, FEX, Easy Anti-Cheat |
+| [research/steam-arm64.md](research/steam-arm64.md) | Native ARM64 Steam client in the guest: install, requirements, findings |
 | [research/steamac-study.md](research/steamac-study.md) | What we learned from SteamAC / SteamAC Lite and where we differ |
 
 Conventions: **[V]** verified against pinned source, SDK headers or our own measurement;

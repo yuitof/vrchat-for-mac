@@ -17,7 +17,7 @@ link them here when a milestone closes.
 | M9 | Apple-GPU rendering from an ARM64 Linux guest | ⏳ |
 | M10 | DXMT integration (full winemetal call table) | ⏳ |
 | M11 | Standalone D3D11 programs through Proton (ARM64EC, then x86-64 + FEX) | ⏳ |
-| M12 | Steam installation and updates in the guest | ⏳ |
+| M12 | Steam installation and updates in the guest | 🔜 spike: client installs, updates, reaches sign-in ([notes](research/steam-arm64.md)) |
 | M13 | VRChat with genuine EAC | ⏳ |
 | M14 | Hybrid storage | ⏳ |
 | M15 | Native macOS application | ⏳ |
