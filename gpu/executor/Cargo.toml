@@ -1,0 +1,10 @@
+[package]
+name = "vfm-gpu-executor"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "vfm-gpu host executor: validates guest messages and executes them on Metal"
+
+[dependencies]
+vfm-gpu-proto = { path = "../proto" }
