@@ -1,0 +1,9128 @@
+{
+ "dxmt": "external/dxmt",
+ "call_count": 146,
+ "calls": [
+  {
+   "index": 0,
+   "unix_function": "_NSObject_retain",
+   "uses": [
+    {
+     "pe_function": "NSObject_retain",
+     "returns": "void",
+     "args": "obj_handle_t obj",
+     "params_type": null,
+     "params_var": "obj",
+     "written": [],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "unix_function": "_NSObject_release",
+   "uses": [
+    {
+     "pe_function": "NSObject_release",
+     "returns": "void",
+     "args": "obj_handle_t obj",
+     "params_type": null,
+     "params_var": "obj",
+     "written": [],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "unix_function": "_NSArray_object",
+   "uses": [
+    {
+     "pe_function": "NSArray_object",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t array, uint64_t index",
+     "params_type": "unixcall_generic_obj_uint64_obj_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 3,
+   "unix_function": "_NSArray_count",
+   "uses": [
+    {
+     "pe_function": "NSArray_count",
+     "returns": "uint64_t",
+     "args": "obj_handle_t array",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 4,
+   "unix_function": "_MTLCopyAllDevices",
+   "uses": [
+    {
+     "pe_function": "WMTCopyAllDevices",
+     "returns": "obj_handle_t",
+     "args": "",
+     "params_type": "unixcall_generic_obj_ret",
+     "params_var": "params",
+     "written": [
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 5,
+   "unix_function": "_MTLDevice_recommendedMaxWorkingSetSize",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_recommendedMaxWorkingSetSize",
+     "returns": "uint64_t",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 6,
+   "unix_function": "_MTLDevice_currentAllocatedSize",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_currentAllocatedSize",
+     "returns": "uint64_t",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 7,
+   "unix_function": "_MTLDevice_name",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_name",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 8,
+   "unix_function": "_NSString_getCString",
+   "uses": [
+    {
+     "pe_function": "NSString_getCString",
+     "returns": "uint32_t",
+     "args": "obj_handle_t str, char *buffer, uint64_t maxLength, enum WMTStringEncoding encoding",
+     "params_type": "unixcall_nsstring_getcstring",
+     "params_var": "params",
+     "written": [
+      "buffer_ptr",
+      "encoding",
+      "max_length",
+      "str"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 9,
+   "unix_function": "_MTLDevice_newCommandQueue",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newCommandQueue",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, uint64_t maxCommandBufferCount",
+     "params_type": "unixcall_generic_obj_uint64_obj_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 10,
+   "unix_function": "_NSAutoreleasePool_alloc_init",
+   "uses": [
+    {
+     "pe_function": "NSAutoreleasePool_alloc_init",
+     "returns": "obj_handle_t",
+     "args": "",
+     "params_type": "unixcall_generic_obj_ret",
+     "params_var": "params",
+     "written": [
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 11,
+   "unix_function": "_MTLCommandQueue_commandBuffer",
+   "uses": [
+    {
+     "pe_function": "MTLCommandQueue_commandBuffer",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t queue",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 12,
+   "unix_function": "_MTLCommandBuffer_commit",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_commit",
+     "returns": "void",
+     "args": "obj_handle_t cmdbuf",
+     "params_type": "unixcall_generic_obj_noret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 13,
+   "unix_function": "_MTLCommandBuffer_waitUntilCompleted",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_waitUntilCompleted",
+     "returns": "void",
+     "args": "obj_handle_t cmdbuf",
+     "params_type": "unixcall_generic_obj_noret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 14,
+   "unix_function": "_MTLCommandBuffer_status",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_status",
+     "returns": "enum WMTCommandBufferStatus",
+     "args": "obj_handle_t cmdbuf",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 15,
+   "unix_function": "_MTLDevice_newSharedEvent",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newSharedEvent",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 16,
+   "unix_function": "_MTLSharedEvent_signaledValue",
+   "uses": [
+    {
+     "pe_function": "MTLSharedEvent_signaledValue",
+     "returns": "uint64_t",
+     "args": "obj_handle_t event",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 17,
+   "unix_function": "_MTLCommandBuffer_encodeSignalEvent",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_encodeSignalEvent",
+     "returns": "void",
+     "args": "obj_handle_t cmdbuf, obj_handle_t event, uint64_t value",
+     "params_type": "unixcall_generic_obj_obj_uint64_noret",
+     "params_var": "params",
+     "written": [
+      "arg0",
+      "arg1",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 18,
+   "unix_function": "_MTLDevice_newBuffer",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newBuffer",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, struct WMTBufferInfo *info",
+     "params_type": "unixcall_mtldevice_newbuffer",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 19,
+   "unix_function": "_MTLDevice_newSamplerState",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newSamplerState",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, struct WMTSamplerInfo *info",
+     "params_type": "unixcall_mtldevice_newsamplerstate",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 20,
+   "unix_function": "_MTLDevice_newDepthStencilState",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newDepthStencilState",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const struct WMTDepthStencilInfo *info",
+     "params_type": "unixcall_mtldevice_newdepthstencilstate",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 21,
+   "unix_function": "_MTLDevice_newTexture",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newTexture",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, struct WMTTextureInfo *info",
+     "params_type": "unixcall_mtldevice_newtexture",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 22,
+   "unix_function": "_MTLBuffer_newTexture",
+   "uses": [
+    {
+     "pe_function": "MTLBuffer_newTexture",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t buffer, struct WMTTextureInfo *info, uint64_t offset, uint64_t bytes_per_row",
+     "params_type": "unixcall_mtlbuffer_newtexture",
+     "params_var": "params",
+     "written": [
+      "buffer",
+      "bytes_per_row",
+      "info",
+      "offset"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 23,
+   "unix_function": "_MTLTexture_newTextureView",
+   "uses": [
+    {
+     "pe_function": "MTLTexture_newTextureView",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t texture, enum WMTPixelFormat format, enum WMTTextureType texture_type, uint16_t level_start, uint16_t level_count, uint16_t slice_start, uint16_t slice_count, struct WMTTextureSwizzleChannels swizzle, uint64_t *out_gpu_resource_id",
+     "params_type": "unixcall_mtltexture_newtextureview",
+     "params_var": "params",
+     "written": [
+      "format",
+      "level_count",
+      "level_start",
+      "slice_count",
+      "slice_start",
+      "swizzle",
+      "texture",
+      "texture_type"
+     ],
+     "read_back": [
+      "gpu_resource_id",
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 24,
+   "unix_function": "_MTLDevice_minimumLinearTextureAlignmentForPixelFormat",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_minimumLinearTextureAlignmentForPixelFormat",
+     "returns": "uint64_t",
+     "args": "obj_handle_t device, enum WMTPixelFormat format",
+     "params_type": "unixcall_generic_obj_uint64_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 25,
+   "unix_function": "_MTLDevice_newLibrary",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newLibrary",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, obj_handle_t data, obj_handle_t *err_out",
+     "params_type": "unixcall_mtldevice_newlibrary",
+     "params_var": "params",
+     "written": [
+      "data",
+      "device",
+      "ret_error",
+      "ret_library"
+     ],
+     "read_back": [
+      "ret_error",
+      "ret_library"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 26,
+   "unix_function": "_MTLLibrary_newFunction",
+   "uses": [
+    {
+     "pe_function": "MTLLibrary_newFunction",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t library, const char *name",
+     "params_type": "unixcall_generic_obj_uint64_obj_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 27,
+   "unix_function": "_NSString_lengthOfBytesUsingEncoding",
+   "uses": [
+    {
+     "pe_function": "NSString_lengthOfBytesUsingEncoding",
+     "returns": "uint64_t",
+     "args": "obj_handle_t str, enum WMTStringEncoding encoding",
+     "params_type": "unixcall_generic_obj_uint64_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 28,
+   "unix_function": "_NSObject_description",
+   "uses": [
+    {
+     "pe_function": "NSObject_description",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t nserror",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 29,
+   "unix_function": "_MTLDevice_newComputePipelineState",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newComputePipelineState",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const struct WMTComputePipelineInfo *info, obj_handle_t *err_out",
+     "params_type": "unixcall_mtldevice_newcomputepso",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info",
+      "ret_error",
+      "ret_pso"
+     ],
+     "read_back": [
+      "ret_error",
+      "ret_pso"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 30,
+   "unix_function": "_MTLCommandBuffer_blitCommandEncoder",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_blitCommandEncoder",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t cmdbuf",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 31,
+   "unix_function": "_MTLCommandBuffer_computeCommandEncoder",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_computeCommandEncoder",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t cmdbuf, bool concurrent",
+     "params_type": "unixcall_generic_obj_uint64_obj_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 32,
+   "unix_function": "_MTLCommandBuffer_renderCommandEncoder",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_renderCommandEncoder",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t cmdbuf, struct WMTRenderPassInfo *info",
+     "params_type": "unixcall_generic_obj_uint64_obj_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 33,
+   "unix_function": "_MTLCommandEncoder_endEncoding",
+   "uses": [
+    {
+     "pe_function": "MTLCommandEncoder_endEncoding",
+     "returns": "void",
+     "args": "obj_handle_t encoder",
+     "params_type": "unixcall_generic_obj_noret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 34,
+   "unix_function": "_MTLDevice_newRenderPipelineState",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newRenderPipelineState",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const struct WMTRenderPipelineInfo *info, obj_handle_t *err_out",
+     "params_type": "unixcall_mtldevice_newrenderpso",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info",
+      "ret_error",
+      "ret_pso"
+     ],
+     "read_back": [
+      "ret_error",
+      "ret_pso"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 35,
+   "unix_function": "_MTLDevice_newMeshRenderPipelineState",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newMeshRenderPipelineState",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const struct WMTMeshRenderPipelineInfo *info, obj_handle_t *err_out",
+     "params_type": "unixcall_mtldevice_newmeshrenderpso",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info",
+      "ret_error",
+      "ret_pso"
+     ],
+     "read_back": [
+      "ret_error",
+      "ret_pso"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 36,
+   "unix_function": "_MTLBlitCommandEncoder_encodeCommands",
+   "uses": [
+    {
+     "pe_function": "MTLBlitCommandEncoder_encodeCommands",
+     "returns": "void",
+     "args": "obj_handle_t encoder, const struct wmtcmd_base *cmd_head",
+     "params_type": "unixcall_generic_obj_cmd_noret",
+     "params_var": "params",
+     "written": [
+      "cmd_head",
+      "encoder"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 37,
+   "unix_function": "_MTLComputeCommandEncoder_encodeCommands",
+   "uses": [
+    {
+     "pe_function": "MTLComputeCommandEncoder_encodeCommands",
+     "returns": "void",
+     "args": "obj_handle_t encoder, const struct wmtcmd_base *cmd_head",
+     "params_type": "unixcall_generic_obj_cmd_noret",
+     "params_var": "params",
+     "written": [
+      "cmd_head",
+      "encoder"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 38,
+   "unix_function": "_MTLRenderCommandEncoder_encodeCommands",
+   "uses": [
+    {
+     "pe_function": "MTLRenderCommandEncoder_encodeCommands",
+     "returns": "void",
+     "args": "obj_handle_t encoder, const struct wmtcmd_base *cmd_head",
+     "params_type": "unixcall_generic_obj_cmd_noret",
+     "params_var": "params",
+     "written": [
+      "cmd_head",
+      "encoder"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 39,
+   "unix_function": "_MTLTexture_pixelFormat",
+   "uses": [
+    {
+     "pe_function": "MTLTexture_pixelFormat",
+     "returns": "enum WMTPixelFormat",
+     "args": "obj_handle_t texture",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 40,
+   "unix_function": "_MTLTexture_width",
+   "uses": [
+    {
+     "pe_function": "MTLTexture_width",
+     "returns": "uint64_t",
+     "args": "obj_handle_t texture",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 41,
+   "unix_function": "_MTLTexture_height",
+   "uses": [
+    {
+     "pe_function": "MTLTexture_height",
+     "returns": "uint64_t",
+     "args": "obj_handle_t texture",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 42,
+   "unix_function": "_MTLTexture_depth",
+   "uses": [
+    {
+     "pe_function": "MTLTexture_depth",
+     "returns": "uint64_t",
+     "args": "obj_handle_t texture",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 43,
+   "unix_function": "_MTLTexture_arrayLength",
+   "uses": [
+    {
+     "pe_function": "MTLTexture_arrayLength",
+     "returns": "uint64_t",
+     "args": "obj_handle_t texture",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 44,
+   "unix_function": "_MTLTexture_mipmapLevelCount",
+   "uses": [
+    {
+     "pe_function": "MTLTexture_mipmapLevelCount",
+     "returns": "uint64_t",
+     "args": "obj_handle_t texture",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 45,
+   "unix_function": "_MTLTexture_replaceRegion",
+   "uses": [
+    {
+     "pe_function": "MTLTexture_replaceRegion",
+     "returns": "void",
+     "args": "obj_handle_t texture, struct WMTOrigin origin, struct WMTSize size, uint64_t level, uint64_t slice, struct WMTMemoryPointer data, uint64_t bytes_per_row, uint64_t bytes_per_image",
+     "params_type": "unixcall_mtltexture_replaceregion",
+     "params_var": "params",
+     "written": [
+      "bytes_per_image",
+      "bytes_per_row",
+      "data",
+      "level",
+      "origin",
+      "size",
+      "slice",
+      "texture"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 46,
+   "unix_function": "_MTLBuffer_didModifyRange",
+   "uses": [
+    {
+     "pe_function": "MTLBuffer_didModifyRange",
+     "returns": "void",
+     "args": "obj_handle_t buffer, uint64_t start, uint64_t length",
+     "params_type": "unixcall_generic_obj_uint64_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 47,
+   "unix_function": "_MTLCommandBuffer_presentDrawable",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_presentDrawable",
+     "returns": "void",
+     "args": "obj_handle_t cmdbuf, obj_handle_t drawable",
+     "params_type": "unixcall_generic_obj_obj_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 48,
+   "unix_function": "_MTLCommandBuffer_presentDrawableAfterMinimumDuration",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_presentDrawableAfterMinimumDuration",
+     "returns": "void",
+     "args": "obj_handle_t cmdbuf, obj_handle_t drawable, double after",
+     "params_type": "unixcall_generic_obj_obj_double_noret",
+     "params_var": "params",
+     "written": [
+      "arg0",
+      "arg1",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 49,
+   "unix_function": "_MTLDevice_supportsFamily",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_supportsFamily",
+     "returns": "bool",
+     "args": "obj_handle_t device, enum WMTGPUFamily gpu_family",
+     "params_type": "unixcall_generic_obj_uint64_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 50,
+   "unix_function": "_MTLDevice_supportsBCTextureCompression",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_supportsBCTextureCompression",
+     "returns": "bool",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 51,
+   "unix_function": "_MTLDevice_supportsTextureSampleCount",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_supportsTextureSampleCount",
+     "returns": "bool",
+     "args": "obj_handle_t device, uint8_t sample_count",
+     "params_type": "unixcall_generic_obj_uint64_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 52,
+   "unix_function": "_MTLDevice_hasUnifiedMemory",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_hasUnifiedMemory",
+     "returns": "bool",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 53,
+   "unix_function": "_MTLCaptureManager_sharedCaptureManager",
+   "uses": [
+    {
+     "pe_function": "MTLCaptureManager_sharedCaptureManager",
+     "returns": "obj_handle_t",
+     "args": "",
+     "params_type": "unixcall_generic_obj_ret",
+     "params_var": "params",
+     "written": [
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 54,
+   "unix_function": "_MTLCaptureManager_startCapture",
+   "uses": [
+    {
+     "pe_function": "MTLCaptureManager_startCapture",
+     "returns": "bool",
+     "args": "obj_handle_t mgr, struct WMTCaptureInfo *info",
+     "params_type": "unixcall_mtlcapturemanager_startcapture",
+     "params_var": "params",
+     "written": [
+      "capture_manager",
+      "info"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 55,
+   "unix_function": "_MTLCaptureManager_stopCapture",
+   "uses": [
+    {
+     "pe_function": "MTLCaptureManager_stopCapture",
+     "returns": "void",
+     "args": "obj_handle_t mgr",
+     "params_type": "unixcall_generic_obj_noret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 56,
+   "unix_function": "_MTLDevice_newTemporalScaler",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newTemporalScaler",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const struct WMTFXTemporalScalerInfo *info",
+     "params_type": "unixcall_mtldevice_newfxtemporalscaler",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 57,
+   "unix_function": "_MTLDevice_newSpatialScaler",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newSpatialScaler",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const struct WMTFXSpatialScalerInfo *info",
+     "params_type": "unixcall_mtldevice_newfxspatialscaler",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 58,
+   "unix_function": "_MTLCommandBuffer_encodeTemporalScale",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_encodeTemporalScale",
+     "returns": "void",
+     "args": "obj_handle_t cmdbuf, obj_handle_t scaler, obj_handle_t color, obj_handle_t output, obj_handle_t depth, obj_handle_t motion, obj_handle_t exposure, obj_handle_t fence, const struct WMTFXTemporalScalerProps *props",
+     "params_type": "unixcall_mtlcommandbuffer_temporal_scale",
+     "params_var": "params",
+     "written": [
+      "cmdbuf",
+      "color",
+      "depth",
+      "exposure",
+      "fence",
+      "motion",
+      "output",
+      "props",
+      "scaler"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 59,
+   "unix_function": "_MTLCommandBuffer_encodeSpatialScale",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_encodeSpatialScale",
+     "returns": "void",
+     "args": "obj_handle_t cmdbuf, obj_handle_t scaler, obj_handle_t color, obj_handle_t output, obj_handle_t fence",
+     "params_type": "unixcall_mtlcommandbuffer_spatial_scale",
+     "params_var": "params",
+     "written": [
+      "cmdbuf",
+      "color",
+      "fence",
+      "output",
+      "scaler"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 60,
+   "unix_function": "_NSString_string",
+   "uses": [
+    {
+     "pe_function": "NSString_string",
+     "returns": "obj_handle_t",
+     "args": "const char *data, enum WMTStringEncoding encoding",
+     "params_type": "unixcall_nsstring_string",
+     "params_var": "params",
+     "written": [
+      "buffer_ptr",
+      "encoding",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 61,
+   "unix_function": "_NSString_alloc_init",
+   "uses": [
+    {
+     "pe_function": "NSString_alloc_init",
+     "returns": "obj_handle_t",
+     "args": "const char *data, enum WMTStringEncoding encoding",
+     "params_type": "unixcall_nsstring_string",
+     "params_var": "params",
+     "written": [
+      "buffer_ptr",
+      "encoding",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 62,
+   "unix_function": "_DeveloperHUDProperties_instance",
+   "uses": [
+    {
+     "pe_function": "DeveloperHUDProperties_instance",
+     "returns": "obj_handle_t",
+     "args": "",
+     "params_type": "unixcall_generic_obj_ret",
+     "params_var": "params",
+     "written": [
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 63,
+   "unix_function": "_DeveloperHUDProperties_addLabel",
+   "uses": [
+    {
+     "pe_function": "DeveloperHUDProperties_addLabel",
+     "returns": "bool",
+     "args": "obj_handle_t obj, obj_handle_t label, obj_handle_t after",
+     "params_type": "unixcall_generic_obj_obj_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "arg0",
+      "arg1",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 64,
+   "unix_function": "_DeveloperHUDProperties_updateLabel",
+   "uses": [
+    {
+     "pe_function": "DeveloperHUDProperties_updateLabel",
+     "returns": "void",
+     "args": "obj_handle_t obj, obj_handle_t label, obj_handle_t value",
+     "params_type": "unixcall_generic_obj_obj_obj_noret",
+     "params_var": "params",
+     "written": [
+      "arg0",
+      "arg1",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 65,
+   "unix_function": "_DeveloperHUDProperties_remove",
+   "uses": [
+    {
+     "pe_function": "DeveloperHUDProperties_remove",
+     "returns": "void",
+     "args": "obj_handle_t obj, obj_handle_t label",
+     "params_type": "unixcall_generic_obj_obj_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 66,
+   "unix_function": "_MetalDrawable_texture",
+   "uses": [
+    {
+     "pe_function": "MetalDrawable_texture",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t drawable",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 67,
+   "unix_function": "_MetalLayer_nextDrawable",
+   "uses": [
+    {
+     "pe_function": "MetalLayer_nextDrawable",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t layer",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 68,
+   "unix_function": "_MTLDevice_supportsFXSpatialScaler",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_supportsFXSpatialScaler",
+     "returns": "bool",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 69,
+   "unix_function": "_MTLDevice_supportsFXTemporalScaler",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_supportsFXTemporalScaler",
+     "returns": "bool",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 70,
+   "unix_function": "_MetalLayer_setProps",
+   "uses": [
+    {
+     "pe_function": "MetalLayer_setProps",
+     "returns": "void",
+     "args": "obj_handle_t layer, const struct WMTLayerProps *props",
+     "params_type": "unixcall_generic_obj_constptr_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 71,
+   "unix_function": "_MetalLayer_getProps",
+   "uses": [
+    {
+     "pe_function": "MetalLayer_getProps",
+     "returns": "void",
+     "args": "obj_handle_t layer, struct WMTLayerProps *props",
+     "params_type": "unixcall_generic_obj_ptr_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 72,
+   "unix_function": "_CreateMetalViewFromHWND",
+   "uses": [
+    {
+     "pe_function": "CreateMetalViewFromHWND",
+     "returns": "obj_handle_t",
+     "args": "intptr_t hwnd, obj_handle_t device, obj_handle_t *layer",
+     "params_type": "unixcall_create_metal_view_from_hwnd",
+     "params_var": "params",
+     "written": [
+      "device",
+      "hwnd",
+      "ret_layer",
+      "ret_view"
+     ],
+     "read_back": [
+      "ret_layer",
+      "ret_view"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 73,
+   "unix_function": "_ReleaseMetalView",
+   "uses": [
+    {
+     "pe_function": "ReleaseMetalView",
+     "returns": "void",
+     "args": "obj_handle_t view",
+     "params_type": "unixcall_generic_obj_noret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 74,
+   "unix_function": "thunk_SM50Initialize",
+   "uses": [
+    {
+     "pe_function": "SM50Initialize",
+     "returns": "int",
+     "args": "const void *pBytecode, size_t BytecodeSize, sm50_shader_t *ppShader, struct MTL_SHADER_REFLECTION *pRefl, sm50_error_t *ppError",
+     "params_type": "sm50_initialize_params",
+     "params_var": "params",
+     "written": [
+      "bytecode",
+      "bytecode_size",
+      "error",
+      "reflection",
+      "shader"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 75,
+   "unix_function": "thunk_SM50Destroy",
+   "uses": [
+    {
+     "pe_function": "SM50Destroy",
+     "returns": "void",
+     "args": "sm50_shader_t pShader",
+     "params_type": "sm50_destroy_params",
+     "params_var": "params",
+     "written": [
+      "shader"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 76,
+   "unix_function": "thunk_SM50Compile",
+   "uses": [
+    {
+     "pe_function": "SM50Compile",
+     "returns": "int",
+     "args": "sm50_shader_t pShader, struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, const char *FunctionName, sm50_bitcode_t *ppBitcode, sm50_error_t *ppError",
+     "params_type": "sm50_compile_params",
+     "params_var": "params",
+     "written": [
+      "args",
+      "bitcode",
+      "error",
+      "func_name",
+      "shader"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 77,
+   "unix_function": "thunk_SM50GetCompiledBitcode",
+   "uses": [
+    {
+     "pe_function": "SM50GetCompiledBitcode",
+     "returns": "void",
+     "args": "sm50_bitcode_t pBitcode, struct SM50_COMPILED_BITCODE *pData",
+     "params_type": "sm50_get_compiled_bitcode_params",
+     "params_var": "params",
+     "written": [
+      "bitcode",
+      "data_out"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 78,
+   "unix_function": "thunk_SM50DestroyBitcode",
+   "uses": [
+    {
+     "pe_function": "SM50DestroyBitcode",
+     "returns": "void",
+     "args": "sm50_bitcode_t pBitcode",
+     "params_type": "sm50_destroy_bitcode_params",
+     "params_var": "params",
+     "written": [
+      "bitcode"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 79,
+   "unix_function": "thunk_SM50GetErrorMessage",
+   "uses": [
+    {
+     "pe_function": "SM50GetErrorMessage",
+     "returns": "size_t",
+     "args": "sm50_error_t pError, char *pBuffer, size_t BufferSize",
+     "params_type": "sm50_get_error_message_params",
+     "params_var": "params",
+     "written": [
+      "buffer",
+      "buffer_size",
+      "error",
+      "ret_size"
+     ],
+     "read_back": [
+      "ret_size"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 80,
+   "unix_function": "thunk_SM50FreeError",
+   "uses": [
+    {
+     "pe_function": "SM50FreeError",
+     "returns": "void",
+     "args": "sm50_error_t pError",
+     "params_type": "sm50_free_error_params",
+     "params_var": "params",
+     "written": [
+      "error"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 81,
+   "unix_function": "thunk_SM50CompileGeometryPipelineVertex",
+   "uses": [
+    {
+     "pe_function": "SM50CompileGeometryPipelineVertex",
+     "returns": "int",
+     "args": "sm50_shader_t pVertexShader, sm50_shader_t pGeometryShader, struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *pVertexShaderArgs, const char *FunctionName, sm50_bitcode_t *ppBitcode, sm50_error_t *ppError",
+     "params_type": "sm50_compile_geometry_pipeline_vertex_params",
+     "params_var": "params",
+     "written": [
+      "bitcode",
+      "error",
+      "func_name",
+      "geometry",
+      "vertex",
+      "vertex_args"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 82,
+   "unix_function": "thunk_SM50CompileGeometryPipelineGeometry",
+   "uses": [
+    {
+     "pe_function": "SM50CompileGeometryPipelineGeometry",
+     "returns": "int",
+     "args": "sm50_shader_t pVertexShader, sm50_shader_t pGeometryShader, struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *pGeometryShaderArgs, const char *FunctionName, sm50_bitcode_t *ppBitcode, sm50_error_t *ppError",
+     "params_type": "sm50_compile_geometry_pipeline_geometry_params",
+     "params_var": "params",
+     "written": [
+      "bitcode",
+      "error",
+      "func_name",
+      "geometry",
+      "geometry_args",
+      "vertex"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 83,
+   "unix_function": "NULL",
+   "uses": []
+  },
+  {
+   "index": 84,
+   "unix_function": "thunk_SM50CompileTessellationPipelineHull",
+   "uses": [
+    {
+     "pe_function": "SM50CompileTessellationPipelineHull",
+     "returns": "int",
+     "args": "sm50_shader_t pVertexShader, sm50_shader_t pHullShader, struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *pHullShaderArgs, const char *FunctionName, sm50_bitcode_t *ppBitcode, sm50_error_t *ppError",
+     "params_type": "sm50_compile_tessellation_pipeline_hull_params",
+     "params_var": "params",
+     "written": [
+      "bitcode",
+      "error",
+      "func_name",
+      "hull",
+      "hull_args",
+      "vertex"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 85,
+   "unix_function": "thunk_SM50CompileTessellationPipelineDomain",
+   "uses": [
+    {
+     "pe_function": "SM50CompileTessellationPipelineDomain",
+     "returns": "int",
+     "args": "sm50_shader_t pHullShader, sm50_shader_t pDomainShader, struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *pDomainShaderArgs, const char *FunctionName, sm50_bitcode_t *ppBitcode, sm50_error_t *ppError",
+     "params_type": "sm50_compile_tessellation_pipeline_domain_params",
+     "params_var": "params",
+     "written": [
+      "bitcode",
+      "domain",
+      "domain_args",
+      "error",
+      "func_name",
+      "hull"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 86,
+   "unix_function": "_MTLCommandEncoder_setLabel",
+   "uses": [
+    {
+     "pe_function": "MTLCommandEncoder_setLabel",
+     "returns": "void",
+     "args": "obj_handle_t encoder, obj_handle_t label",
+     "params_type": "unixcall_generic_obj_obj_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 87,
+   "unix_function": "_MTLDevice_setShouldMaximizeConcurrentCompilation",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_setShouldMaximizeConcurrentCompilation",
+     "returns": "void",
+     "args": "obj_handle_t device, bool value",
+     "params_type": "unixcall_generic_obj_uint64_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 88,
+   "unix_function": "thunk_SM50GetArgumentsInfo",
+   "uses": [
+    {
+     "pe_function": "SM50GetArgumentsInfo",
+     "returns": "void",
+     "args": "sm50_shader_t pShader, struct MTL_SM50_SHADER_ARGUMENT *pConstantBuffers, struct MTL_SM50_SHADER_ARGUMENT *pArguments",
+     "params_type": "sm50_get_arguments_info_params",
+     "params_var": "params",
+     "written": [
+      "arguments",
+      "constant_buffers",
+      "shader"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 89,
+   "unix_function": "_MTLCommandBuffer_error",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_error",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t cmdbuf",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 90,
+   "unix_function": "_MTLCommandBuffer_logs",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_logs",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t cmdbuf",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 91,
+   "unix_function": "_MTLLogContainer_enumerate",
+   "uses": [
+    {
+     "pe_function": "MTLLogContainer_enumerate",
+     "returns": "uint64_t",
+     "args": "obj_handle_t logs, uint64_t start, uint64_t buffer_size, obj_handle_t *buffer",
+     "params_type": "unixcall_enumerate",
+     "params_var": "params",
+     "written": [
+      "buffer",
+      "buffer_size",
+      "enumerable",
+      "ret_read",
+      "start"
+     ],
+     "read_back": [
+      "ret_read"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 92,
+   "unix_function": "_CGColorSpace_checkColorSpaceSupported",
+   "uses": [
+    {
+     "pe_function": "CGColorSpace_checkColorSpaceSupported",
+     "returns": "bool",
+     "args": "enum WMTColorSpace colorspace",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 93,
+   "unix_function": "_MetalLayer_setColorSpace",
+   "uses": [
+    {
+     "pe_function": "MetalLayer_setColorSpace",
+     "returns": "bool",
+     "args": "obj_handle_t layer, enum WMTColorSpace colorspace",
+     "params_type": "unixcall_generic_obj_uint64_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 94,
+   "unix_function": "_WMTGetPrimaryDisplayId",
+   "uses": [
+    {
+     "pe_function": "WMTGetPrimaryDisplayId",
+     "returns": "uint32_t",
+     "args": "",
+     "params_type": "unixcall_generic_obj_ret",
+     "params_var": "params",
+     "written": [
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 95,
+   "unix_function": "_WMTGetSecondaryDisplayId",
+   "uses": [
+    {
+     "pe_function": "WMTGetSecondaryDisplayId",
+     "returns": "uint32_t",
+     "args": "",
+     "params_type": "unixcall_generic_obj_ret",
+     "params_var": "params",
+     "written": [
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 96,
+   "unix_function": "_WMTGetDisplayDescription",
+   "uses": [
+    {
+     "pe_function": "WMTGetDisplayDescription",
+     "returns": "void",
+     "args": "uint32_t display_id, struct WMTDisplayDescription *desc",
+     "params_type": "unixcall_generic_obj_ptr_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 97,
+   "unix_function": "_MetalLayer_getEDRValue",
+   "uses": [
+    {
+     "pe_function": "MetalLayer_getEDRValue",
+     "returns": "void",
+     "args": "obj_handle_t layer, struct WMTEDRValue *value",
+     "params_type": "unixcall_generic_obj_constptr_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 98,
+   "unix_function": "_MTLLibrary_newFunctionWithConstants",
+   "uses": [
+    {
+     "pe_function": "MTLLibrary_newFunctionWithConstants",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t library, const char *name, const struct WMTFunctionConstant *constants, uint32_t num_constants, obj_handle_t *err_out",
+     "params_type": "unixcall_mtllibrary_newfunction_with_constants",
+     "params_var": "params",
+     "written": [
+      "constants",
+      "library",
+      "name",
+      "num_constants",
+      "ret",
+      "ret_error"
+     ],
+     "read_back": [
+      "ret",
+      "ret_error"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 99,
+   "unix_function": "_WMTQueryDisplaySetting",
+   "uses": [
+    {
+     "pe_function": "WMTQueryDisplaySetting",
+     "returns": "bool",
+     "args": "uint32_t display_id, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata",
+     "params_type": "unixcall_query_display_setting",
+     "params_var": "params",
+     "written": [
+      "display_id",
+      "hdr_metadata"
+     ],
+     "read_back": [
+      "colorspace",
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 100,
+   "unix_function": "_WMTUpdateDisplaySetting",
+   "uses": [
+    {
+     "pe_function": "WMTUpdateDisplaySetting",
+     "returns": "void",
+     "args": "uint32_t display_id, enum WMTColorSpace colorspace, const struct WMTHDRMetadata *metadata",
+     "params_type": "unixcall_update_display_setting",
+     "params_var": "params",
+     "written": [
+      "colorspace",
+      "display_id",
+      "hdr_metadata"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 101,
+   "unix_function": "_WMTQueryDisplaySettingForLayer",
+   "uses": [
+    {
+     "pe_function": "WMTQueryDisplaySettingForLayer",
+     "returns": "void",
+     "args": "obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata, struct WMTEDRValue *edr_value",
+     "params_type": "unixcall_query_display_setting_for_layer",
+     "params_var": "params",
+     "written": [
+      "hdr_metadata",
+      "layer"
+     ],
+     "read_back": [
+      "colorspace",
+      "edr_value",
+      "version"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 102,
+   "unix_function": "_MTLCommandBuffer_encodeWaitForEvent",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_encodeWaitForEvent",
+     "returns": "void",
+     "args": "obj_handle_t cmdbuf, obj_handle_t event, uint64_t value",
+     "params_type": "unixcall_generic_obj_obj_uint64_noret",
+     "params_var": "params",
+     "written": [
+      "arg0",
+      "arg1",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 103,
+   "unix_function": "_MTLSharedEvent_signalValue",
+   "uses": [
+    {
+     "pe_function": "MTLSharedEvent_signalValue",
+     "returns": "void",
+     "args": "obj_handle_t event, uint64_t value",
+     "params_type": "unixcall_generic_obj_uint64_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 104,
+   "unix_function": "_MTLSharedEvent_setWin32EventAtValue",
+   "uses": [
+    {
+     "pe_function": "MTLSharedEvent_setWin32EventAtValue",
+     "returns": "void",
+     "args": "obj_handle_t event, obj_handle_t shared_event_listener, void *nt_event_handle, uint64_t at_value",
+     "params_type": "unixcall_mtlsharedevent_setevent",
+     "params_var": "params",
+     "written": [
+      "event_handle",
+      "shared_event",
+      "shared_event_listener",
+      "value"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 105,
+   "unix_function": "_MTLDevice_newFence",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newFence",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 106,
+   "unix_function": "_MTLDevice_newEvent",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newEvent",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_obj_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 107,
+   "unix_function": "_MTLBuffer_updateContents",
+   "uses": [
+    {
+     "pe_function": "MTLBuffer_updateContents",
+     "returns": "void",
+     "args": "obj_handle_t buffer, uint64_t offset, struct WMTConstMemoryPointer data, uint64_t length",
+     "params_type": "unixcall_mtlbuffer_updatecontents",
+     "params_var": "params",
+     "written": [
+      "buffer",
+      "data",
+      "length",
+      "offset"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 108,
+   "unix_function": "_SharedEventListener_create",
+   "uses": [
+    {
+     "pe_function": "SharedEventListener_create",
+     "returns": "obj_handle_t",
+     "args": "",
+     "params_type": "unixcall_generic_obj_ret",
+     "params_var": "params",
+     "written": [],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 109,
+   "unix_function": "_SharedEventListener_start",
+   "uses": [
+    {
+     "pe_function": "SharedEventListener_start",
+     "returns": "void",
+     "args": "obj_handle_t event_queue",
+     "params_type": "unixcall_generic_obj_noret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 110,
+   "unix_function": "_SharedEventListener_destroy",
+   "uses": [
+    {
+     "pe_function": "SharedEventListener_destroy",
+     "returns": "void",
+     "args": "obj_handle_t event_queue",
+     "params_type": "unixcall_generic_obj_noret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 111,
+   "unix_function": "_WMTGetOSVersion",
+   "uses": [
+    {
+     "pe_function": "WMTGetOSVersion",
+     "returns": "void",
+     "args": "uint64_t *major, uint64_t *minor, uint64_t *patch",
+     "params_type": "unixcall_get_os_version",
+     "params_var": "params",
+     "written": [],
+     "read_back": [
+      "ret_major",
+      "ret_minor",
+      "ret_patch"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 112,
+   "unix_function": "_MTLDevice_newBinaryArchive",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newBinaryArchive",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const char *url, obj_handle_t *err_out",
+     "params_type": "unixcall_mtldevice_newbinaryarchive",
+     "params_var": "params",
+     "written": [
+      "device",
+      "ret_archive",
+      "ret_error",
+      "url"
+     ],
+     "read_back": [
+      "ret_archive",
+      "ret_error"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 113,
+   "unix_function": "_MTLBinaryArchive_serialize",
+   "uses": [
+    {
+     "pe_function": "MTLBinaryArchive_serialize",
+     "returns": "void",
+     "args": "obj_handle_t archive, const char *url, obj_handle_t *err_out",
+     "params_type": "unixcall_mtlbinaryarchive_serialize",
+     "params_var": "params",
+     "written": [
+      "archive",
+      "url"
+     ],
+     "read_back": [
+      "ret_error"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 114,
+   "unix_function": "_DispatchData_alloc_init",
+   "uses": [
+    {
+     "pe_function": "DispatchData_alloc_init",
+     "returns": "obj_handle_t",
+     "args": "uint64_t native_ptr, uint64_t length",
+     "params_type": "unixcall_generic_obj_uint64_obj_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 115,
+   "unix_function": "_CacheReader_alloc_init",
+   "uses": [
+    {
+     "pe_function": "CacheReader_alloc_init",
+     "returns": "obj_handle_t",
+     "args": "const char *path, uint64_t version",
+     "params_type": "unixcall_cache_alloc_init",
+     "params_var": "params",
+     "written": [
+      "path",
+      "version"
+     ],
+     "read_back": [
+      "ret_cache"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 116,
+   "unix_function": "_CacheReader_get",
+   "uses": [
+    {
+     "pe_function": "CacheReader_get",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t reader, const void *key, uint64_t length",
+     "params_type": "unixcall_cache_get",
+     "params_var": "params",
+     "written": [
+      "cache",
+      "key",
+      "key_length"
+     ],
+     "read_back": [
+      "ret_data"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 117,
+   "unix_function": "_CacheWriter_alloc_init",
+   "uses": [
+    {
+     "pe_function": "CacheWriter_alloc_init",
+     "returns": "obj_handle_t",
+     "args": "const char *path, uint64_t version",
+     "params_type": "unixcall_cache_alloc_init",
+     "params_var": "params",
+     "written": [
+      "path",
+      "version"
+     ],
+     "read_back": [
+      "ret_cache"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 118,
+   "unix_function": "_CacheWriter_set",
+   "uses": [
+    {
+     "pe_function": "CacheWriter_set",
+     "returns": "void",
+     "args": "obj_handle_t writer, const void *key, uint64_t key_length, obj_handle_t value",
+     "params_type": "unixcall_cache_set",
+     "params_var": "params",
+     "written": [
+      "cache",
+      "key",
+      "key_length",
+      "value_data"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 119,
+   "unix_function": "_WMTSetMetalShaderCachePath",
+   "uses": [
+    {
+     "pe_function": "WMTSetMetalShaderCachePath",
+     "returns": "bool",
+     "args": "const char *path",
+     "params_type": "unixcall_setmetalcachepath",
+     "params_var": "params",
+     "written": [
+      "path",
+      "ret_success"
+     ],
+     "read_back": [
+      "ret_success"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 120,
+   "unix_function": "_MTLDevice_newSharedTexture",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newSharedTexture",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, struct WMTTextureInfo *info",
+     "params_type": "unixcall_mtldevice_newtexture",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 121,
+   "unix_function": "_WMTBootstrapRegister",
+   "uses": [
+    {
+     "pe_function": "WMTBootstrapRegister",
+     "returns": "bool",
+     "args": "const char *name, mach_port_t mach_port",
+     "params_type": "unixcall_bootstrap",
+     "params_var": "params",
+     "written": [
+      "mach_port",
+      "name"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 122,
+   "unix_function": "_WMTBootstrapLookUp",
+   "uses": [
+    {
+     "pe_function": "WMTBootstrapLookUp",
+     "returns": "bool",
+     "args": "const char *name, mach_port_t *mach_port",
+     "params_type": "unixcall_bootstrap",
+     "params_var": "params",
+     "written": [
+      "mach_port",
+      "name"
+     ],
+     "read_back": [
+      "mach_port"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 123,
+   "unix_function": "_MTLSharedEvent_createMachPort",
+   "uses": [
+    {
+     "pe_function": "MTLSharedEvent_createMachPort",
+     "returns": "mach_port_t",
+     "args": "obj_handle_t event",
+     "params_type": "unixcall_mtlsharedevent_createmachport",
+     "params_var": "params",
+     "written": [
+      "event",
+      "ret_mach_port"
+     ],
+     "read_back": [
+      "ret_mach_port"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 124,
+   "unix_function": "_MTLDevice_newSharedEventWithMachPort",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newSharedEventWithMachPort",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, mach_port_t mach_port",
+     "params_type": "unixcall_mtldevice_newsharedeventwithmachport",
+     "params_var": "params",
+     "written": [
+      "device",
+      "mach_port",
+      "ret_event"
+     ],
+     "read_back": [
+      "ret_event"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 125,
+   "unix_function": "_MTLDevice_registryID",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_registryID",
+     "returns": "uint64_t",
+     "args": "obj_handle_t device",
+     "params_type": "unixcall_generic_obj_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "handle",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 126,
+   "unix_function": "_MTLSharedEvent_waitUntilSignaledValue",
+   "uses": [
+    {
+     "pe_function": "MTLSharedEvent_waitUntilSignaledValue",
+     "returns": "bool",
+     "args": "obj_handle_t event, uint64_t value, uint64_t timeout",
+     "params_type": "unixcall_mtlsharedevent_waituntilsignaledvalue",
+     "params_var": "params",
+     "written": [
+      "event",
+      "ret_timeout",
+      "timeout_ms",
+      "value"
+     ],
+     "read_back": [
+      "ret_timeout"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 127,
+   "unix_function": "_MTLCounterSampleBuffer_newTimestampBuffer",
+   "uses": [
+    {
+     "pe_function": "MTLCounterSampleBuffer_newTimestampBuffer",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, uint32_t sample_count, bool shared",
+     "params_type": "unixcall_mtlcountersamplebuffer_newtimestampbuffer",
+     "params_var": "params",
+     "written": [
+      "device",
+      "ret",
+      "sample_count",
+      "shared"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 128,
+   "unix_function": "_MTLCounterSampleBuffer_resolveCounterRange",
+   "uses": [
+    {
+     "pe_function": "MTLCounterSampleBuffer_resolveCounterRange",
+     "returns": "void",
+     "args": "obj_handle_t sample_buffer, uint32_t start, uint32_t len, void *data_out, uint64_t data_length",
+     "params_type": "unixcall_mtlcountersamplebuffer_resolvecounterrange",
+     "params_var": "params",
+     "written": [
+      "data_length",
+      "data_out",
+      "len",
+      "sample_buffer",
+      "start"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 129,
+   "unix_function": "_MTLCommandBuffer_blitCommandEncoderWithSampleBuffers",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_blitCommandEncoderWithSampleBuffers",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t cmdbuf, struct WMTSampleBufferAttachmentInfo *sample_buffer_attachments, uint64_t num_sample_buffer_attachments",
+     "params_type": "unixcall_mtlcommandbuffer_blitcommandencoderwithsamplebuffers",
+     "params_var": "params",
+     "written": [
+      "attachments",
+      "cmdbuf",
+      "num_attachments",
+      "ret"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 130,
+   "unix_function": "_MTLCommandBuffer_property",
+   "uses": [
+    {
+     "pe_function": "MTLCommandBuffer_property",
+     "returns": "uint64_t",
+     "args": "obj_handle_t cmdbuf, enum WMTCommandBufferProperty prop",
+     "params_type": "unixcall_generic_obj_uint64_uint64_ret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 131,
+   "unix_function": "_MTLDevice_newTileRenderPipelineState",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newTileRenderPipelineState",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const struct WMTTileRenderPipelineInfo *info, obj_handle_t *err_out",
+     "params_type": "unixcall_mtldevice_newrenderpso",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info",
+      "ret_error",
+      "ret_pso"
+     ],
+     "read_back": [
+      "ret_error",
+      "ret_pso"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 132,
+   "unix_function": "_MTLDevice_newResidencySet",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newResidencySet",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, uint64_t init_capacity, obj_handle_t *err_out",
+     "params_type": "unixcall_mtldevice_newresidencyset",
+     "params_var": "params",
+     "written": [
+      "device",
+      "init_capacity",
+      "ret_error",
+      "ret_set"
+     ],
+     "read_back": [
+      "ret_error",
+      "ret_set"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 133,
+   "unix_function": "_MTLResidencySet_addAllocations",
+   "uses": [
+    {
+     "pe_function": "MTLResidencySet_addAllocations",
+     "returns": "void",
+     "args": "obj_handle_t residency_set, const obj_handle_t *allocations, uint64_t count",
+     "params_type": "unixcall_mtlresidencyset_addallocations",
+     "params_var": "params",
+     "written": [
+      "allocations",
+      "count",
+      "set"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 134,
+   "unix_function": "_MTLResidencySet_removeAllocations",
+   "uses": [
+    {
+     "pe_function": "MTLResidencySet_removeAllocations",
+     "returns": "void",
+     "args": "obj_handle_t residency_set, const obj_handle_t *allocations, uint64_t count",
+     "params_type": "unixcall_mtlresidencyset_addallocations",
+     "params_var": "params",
+     "written": [
+      "allocations",
+      "count",
+      "set"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 135,
+   "unix_function": "_MTLResidencySet_removeAllAllocations",
+   "uses": [
+    {
+     "pe_function": "MTLResidencySet_removeAllAllocations",
+     "returns": "void",
+     "args": "obj_handle_t residency_set",
+     "params_type": "unixcall_generic_obj_noret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 136,
+   "unix_function": "_MTLResidencySet_commit",
+   "uses": [
+    {
+     "pe_function": "MTLResidencySet_commit",
+     "returns": "void",
+     "args": "obj_handle_t residency_set",
+     "params_type": "unixcall_generic_obj_noret",
+     "params_var": "params",
+     "written": [
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 137,
+   "unix_function": "_MTLCommandQueue_addResidencySet",
+   "uses": [
+    {
+     "pe_function": "MTLCommandQueue_addResidencySet",
+     "returns": "void",
+     "args": "obj_handle_t queue, obj_handle_t residency_set",
+     "params_type": "unixcall_generic_obj_obj_noret",
+     "params_var": "params",
+     "written": [
+      "arg",
+      "handle"
+     ],
+     "read_back": []
+    }
+   ]
+  },
+  {
+   "index": 138,
+   "unix_function": "_MTLDevice_newHeap",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newHeap",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const struct WMTHeapInfo *info",
+     "params_type": "unixcall_mtldevice_newheap",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 139,
+   "unix_function": "_MTLDevice_heapBufferSizeAndAlign",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_heapBufferSizeAndAlign",
+     "returns": "struct WMTSizeAndAlign",
+     "args": "obj_handle_t device, uint64_t length, enum WMTResourceOptions options",
+     "params_type": "unixcall_mtldevice_heapbuffersizeandalign",
+     "params_var": "params",
+     "written": [
+      "device",
+      "length",
+      "options"
+     ],
+     "read_back": [
+      "ret_align",
+      "ret_size"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 140,
+   "unix_function": "_MTLDevice_heapTextureSizeAndAlign",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_heapTextureSizeAndAlign",
+     "returns": "struct WMTSizeAndAlign",
+     "args": "obj_handle_t device, struct WMTTextureInfo *info",
+     "params_type": "unixcall_mtldevice_heaptexturesizeandalign",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info"
+     ],
+     "read_back": [
+      "ret_align",
+      "ret_size"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 141,
+   "unix_function": "_MTLHeap_newBuffer",
+   "uses": [
+    {
+     "pe_function": "MTLHeap_newBuffer",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t heap, struct WMTBufferInfo *info, uint64_t offset",
+     "params_type": "unixcall_mtlheap_newbuffer",
+     "params_var": "params",
+     "written": [
+      "heap",
+      "info",
+      "offset"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 142,
+   "unix_function": "_MTLHeap_newTexture",
+   "uses": [
+    {
+     "pe_function": "MTLHeap_newTexture",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t heap, struct WMTTextureInfo *info, uint64_t offset",
+     "params_type": "unixcall_mtlheap_newtexture",
+     "params_var": "params",
+     "written": [
+      "heap",
+      "info",
+      "offset"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 143,
+   "unix_function": "_MTLDevice_newIndirectCommandBuffer",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newIndirectCommandBuffer",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, struct WMTIndirectCommandBufferInfo *info, uint64_t max_count, enum WMTResourceOptions options",
+     "params_type": "unixcall_mtldevice_newicb",
+     "params_var": "params",
+     "written": [
+      "device",
+      "info",
+      "max_count",
+      "options"
+     ],
+     "read_back": [
+      "ret"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 144,
+   "unix_function": "_MTLDevice_newLibraryWithSource",
+   "uses": [
+    {
+     "pe_function": "MTLDevice_newLibraryWithSource",
+     "returns": "obj_handle_t",
+     "args": "obj_handle_t device, const char *source, uint64_t length, obj_handle_t *err_out",
+     "params_type": "unixcall_mtldevice_newlibrarywithsource",
+     "params_var": "params",
+     "written": [
+      "device",
+      "length",
+      "ret_error",
+      "ret_library",
+      "source"
+     ],
+     "read_back": [
+      "ret_error",
+      "ret_library"
+     ]
+    }
+   ]
+  },
+  {
+   "index": 145,
+   "unix_function": "_MTLTexture_getBytes",
+   "uses": [
+    {
+     "pe_function": "MTLTexture_getBytes",
+     "returns": "void",
+     "args": "obj_handle_t texture, struct WMTOrigin origin, struct WMTSize size, uint64_t level, uint64_t slice, struct WMTMemoryPointer data, uint64_t bytes_per_row, uint64_t bytes_per_image",
+     "params_type": "unixcall_mtltexture_replaceregion",
+     "params_var": "params",
+     "written": [
+      "bytes_per_image",
+      "bytes_per_row",
+      "data",
+      "level",
+      "origin",
+      "size",
+      "slice",
+      "texture"
+     ],
+     "read_back": []
+    }
+   ]
+  }
+ ],
+ "structs": {
+  "WMTMemoryPointer": [
+   {
+    "type": "void *",
+    "name": "ptr",
+    "array": ""
+   },
+   {
+    "type": "} #",
+    "name": "endif",
+    "array": ""
+   }
+  ],
+  "WMTConstMemoryPointer": [
+   {
+    "type": "const void *",
+    "name": "ptr",
+    "array": ""
+   },
+   {
+    "type": "} #",
+    "name": "endif",
+    "array": ""
+   }
+  ],
+  "WMTBufferInfo": [
+   {
+    "type": "uint64_t",
+    "name": "length",
+    "array": ""
+   },
+   {
+    "type": "enum WMTResourceOptions",
+    "name": "options",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "memory",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "gpu_address",
+    "array": ""
+   }
+  ],
+  "WMTSamplerInfo": [
+   {
+    "type": "enum WMTSamplerMinMagFilter",
+    "name": "min_filter",
+    "array": ""
+   },
+   {
+    "type": "enum WMTSamplerMinMagFilter",
+    "name": "mag_filter",
+    "array": ""
+   },
+   {
+    "type": "enum WMTSamplerMipFilter",
+    "name": "mip_filter",
+    "array": ""
+   },
+   {
+    "type": "enum WMTSamplerAddressMode",
+    "name": "r_address_mode",
+    "array": ""
+   },
+   {
+    "type": "enum WMTSamplerAddressMode",
+    "name": "s_address_mode",
+    "array": ""
+   },
+   {
+    "type": "enum WMTSamplerAddressMode",
+    "name": "t_address_mode",
+    "array": ""
+   },
+   {
+    "type": "enum WMTSamplerBorderColor",
+    "name": "border_color",
+    "array": ""
+   },
+   {
+    "type": "enum WMTCompareFunction",
+    "name": "compare_function",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "lod_min_clamp",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "lod_max_clamp",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "max_anisotroy",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "normalized_coords",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "lod_average",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "support_argument_buffers",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "gpu_resource_id",
+    "array": ""
+   }
+  ],
+  "WMTStencilInfo": [
+   {
+    "type": "bool",
+    "name": "enabled",
+    "array": ""
+   },
+   {
+    "type": "enum WMTStencilOperation",
+    "name": "depth_stencil_pass_op",
+    "array": ""
+   },
+   {
+    "type": "enum WMTStencilOperation",
+    "name": "stencil_fail_op",
+    "array": ""
+   },
+   {
+    "type": "enum WMTStencilOperation",
+    "name": "depth_fail_op",
+    "array": ""
+   },
+   {
+    "type": "enum WMTCompareFunction",
+    "name": "stencil_compare_function",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "write_mask",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "read_mask",
+    "array": ""
+   }
+  ],
+  "WMTDepthStencilInfo": [
+   {
+    "type": "enum WMTCompareFunction",
+    "name": "depth_compare_function",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "depth_write_enabled",
+    "array": ""
+   },
+   {
+    "type": "struct WMTStencilInfo",
+    "name": "front_stencil",
+    "array": ""
+   },
+   {
+    "type": "struct WMTStencilInfo",
+    "name": "back_stencil",
+    "array": ""
+   }
+  ],
+  "WMTTextureSwizzleChannels": [
+   {
+    "type": "enum WMTTextureSwizzle",
+    "name": "r",
+    "array": ""
+   },
+   {
+    "type": "enum WMTTextureSwizzle",
+    "name": "g",
+    "array": ""
+   },
+   {
+    "type": "enum WMTTextureSwizzle",
+    "name": "b",
+    "array": ""
+   },
+   {
+    "type": "enum WMTTextureSwizzle",
+    "name": "a",
+    "array": ""
+   }
+  ],
+  "WMTTextureInfo": [
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "pixel_format",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "width",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "height",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "depth",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "array_length",
+    "array": ""
+   },
+   {
+    "type": "enum WMTTextureType type :",
+    "name": "8",
+    "array": ""
+   },
+   {
+    "type": "uint32_t mipmap_level_count :",
+    "name": "8",
+    "array": ""
+   },
+   {
+    "type": "uint32_t sample_count :",
+    "name": "8",
+    "array": ""
+   },
+   {
+    "type": "enum WMTTextureUsage usage :",
+    "name": "8",
+    "array": ""
+   },
+   {
+    "type": "enum WMTResourceOptions",
+    "name": "options",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "reserved",
+    "array": ""
+   },
+   {
+    "type": "mach_port_t",
+    "name": "mach_port",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "gpu_resource_id",
+    "array": ""
+   }
+  ],
+  "WMTComputePipelineInfo": [
+   {
+    "type": "obj_handle_t",
+    "name": "compute_function",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "binary_archives_for_lookup",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "binary_archive_for_serialization",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "num_binary_archives_for_lookup",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "fail_on_binary_archive_miss",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "support_indirect_command_buffers",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "tgsize_is_multiple_of_sgwidth",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "immutable_buffers",
+    "array": ""
+   }
+  ],
+  "WMTClearColor": [
+   {
+    "type": "double",
+    "name": "r",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "g",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "b",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "a",
+    "array": ""
+   }
+  ],
+  "WMTColorAttachmentInfo": [
+   {
+    "type": "obj_handle_t",
+    "name": "texture",
+    "array": ""
+   },
+   {
+    "type": "enum WMTLoadAction",
+    "name": "load_action",
+    "array": ""
+   },
+   {
+    "type": "enum WMTStoreAction",
+    "name": "store_action",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "level",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "slice",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "depth_plane",
+    "array": ""
+   },
+   {
+    "type": "struct WMTClearColor",
+    "name": "clear_color",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "resolve_texture",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "resolve_level",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "resolve_slice",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "resolve_depth_plane",
+    "array": ""
+   }
+  ],
+  "WMTDepthAttachmentInfo": [
+   {
+    "type": "obj_handle_t",
+    "name": "texture",
+    "array": ""
+   },
+   {
+    "type": "enum WMTLoadAction",
+    "name": "load_action",
+    "array": ""
+   },
+   {
+    "type": "enum WMTStoreAction",
+    "name": "store_action",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "level",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "slice",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "depth_plane",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "clear_depth",
+    "array": ""
+   }
+  ],
+  "WMTStencilAttachmentInfo": [
+   {
+    "type": "obj_handle_t",
+    "name": "texture",
+    "array": ""
+   },
+   {
+    "type": "enum WMTLoadAction",
+    "name": "load_action",
+    "array": ""
+   },
+   {
+    "type": "enum WMTStoreAction",
+    "name": "store_action",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "level",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "slice",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "depth_plane",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "clear_stencil",
+    "array": ""
+   }
+  ],
+  "WMTRenderPassInfo": [
+   {
+    "type": "struct WMTColorAttachmentInfo",
+    "name": "colors",
+    "array": "[8]"
+   },
+   {
+    "type": "struct WMTDepthAttachmentInfo",
+    "name": "depth",
+    "array": ""
+   },
+   {
+    "type": "struct WMTStencilAttachmentInfo",
+    "name": "stencil",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "default_raster_sample_count",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "render_target_array_length",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "tile_width",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "tile_height",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "render_target_height",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "render_target_width",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "visibility_buffer",
+    "array": ""
+   }
+  ],
+  "WMTColorAttachmentBlendInfo": [
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "pixel_format",
+    "array": ""
+   },
+   {
+    "type": "enum WMTBlendOperation",
+    "name": "rgb_blend_operation",
+    "array": ""
+   },
+   {
+    "type": "enum WMTBlendOperation",
+    "name": "alpha_blend_operation",
+    "array": ""
+   },
+   {
+    "type": "enum WMTBlendFactor",
+    "name": "src_rgb_blend_factor",
+    "array": ""
+   },
+   {
+    "type": "enum WMTBlendFactor",
+    "name": "dst_rgb_blend_factor",
+    "array": ""
+   },
+   {
+    "type": "enum WMTBlendFactor",
+    "name": "src_alpha_blend_factor",
+    "array": ""
+   },
+   {
+    "type": "enum WMTBlendFactor",
+    "name": "dst_alpha_blend_factor",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "write_mask",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "blending_enabled",
+    "array": ""
+   }
+  ],
+  "WMTRenderPipelineBlendInfo": [
+   {
+    "type": "struct WMTColorAttachmentBlendInfo",
+    "name": "colors",
+    "array": "[8]"
+   },
+   {
+    "type": "bool",
+    "name": "alpha_to_coverage_enabled",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "logic_operation_enabled",
+    "array": ""
+   },
+   {
+    "type": "enum WMTLogicOperation",
+    "name": "logic_operation",
+    "array": ""
+   }
+  ],
+  "WMTRenderPipelineInfo": [
+   {
+    "type": "struct WMTColorAttachmentBlendInfo",
+    "name": "colors",
+    "array": "[8]"
+   },
+   {
+    "type": "bool",
+    "name": "alpha_to_coverage_enabled",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "logic_operation_enabled",
+    "array": ""
+   },
+   {
+    "type": "enum WMTLogicOperation",
+    "name": "logic_operation",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "rasterization_enabled",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "raster_sample_count",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "depth_pixel_format",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "stencil_pixel_format",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "vertex_function",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "fragment_function",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "immutable_vertex_buffers",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "immutable_fragment_buffers",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPrimitiveTopologyClass",
+    "name": "input_primitive_topology",
+    "array": ""
+   },
+   {
+    "type": "enum WMTTessellationPartitionMode",
+    "name": "tessellation_partition_mode",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "max_tessellation_factor",
+    "array": ""
+   },
+   {
+    "type": "enum WMTWinding",
+    "name": "tessellation_output_winding_order",
+    "array": ""
+   },
+   {
+    "type": "enum WMTTessellationFactorStepFunction",
+    "name": "tessellation_factor_step",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "binary_archive_for_serialization",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "binary_archives_for_lookup",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "num_binary_archives_for_lookup",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "fail_on_binary_archive_miss",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "support_indirect_command_buffers",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "padding",
+    "array": "[5]"
+   }
+  ],
+  "WMTMeshRenderPipelineInfo": [
+   {
+    "type": "struct WMTColorAttachmentBlendInfo",
+    "name": "colors",
+    "array": "[8]"
+   },
+   {
+    "type": "bool",
+    "name": "alpha_to_coverage_enabled",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "logic_operation_enabled",
+    "array": ""
+   },
+   {
+    "type": "enum WMTLogicOperation",
+    "name": "logic_operation",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "rasterization_enabled",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "raster_sample_count",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "depth_pixel_format",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "stencil_pixel_format",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "object_function",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "mesh_function",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "fragment_function",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "immutable_object_buffers",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "immutable_mesh_buffers",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "immutable_fragment_buffers",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "payload_memory_length",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "mesh_tgsize_is_multiple_of_sgwidth",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "object_tgsize_is_multiple_of_sgwidth",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "binary_archive_for_serialization",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "binary_archives_for_lookup",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "num_binary_archives_for_lookup",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "fail_on_binary_archive_miss",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "support_indirect_command_buffers",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "padding",
+    "array": "[5]"
+   }
+  ],
+  "WMTSize": [
+   {
+    "type": "uint64_t",
+    "name": "width",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "height",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "depth",
+    "array": ""
+   }
+  ],
+  "WMTOrigin": [
+   {
+    "type": "uint64_t",
+    "name": "x",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "y",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "z",
+    "array": ""
+   }
+  ],
+  "wmtcmd_base": [
+   {
+    "type": "uint16_t",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_nop": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_copy_from_buffer_to_buffer": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "src",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "src_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dst",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "dst_offset",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "copy_length",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_copy_from_buffer_to_texture": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "src",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "src_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bytes_per_row",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bytes_per_image",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "size",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dst",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "slice",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "level",
+    "array": ""
+   },
+   {
+    "type": "struct WMTOrigin",
+    "name": "origin",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_copy_from_buffer_to_texture_withblitoption": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "src",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "src_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bytes_per_row",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bytes_per_image",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "size",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dst",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "slice",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "level",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "options",
+    "array": ""
+   },
+   {
+    "type": "struct WMTOrigin",
+    "name": "origin",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_copy_from_texture_to_texture": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "src",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "src_slice",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "src_level",
+    "array": ""
+   },
+   {
+    "type": "struct WMTOrigin",
+    "name": "src_origin",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "src_size",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dst",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "dst_slice",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "dst_level",
+    "array": ""
+   },
+   {
+    "type": "struct WMTOrigin",
+    "name": "dst_origin",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_copy_from_texture_to_buffer": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "src",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "slice",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "level",
+    "array": ""
+   },
+   {
+    "type": "struct WMTOrigin",
+    "name": "origin",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "size",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dst",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bytes_per_row",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bytes_per_image",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_copy_from_texture_to_buffer_withblitoption": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "src",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "slice",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "level",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "options",
+    "array": ""
+   },
+   {
+    "type": "struct WMTOrigin",
+    "name": "origin",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "size",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dst",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bytes_per_row",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bytes_per_image",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_generate_mipmaps": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "texture",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_fence_op": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "fence",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_fillbuffer": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "length",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "value",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_resolvecounters": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "sample_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "start",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "len",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dst_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "dst_offset",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_resetcommands": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_command_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "location",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "length",
+    "array": ""
+   }
+  ],
+  "wmtcmd_blit_copy_texture": [
+   {
+    "type": "enum WMTBlitCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "src",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dst",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_nop": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_dispatch": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "size",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_dispatch_indirect": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "indirect_args_offset",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_setpso": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "pso",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "threadgroup_size",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_setbuffer": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "index",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_setbufferoffset": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "index",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_useresource": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "resource",
+    "array": ""
+   },
+   {
+    "type": "enum WMTResourceUsage",
+    "name": "usage",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_setbytes": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "bytes",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "length",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "index",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_settexture": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "texture",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "index",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_fence_op": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "fence",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_memory_barrier": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum WMTBarrierScope",
+    "name": "scope",
+    "array": ""
+   }
+  ],
+  "wmtcmd_compute_executecommands": [
+   {
+    "type": "enum WMTComputeCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_command_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "location",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "length",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_nop": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_useresource": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "resource",
+    "array": ""
+   },
+   {
+    "type": "enum WMTResourceUsage",
+    "name": "usage",
+    "array": ""
+   },
+   {
+    "type": "enum WMTRenderStages",
+    "name": "stages",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setbuffer": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "index",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setbytes": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "bytes",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "length",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "index",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_settexture": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "texture",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "index",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setbufferoffset": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "index",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setrasterizerstate": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum WMTTriangleFillMode",
+    "name": "fill_mode",
+    "array": ""
+   },
+   {
+    "type": "enum WMTCullMode",
+    "name": "cull_mode",
+    "array": ""
+   },
+   {
+    "type": "enum WMTDepthClipMode",
+    "name": "depth_clip_mode",
+    "array": ""
+   },
+   {
+    "type": "enum WMTWinding",
+    "name": "winding",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "depth_bias",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "scole_scale",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "depth_bias_clamp",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setpso": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "pso",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setvisibilitymode": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "enum WMTVisibilityResultMode",
+    "name": "mode",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_draw": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPrimitiveType",
+    "name": "primitive_type",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "vertex_start",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "vertex_count",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "instance_count",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "base_instance",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_draw_indirect": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPrimitiveType",
+    "name": "primitive_type",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "indirect_args_offset",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_draw_indexed": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPrimitiveType",
+    "name": "primitive_type",
+    "array": ""
+   },
+   {
+    "type": "enum WMTIndexType",
+    "name": "index_type",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "index_count",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "index_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "index_buffer_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "instance_count",
+    "array": ""
+   },
+   {
+    "type": "int32_t",
+    "name": "base_vertex",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "base_instance",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_draw_indexed_indirect": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPrimitiveType",
+    "name": "primitive_type",
+    "array": ""
+   },
+   {
+    "type": "enum WMTIndexType",
+    "name": "index_type",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "index_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "index_buffer_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "indirect_args_offset",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_draw_meshthreadgroups": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "threadgroup_per_grid",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "object_threadgroup_size",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "mesh_threadgroup_size",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_draw_meshthreadgroups_indirect": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "indirect_args_offset",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "object_threadgroup_size",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "mesh_threadgroup_size",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_memory_barrier": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum WMTBarrierScope",
+    "name": "scope",
+    "array": ""
+   },
+   {
+    "type": "enum WMTRenderStages",
+    "name": "stages_before",
+    "array": ""
+   },
+   {
+    "type": "enum WMTRenderStages",
+    "name": "stages_after",
+    "array": ""
+   }
+  ],
+  "WMTViewport": [
+   {
+    "type": "double",
+    "name": "originX",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "originY",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "width",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "height",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "znear",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "zfar",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setviewports": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "viewports",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "viewport_count",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setviewport": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "struct WMTViewport",
+    "name": "viewport",
+    "array": ""
+   }
+  ],
+  "WMTScissorRect": [
+   {
+    "type": "uint64_t",
+    "name": "x",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "y",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "width",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "height",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setscissorrects": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "scissor_rects",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "rect_count",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setscissorrect": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "struct WMTScissorRect",
+    "name": "scissor_rect",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setdsso": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dsso",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "stencil_ref",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setdepthstencilstate": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "depth_stencil_state",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setblendcolor": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "red",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "green",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "blue",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "alpha",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "stencil_ref",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_setstencilref": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "stencil_ref",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_dxmt_geometry_draw": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "draw_arguments_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "warp_count",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "instance_count",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "vertex_per_warp",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_dxmt_geometry_draw_indexed": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "draw_arguments_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "index_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "index_buffer_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "warp_count",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "instance_count",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "vertex_per_warp",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_dxmt_geometry_draw_indirect": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "imm_draw_arguments",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "indirect_args_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dispatch_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "dispatch_args_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "vertex_per_warp",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_dxmt_geometry_draw_indexed_indirect": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "index_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "index_buffer_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "imm_draw_arguments",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "indirect_args_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dispatch_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "dispatch_args_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "vertex_per_warp",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_fence_op": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "fence",
+    "array": ""
+   },
+   {
+    "type": "enum WMTRenderStages",
+    "name": "stages",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_dxmt_tessellation_mesh_draw": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "draw_arguments_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "instance_count",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "threads_per_patch",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "patch_per_group",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "patch_per_mesh_instance",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_dxmt_tessellation_mesh_draw_indexed": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "draw_arguments_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "index_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "index_buffer_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "instance_count",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "threads_per_patch",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "patch_per_group",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "patch_per_mesh_instance",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_dxmt_tessellation_mesh_draw_indirect": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "imm_draw_arguments",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "indirect_args_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dispatch_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "dispatch_args_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "threads_per_patch",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "patch_per_group",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_dxmt_tessellation_mesh_draw_indexed_indirect": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "imm_draw_arguments",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "indirect_args_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "dispatch_args_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "dispatch_args_offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "index_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "index_buffer_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "threads_per_patch",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "patch_per_group",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_dispatch_threads_per_tile": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "width",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "height",
+    "array": ""
+   }
+  ],
+  "wmtcmd_render_executecommands": [
+   {
+    "type": "enum WMTRenderCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "reserved",
+    "array": "[3]"
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "indirect_command_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "location",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "length",
+    "array": ""
+   }
+  ],
+  "WMTCaptureInfo": [
+   {
+    "type": "obj_handle_t",
+    "name": "capture_object",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "output_url",
+    "array": ""
+   },
+   {
+    "type": "enum WMTCaptureDestination",
+    "name": "destination",
+    "array": ""
+   }
+  ],
+  "WMTFXTemporalScalerInfo": [
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "color_format",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "output_format",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "depth_format",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "motion_format",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "input_width",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "input_height",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "output_width",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "output_height",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "input_content_min_scale",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "input_content_max_scale",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "auto_exposure",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "input_content_properties_enabled",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "requires_synchronous_initialization",
+    "array": ""
+   }
+  ],
+  "WMTFXSpatialScalerInfo": [
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "color_format",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "output_format",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "input_width",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "input_height",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "output_width",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "output_height",
+    "array": ""
+   }
+  ],
+  "WMTFXTemporalScalerProps": [
+   {
+    "type": "uint32_t",
+    "name": "input_content_width",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "input_content_height",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "reset",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "depth_reversed",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "motion_vector_scale_x",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "motion_vector_scale_y",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "jitter_offset_x",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "jitter_offset_y",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "pre_exposure",
+    "array": ""
+   }
+  ],
+  "WMTLayerProps": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "contents_scale",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "drawable_width",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "drawable_height",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "opaque",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "display_sync_enabled",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "framebuffer_only",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "pixel_format",
+    "array": ""
+   }
+  ],
+  "WMTDisplayDescription": [
+   {
+    "type": "float",
+    "name": "red_primaries",
+    "array": "[2]"
+   },
+   {
+    "type": "float",
+    "name": "blue_primaries",
+    "array": "[2]"
+   },
+   {
+    "type": "float",
+    "name": "green_primaries",
+    "array": "[2]"
+   },
+   {
+    "type": "float",
+    "name": "white_points",
+    "array": "[2]"
+   },
+   {
+    "type": "float",
+    "name": "maximum_edr_color_component_value",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "maximum_potential_edr_color_component_value",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "maximum_reference_edr_color_component_value",
+    "array": ""
+   }
+  ],
+  "WMTEDRValue": [
+   {
+    "type": "float",
+    "name": "maximum_edr_color_component_value",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "maximum_potential_edr_color_component_value",
+    "array": ""
+   }
+  ],
+  "WMTFunctionConstant": [
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "data",
+    "array": ""
+   },
+   {
+    "type": "enum WMTDataType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "index",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "reserved",
+    "array": ""
+   }
+  ],
+  "WMTHDRMetadata": [
+   {
+    "type": "uint16_t",
+    "name": "red_primary",
+    "array": "[2]"
+   },
+   {
+    "type": "uint16_t",
+    "name": "green_primary",
+    "array": "[2]"
+   },
+   {
+    "type": "uint16_t",
+    "name": "blue_primary",
+    "array": "[2]"
+   },
+   {
+    "type": "uint16_t",
+    "name": "white_point",
+    "array": "[2]"
+   },
+   {
+    "type": "uint32_t",
+    "name": "max_mastering_luminance",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "min_mastering_luminance",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "max_content_light_level",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "max_frame_average_light_level",
+    "array": ""
+   }
+  ],
+  "WMTSampleBufferAttachmentInfo": [
+   {
+    "type": "obj_handle_t",
+    "name": "sample_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "start_of_encoder_sample_index",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "end_of_encoder_sample_index",
+    "array": ""
+   }
+  ],
+  "WMTTileRenderPipelineInfo": [
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "color_formats",
+    "array": "[8]"
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "tile_function",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "immutable_tile_buffers",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "raster_sample_count",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "tgsize_matches_tile_size",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "binary_archive_for_serialization",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "binary_archives_for_lookup",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "num_binary_archives_for_lookup",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "fail_on_binary_archive_miss",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "padding",
+    "array": "[6]"
+   }
+  ],
+  "WMTHeapInfo": [
+   {
+    "type": "uint64_t",
+    "name": "size",
+    "array": ""
+   },
+   {
+    "type": "enum WMTResourceOptions",
+    "name": "options",
+    "array": ""
+   },
+   {
+    "type": "enum WMTHeapType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "enum WMTSparsePageSize",
+    "name": "sparse_page_size",
+    "array": ""
+   }
+  ],
+  "WMTSizeAndAlign": [
+   {
+    "type": "uint32_t",
+    "name": "size",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "align",
+    "array": ""
+   }
+  ],
+  "WMTIndirectCommandBufferInfo": [
+   {
+    "type": "enum WMTIndirectCommandType",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint32_t inherit_buffers :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t inherit_pso :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t inherit_cull_mode :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t inherit_depth_bias :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t inherit_depth_clip_mode :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t inherit_depth_stencil_state :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t inherit_front_facing :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t inherit_fill_mode :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t support_ray_tracing :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t support_dynamic_attribute_stride :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t support_color_attachment_mapping :",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t padding_bits :",
+    "name": "21",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "max_vertex_buffer_binding",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "max_fragment_buffer_binding",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "max_kernel_buffer_binding",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "max_mesh_buffer_binding",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "max_object_buffer_binding",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "max_object_threadgroup_memory_binding",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "max_kernel_threadgroup_memory_binding",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "padding",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "gpu_resource_id",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_ret": [
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_noret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_obj_ret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_uint64_obj_ret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "arg",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_uint64_ret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_uint64_noret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "arg",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_ptr_noret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "arg",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_constptr_noret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "arg",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_obj_uint64_noret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "arg0",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "arg1",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_uint64_uint64_ret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "arg",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_nsstring_getcstring": [
+   {
+    "type": "obj_handle_t",
+    "name": "str",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "buffer_ptr",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "max_length",
+    "array": ""
+   },
+   {
+    "type": "enum WMTStringEncoding",
+    "name": "encoding",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newbuffer": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newsamplerstate": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newdepthstencilstate": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newtexture": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlbuffer_newtexture": [
+   {
+    "type": "obj_handle_t",
+    "name": "buffer",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "bytes_per_row",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtltexture_newtextureview": [
+   {
+    "type": "obj_handle_t",
+    "name": "texture",
+    "array": ""
+   },
+   {
+    "type": "enum WMTPixelFormat",
+    "name": "format",
+    "array": ""
+   },
+   {
+    "type": "enum WMTTextureType",
+    "name": "texture_type",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "level_start",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "level_count",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "slice_start",
+    "array": ""
+   },
+   {
+    "type": "uint16_t",
+    "name": "slice_count",
+    "array": ""
+   },
+   {
+    "type": "struct WMTTextureSwizzleChannels",
+    "name": "swizzle",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "gpu_resource_id",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newlibrary": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "data",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_error",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_library",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newlibrarywithsource": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "source",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "length",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_error",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_library",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newcomputepso": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_error",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_pso",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newrenderpso": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_error",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_pso",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newmeshrenderpso": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_error",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_pso",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_cmd_noret": [
+   {
+    "type": "obj_handle_t",
+    "name": "encoder",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "cmd_head",
+    "array": ""
+   }
+  ],
+  "unixcall_mtltexture_replaceregion": [
+   {
+    "type": "obj_handle_t",
+    "name": "texture",
+    "array": ""
+   },
+   {
+    "type": "struct WMTOrigin",
+    "name": "origin",
+    "array": ""
+   },
+   {
+    "type": "struct WMTSize",
+    "name": "size",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "level",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "slice",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "data",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "bytes_per_row",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "bytes_per_image",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_obj_noret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "arg",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_obj_obj_noret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "arg0",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "arg1",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_obj_obj_uint64_ret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "arg0",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "arg1",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_generic_obj_obj_double_noret": [
+   {
+    "type": "obj_handle_t",
+    "name": "handle",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "arg0",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "arg1",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlcapturemanager_startcapture": [
+   {
+    "type": "obj_handle_t",
+    "name": "capture_manager",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newfxtemporalscaler": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newfxspatialscaler": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlcommandbuffer_temporal_scale": [
+   {
+    "type": "obj_handle_t",
+    "name": "cmdbuf",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "scaler",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "color",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "output",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "depth",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "motion",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "exposure",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "fence",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "props",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlcommandbuffer_spatial_scale": [
+   {
+    "type": "obj_handle_t",
+    "name": "cmdbuf",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "scaler",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "color",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "output",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "fence",
+    "array": ""
+   }
+  ],
+  "unixcall_nsstring_string": [
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "buffer_ptr",
+    "array": ""
+   },
+   {
+    "type": "enum WMTStringEncoding",
+    "name": "encoding",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_create_metal_view_from_hwnd": [
+   {
+    "type": "uint64_t",
+    "name": "hwnd",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_view",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_layer",
+    "array": ""
+   }
+  ],
+  "unixcall_enumerate": [
+   {
+    "type": "obj_handle_t",
+    "name": "enumerable",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "start",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "buffer_size",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "ret_read",
+    "array": ""
+   }
+  ],
+  "unixcall_mtllibrary_newfunction_with_constants": [
+   {
+    "type": "obj_handle_t",
+    "name": "library",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "name",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "constants",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "num_constants",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_error",
+    "array": ""
+   }
+  ],
+  "unixcall_query_display_setting": [
+   {
+    "type": "uint64_t",
+    "name": "display_id",
+    "array": ""
+   },
+   {
+    "type": "enum WMTColorSpace",
+    "name": "colorspace",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "hdr_metadata",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_update_display_setting": [
+   {
+    "type": "uint64_t",
+    "name": "display_id",
+    "array": ""
+   },
+   {
+    "type": "enum WMTColorSpace",
+    "name": "colorspace",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "hdr_metadata",
+    "array": ""
+   }
+  ],
+  "unixcall_query_display_setting_for_layer": [
+   {
+    "type": "obj_handle_t",
+    "name": "layer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "version",
+    "array": ""
+   },
+   {
+    "type": "enum WMTColorSpace",
+    "name": "colorspace",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "hdr_metadata",
+    "array": ""
+   },
+   {
+    "type": "struct WMTEDRValue",
+    "name": "edr_value",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlbuffer_updatecontents": [
+   {
+    "type": "obj_handle_t",
+    "name": "buffer",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "data",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "length",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlsharedevent_setevent": [
+   {
+    "type": "obj_handle_t",
+    "name": "shared_event",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "event_handle",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "shared_event_listener",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "value",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlsharedevent_createmachport": [
+   {
+    "type": "obj_handle_t",
+    "name": "event",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "ret_mach_port",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newsharedeventwithmachport": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "mach_port",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_event",
+    "array": ""
+   }
+  ],
+  "unixcall_get_os_version": [
+   {
+    "type": "uint64_t",
+    "name": "ret_major",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "ret_minor",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "ret_patch",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newbinaryarchive": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "url",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_archive",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_error",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlbinaryarchive_serialize": [
+   {
+    "type": "obj_handle_t",
+    "name": "archive",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "url",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_error",
+    "array": ""
+   }
+  ],
+  "unixcall_cache_alloc_init": [
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "path",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "version",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_cache",
+    "array": ""
+   }
+  ],
+  "unixcall_cache_get": [
+   {
+    "type": "obj_handle_t",
+    "name": "cache",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "key",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "key_length",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_data",
+    "array": ""
+   }
+  ],
+  "unixcall_cache_set": [
+   {
+    "type": "obj_handle_t",
+    "name": "cache",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "key",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "key_length",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "value_data",
+    "array": ""
+   }
+  ],
+  "unixcall_setmetalcachepath": [
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "path",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "ret_success",
+    "array": ""
+   }
+  ],
+  "unixcall_bootstrap": [
+   {
+    "type": "char",
+    "name": "name",
+    "array": "[128]"
+   },
+   {
+    "type": "uint32_t",
+    "name": "mach_port",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "reserved",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlsharedevent_waituntilsignaledvalue": [
+   {
+    "type": "obj_handle_t",
+    "name": "event",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "value",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "timeout_ms",
+    "array": ""
+   },
+   {
+    "type": "bool",
+    "name": "ret_timeout",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlcountersamplebuffer_newtimestampbuffer": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "sample_count",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "shared",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlcountersamplebuffer_resolvecounterrange": [
+   {
+    "type": "obj_handle_t",
+    "name": "sample_buffer",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "start",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "len",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "data_out",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "data_length",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlcommandbuffer_blitcommandencoderwithsamplebuffers": [
+   {
+    "type": "obj_handle_t",
+    "name": "cmdbuf",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "attachments",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "num_attachments",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newresidencyset": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "init_capacity",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_error",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret_set",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlresidencyset_addallocations": [
+   {
+    "type": "obj_handle_t",
+    "name": "set",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "allocations",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "count",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newheap": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTConstMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_heapbuffersizeandalign": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "length",
+    "array": ""
+   },
+   {
+    "type": "enum WMTResourceOptions",
+    "name": "options",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "ret_size",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "ret_align",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_heaptexturesizeandalign": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "ret_size",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "ret_align",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlheap_newbuffer": [
+   {
+    "type": "obj_handle_t",
+    "name": "heap",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtlheap_newtexture": [
+   {
+    "type": "obj_handle_t",
+    "name": "heap",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "offset",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "unixcall_mtldevice_newicb": [
+   {
+    "type": "obj_handle_t",
+    "name": "device",
+    "array": ""
+   },
+   {
+    "type": "struct WMTMemoryPointer",
+    "name": "info",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "max_count",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "options",
+    "array": ""
+   },
+   {
+    "type": "obj_handle_t",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_initialize_params": [
+   {
+    "type": "const void *",
+    "name": "bytecode",
+    "array": ""
+   },
+   {
+    "type": "size_t",
+    "name": "bytecode_size",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t *",
+    "name": "shader",
+    "array": ""
+   },
+   {
+    "type": "void *",
+    "name": "reflection",
+    "array": ""
+   },
+   {
+    "type": "sm50_error_t *",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_destroy_params": [
+   {
+    "type": "sm50_shader_t",
+    "name": "shader",
+    "array": ""
+   }
+  ],
+  "sm50_compile_params": [
+   {
+    "type": "sm50_shader_t",
+    "name": "shader",
+    "array": ""
+   },
+   {
+    "type": "void *",
+    "name": "args",
+    "array": ""
+   },
+   {
+    "type": "const char *",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "sm50_bitcode_t *",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "sm50_error_t *",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_get_compiled_bitcode_params": [
+   {
+    "type": "sm50_bitcode_t",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "struct SM50_COMPILED_BITCODE *",
+    "name": "data_out",
+    "array": ""
+   }
+  ],
+  "sm50_destroy_bitcode_params": [
+   {
+    "type": "sm50_bitcode_t",
+    "name": "bitcode",
+    "array": ""
+   }
+  ],
+  "sm50_get_error_message_params": [
+   {
+    "type": "sm50_error_t",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "char *",
+    "name": "buffer",
+    "array": ""
+   },
+   {
+    "type": "size_t",
+    "name": "buffer_size",
+    "array": ""
+   },
+   {
+    "type": "size_t",
+    "name": "ret_size",
+    "array": ""
+   }
+  ],
+  "sm50_free_error_params": [
+   {
+    "type": "sm50_error_t",
+    "name": "error",
+    "array": ""
+   }
+  ],
+  "sm50_compile_geometry_pipeline_vertex_params": [
+   {
+    "type": "sm50_shader_t",
+    "name": "vertex",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "geometry",
+    "array": ""
+   },
+   {
+    "type": "void *",
+    "name": "vertex_args",
+    "array": ""
+   },
+   {
+    "type": "const char *",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "sm50_bitcode_t *",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "sm50_error_t *",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_compile_geometry_pipeline_geometry_params": [
+   {
+    "type": "sm50_shader_t",
+    "name": "vertex",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "geometry",
+    "array": ""
+   },
+   {
+    "type": "void *",
+    "name": "geometry_args",
+    "array": ""
+   },
+   {
+    "type": "const char *",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "sm50_bitcode_t *",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "sm50_error_t *",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_compile_tessellation_pipeline_vertex_params": [
+   {
+    "type": "sm50_shader_t",
+    "name": "vertex",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "hull",
+    "array": ""
+   },
+   {
+    "type": "void *",
+    "name": "vertex_args",
+    "array": ""
+   },
+   {
+    "type": "const char *",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "sm50_bitcode_t *",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "sm50_error_t *",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_compile_tessellation_pipeline_hull_params": [
+   {
+    "type": "sm50_shader_t",
+    "name": "vertex",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "hull",
+    "array": ""
+   },
+   {
+    "type": "void *",
+    "name": "hull_args",
+    "array": ""
+   },
+   {
+    "type": "const char *",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "sm50_bitcode_t *",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "sm50_error_t *",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_compile_tessellation_pipeline_domain_params": [
+   {
+    "type": "sm50_shader_t",
+    "name": "hull",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "domain",
+    "array": ""
+   },
+   {
+    "type": "void *",
+    "name": "domain_args",
+    "array": ""
+   },
+   {
+    "type": "const char *",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "sm50_bitcode_t *",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "sm50_error_t *",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_get_arguments_info_params": [
+   {
+    "type": "sm50_shader_t",
+    "name": "shader",
+    "array": ""
+   },
+   {
+    "type": "struct MTL_SM50_SHADER_ARGUMENT *",
+    "name": "constant_buffers",
+    "array": ""
+   },
+   {
+    "type": "struct MTL_SM50_SHADER_ARGUMENT *",
+    "name": "arguments",
+    "array": ""
+   }
+  ],
+  "sm50_initialize_params32": [
+   {
+    "type": "uint32_t",
+    "name": "bytecode",
+    "array": ""
+   },
+   {
+    "type": "unsigned int",
+    "name": "bytecode_size",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "shader",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "reflection",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_compile_params32": [
+   {
+    "type": "sm50_shader_t",
+    "name": "shader",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "args",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_get_compiled_bitcode_params32": [
+   {
+    "type": "sm50_bitcode_t",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "data_out",
+    "array": ""
+   }
+  ],
+  "sm50_get_error_message_params32": [
+   {
+    "type": "sm50_error_t",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "buffer",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "buffer_size",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "ret_size",
+    "array": ""
+   }
+  ],
+  "sm50_compile_geometry_pipeline_vertex_params32": [
+   {
+    "type": "sm50_shader_t",
+    "name": "vertex",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "geometry",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "vertex_args",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_compile_geometry_pipeline_geometry_params32": [
+   {
+    "type": "sm50_shader_t",
+    "name": "vertex",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "geometry",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "geometry_args",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_compile_tessellation_pipeline_vertex_params32": [
+   {
+    "type": "sm50_shader_t",
+    "name": "vertex",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "hull",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "vertex_args",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_compile_tessellation_pipeline_hull_params32": [
+   {
+    "type": "sm50_shader_t",
+    "name": "vertex",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "hull",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "hull_args",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_compile_tessellation_pipeline_domain_params32": [
+   {
+    "type": "sm50_shader_t",
+    "name": "hull",
+    "array": ""
+   },
+   {
+    "type": "sm50_shader_t",
+    "name": "domain",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "domain_args",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "func_name",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "bitcode",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "error",
+    "array": ""
+   },
+   {
+    "type": "int",
+    "name": "ret",
+    "array": ""
+   }
+  ],
+  "sm50_get_arguments_info_params32": [
+   {
+    "type": "sm50_shader_t",
+    "name": "shader",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "constant_buffers",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "arguments",
+    "array": ""
+   }
+  ]
+ },
+ "enums": {
+  "WMTStringEncoding": [
+   "WMTASCIIStringEncoding",
+   "WMTNEXTSTEPStringEncoding",
+   "WMTJapaneseEUCStringEncoding",
+   "WMTUTF8StringEncoding",
+   "WMTWMTISOLatin1StringEncoding",
+   "SymbolStringEncoding",
+   "WMTNonLossyASCIIStringEncoding",
+   "WMTShiftJISStringEncoding",
+   "WMTISOLatin2StringEncoding",
+   "WMTUnicodeStringEncoding",
+   "WMTWindowsCP1251StringEncoding",
+   "WMTWindowsCP1252StringEncoding",
+   "WMTWindowsCP1253StringEncoding",
+   "WMTWindowsCP1254StringEncoding",
+   "WMTWindowsCP1250StringEncoding",
+   "WMTISO2022JPStringEncoding",
+   "WMTMacOSRomanStringEncoding",
+   "WMTUTF16StringEncoding",
+   "WMTUTF16BigEndianStringEncoding",
+   "WMTUTF16LittleEndianStringEncoding",
+   "WMTUTF32StringEncoding",
+   "WMTUTF32BigEndianStringEncoding",
+   "WMTUTF32LittleEndianStringEncoding"
+  ],
+  "WMTCommandBufferStatus": [
+   "WMTCommandBufferStatusNotEnqueued",
+   "WMTCommandBufferStatusEnqueued",
+   "WMTCommandBufferStatusCommitted",
+   "WMTCommandBufferStatusScheduled",
+   "WMTCommandBufferStatusCompleted",
+   "WMTCommandBufferStatusError"
+  ],
+  "WMTResourceOptions": [
+   "WMTResourceCPUCacheModeDefaultCache",
+   "WMTResourceCPUCacheModeWriteCombined",
+   "WMTResourceStorageModeShared",
+   "WMTResourceStorageModeManaged",
+   "WMTResourceStorageModePrivate",
+   "WMTResourceStorageModeMemoryless",
+   "WMTResourceHazardTrackingModeDefault",
+   "WMTResourceHazardTrackingModeUntracked",
+   "WMTResourceHazardTrackingModeTracked",
+   "WMTResourceOptionCPUCacheModeDefault",
+   "WMTResourceOptionCPUCacheModeWriteCombined"
+  ],
+  "WMTSamplerBorderColor": [
+   "WMTSamplerBorderColorTransparentBlack",
+   "WMTSamplerBorderColorOpaqueBlack",
+   "WMTSamplerBorderColorOpaqueWhite"
+  ],
+  "WMTSamplerAddressMode": [
+   "WMTSamplerAddressModeClampToEdge",
+   "WMTSamplerAddressModeMirrorClampToEdge",
+   "WMTSamplerAddressModeRepeat",
+   "WMTSamplerAddressModeMirrorRepeat",
+   "WMTSamplerAddressModeClampToZero",
+   "WMTSamplerAddressModeClampToBorderColor"
+  ],
+  "WMTSamplerMipFilter": [
+   "WMTSamplerMipFilterNotMipmapped",
+   "WMTSamplerMipFilterNearest",
+   "WMTSamplerMipFilterLinear"
+  ],
+  "WMTSamplerMinMagFilter": [
+   "WMTSamplerMinMagFilterNearest",
+   "WMTSamplerMinMagFilterLinear"
+  ],
+  "WMTCompareFunction": [
+   "WMTCompareFunctionNever",
+   "WMTCompareFunctionLess",
+   "WMTCompareFunctionEqual",
+   "WMTCompareFunctionLessEqual",
+   "WMTCompareFunctionGreater",
+   "WMTCompareFunctionNotEqual",
+   "WMTCompareFunctionGreaterEqual",
+   "WMTCompareFunctionAlways"
+  ],
+  "WMTStencilOperation": [
+   "WMTStencilOperationKeep",
+   "WMTStencilOperationZero",
+   "WMTStencilOperationReplace",
+   "WMTStencilOperationIncrementClamp",
+   "WMTStencilOperationDecrementClamp",
+   "WMTStencilOperationInvert",
+   "WMTStencilOperationIncrementWrap",
+   "WMTStencilOperationDecrementWrap"
+  ],
+  "WMTPixelFormat": [
+   "WMTPixelFormatInvalid",
+   "WMTPixelFormatA8Unorm",
+   "WMTPixelFormatR8Unorm",
+   "WMTPixelFormatR8Unorm_sRGB",
+   "WMTPixelFormatR8Snorm",
+   "WMTPixelFormatR8Uint",
+   "WMTPixelFormatR8Sint",
+   "WMTPixelFormatR16Unorm",
+   "WMTPixelFormatR16Snorm",
+   "WMTPixelFormatR16Uint",
+   "WMTPixelFormatR16Sint",
+   "WMTPixelFormatR16Float",
+   "WMTPixelFormatRG8Unorm",
+   "WMTPixelFormatRG8Unorm_sRGB",
+   "WMTPixelFormatRG8Snorm",
+   "WMTPixelFormatRG8Uint",
+   "WMTPixelFormatRG8Sint",
+   "WMTPixelFormatB5G6R5Unorm",
+   "WMTPixelFormatA1BGR5Unorm",
+   "WMTPixelFormatABGR4Unorm",
+   "WMTPixelFormatBGR5A1Unorm",
+   "WMTPixelFormatR32Uint",
+   "WMTPixelFormatR32Sint",
+   "WMTPixelFormatR32Float",
+   "WMTPixelFormatRG16Unorm",
+   "WMTPixelFormatRG16Snorm",
+   "WMTPixelFormatRG16Uint",
+   "WMTPixelFormatRG16Sint",
+   "WMTPixelFormatRG16Float",
+   "WMTPixelFormatRGBA8Unorm",
+   "WMTPixelFormatRGBA8Unorm_sRGB",
+   "WMTPixelFormatRGBA8Snorm",
+   "WMTPixelFormatRGBA8Uint",
+   "WMTPixelFormatRGBA8Sint",
+   "WMTPixelFormatBGRA8Unorm",
+   "WMTPixelFormatBGRA8Unorm_sRGB",
+   "WMTPixelFormatRGB10A2Unorm",
+   "WMTPixelFormatRGB10A2Uint",
+   "WMTPixelFormatRG11B10Float",
+   "WMTPixelFormatRGB9E5Float",
+   "WMTPixelFormatBGR10A2Unorm",
+   "WMTPixelFormatBGR10_XR",
+   "WMTPixelFormatBGR10_XR_sRGB",
+   "WMTPixelFormatRG32Uint",
+   "WMTPixelFormatRG32Sint",
+   "WMTPixelFormatRG32Float",
+   "WMTPixelFormatRGBA16Unorm",
+   "WMTPixelFormatRGBA16Snorm",
+   "WMTPixelFormatRGBA16Uint",
+   "WMTPixelFormatRGBA16Sint",
+   "WMTPixelFormatRGBA16Float",
+   "WMTPixelFormatBGRA10_XR",
+   "WMTPixelFormatBGRA10_XR_sRGB",
+   "WMTPixelFormatRGBA32Uint",
+   "WMTPixelFormatRGBA32Sint",
+   "WMTPixelFormatRGBA32Float",
+   "WMTPixelFormatBC1_RGBA",
+   "WMTPixelFormatBC1_RGBA_sRGB",
+   "WMTPixelFormatBC2_RGBA",
+   "WMTPixelFormatBC2_RGBA_sRGB",
+   "WMTPixelFormatBC3_RGBA",
+   "WMTPixelFormatBC3_RGBA_sRGB",
+   "WMTPixelFormatBC4_RUnorm",
+   "WMTPixelFormatBC4_RSnorm",
+   "WMTPixelFormatBC5_RGUnorm",
+   "WMTPixelFormatBC5_RGSnorm",
+   "WMTPixelFormatBC6H_RGBFloat",
+   "WMTPixelFormatBC6H_RGBUfloat",
+   "WMTPixelFormatBC7_RGBAUnorm",
+   "WMTPixelFormatBC7_RGBAUnorm_sRGB",
+   "WMTPixelFormatPVRTC_RGB_2BPP",
+   "WMTPixelFormatPVRTC_RGB_2BPP_sRGB",
+   "WMTPixelFormatPVRTC_RGB_4BPP",
+   "WMTPixelFormatPVRTC_RGB_4BPP_sRGB",
+   "WMTPixelFormatPVRTC_RGBA_2BPP",
+   "WMTPixelFormatPVRTC_RGBA_2BPP_sRGB",
+   "WMTPixelFormatPVRTC_RGBA_4BPP",
+   "WMTPixelFormatPVRTC_RGBA_4BPP_sRGB",
+   "WMTPixelFormatEAC_R11Unorm",
+   "WMTPixelFormatEAC_R11Snorm",
+   "WMTPixelFormatEAC_RG11Unorm",
+   "WMTPixelFormatEAC_RG11Snorm",
+   "WMTPixelFormatEAC_RGBA8",
+   "WMTPixelFormatEAC_RGBA8_sRGB",
+   "WMTPixelFormatETC2_RGB8",
+   "WMTPixelFormatETC2_RGB8_sRGB",
+   "WMTPixelFormatETC2_RGB8A1",
+   "WMTPixelFormatETC2_RGB8A1_sRGB",
+   "WMTPixelFormatASTC_4x4_sRGB",
+   "WMTPixelFormatASTC_5x4_sRGB",
+   "WMTPixelFormatASTC_5x5_sRGB",
+   "WMTPixelFormatASTC_6x5_sRGB",
+   "WMTPixelFormatASTC_6x6_sRGB",
+   "WMTPixelFormatASTC_8x5_sRGB",
+   "WMTPixelFormatASTC_8x6_sRGB",
+   "WMTPixelFormatASTC_8x8_sRGB",
+   "WMTPixelFormatASTC_10x5_sRGB",
+   "WMTPixelFormatASTC_10x6_sRGB",
+   "WMTPixelFormatASTC_10x8_sRGB",
+   "WMTPixelFormatASTC_10x10_sRGB",
+   "WMTPixelFormatASTC_12x10_sRGB",
+   "WMTPixelFormatASTC_12x12_sRGB",
+   "WMTPixelFormatASTC_4x4_LDR",
+   "WMTPixelFormatASTC_5x4_LDR",
+   "WMTPixelFormatASTC_5x5_LDR",
+   "WMTPixelFormatASTC_6x5_LDR",
+   "WMTPixelFormatASTC_6x6_LDR",
+   "WMTPixelFormatASTC_8x5_LDR",
+   "WMTPixelFormatASTC_8x6_LDR",
+   "WMTPixelFormatASTC_8x8_LDR",
+   "WMTPixelFormatASTC_10x5_LDR",
+   "WMTPixelFormatASTC_10x6_LDR",
+   "WMTPixelFormatASTC_10x8_LDR",
+   "WMTPixelFormatASTC_10x10_LDR",
+   "WMTPixelFormatASTC_12x10_LDR",
+   "WMTPixelFormatASTC_12x12_LDR",
+   "WMTPixelFormatASTC_4x4_HDR",
+   "WMTPixelFormatASTC_5x4_HDR",
+   "WMTPixelFormatASTC_5x5_HDR",
+   "WMTPixelFormatASTC_6x5_HDR",
+   "WMTPixelFormatASTC_6x6_HDR",
+   "WMTPixelFormatASTC_8x5_HDR",
+   "WMTPixelFormatASTC_8x6_HDR",
+   "WMTPixelFormatASTC_8x8_HDR",
+   "WMTPixelFormatASTC_10x5_HDR",
+   "WMTPixelFormatASTC_10x6_HDR",
+   "WMTPixelFormatASTC_10x8_HDR",
+   "WMTPixelFormatASTC_10x10_HDR",
+   "WMTPixelFormatASTC_12x10_HDR",
+   "WMTPixelFormatASTC_12x12_HDR",
+   "WMTPixelFormatGBGR422",
+   "WMTPixelFormatBGRG422",
+   "WMTPixelFormatDepth16Unorm",
+   "WMTPixelFormatDepth32Float",
+   "WMTPixelFormatStencil8",
+   "WMTPixelFormatDepth24Unorm_Stencil8",
+   "WMTPixelFormatDepth32Float_Stencil8",
+   "WMTPixelFormatX32_Stencil8",
+   "WMTPixelFormatX24_Stencil8",
+   "WMTPixelFormatCustomSwizzle",
+   "WMTPixelFormatAlphaIsOne",
+   "WMTPixelFormatR001Swizzle",
+   "WMTPixelFormat0R01Swizzle",
+   "WMTPixelFormatGBARSwizzle",
+   "WMTPixelFormatRGB1Swizzle",
+   "WMTPixelFormatBGRX8Unorm",
+   "WMTPixelFormatBGRX8Unorm_sRGB",
+   "WMTPixelFormatR32X8X32",
+   "WMTPixelFormatX32G8X32",
+   "WMTPixelFormatBGRA4Unorm"
+  ],
+  "WMTTextureType": [
+   "WMTTextureType1D",
+   "WMTTextureType1DArray",
+   "WMTTextureType2D",
+   "WMTTextureType2DArray",
+   "WMTTextureType2DMultisample",
+   "WMTTextureTypeCube",
+   "WMTTextureTypeCubeArray",
+   "WMTTextureType3D",
+   "WMTTextureType2DMultisampleArray",
+   "WMTTextureTypeTextureBuffer"
+  ],
+  "WMTTextureUsage": [
+   "WMTTextureUsageUnknown",
+   "WMTTextureUsageShaderRead",
+   "WMTTextureUsageShaderWrite",
+   "WMTTextureUsageRenderTarget",
+   "WMTTextureUsagePixelFormatView",
+   "WMTTextureUsageShaderAtomic"
+  ],
+  "WMTTextureSwizzle": [
+   "WMTTextureSwizzleZero",
+   "WMTTextureSwizzleOne",
+   "WMTTextureSwizzleRed",
+   "WMTTextureSwizzleGreen",
+   "WMTTextureSwizzleBlue",
+   "WMTTextureSwizzleAlpha"
+  ],
+  "WMTAttributeFormat": [
+   "WMTAttributeFormatInvalid",
+   "WMTAttributeFormatUChar2",
+   "WMTAttributeFormatUChar3",
+   "WMTAttributeFormatUChar4",
+   "WMTAttributeFormatChar2",
+   "WMTAttributeFormatChar3",
+   "WMTAttributeFormatChar4",
+   "WMTAttributeFormatUChar2Normalized",
+   "WMTAttributeFormatUChar3Normalized",
+   "WMTAttributeFormatUChar4Normalized",
+   "WMTAttributeFormatChar2Normalized",
+   "WMTAttributeFormatChar3Normalized",
+   "WMTAttributeFormatChar4Normalized",
+   "WMTAttributeFormatUShort2",
+   "WMTAttributeFormatUShort3",
+   "WMTAttributeFormatUShort4",
+   "WMTAttributeFormatShort2",
+   "WMTAttributeFormatShort3",
+   "WMTAttributeFormatShort4",
+   "WMTAttributeFormatUShort2Normalized",
+   "WMTAttributeFormatUShort3Normalized",
+   "WMTAttributeFormatUShort4Normalized",
+   "WMTAttributeFormatShort2Normalized",
+   "WMTAttributeFormatShort3Normalized",
+   "WMTAttributeFormatShort4Normalized",
+   "WMTAttributeFormatHalf2",
+   "WMTAttributeFormatHalf3",
+   "WMTAttributeFormatHalf4",
+   "WMTAttributeFormatFloat",
+   "WMTAttributeFormatFloat2",
+   "WMTAttributeFormatFloat3",
+   "WMTAttributeFormatFloat4",
+   "WMTAttributeFormatInt",
+   "WMTAttributeFormatInt2",
+   "WMTAttributeFormatInt3",
+   "WMTAttributeFormatInt4",
+   "WMTAttributeFormatUInt",
+   "WMTAttributeFormatUInt2",
+   "WMTAttributeFormatUInt3",
+   "WMTAttributeFormatUInt4",
+   "WMTAttributeFormatInt1010102Normalized",
+   "WMTAttributeFormatUInt1010102Normalized",
+   "WMTAttributeFormatUChar4Normalized_BGRA",
+   "WMTAttributeFormatUChar",
+   "WMTAttributeFormatChar",
+   "WMTAttributeFormatUCharNormalized",
+   "WMTAttributeFormatCharNormalized",
+   "WMTAttributeFormatUShort",
+   "WMTAttributeFormatShort",
+   "WMTAttributeFormatUShortNormalized",
+   "WMTAttributeFormatShortNormalized",
+   "WMTAttributeFormatHalf",
+   "WMTAttributeFormatFloatRG11B10",
+   "WMTAttributeFormatFloatRGB9E5"
+  ],
+  "WMTLoadAction": [
+   "WMTLoadActionDontCare",
+   "WMTLoadActionLoad",
+   "WMTLoadActionClear"
+  ],
+  "WMTStoreAction": [
+   "WMTStoreActionDontCare",
+   "WMTStoreActionStore",
+   "WMTStoreActionMultisampleResolve",
+   "WMTStoreActionStoreAndMultisampleResolve",
+   "WMTStoreActionUnknown",
+   "WMTStoreActionCustomSampleDepthStore"
+  ],
+  "WMTTessellationPartitionMode": [
+   "WMTTessellationPartitionModePow2",
+   "WMTTessellationPartitionModeInteger",
+   "WMTTessellationPartitionModeFractionalOdd",
+   "WMTTessellationPartitionModeFractionalEven"
+  ],
+  "WMTTessellationFactorStepFunction": [
+   "WMTTessellationFactorStepFunctionConstant",
+   "WMTTessellationFactorStepFunctionPerPatch",
+   "WMTTessellationFactorStepFunctionPerInstance",
+   "WMTTessellationFactorStepFunctionPerPatchAndPerInstance"
+  ],
+  "WMTWinding": [
+   "WMTWindingClockwise",
+   "WMTWindingCounterClockwise"
+  ],
+  "WMTBlendOperation": [
+   "WMTBlendOperationAdd",
+   "WMTBlendOperationSubtract",
+   "WMTBlendOperationReverseSubtract",
+   "WMTBlendOperationMin",
+   "WMTBlendOperationMax"
+  ],
+  "WMTLogicOperation": [
+   "WMTLogicOperationClear",
+   "WMTLogicOperationSet",
+   "WMTLogicOperationCopy",
+   "WMTLogicOperationCopyInverted",
+   "WMTLogicOperationNoOp",
+   "WMTLogicOperationInvert",
+   "WMTLogicOperationAnd",
+   "WMTLogicOperationNand",
+   "WMTLogicOperationOr",
+   "WMTLogicOperationNor",
+   "WMTLogicOperationXor",
+   "WMTLogicOperationEquiv",
+   "WMTLogicOperationAndReverse",
+   "WMTLogicOperationAndInverted",
+   "WMTLogicOperationOrReverse",
+   "WMTLogicOperationOrInverted"
+  ],
+  "WMTBlendFactor": [
+   "WMTBlendFactorZero",
+   "WMTBlendFactorOne",
+   "WMTBlendFactorSourceColor",
+   "WMTBlendFactorOneMinusSourceColor",
+   "WMTBlendFactorSourceAlpha",
+   "WMTBlendFactorOneMinusSourceAlpha",
+   "WMTBlendFactorDestinationColor",
+   "WMTBlendFactorOneMinusDestinationColor",
+   "WMTBlendFactorDestinationAlpha",
+   "WMTBlendFactorOneMinusDestinationAlpha",
+   "WMTBlendFactorSourceAlphaSaturated",
+   "WMTBlendFactorBlendColor",
+   "WMTBlendFactorOneMinusBlendColor",
+   "WMTBlendFactorBlendAlpha",
+   "WMTBlendFactorOneMinusBlendAlpha",
+   "WMTBlendFactorSource1Color",
+   "WMTBlendFactorOneMinusSource1Color",
+   "WMTBlendFactorSource1Alpha",
+   "WMTBlendFactorOneMinusSource1Alpha"
+  ],
+  "WMTColorWriteMask": [
+   "WMTColorWriteMaskNone",
+   "WMTColorWriteMaskRed",
+   "WMTColorWriteMaskGreen",
+   "WMTColorWriteMaskBlue",
+   "WMTColorWriteMaskAlpha",
+   "WMTColorWriteMaskAll"
+  ],
+  "WMTPrimitiveTopologyClass": [
+   "WMTPrimitiveTopologyClassUnspecified",
+   "WMTPrimitiveTopologyClassPoint",
+   "WMTPrimitiveTopologyClassLine",
+   "WMTPrimitiveTopologyClassTriangle"
+  ],
+  "WMTBlitCommandType": [
+   "WMTBlitCommandNop",
+   "WMTBlitCommandCopyFromBufferToBuffer",
+   "WMTBlitCommandCopyFromBufferToTexture",
+   "WMTBlitCommandCopyFromTextureToBuffer",
+   "WMTBlitCommandCopyFromTextureToTexture",
+   "WMTBlitCommandGenerateMipmaps",
+   "WMTBlitCommandWaitForFence",
+   "WMTBlitCommandUpdateFence",
+   "WMTBlitCommandFillBuffer",
+   "WMTBlitCommandResolveCounters",
+   "WMTBlitCommandCopyFromBufferToTextureWithBlitOption",
+   "WMTBlitCommandCopyFromTextureToBufferWithBlitOption",
+   "WMTBlitCommandResetCommandsInBuffer",
+   "WMTBlitCommandCopyTexture"
+  ],
+  "WMTBlitOption": [
+   "WMTBlitOptionNone",
+   "WMTBlitOptionDepthFromDepthStencil",
+   "WMTBlitOptionStencilFromDepthStencil",
+   "WMTBlitOptionRowLinearPVRTC"
+  ],
+  "WMTComputeCommandType": [
+   "WMTComputeCommandNop",
+   "WMTComputeCommandDispatch",
+   "WMTComputeCommandDispatchIndirect",
+   "WMTComputeCommandSetPSO",
+   "WMTComputeCommandSetBuffer",
+   "WMTComputeCommandSetBufferOffset",
+   "WMTComputeCommandUseResource",
+   "WMTComputeCommandSetBytes",
+   "WMTComputeCommandSetTexture",
+   "WMTComputeCommandDispatchThreads",
+   "WMTComputeCommandWaitForFence",
+   "WMTComputeCommandUpdateFence",
+   "WMTComputeCommandMemoryBarrier",
+   "WMTComputeCommandExecuteCommandsInBuffer"
+  ],
+  "WMTResourceUsage": [
+   "WMTResourceUsageRead",
+   "WMTResourceUsageWrite",
+   "WMTResourceUsageSample"
+  ],
+  "WMTBarrierScope": [
+   "WMTBarrierScopeBuffers",
+   "WMTBarrierScopeTextures",
+   "WMTBarrierScopeRenderTargets"
+  ],
+  "WMTRenderCommandType": [
+   "WMTRenderCommandNop",
+   "WMTRenderCommandUseResource",
+   "WMTRenderCommandSetVertexBuffer",
+   "WMTRenderCommandSetVertexBufferOffset",
+   "WMTRenderCommandSetFragmentBuffer",
+   "WMTRenderCommandSetFragmentBufferOffset",
+   "WMTRenderCommandSetMeshBuffer",
+   "WMTRenderCommandSetMeshBufferOffset",
+   "WMTRenderCommandSetObjectBuffer",
+   "WMTRenderCommandSetObjectBufferOffset",
+   "WMTRenderCommandSetFragmentTexture",
+   "WMTRenderCommandSetFragmentBytes",
+   "WMTRenderCommandSetRasterizerState",
+   "WMTRenderCommandSetViewports",
+   "WMTRenderCommandSetScissorRects",
+   "WMTRenderCommandSetPSO",
+   "WMTRenderCommandSetDSSO",
+   "WMTRenderCommandSetBlendFactorAndStencilRef",
+   "WMTRenderCommandSetVisibilityMode",
+   "WMTRenderCommandDraw",
+   "WMTRenderCommandDrawIndexed",
+   "WMTRenderCommandDrawIndirect",
+   "WMTRenderCommandDrawIndexedIndirect",
+   "WMTRenderCommandDrawMeshThreadgroups",
+   "WMTRenderCommandDrawMeshThreadgroupsIndirect",
+   "WMTRenderCommandMemoryBarrier",
+   "Unused0",
+   "Unused1",
+   "Unused2",
+   "WMTRenderCommandDXMTGeometryDraw",
+   "WMTRenderCommandDXMTGeometryDrawIndexed",
+   "WMTRenderCommandDXMTGeometryDrawIndirect",
+   "WMTRenderCommandDXMTGeometryDrawIndexedIndirect",
+   "WMTRenderCommandWaitForFence",
+   "WMTRenderCommandUpdateFence",
+   "WMTRenderCommandSetViewport",
+   "WMTRenderCommandSetScissorRect",
+   "WMTRenderCommandDXMTTessellationMeshDraw",
+   "WMTRenderCommandDXMTTessellationMeshDrawIndexed",
+   "WMTRenderCommandDXMTTessellationMeshDrawIndirect",
+   "WMTRenderCommandDXMTTessellationMeshDrawIndexedIndirect",
+   "WMTRenderCommandDispatchThreadsPerTile",
+   "WMTRenderCommandExecuteCommandsInBuffer",
+   "WMTRenderCommandSetBlendFactor",
+   "WMTRenderCommandSetStencilRef",
+   "WMTRenderCommandSetDepthStencilState"
+  ],
+  "WMTRenderStages": [
+   "WMTRenderStageVertex",
+   "WMTRenderStageFragment",
+   "WMTRenderStageTile",
+   "WMTRenderStageObject",
+   "WMTRenderStageMesh",
+   "WMTRenderStagePreRaster"
+  ],
+  "WMTTriangleFillMode": [
+   "WMTTriangleFillModeFill",
+   "WMTTriangleFillModeLines"
+  ],
+  "WMTCullMode": [
+   "WMTCullModeNone",
+   "WMTCullModeFront",
+   "WMTCullModeBack"
+  ],
+  "WMTDepthClipMode": [
+   "WMTDepthClipModeClip",
+   "WMTDepthClipModeClamp"
+  ],
+  "WMTVisibilityResultMode": [
+   "WMTVisibilityResultModeDisabled",
+   "WMTVisibilityResultModeBoolean",
+   "WMTVisibilityResultModeCounting"
+  ],
+  "WMTIndexType": [
+   "WMTIndexTypeUInt16",
+   "WMTIndexTypeUInt32"
+  ],
+  "WMTPrimitiveType": [
+   "WMTPrimitiveTypePoint",
+   "WMTPrimitiveTypeLine",
+   "WMTPrimitiveTypeLineStrip",
+   "WMTPrimitiveTypeTriangle",
+   "WMTPrimitiveTypeTriangleStrip"
+  ],
+  "WMTGPUFamily": [
+   "WMTGPUFamilyApple1",
+   "WMTGPUFamilyApple2",
+   "WMTGPUFamilyApple3",
+   "WMTGPUFamilyApple4",
+   "WMTGPUFamilyApple5",
+   "WMTGPUFamilyApple6",
+   "WMTGPUFamilyApple7",
+   "WMTGPUFamilyApple8",
+   "WMTGPUFamilyApple9",
+   "WMTGPUFamilyMac1",
+   "WMTGPUFamilyMac2",
+   "WMTGPUFamilyCommon1",
+   "WMTGPUFamilyCommon2",
+   "WMTGPUFamilyCommon3",
+   "WMTGPUFamilyMacCatalyst1",
+   "WMTGPUFamilyMacCatalyst2",
+   "WMTGPUFamilyMetal3"
+  ],
+  "WMTCaptureDestination": [
+   "WMTCaptureDestinationDeveloperTools",
+   "WMTCaptureDestinationGPUTraceDocument"
+  ],
+  "WMTColorSpace": [
+   "WMTColorSpaceSRGB",
+   "WMTColorSpaceSRGBLinear",
+   "WMTColorSpaceBT2020",
+   "WMTColorSpaceHDR_PQ",
+   "WMTColorSpaceHDR10",
+   "WMTColorSpaceHDR_scRGB",
+   "WMTColorSpaceInvalid"
+  ],
+  "WMTDataType": [
+   "WMTDataTypeNone",
+   "WMTDataTypeStruct",
+   "WMTDataTypeArray",
+   "WMTDataTypeFloat",
+   "WMTDataTypeFloat2",
+   "WMTDataTypeFloat3",
+   "WMTDataTypeFloat4",
+   "WMTDataTypeFloat2x2",
+   "WMTDataTypeFloat2x3",
+   "WMTDataTypeFloat2x4",
+   "WMTDataTypeFloat3x2",
+   "WMTDataTypeFloat3x3",
+   "WMTDataTypeFloat3x4",
+   "WMTDataTypeFloat4x2",
+   "WMTDataTypeFloat4x3",
+   "WMTDataTypeFloat4x4",
+   "WMTDataTypeHalf",
+   "WMTDataTypeHalf2",
+   "WMTDataTypeHalf3",
+   "WMTDataTypeHalf4",
+   "WMTDataTypeHalf2x2",
+   "WMTDataTypeHalf2x3",
+   "WMTDataTypeHalf2x4",
+   "WMTDataTypeHalf3x2",
+   "WMTDataTypeHalf3x3",
+   "WMTDataTypeHalf3x4",
+   "WMTDataTypeHalf4x2",
+   "WMTDataTypeHalf4x3",
+   "WMTDataTypeHalf4x4",
+   "WMTDataTypeInt",
+   "WMTDataTypeInt2",
+   "WMTDataTypeInt3",
+   "WMTDataTypeInt4",
+   "WMTDataTypeUInt",
+   "WMTDataTypeUInt2",
+   "WMTDataTypeUInt3",
+   "WMTDataTypeUInt4",
+   "WMTDataTypeShort",
+   "WMTDataTypeShort2",
+   "WMTDataTypeShort3",
+   "WMTDataTypeShort4",
+   "WMTDataTypeUShort",
+   "WMTDataTypeUShort2",
+   "WMTDataTypeUShort3",
+   "WMTDataTypeUShort4",
+   "WMTDataTypeChar",
+   "WMTDataTypeChar2",
+   "WMTDataTypeChar3",
+   "WMTDataTypeChar4",
+   "WMTDataTypeUChar",
+   "WMTDataTypeUChar2",
+   "WMTDataTypeUChar3",
+   "WMTDataTypeUChar4",
+   "WMTDataTypeBool",
+   "WMTDataTypeBool2",
+   "WMTDataTypeBool3",
+   "WMTDataTypeBool4"
+  ],
+  "WMTMetalVersion": [
+   "WMTMetal310",
+   "WMTMetal320",
+   "WMTMetalVersionMax"
+  ],
+  "WMTCommandBufferProperty": [
+   "WMTCommandBufferPropertyKernelStartTime",
+   "WMTCommandBufferPropertyKernelEndTime",
+   "WMTCommandBufferPropertyGPUStartTime",
+   "WMTCommandBufferPropertyGPUEndTime"
+  ],
+  "WMTHeapType": [
+   "WMTHeapTypeAutomatic",
+   "WMTHeapTypePlacement",
+   "WMTHeapTypeSparse"
+  ],
+  "WMTSparsePageSize": [
+   "WMTSparsePageSize16",
+   "WMTSparsePageSize64",
+   "WMTSparsePageSize256"
+  ],
+  "WMTIndirectCommandType": [
+   "WMTIndirectCommandTypeDraw",
+   "WMTIndirectCommandTypeDrawIndexed",
+   "WMTIndirectCommandTypeDrawPatches",
+   "WMTIndirectCommandTypeDrawIndexedPatches",
+   "WMTIndirectCommandTypeConcurrentDispatch",
+   "WMTIndirectCommandTypeConcurrentDispatchThreads",
+   "WMTIndirectCommandTypeDrawMeshThreadgroups",
+   "WMTIndirectCommandTypeDrawMeshThreads"
+  ],
+  "airconv_unixcalls": [
+   "unix_sm50_initialize",
+   "unix_sm50_destroy",
+   "unix_sm50_compile",
+   "unix_sm50_get_compiled_bitcode",
+   "unix_sm50_destroy_bitcode",
+   "unix_sm50_get_error_message",
+   "unix_sm50_free_error",
+   "unix_sm50_compile_geometry_pipeline_vertex",
+   "unix_sm50_compile_geometry_pipeline_geometry",
+   "unix_sm50_compile_tessellation_vertex",
+   "unix_sm50_compile_tessellation_hull",
+   "unix_sm50_compile_tessellation_domain",
+   "unix_sm50_get_arguments_info"
+  ]
+ }
+}

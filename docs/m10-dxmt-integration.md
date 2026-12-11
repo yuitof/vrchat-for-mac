@@ -21,7 +21,7 @@ D3D11 app ─ DXMT PE DLLs (d3d11/dxgi/d3d10core/winemetal.dll, x86-64) ─ __wi
 | B | Wine pieces for DXMT's cross build, from Proton's pinned Wine source (`ValveSoftware/wine` at Proton's submodule commit): x86-64 PE import libs (`libwinecrt0.a`, `libntdll.a`, `libdbghelp.a`) built in a Linux container; `winebuild` built natively for macOS. Not the prebuilt binary Wine that DXMT's CI downloads (not reproducible from source here) | todo |
 | C | DXMT x86-64 PE DLLs, pinned DXMT + `patches/dxmt/` (staging-allocator fix, [DXMT internals §3.3](research/dxmt-internals.md)) | todo |
 | D | Host library: DXMT's `winemetal_unix.c` + `cache.c` + airconv built for arm64 macOS as a dylib (LGPL, dynamically linked, ADR-0011), called by the executor after validation | todo |
-| E | **Protocol v1: winemetal call forwarding** (below) — schema, generator, host dispatcher | todo |
+| E | **Protocol v1: winemetal call forwarding** (below) — schema, generator, host dispatcher | extractor done (`gpu/proto/gen/extract_winemetal.py` → `gpu/proto/winemetal_calls.json`: 146 table entries, all resolved to PE thunks; first pass: 186 input handles, 20 output handles, 150 values, 78 pointer fields to annotate per call); schema next |
 | F | Guest `winemetal.so` (x86-64 Linux ELF; aarch64 for ARM64EC tests) generated from the schema | todo |
 | G | Tests: DXMT's own tests and a mingw-built D3D11 triangle under Proton (ARM64EC first, then x86-64 + FEX); schema fuzzing | todo |
 
