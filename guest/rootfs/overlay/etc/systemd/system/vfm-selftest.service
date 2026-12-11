@@ -1,0 +1,17 @@
+# Milestone M4 self-test: runs when the kernel command line has vfm.selftest,
+# prints VFM-SELFTEST lines to the console, then powers the VM off.
+[Unit]
+Description=VRChat for Mac: VM self-test
+After=multi-user.target vfm-dns.service
+ConditionKernelCommandLine=vfm.selftest
+
+[Service]
+Type=oneshot
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/hvc0
+ExecStart=/usr/libexec/vfm/selftest
+ExecStopPost=/usr/bin/systemctl --no-block poweroff
+
+[Install]
+WantedBy=multi-user.target

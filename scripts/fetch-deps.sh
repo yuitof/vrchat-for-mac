@@ -10,7 +10,9 @@
 # their HEAD is compared with the pin. An existing checkout at another commit is
 # moved to the pin only if its work tree is clean; otherwise the script stops.
 # Archive sources are downloaded to external/archives/, checked against their
-# SHA-256 and unpacked to external/<name>/.
+# SHA-256 and unpacked to external/<name>/. File sources are only downloaded and
+# checked; they are unpacked elsewhere (e.g. the Linux kernel, whose file names
+# collide on case-insensitive APFS, is unpacked inside a Docker volume).
 #
 # Upstreams use SHA-1 object IDs while this repository uses SHA-256, so they are
 # independent repositories, never submodules (docs/dependency-management.md).
@@ -62,7 +64,7 @@ fetch_git() { # name url rev
   if [ "$head" = "$3" ]; then log "$1" "ok $3"; else err "$1: HEAD $head != pin $3"; fi
 }
 
-fetch_archive() { # name url sha256
+fetch_archive() { # name url sha256 [unpack=1]
   file="$ext/archives/$(basename "$2")"
   dir="$ext/$1"
   if [ ! -f "$file" ]; then
@@ -73,7 +75,7 @@ fetch_archive() { # name url sha256
   fi
   sum=$(shasum -a 256 "$file" | cut -d' ' -f1)
   if [ "$sum" != "$3" ]; then err "$1: sha256 $sum != pin $3"; return; fi
-  if [ ! -d "$dir" ]; then
+  if [ "${4:-1}" = 1 ] && [ ! -d "$dir" ]; then
     if [ "$mode" = verify ]; then err "$1: not unpacked"; return; fi
     mkdir -p "$dir.part"
     tar -xzf "$file" -C "$dir.part" --strip-components=1
@@ -89,6 +91,7 @@ while read -r name kind url rev sha role; do
   case "$kind" in
   git) fetch_git "$name" "$url" "$rev" ;;
   archive) fetch_archive "$name" "$url" "$sha" ;;
+  file) fetch_archive "$name" "$url" "$sha" 0 ;;
   *) err "$name: unknown kind '$kind'" ;;
   esac
 done < "$ext/.sources.tmp"

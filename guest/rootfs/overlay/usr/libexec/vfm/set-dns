@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+set -eu
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in vfm.dns=*) list=${arg#vfm.dns=} ;; esac
+done
+[ -n "${list:-}" ] || exit 0
+rm -f /etc/resolv.conf
+for ns in $(echo "$list" | tr ',' ' '); do echo "nameserver $ns"; done > /etc/resolv.conf

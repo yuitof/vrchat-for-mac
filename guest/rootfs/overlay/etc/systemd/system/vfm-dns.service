@@ -1,0 +1,13 @@
+# Write /etc/resolv.conf from the host resolvers passed as vfm.dns=a,b,c.
+[Unit]
+Description=VRChat for Mac: DNS from host
+DefaultDependencies=no
+Before=network-online.target sysinit.target
+ConditionKernelCommandLine=vfm.dns
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/vfm/set-dns
+
+[Install]
+WantedBy=sysinit.target

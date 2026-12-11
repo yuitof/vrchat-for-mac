@@ -1,0 +1,74 @@
+#!/usr/bin/python3
+# Milestone M4 guest self-test. Prints "VFM-SELFTEST <name> PASS|FAIL|INFO <detail>"
+# lines and a final "VFM-SELFTEST RESULT PASS|FAIL".
+# SPDX-License-Identifier: MIT
+import ctypes, fcntl, os, struct, subprocess, sys, urllib.request
+
+results = []
+def report(name, ok, detail):
+    status = "INFO" if ok is None else ("PASS" if ok else "FAIL")
+    if ok is not None:
+        results.append(ok)
+    print(f"VFM-SELFTEST {name} {status} {detail}", flush=True)
+
+def run(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
+
+report("kernel", None, os.uname().release)
+report("cpus", None, os.cpu_count())
+mem = [l for l in open("/proc/meminfo") if l.startswith("MemTotal")][0].split()[1]
+report("memory_kib", None, mem)
+
+page = os.sysconf("SC_PAGESIZE")
+report("page_size", page == 4096, page)
+
+# virtio-gpu: DRM_IOCTL_VIRTGPU_GETPARAM = _IOWR('d', 0x43, 16 bytes)
+IOCTL_GETPARAM = 0xC0106443
+params = {"3d_features": 1, "capset_query_fix": 2, "resource_blob": 3, "host_visible": 4,
+          "cross_device": 5, "context_init": 6, "supported_capset_ids": 7, "blob_alignment": 9}
+node = "/dev/dri/renderD128"
+if os.path.exists(node):
+    fd = os.open(node, os.O_RDWR)
+    values = {}
+    for name, num in params.items():
+        out = ctypes.c_uint64(0)
+        buf = bytearray(struct.pack("<QQ", num, ctypes.addressof(out)))
+        try:
+            fcntl.ioctl(fd, IOCTL_GETPARAM, buf)
+            values[name] = out.value
+        except OSError as e:
+            values[name] = f"err{e.errno}"
+    os.close(fd)
+    report("virtio_gpu_params", None, values)
+    report("virtio_gpu_context_init", values.get("context_init") == 1, values.get("context_init"))
+    report("virtio_gpu_resource_blob", values.get("resource_blob") == 1, values.get("resource_blob"))
+    report("virtio_gpu_blob_alignment", values.get("blob_alignment") == 16384, values.get("blob_alignment"))
+else:
+    report("virtio_gpu_render_node", False, "missing " + node)
+gpu_log = [l for l in run(["dmesg"]).splitlines() if "virtio_gpu" in l or "virtio-gpu" in l]
+for line in gpu_log[:8]:
+    report("virtio_gpu_dmesg", None, line.split("]", 1)[-1].strip())
+
+try:
+    with urllib.request.urlopen("https://example.com/", timeout=15) as r:
+        report("network_https", r.status == 200, r.status)
+except Exception as e:
+    report("network_https", False, repr(e))
+
+# TSO: prctl availability, then the litmus test with and without TSO.
+libc = ctypes.CDLL(None, use_errno=True)
+PR_SET_MEM_MODEL, PR_GET_MEM_MODEL = 0x4d4d444c, 0x6d4d444c
+rc = libc.prctl(PR_SET_MEM_MODEL, 1, 0, 0, 0)
+report("tso_prctl", rc == 0, f"rc={rc} errno={ctypes.get_errno()} model={libc.prctl(PR_GET_MEM_MODEL, 0, 0, 0, 0)}")
+litmus = "/usr/libexec/vfm/tso-litmus"
+weak = run([litmus, "2000", "0"])
+strong = run([litmus, "2000", "1"])
+report("litmus_weak_forbidden_outcomes", None, weak)
+report("litmus_tso_forbidden_outcomes", strong == "0", strong)
+
+boot = run(["systemd-analyze", "time"]).splitlines()
+report("boot_time", None, boot[0] if boot else "n/a")
+
+ok = all(results)
+print(f"VFM-SELFTEST RESULT {'PASS' if ok else 'FAIL'}", flush=True)
+sys.exit(0 if ok else 1)

@@ -10,10 +10,10 @@
 #
 # Columns (whitespace-separated, one source per line):
 #   name     directory under external/
-#   kind     git | archive
+#   kind     git | archive | file (download + verify only, no unpack)
 #   url      clone URL or archive URL
-#   rev      git: full 40-hex commit ID; archive: "-"
-#   sha256   archive: SHA-256 of the downloaded file; git: "-"
+#   rev      git: full 40-hex commit ID; archive/file: "-"
+#   sha256   archive/file: SHA-256 of the downloaded file; git: "-"
 #   role     reference | build | study  (informational)
 #
 # name          kind     url                                                                        rev                                       sha256                                                            role
@@ -26,3 +26,6 @@ virtio-spec     git      https://github.com/oasis-tcs/virtio-spec.git           
 steamac         git      https://github.com/fxgl/steamac.git                                        671c66b0ac0e580d09e8bb80d7bf4faff9b2871c  -                                                                 study
 steamac-lite    git      https://github.com/r-fallingstar/steamac-lite.git                          6ab739ce15d86db03a2e0156a2aabb4e599c306b  -                                                                 study
 rutabaga_gfx    archive  https://static.crates.io/crates/rutabaga_gfx/rutabaga_gfx-0.1.90.crate    -                                         70cb7d48fd9a6b612304826130dfa1d777f4c31a956d42f1a4045d24c7dd172f  reference
+libkrunfw       git      https://github.com/containers/libkrunfw.git                                0197bbc420fdeed30831065ee83bc7450e23db03  -                                                                 reference
+# libkrun's kernel fork, branch libkrunfw-linux-7.3.x at 546a7ae2 (Linux 7.3.6 + libkrun patches: TSI, TSO prctl, ...)
+linux           file     https://github.com/libkrun/linux/archive/546a7ae2603ff0771c3f0f1cfc88d2c0beebf4fb.tar.gz  -          870c2dc4458b186f445a369b05f5e4f95a82ea77ec9be1ecd503d1f7492405dc  build
