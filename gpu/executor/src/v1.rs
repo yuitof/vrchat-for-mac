@@ -1,0 +1,489 @@
+//! Protocol v1: forwarding of DXMT's winemetal unix calls (docs/m10-dxmt-integration.md).
+//!
+//! A message `0x1000 + n` carries call `n` of DXMT's unix-call table: the params
+//! struct (`params_size` bytes) followed by extra data. Pointer fields hold
+//! references, never addresses:
+//!
+//!   0                                   NULL
+//!   REF_INLINE | offset                 bytes at `offset` in the extra data
+//!   REF_ARENA  | arena << 40 | offset   bytes in a registered shared arena
+//!
+//! The executor resolves every handle (type, generation, state) and every
+//! reference (bounds) against the generated descriptor tables, copies
+//! referenced data into private memory, substitutes host objects and host
+//! pointers, calls DXMT's own unix function, then restores the guest's values
+//! in every handle/pointer field before replying, so no host address leaves the
+//! executor. Reply: the sanitized params struct, then the outputs (PTR_OUT /
+//! PTR_INOUT structs and inline BYTES_OUT) in descriptor order.
+//!
+//! Object lifetime: the executor holds its own retain on every object in the
+//! table and mirrors the guest's retain/release count; an over-release is
+//! rejected instead of being forwarded to Metal.
+//!
+//! SPDX-License-Identifier: MIT
+
+use std::ffi::{CString, c_void};
+
+use vfm_gpu_proto::v1_tables as t;
+use vfm_gpu_proto::{self as p, Status};
+
+pub const OP_BASE: u16 = 0x1000;
+pub const REF_TAG_MASK: u64 = 0xff << 56;
+pub const REF_INLINE: u64 = 0x01 << 56;
+pub const REF_ARENA: u64 = 0x02 << 56;
+/// Largest single byte transfer accepted (bytes_in / bytes_out / strings).
+const MAX_TRANSFER: u64 = 256 << 20;
+const MAX_OBJECTS: u32 = 1 << 20;
+
+type UnixFn = unsafe extern "C" fn(*mut c_void) -> i32;
+
+unsafe extern "C" {
+    fn dlopen(path: *const i8, mode: i32) -> *mut c_void;
+    fn dlsym(handle: *mut c_void, sym: *const i8) -> *mut c_void;
+}
+
+/// DXMT's unix side (winemetal.dylib from scripts/build-dxmt-host.sh).
+pub struct Dxmt {
+    funcs: *const Option<UnixFn>,
+}
+unsafe impl Send for Dxmt {}
+
+impl Dxmt {
+    pub fn load(path: &str) -> Option<Dxmt> {
+        let c = CString::new(path).ok()?;
+        // RTLD_NOW | RTLD_LOCAL
+        let h = unsafe { dlopen(c.as_ptr(), 0x2 | 0x4) };
+        if h.is_null() {
+            return None;
+        }
+        let f = unsafe { dlsym(h, c"__wine_unix_call_funcs".as_ptr()) };
+        (!f.is_null()).then_some(Dxmt { funcs: f as *const Option<UnixFn> })
+    }
+
+    fn call(&self, index: usize, params: *mut u8) -> Result<i32, Status> {
+        // SAFETY: index < t::CALLS (checked by the caller); the table has t::CALLS entries.
+        let f = unsafe { *self.funcs.add(index) }.ok_or(Status::Unsupported)?;
+        Ok(unsafe { f(params as *mut c_void) })
+    }
+
+    /// NSObject_retain / NSObject_release on a host object.
+    fn retain(&self, obj: u64) {
+        let mut o = obj;
+        let _ = self.call(0, &mut o as *mut u64 as *mut u8);
+    }
+    fn release(&self, obj: u64) {
+        let mut o = obj;
+        let _ = self.call(1, &mut o as *mut u64 as *mut u8);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Obj {
+    ty: u16,
+    generation: u32,
+    host: u64,
+    guest_refs: i64,
+}
+
+/// Arena lookup provided by the context: (host pointer, length) of an arena.
+pub trait Arenas {
+    fn arena(&self, id: u32) -> Option<(*mut u8, usize)>;
+}
+
+pub struct V1 {
+    dxmt: Dxmt,
+    objs: Vec<Option<Obj>>,
+    /// Private copies the current call's pointers refer to (kept alive until the call returns).
+    scratch: Vec<Box<[u8]>>,
+}
+
+fn rd(buf: &[u8], off: usize, width: usize) -> Result<u64, Status> {
+    let b = buf.get(off..off + width).ok_or(Status::BadMessage)?;
+    let mut v = [0u8; 8];
+    v[..width].copy_from_slice(b);
+    Ok(u64::from_le_bytes(v))
+}
+fn wr(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
+    buf.get_mut(off..off + 8).ok_or(Status::BadMessage)?.copy_from_slice(&v.to_le_bytes());
+    Ok(())
+}
+
+/// Cocoa naming: these creations return +1 objects the guest owns.
+fn returns_owned(call: &str) -> bool {
+    let n = call.trim_start_matches('_');
+    let method = n.split_once('_').map_or(n, |(_, m)| m);
+    method.starts_with("new") || method.starts_with("alloc") || method.contains("Copy") || method.starts_with("copy")
+}
+
+impl V1 {
+    pub fn new(dxmt: Dxmt) -> V1 {
+        V1 { dxmt, objs: Vec::new(), scratch: Vec::new() }
+    }
+
+    // ---- handles -------------------------------------------------------------
+
+    fn lookup(&self, h: u64, ty: u16, optional: bool) -> Result<u64, Status> {
+        if h == 0 {
+            return if optional { Ok(0) } else { Err(Status::BadHandle) };
+        }
+        let (hty, gen_, idx) = (p::handle_type(h) as u16, p::handle_gen(h), p::handle_index(h));
+        let o = self.objs.get(idx as usize).and_then(|o| *o).ok_or(Status::BadHandle)?;
+        let type_ok = ty == t::TY_ANY
+            || o.ty == ty
+            || (ty == t::TY_ALLOCATION && [t::TY_BUFFER, t::TY_TEXTURE, t::TY_HEAP].contains(&o.ty))
+            || (ty == t::TY_ANYENCODER && [t::TY_BLITENCODER, t::TY_COMPUTEENCODER, t::TY_RENDERENCODER].contains(&o.ty));
+        if o.generation != gen_ || o.ty != hty || !type_ok {
+            return Err(Status::BadHandle);
+        }
+        Ok(o.host)
+    }
+
+    /// Validate a client-chosen handle for a new object of type `ty`.
+    fn check_new(&self, h: u64, ty: u16) -> Result<(), Status> {
+        let (hty, gen_, idx) = (p::handle_type(h) as u16, p::handle_gen(h), p::handle_index(h));
+        if hty != ty || gen_ == 0 || idx >= MAX_OBJECTS {
+            return Err(Status::BadHandle);
+        }
+        match self.objs.get(idx as usize) {
+            Some(Some(_)) => Err(Status::BadHandle),
+            _ => Ok(()),
+        }
+    }
+
+    fn install(&mut self, h: u64, host: u64, owned: bool) {
+        let idx = p::handle_index(h) as usize;
+        if self.objs.len() <= idx {
+            self.objs.resize(idx + 1, None);
+        }
+        // The executor's own reference keeps the object alive while it is in the table.
+        self.dxmt.retain(host);
+        if owned {
+            // the guest owns the +1 the creation returned
+        }
+        self.objs[idx] = Some(Obj {
+            ty: p::handle_type(h) as u16,
+            generation: p::handle_gen(h),
+            host,
+            guest_refs: owned as i64,
+        });
+    }
+
+    fn guest_retain(&mut self, h: u64) -> Result<(), Status> {
+        let host = self.lookup(h, t::TY_ANY, false)?;
+        self.dxmt.retain(host);
+        self.objs[p::handle_index(h) as usize].as_mut().unwrap().guest_refs += 1;
+        Ok(())
+    }
+
+    fn guest_release(&mut self, h: u64) -> Result<(), Status> {
+        let host = self.lookup(h, t::TY_ANY, false)?;
+        let idx = p::handle_index(h) as usize;
+        let o = self.objs[idx].as_mut().unwrap();
+        if o.guest_refs <= 0 {
+            return Err(Status::BadHandle); // over-release: never forwarded
+        }
+        o.guest_refs -= 1;
+        self.dxmt.release(host);
+        if o.guest_refs == 0 {
+            self.dxmt.release(host); // the executor's own reference
+            self.objs[idx] = None;
+        }
+        Ok(())
+    }
+
+    // ---- references ----------------------------------------------------------
+
+    /// Resolve a reference to `len` readable bytes: inline extra data or arena memory.
+    fn resolve<A: Arenas>(&self, r: u64, len: u64, extra: &[u8], arenas: &A) -> Result<*mut u8, Status> {
+        if len > MAX_TRANSFER {
+            return Err(Status::BadValue);
+        }
+        match r & REF_TAG_MASK {
+            REF_INLINE => {
+                let off = r & !REF_TAG_MASK;
+                let end = off.checked_add(len).ok_or(Status::BadMemory)?;
+                if end > extra.len() as u64 {
+                    return Err(Status::BadMemory);
+                }
+                Ok(extra[off as usize..].as_ptr() as *mut u8)
+            }
+            REF_ARENA => {
+                let arena = ((r >> 40) & 0xffff) as u32;
+                let off = r & ((1 << 40) - 1);
+                let (base, size) = arenas.arena(arena).ok_or(Status::BadMemory)?;
+                let end = off.checked_add(len).ok_or(Status::BadMemory)?;
+                if end > size as u64 {
+                    return Err(Status::BadMemory);
+                }
+                // SAFETY: within the registered arena.
+                Ok(unsafe { base.add(off as usize) })
+            }
+            _ => Err(Status::BadMemory),
+        }
+    }
+
+    fn private_copy(&mut self, src: *const u8, len: usize) -> *mut u8 {
+        let mut b = vec![0u8; len.max(1)].into_boxed_slice();
+        // SAFETY: `src` was resolved for `len` bytes.
+        unsafe { std::ptr::copy_nonoverlapping(src, b.as_mut_ptr(), len) };
+        let ptr = b.as_mut_ptr();
+        self.scratch.push(b);
+        ptr
+    }
+
+    fn private_zeroed(&mut self, len: usize) -> *mut u8 {
+        let mut b = vec![0u8; len.max(1)].into_boxed_slice();
+        let ptr = b.as_mut_ptr();
+        self.scratch.push(b);
+        ptr
+    }
+
+    fn length(&self, d: &t::Desc, container: &[u8]) -> Result<u64, Status> {
+        match d.len_offset {
+            t::LEN_TEXTURE_REGION | t::LEN_BY_DATA_TYPE => Err(Status::Unsupported), // special-cased by callers
+            off => rd(container, off as usize, d.len_width as usize),
+        }
+    }
+
+    /// Process the descriptors of one struct in place (`buf` is a private copy).
+    /// Pointer fields get host addresses; outputs are queued in `outs`.
+    fn translate<A: Arenas>(
+        &mut self,
+        buf: &mut [u8],
+        descs: &[t::Desc],
+        extra: &[u8],
+        arenas: &A,
+        outs: &mut Vec<Out>,
+        new_handles: &mut Vec<(usize, u64)>,
+    ) -> Result<(), Status> {
+        for d in descs {
+            let off = d.offset as usize;
+            let v = rd(buf, off, 8)?;
+            match d.kind {
+                t::K_HANDLE_IN | t::K_HANDLE_IN_OPT => {
+                    let host = self.lookup(v, d.arg, d.kind == t::K_HANDLE_IN_OPT)?;
+                    wr(buf, off, host)?;
+                }
+                t::K_HANDLE_OUT => {
+                    self.check_new(v, d.arg)?;
+                    new_handles.push((off, v));
+                    wr(buf, off, 0)?;
+                }
+                t::K_PTR_IN | t::K_PTR_INOUT | t::K_PTR_OUT => {
+                    let st = &t::STRUCTS[d.arg as usize];
+                    if v == 0 {
+                        continue;
+                    }
+                    let ptr = if d.kind == t::K_PTR_OUT {
+                        self.private_zeroed(st.size as usize)
+                    } else {
+                        let src = self.resolve(v, st.size as u64, extra, arenas)?;
+                        self.private_copy(src, st.size as usize)
+                    };
+                    // SAFETY: private allocation of st.size bytes owned by `scratch`.
+                    let sub = unsafe { std::slice::from_raw_parts_mut(ptr, st.size as usize) };
+                    let original = sub.to_vec();
+                    if d.kind != t::K_PTR_OUT {
+                        self.translate(sub, st.desc, extra, arenas, outs, new_handles)?;
+                    }
+                    if d.kind != t::K_PTR_IN {
+                        outs.push(Out::Struct { ptr, len: st.size as usize, original, desc: st.desc });
+                    }
+                    wr(buf, off, ptr as u64)?;
+                }
+                t::K_BYTES_IN | t::K_BYTES_OUT => {
+                    if v == 0 {
+                        continue;
+                    }
+                    let len = self.length(d, buf)?;
+                    if d.kind == t::K_BYTES_IN {
+                        let src = self.resolve(v, len, extra, arenas)?;
+                        let ptr = self.private_copy(src, len as usize);
+                        wr(buf, off, ptr as u64)?;
+                    } else if v & REF_TAG_MASK == REF_ARENA {
+                        let dst = self.resolve(v, len, extra, arenas)?;
+                        wr(buf, off, dst as u64)?;
+                    } else {
+                        if len > p::REPLY_SLOT_DATA as u64 {
+                            return Err(Status::BadValue); // large outputs must use an arena
+                        }
+                        let ptr = self.private_zeroed(len as usize);
+                        outs.push(Out::Bytes { ptr, len: len as usize });
+                        wr(buf, off, ptr as u64)?;
+                    }
+                }
+                t::K_STRING_IN => {
+                    if v == 0 {
+                        continue;
+                    }
+                    let max = d.arg as u64;
+                    let src = self.resolve(v, max.min(available(v, extra, arenas)?), extra, arenas)?;
+                    let avail = max.min(available(v, extra, arenas)?) as usize;
+                    // SAFETY: `avail` bytes resolved above.
+                    let s = unsafe { std::slice::from_raw_parts(src, avail) };
+                    let n = s.iter().position(|b| *b == 0).ok_or(Status::BadValue)?;
+                    std::str::from_utf8(&s[..n]).map_err(|_| Status::BadValue)?;
+                    let ptr = self.private_copy(src, n + 1);
+                    wr(buf, off, ptr as u64)?;
+                }
+                t::K_HANDLE_ARRAY_IN => {
+                    let count = rd(buf, d.len_offset as usize, d.len_width as usize)?;
+                    if v == 0 || count == 0 {
+                        continue;
+                    }
+                    if count > 4096 {
+                        return Err(Status::BadValue);
+                    }
+                    let src = self.resolve(v, count * 8, extra, arenas)?;
+                    let ptr = self.private_copy(src, (count * 8) as usize);
+                    // SAFETY: private array of `count` u64.
+                    let arr = unsafe { std::slice::from_raw_parts_mut(ptr as *mut u64, count as usize) };
+                    for e in arr.iter_mut() {
+                        *e = self.lookup(*e, d.arg, false)?;
+                    }
+                    wr(buf, off, ptr as u64)?;
+                }
+                t::K_STRUCT_ARRAY_IN => {
+                    let count = rd(buf, d.len_offset as usize, d.len_width as usize)?;
+                    if v == 0 || count == 0 {
+                        continue;
+                    }
+                    let st = &t::STRUCTS[d.arg as usize];
+                    if count > 4096 {
+                        return Err(Status::BadValue);
+                    }
+                    let total = count * st.size as u64;
+                    let src = self.resolve(v, total, extra, arenas)?;
+                    let ptr = self.private_copy(src, total as usize);
+                    for i in 0..count as usize {
+                        // SAFETY: element i of the private array.
+                        let sub = unsafe { std::slice::from_raw_parts_mut(ptr.add(i * st.size as usize), st.size as usize) };
+                        self.translate(sub, st.desc, extra, arenas, outs, new_handles)?;
+                    }
+                    wr(buf, off, ptr as u64)?;
+                }
+                t::K_ARENA_MEMORY => {
+                    if v == 0 {
+                        continue; // private storage: Metal allocates
+                    }
+                    if v & REF_TAG_MASK != REF_ARENA {
+                        return Err(Status::BadMemory);
+                    }
+                    let len = rd(buf, d.len_offset as usize, d.len_width as usize)?;
+                    let host = self.resolve(v, len, extra, arenas)?;
+                    if host as usize % p::PAGE as usize != 0 {
+                        return Err(Status::BadMemory);
+                    }
+                    wr(buf, off, host as u64)?;
+                }
+                t::K_MUST_BE_ZERO => {
+                    if rd(buf, off, 4)? != 0 {
+                        return Err(Status::BadValue);
+                    }
+                }
+                _ => return Err(Status::Unsupported),
+            }
+        }
+        Ok(())
+    }
+
+    /// Execute call `index` with `body` (params + extra); append the reply to `out`.
+    pub fn call<A: Arenas>(&mut self, index: usize, body: &[u8], arenas: &A, out: &mut Vec<u8>) -> Result<(), Status> {
+        let call = t::CALL_TABLE.get(index).ok_or(Status::Unsupported)?;
+        if call.flags & t::CF_FORBIDDEN != 0 {
+            return Err(Status::BadValue);
+        }
+        let size = call.params_size as usize;
+        if body.len() < size {
+            return Err(Status::BadMessage);
+        }
+        if call.flags & (t::CF_HOST_IMPL | t::CF_SPECIAL) != 0 {
+            return Err(Status::Unsupported); // host-implemented / special calls: see host_calls (M10 part E)
+        }
+        // retain/release are mirrored, never forwarded blindly
+        if index == 0 || index == 1 {
+            let h = rd(body, 0, 8)?;
+            return if index == 0 { self.guest_retain(h) } else { self.guest_release(h) };
+        }
+        let (params_in, extra) = body.split_at(size);
+        let mut params = params_in.to_vec();
+        let original = params.clone();
+        let mut outs = Vec::new();
+        let mut new_handles = Vec::new();
+        self.scratch.clear();
+        let result = (|| {
+            self.translate(&mut params, call.desc, extra, arenas, &mut outs, &mut new_handles)?;
+            self.dxmt.call(index, params.as_mut_ptr())
+        })();
+        let status = match result {
+            Ok(s) => s,
+            Err(e) => {
+                self.scratch.clear();
+                return Err(e);
+            }
+        };
+        // new objects
+        for &(off, h) in &new_handles {
+            let host = rd(&params, off, 8)?;
+            if host != 0 {
+                self.install(h, host, returns_owned(call.name));
+            }
+        }
+        // restore the guest's values in every handle/pointer field of the params
+        restore(&mut params, &original, call.desc);
+        for &(off, h) in &new_handles {
+            let host = rd(&params, off, 8).unwrap_or(0);
+            let _ = host;
+            let created = self.objs.get(p::handle_index(h) as usize).and_then(|o| *o).is_some();
+            wr(&mut params, off, if created { h } else { 0 })?;
+        }
+        out.extend_from_slice(&params);
+        for o in outs {
+            match o {
+                Out::Struct { ptr, len, original, desc } => {
+                    // SAFETY: private allocation still owned by `scratch`.
+                    let mut s = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+                    restore(&mut s, &original, desc);
+                    out.extend_from_slice(&s);
+                }
+                Out::Bytes { ptr, len } => {
+                    out.extend_from_slice(unsafe { std::slice::from_raw_parts(ptr, len) });
+                }
+            }
+        }
+        self.scratch.clear();
+        if status != 0 {
+            return Err(Status::MetalError);
+        }
+        Ok(())
+    }
+}
+
+enum Out {
+    Struct { ptr: *mut u8, len: usize, original: Vec<u8>, desc: &'static [t::Desc] },
+    Bytes { ptr: *mut u8, len: usize },
+}
+
+/// Put back the guest's original bytes in every descriptor field (handles,
+/// pointers, references) so host objects and addresses never reach the guest.
+fn restore(buf: &mut [u8], original: &[u8], descs: &[t::Desc]) {
+    for d in descs {
+        let off = d.offset as usize;
+        let w = if d.kind == t::K_MUST_BE_ZERO { 4 } else { 8 };
+        if off + w <= buf.len() && off + w <= original.len() {
+            buf[off..off + w].copy_from_slice(&original[off..off + w]);
+        }
+    }
+}
+
+/// Bytes available behind a reference (for bounded string scans).
+fn available<A: Arenas>(r: u64, extra: &[u8], arenas: &A) -> Result<u64, Status> {
+    match r & REF_TAG_MASK {
+        REF_INLINE => (extra.len() as u64).checked_sub(r & !REF_TAG_MASK).ok_or(Status::BadMemory),
+        REF_ARENA => {
+            let (_, size) = arenas.arena(((r >> 40) & 0xffff) as u32).ok_or(Status::BadMemory)?;
+            (size as u64).checked_sub(r & ((1 << 40) - 1)).ok_or(Status::BadMemory)
+        }
+        _ => Err(Status::BadMemory),
+    }
+}

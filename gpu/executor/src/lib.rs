@@ -19,6 +19,7 @@ use vfm_gpu_proto as p;
 
 mod metal;
 pub mod shm;
+pub mod v1;
 use metal::Obj;
 
 /// Shared memory the transport mapped for this context.
@@ -80,6 +81,8 @@ pub struct Context<B: Blobs> {
     last_seq: u64,
     lost: bool,
     recent_failures: Vec<Instant>,
+    /// Protocol v1 (DXMT call forwarding), enabled with `enable_v1`.
+    v1: Option<v1::V1>,
     /// Messages processed and rejected (statistics / tests).
     pub processed: u64,
     pub rejected: u64,
@@ -125,11 +128,17 @@ impl<B: Blobs> Context<B> {
             last_seq: 0,
             lost: false,
             recent_failures: Vec::new(),
+            v1: None,
             processed: 0,
             rejected: 0,
         };
         ctx.write_caps();
         Some(ctx)
+    }
+
+    /// Serve protocol v1 messages with DXMT's unix side (`winemetal.dylib`).
+    pub fn enable_v1(&mut self, dxmt: v1::Dxmt) {
+        self.v1 = Some(v1::V1::new(dxmt));
     }
 
     pub fn is_lost(&self) -> bool {
@@ -628,6 +637,14 @@ impl<B: Blobs> Context<B> {
                 metal::texture_read(t.obj, m.x, m.y, m.width, m.height, dst, m.bytes_per_row);
                 Ok(())
             }
+            op if op >= v1::OP_BASE => {
+                let index = (op - v1::OP_BASE) as usize;
+                let arenas = ArenaView(&self.arenas);
+                match self.v1.as_mut() {
+                    Some(v) => v.call(index, body, &arenas, out).map_err(Error),
+                    None => bad(p::Status::Unsupported),
+                }
+            }
             _ => bad(p::Status::Unsupported),
         }
     }
@@ -688,6 +705,13 @@ impl<B: Blobs> Context<B> {
             return bad(p::Status::BadMessage);
         }
         Ok(())
+    }
+}
+
+struct ArenaView<'a>(&'a [Option<Region>]);
+impl v1::Arenas for ArenaView<'_> {
+    fn arena(&self, id: u32) -> Option<(*mut u8, usize)> {
+        self.0.get(id as usize).copied().flatten().map(|r| (r.ptr, r.len))
     }
 }
 
