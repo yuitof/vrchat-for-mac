@@ -18,7 +18,7 @@ link them here when a milestone closes.
 | M10 | DXMT integration (full winemetal call table) | ⏳ |
 | M11 | Standalone D3D11 programs through Proton (ARM64EC, then x86-64 + FEX) | ⏳ |
 | M12 | Steam installation and updates in the guest | 🔜 spike: client installs, updates, reaches sign-in ([notes](research/steam-arm64.md)) |
-| M13 | VRChat with genuine EAC | ⏳ |
+| M13 | VRChat with genuine EAC | 🔜 EAC `301` loaded; VRChat starts (software rendering) — needs the GPU layer (M8–M10) to be usable |
 | M14 | Hybrid storage | ⏳ |
 | M15 | Native macOS application | ⏳ |
 | M16 | Minimal guest (Buildroot) | ⏳ |

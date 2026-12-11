@@ -157,3 +157,20 @@ Mac's loopback, host forwards bound to 127.0.0.1 only.
 **Consequences.** Real guest TCP/IP semantics (loopback, `/proc/net`, UDP for VRChat's Photon).
 libslirp (BSD-3, depends on glib) must be bundled for release. Throughput is lower than a kernel
 path; measure in M18.
+
+## ADR-0013: Linux-fidelity FEX build for Easy Anti-Cheat (accepted by the project owner, 2026-12-11)
+
+**Context.** With Steam's stock FEX-2612, VRChat's genuine EAC stops at Wine module mapping with
+`210, 'Unexpected error (#1)'` ([steam-arm64.md](research/steam-arm64.md)); the cause is FEX
+emulation fidelity (ptrace view, signals, `/proc`), not VM detection.
+
+**Decision.** Build FEX from the third-party branch `StonkGuy/FEX` tag `eac-2611.1`
+(`ca1beb465ff625fc1cf223918a9b03af537a0f4a`, MIT; FEX-2611.1 plus Linux/x86 fidelity patches, each
+with a test against native behaviour) with `scripts/build-fex-eac.sh`, and install it into Steam's
+FEX compatibility tool in the guest (`install-fex-eac`, Valve's binaries backed up, re-applied on
+every Steam start). EAC and VRChat stay unmodified; no environment masking (ADR-0010). Chosen by the
+project owner over writing a minimal patch set or waiting for upstream.
+
+**Consequences.** We depend on a third-party patch series until upstream FEX includes equivalent
+fixes; track both and switch back to Steam's FEX when it suffices. The fork's DiskCache format
+differs from Valve's. Result: EAC `301, 'Easy Anti-Cheat successfully loaded in-game'` (M13 partial).

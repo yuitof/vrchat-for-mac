@@ -45,6 +45,15 @@ docker run --rm --platform linux/arm64 \
       dejavu-sans-fonts liberation-sans-fonts xdg-utils zenity openssh-server ImageMagick xdotool pipewire-libs ibus-libs NetworkManager-libnm libvdpau bzip2-libs \
       >/dev/null
     cp -a /in/overlay/. $R/
+    # Steam FEX tool support (docs/research/steam-arm64.md): the x86-64 sysroot at the
+    # SteamOS path, and the Linux-fidelity FEX build (ADR-0013), when built
+    if [ -f /out/fex-mesa.tar ]; then
+      mkdir -p $R/usr/share/guestos/fex-mesa
+      tar -C $R/usr/share/guestos/fex-mesa -xf /out/fex-mesa.tar
+    fi
+    if [ -f /out/fex-eac.tar ]; then
+      install -D -m 644 /out/fex-eac.tar $R/usr/share/vfm/fex-eac.tar
+    fi
     gcc -O2 -Wall -Wextra -pthread -o $R/usr/libexec/vfm/tso-litmus /in/tests/tso-litmus.c
     # empty root password is not used: console autologin only (development baseline)
     sed -i "s/^root:[^:]*:/root:*:/" $R/etc/shadow

@@ -54,6 +54,15 @@ third-party EAC-on-ARM64 research reports exactly this error without its FEX `pt
 patch (0001), and `210` from a missing `/proc/<pid>/maps` fidelity fix (0033). **[R]** → Stock FEX-2612
 lacks behaviour EAC's launcher relies on (risk R-EAC-2 confirmed).
 
+## VRChat with genuine EAC: second run with the fidelity FEX (2026-12-11)
+With FEX `eac-2611.1` (ADR-0013) installed into Steam's FEX tool, the EAC bootstrapper logs
+`Starting Wine module mapping` → **`Launcher finished with: 301, 'Easy Anti-Cheat successfully
+loaded in-game'`** and `Successfully initialized the Easy Anti-Cheat module`. **[V]**
+`VRChat.exe` (Unity 6000.0.67f1) then starts, initializes Steam (`AppID: 438100`), creates a
+Direct3D 11.1 device (WineD3D on llvmpipe — diagnostic software rendering) and opens its window at
+the login loading screen. **[V]** No VRChat or EAC file was modified and no environment masking was
+used.
+
 ## Open items
 - `steam-runtime-launcher-service possible problem, disabling` and a D-Bus "Unknown address type"
   error in the web helper log — investigate before games are launched.
