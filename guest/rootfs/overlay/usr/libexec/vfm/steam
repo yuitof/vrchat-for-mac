@@ -1,0 +1,16 @@
+#!/bin/sh
+# Launch Valve's ARM64 Steam client (installed by install-steam-arm64).
+# -cef-disable-gpu: the development desktop has no GPU acceleration for the UI.
+# SPDX-License-Identifier: MIT
+set -eu
+root="$HOME/.local/share/Steam"
+[ -x "$root/steamrtarm64/steam" ] || /usr/libexec/vfm/install-steam-arm64
+mkdir -p "$HOME/.local/state/vfm"
+cd "$root"
+export LIBGL_ALWAYS_SOFTWARE=1   # diagnostic desktop: llvmpipe, no virgl
+export LD_LIBRARY_PATH="$root/steamrtarm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+while :; do
+  "$root/steamrtarm64/steam" -noverifyfiles -cef-disable-gpu "$@" >>"$HOME/.local/state/vfm/steam.log" 2>&1 && break
+  rc=$?
+  [ "$rc" -eq 42 ] || break    # 42: the client asks to be restarted after an update
+done

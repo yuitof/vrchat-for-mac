@@ -1,0 +1,21 @@
+#!/bin/sh
+# Start Xvnc (behind the VM NAT; forwarded to the Mac 127.0.0.1:5905; VNC password
+# from vfm.vncpass=) and openbox.
+# SPDX-License-Identifier: MIT
+set -eu
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in
+    vfm.vncpass=*) pass=${arg#vfm.vncpass=} ;;
+    vfm.geometry=*) geometry=${arg#vfm.geometry=} ;;
+  esac
+done
+mkdir -p "$HOME/.vnc"
+printf '%s\n' "$pass" | vncpasswd -f > "$HOME/.vnc/passwd"
+chmod 600 "$HOME/.vnc/passwd"
+Xvnc :0 -geometry "${geometry:-1920x1080}" -depth 24 -rfbport 5900 \
+  -SecurityTypes VncAuth -PasswordFile "$HOME/.vnc/passwd" -AlwaysShared -nolisten tcp &
+xpid=$!
+for _ in $(seq 50); do xdpyinfo -display :0 >/dev/null 2>&1 && break; sleep 0.1; done
+openbox --sm-disable &
+sh /etc/xdg/openbox/autostart &
+wait "$xpid"

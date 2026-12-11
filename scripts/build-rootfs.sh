@@ -21,6 +21,7 @@ docker run --rm --platform linux/arm64 \
   -v "$root/guest/rootfs:/in:ro" \
   -v "$out:/out" \
   -e SIZE="$size" \
+  -e DEV_KEY="$(cat "$out/dev_ssh_key.pub" 2>/dev/null || true)" \
   "$image" sh -euc '
     dnf -q -y install e2fsprogs gcc glibc-devel >/dev/null
     R=/rootfs
@@ -29,16 +30,41 @@ docker run --rm --platform linux/arm64 \
       fedora-release systemd systemd-udev util-linux procps-ng iproute \
       bash coreutils findutils grep sed gawk tar gzip xz less vim-minimal \
       ca-certificates curl python3 e2fsprogs dnf5 glibc-langpack-en kmod \
+      passwd shadow-utils sudo which file unzip lsof strace dbus-daemon dbus-tools systemd-networkd \
+      >/dev/null
+    # Development desktop for the Steam spike (docs/research/steam-arm64.md):
+    # X server with built-in VNC, a minimal window manager, software GL
+    # (diagnostic only; the product path is vfm-gpu), and the libraries the
+    # ARM64 Steam client and its web helper load.
+    dnf -q -y --installroot=$R --releasever=45 --use-host-config \
+      --setopt=install_weak_deps=False install \
+      tigervnc-server-minimal openbox xterm xorg-x11-xauth xdpyinfo \
+      mesa-dri-drivers mesa-libGL mesa-libEGL libglvnd-glx \
+      gtk2 gtk3 libvpx SDL2 openal-soft alsa-lib pulseaudio-libs nss nspr libXScrnSaver \
+      libXtst libXrandr libXcomposite libXdamage libXi libxkbcommon libdrm \
+      dejavu-sans-fonts liberation-sans-fonts xdg-utils zenity openssh-server ImageMagick pipewire-libs ibus-libs NetworkManager-libnm libvdpau bzip2-libs \
       >/dev/null
     cp -a /in/overlay/. $R/
     gcc -O2 -Wall -Wextra -pthread -o $R/usr/libexec/vfm/tso-litmus /in/tests/tso-litmus.c
     # empty root password is not used: console autologin only (development baseline)
     sed -i "s/^root:[^:]*:/root:*:/" $R/etc/shadow
     ln -sf ../usr/share/zoneinfo/UTC $R/etc/localtime
-    chroot $R systemctl enable vfm-dns.service vfm-selftest.service >/dev/null 2>&1
+    # The bundled libavformat of Steam asks for the Debian soname of libbz2
+    ln -sf libbz2.so.1 $R/usr/lib64/libbz2.so.1.0
+    chroot $R useradd -m -u 1000 -G wheel -s /bin/bash vfm
+    chroot $R passwd -l vfm >/dev/null
+    echo "vfm ALL=(ALL) NOPASSWD: ALL" > $R/etc/sudoers.d/vfm
+    if [ -n "$DEV_KEY" ]; then   # development key generated under build/ (never committed)
+      install -d -m 700 -o 1000 -g 1000 $R/home/vfm/.ssh
+      echo "$DEV_KEY" > $R/home/vfm/.ssh/authorized_keys
+      chown 1000:1000 $R/home/vfm/.ssh/authorized_keys; chmod 600 $R/home/vfm/.ssh/authorized_keys
+      chroot $R systemctl enable sshd.service >/dev/null 2>&1
+    fi
+    chroot $R systemctl enable systemd-networkd.service vfm-dns.service vfm-selftest.service vfm-desktop.service >/dev/null 2>&1
     chroot $R systemctl mask systemd-firstboot.service >/dev/null 2>&1 || true
     dnf -q --installroot=$R clean all >/dev/null
     rm -f /out/system.img.part
+    chown -R 1000:1000 $R/home/vfm
     truncate -s "$SIZE" /out/system.img.part
     mkfs.ext4 -q -F -L vfm-root -d $R /out/system.img.part
     mv /out/system.img.part /out/system.img

@@ -1,0 +1,17 @@
+# Development desktop for the Steam spike: X server with VNC on guest port 5900
+# (forwarded to the Mac 127.0.0.1:5905 by vfm-vmm --vnc), openbox, and Steam.
+[Unit]
+Description=VRChat for Mac: development desktop (Xvnc + openbox)
+After=multi-user.target vfm-dns.service
+ConditionKernelCommandLine=vfm.vncpass
+
+[Service]
+User=vfm
+PAMName=login
+Environment=DISPLAY=:0
+WorkingDirectory=/home/vfm
+ExecStart=/usr/libexec/vfm/desktop
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,133 @@
+#!/usr/bin/python3
+"""Install Valve's ARM64 Linux Steam client (public beta) from Valve's CDN.
+
+Downloads the manifest `steam_client_publicbeta_linuxarm64` from
+https://client-update.steamstatic.com/, verifies every archive it lists
+against the manifest's size and SHA-256, and unpacks them into
+~/.local/share/Steam. Nothing is redistributed by this project; the
+client comes from Valve and is used under Valve's terms.
+
+SPDX-License-Identifier: MIT
+"""
+import hashlib, os, re, shutil, stat, sys, tempfile, urllib.request, zipfile
+
+CDN = "https://client-update.steamstatic.com/"
+MANIFEST = "steam_client_publicbeta_linuxarm64"
+ROOT = os.path.expanduser("~/.local/share/Steam")
+NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+
+
+def parse_vdf(text):
+    """Minimal VDF parser: nested {"key" "value" | "key" { ... }}."""
+    tokens = re.findall(r'"((?:[^"\\]|\\.)*)"|([{}])', text)
+    def block(i):
+        out = {}
+        while i < len(tokens):
+            s, brace = tokens[i]
+            if brace == "}":
+                return out, i + 1
+            key = s
+            s2, brace2 = tokens[i + 1]
+            if brace2 == "{":
+                value, i = block(i + 2)
+            else:
+                value, i = s2, i + 2
+            out[key] = value
+        return out, i
+    return block(0)[0]
+
+
+def archives(tree):
+    found = []
+    def walk(node):
+        for key, value in node.items():
+            if isinstance(value, dict):
+                if "file" in value and "sha2" in value and "size" in value:
+                    found.append((value["file"], int(value["size"]), value["sha2"].lower()))
+                walk(value)
+    walk(tree)
+    return found
+
+
+def fetch(url, dest):
+    with urllib.request.urlopen(url, timeout=60) as r, open(dest, "wb") as f:
+        shutil.copyfileobj(r, f, 1 << 20)
+
+
+def extract(zpath, root):
+    with zipfile.ZipFile(zpath) as z:
+        for info in z.infolist():
+            name = info.filename.replace("\\", "/")
+            target = os.path.normpath(os.path.join(root, name))
+            if not target.startswith(root + os.sep) and target != root:
+                raise RuntimeError(f"unsafe path in archive: {name}")
+            mode = info.external_attr >> 16
+            if name.endswith("/"):
+                os.makedirs(target, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            if stat.S_ISLNK(mode):
+                link = z.read(info).decode()
+                if os.path.isabs(link):
+                    raise RuntimeError(f"absolute symlink in archive: {name} -> {link}")
+                if os.path.lexists(target):
+                    os.unlink(target)
+                os.symlink(link, target)
+                continue
+            with z.open(info) as src, open(target, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+            if mode & 0o111:
+                os.chmod(target, 0o755)
+
+
+def main():
+    os.makedirs(os.path.join(ROOT, "package"), exist_ok=True)
+    cache = os.path.join(ROOT, "package")
+    mpath = os.path.join(cache, MANIFEST)
+    print(f"manifest: {CDN}{MANIFEST}", flush=True)
+    fetch(CDN + MANIFEST, mpath)
+    items = archives(parse_vdf(open(mpath, encoding="utf-8", errors="replace").read()))
+    if not items:
+        sys.exit("manifest lists no archives")
+    for name, size, sha in items:
+        if not NAME_OK.match(name):
+            sys.exit(f"refusing archive name {name!r}")
+        dest = os.path.join(cache, name)
+        if not (os.path.exists(dest) and os.path.getsize(dest) == size):
+            print(f"download {name} ({size} bytes)", flush=True)
+            fetch(CDN + name, dest + ".part")
+            os.replace(dest + ".part", dest)
+        h = hashlib.sha256()
+        with open(dest, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        if os.path.getsize(dest) != size or h.hexdigest() != sha:
+            os.unlink(dest)
+            sys.exit(f"checksum mismatch for {name}")
+        print(f"verified {name}", flush=True)
+        extract(dest, ROOT)
+    with open(os.path.join(ROOT, "package", "beta"), "w") as f:
+        f.write("publicbeta\n")
+    open(os.path.join(ROOT, ".steam-enable-steamrt64-client"), "w").close()
+    link = os.path.join(ROOT, "steamrt64")
+    if os.path.islink(link) or not os.path.exists(link):
+        if os.path.islink(link):
+            os.unlink(link)
+        os.symlink("steamrtarm64", link)
+    dot = os.path.expanduser("~/.steam")
+    os.makedirs(dot, exist_ok=True)
+    for name, target in (("root", ROOT), ("steam", ROOT), ("sdkarm64", os.path.join(ROOT, "linuxarm64"))):
+        p = os.path.join(dot, name)
+        if os.path.islink(p):
+            os.unlink(p)
+        if not os.path.exists(p):
+            os.symlink(target, p)
+    for rel in ("steamrtarm64/steam", "steamrtarm64/steamwebhelper", "steam.sh"):
+        p = os.path.join(ROOT, rel)
+        if os.path.exists(p):
+            os.chmod(p, 0o755)
+    print("steam arm64 client installed in", ROOT, flush=True)
+
+
+if __name__ == "__main__":
+    main()

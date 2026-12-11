@@ -1,0 +1,6 @@
+# Guest NIC on vfm-vmm's user-mode NAT (libslirp): DHCP from 10.0.2.2.
+[Match]
+Type=ether
+
+[Network]
+DHCP=ipv4

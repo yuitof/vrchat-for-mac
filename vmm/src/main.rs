@@ -1,14 +1,16 @@
 //! vfm-vmm: boots the VRChat for Mac guest with libkrun on Hypervisor.framework.
 //!
-//! Milestone M4 scope: external kernel, root disk (virtio-blk), virtio console on
-//! the launching terminal, TSI networking (vsock), and a virtio-gpu device with
-//! no 3D capsets (2D scanout only; the vfm-gpu context arrives in M8).
+//! Devices: external kernel, root disk (virtio-blk), virtio console on the
+//! launching terminal, virtio-net on user-mode NAT (libslirp; TSI is not used
+//! because Steam inspects its loopback TCP connections with lsof, which cannot
+//! see TSI sockets), and a virtio-gpu device with no 3D capsets (2D scanout
+//! only; the vfm-gpu context arrives in M8).
 //!
 //! SPDX-License-Identifier: MIT
 
 use krun::DeviceManager;
 use std::io;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::process::{Command, exit};
 
 struct Args {
@@ -20,10 +22,22 @@ struct Args {
     selftest: bool,
     net: bool,
     gpu: bool,
+    forwards: Vec<String>,
+    vnc: bool,
+    dev_ssh: bool,
+    geometry: String,
 }
 
 const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] [--ram-mib N]
-               [--selftest] [--no-net] [--no-gpu] [--cmdline 'extra kernel args']";
+               [--selftest] [--no-net] [--no-gpu] [--cmdline 'extra kernel args']
+               [--forward GUEST_PORT:HOST_PORT]... [--vnc] [--geometry WxH] [--dev-ssh]
+
+  --vnc  start the development desktop; VNC on the Mac at 127.0.0.1:5905 with a
+         random per-boot password (printed below)
+  --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222";
+
+/// VNC port on the Mac for the development desktop (guest 5900).
+const VNC_HOST_PORT: u16 = 5905;
 
 fn parse_args() -> Args {
     let mut a = Args {
@@ -35,6 +49,10 @@ fn parse_args() -> Args {
         selftest: false,
         net: true,
         gpu: true,
+        forwards: Vec::new(),
+        vnc: false,
+        dev_ssh: false,
+        geometry: "1920x1080".into(),
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -53,6 +71,10 @@ fn parse_args() -> Args {
             "--selftest" => a.selftest = true,
             "--no-net" => a.net = false,
             "--no-gpu" => a.gpu = false,
+            "--forward" => a.forwards.push(value("--forward")),
+            "--vnc" => a.vnc = true,
+            "--dev-ssh" => a.dev_ssh = true,
+            "--geometry" => a.geometry = value("--geometry"),
             "-h" | "--help" => {
                 println!("{USAGE}");
                 exit(0)
@@ -92,26 +114,48 @@ fn default_ram_mib() -> u32 {
     (mib / 2).clamp(4096, 16384) as u32
 }
 
-/// IPv4 resolvers configured on the host (from `scutil --dns`), at most three.
-fn host_dns() -> Vec<String> {
-    let Ok(out) = Command::new("/usr/sbin/scutil").arg("--dns").output() else {
-        return Vec::new();
-    };
-    let mut servers: Vec<String> = Vec::new();
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
-        let line = line.trim();
-        if !line.starts_with("nameserver[") {
-            continue;
-        }
-        if let Some((_, addr)) = line.split_once(':') {
-            let addr = addr.trim();
-            if addr.parse::<std::net::Ipv4Addr>().is_ok() && !servers.iter().any(|s| s == addr) {
-                servers.push(addr.to_string());
-            }
-        }
+/// Eight random characters from [A-Za-z0-9] (VNC passwords are at most 8 bytes).
+fn random_password() -> String {
+    use std::io::Read;
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    let mut bytes = [0u8; 8];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .unwrap_or_else(|e| fail("urandom", e));
+    bytes.iter().map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char).collect()
+}
+
+unsafe extern "C" {
+    fn vfm_net_socketpair(fds: *mut i32) -> i32;
+    fn vfm_net_start(vm_fd: i32, forwards: *const u16, nforwards: i32) -> i32;
+}
+
+/// virtio-net on user-mode NAT (libslirp, src/net_slirp.c): guest 10.0.2.15,
+/// gateway 10.0.2.2, DNS 10.0.2.3; `forwards` are (guest_port, host_port) TCP
+/// forwards listening on the Mac's 127.0.0.1 only.
+fn net_device(forwards: &[(u16, u16)]) -> krun::NetDevice {
+    let mut fds = [-1i32; 2];
+    if unsafe { vfm_net_socketpair(fds.as_mut_ptr()) } != 0 {
+        fail("net", io::Error::last_os_error());
     }
-    servers.truncate(3);
-    servers
+    let flat: Vec<u16> = forwards.iter().flat_map(|&(g, h)| [g, h]).collect();
+    if unsafe { vfm_net_start(fds[1], flat.as_ptr(), forwards.len() as i32) } != 0 {
+        fail("net", "libslirp start failed");
+    }
+    // SAFETY: fds[0] is a fresh socket from socketpair; ownership moves to libkrun.
+    let vm_end = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+    // Locally administered unicast MAC.
+    let mac = [0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee];
+    // No offloads: frames carry no vnet header, so checksum/TSO metadata could not reach slirp.
+    krun::NetDevice::new_unixgram_fd("net0", vm_end, &mac, 0, krun::NetFlags::empty())
+        .unwrap_or_else(|e| fail("net device", e))
+}
+
+fn parse_forward(spec: &str) -> (u16, u16) {
+    let parsed = spec
+        .split_once(':')
+        .and_then(|(g, h)| Some((g.parse().ok()?, h.parse().ok()?)));
+    parsed.unwrap_or_else(|| bad("--forward"))
 }
 
 fn fail(what: &str, e: impl std::fmt::Display) -> ! {
@@ -131,12 +175,20 @@ fn main() {
         "quiet".into(),
         "loglevel=4".into(),
     ];
-    let dns = host_dns();
-    if args.net && !dns.is_empty() {
-        cmdline.push(format!("vfm.dns={}", dns.join(",")));
+    if args.net {
+        // libslirp's DNS proxy forwards to the Mac's resolvers.
+        cmdline.push("vfm.dns=10.0.2.3".into());
     }
     if args.selftest {
         cmdline.push("vfm.selftest".into());
+    }
+    let vnc_password = args.vnc.then(random_password);
+    if let Some(pass) = &vnc_password {
+        if !args.geometry.chars().all(|c| c.is_ascii_digit() || c == 'x') {
+            bad("--geometry");
+        }
+        cmdline.push(format!("vfm.vncpass={pass}"));
+        cmdline.push(format!("vfm.geometry={}", args.geometry));
     }
     cmdline.extend(args.cmdline_extra.iter().cloned());
     let cmdline = cmdline.join(" ");
@@ -163,10 +215,14 @@ fn main() {
     devices.add(console.build().unwrap_or_else(|e| fail("console", e)));
 
     if args.net {
-        // TSI: the guest kernel forwards AF_INET sockets to host sockets over vsock.
-        let vsock = krun::VsockDevice::new(3, krun::TsiFlags::HIJACK_INET)
-            .unwrap_or_else(|e| fail("vsock/TSI", e));
-        devices.add(vsock);
+        let mut forwards: Vec<(u16, u16)> = args.forwards.iter().map(|f| parse_forward(f)).collect();
+        if args.vnc {
+            forwards.push((5900, VNC_HOST_PORT));
+        }
+        if args.dev_ssh {
+            forwards.push((22, 2222));
+        }
+        devices.add(net_device(&forwards));
     }
 
     if args.gpu {
@@ -175,6 +231,9 @@ fn main() {
         devices.add(gpu);
     }
 
+    if let Some(pass) = &vnc_password {
+        eprintln!("vfm-vmm: desktop: open vnc://127.0.0.1:{VNC_HOST_PORT} (Screen Sharing), password {pass}");
+    }
     eprintln!(
         "vfm-vmm: {} vCPUs, {} MiB, kernel {}, disk {}, net {}, gpu {}",
         args.cpus, args.ram_mib, args.kernel, args.disk, args.net, args.gpu

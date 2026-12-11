@@ -19,10 +19,11 @@ start=$(date +%s)
   </dev/null >"$log" 2>&1 &
 pid=$!
 # watchdog: 300 s
-( sleep 300; kill "$pid" 2>/dev/null ) &
-dog=$!
+( exec sleep 300 ) &
+sleeper=$!
+( wait_for() { while kill -0 "$sleeper" 2>/dev/null; do sleep 1; done; }; wait_for; kill "$pid" 2>/dev/null ) &
 wait "$pid" || true
-kill "$dog" 2>/dev/null || true
+kill "$sleeper" 2>/dev/null || true
 end=$(date +%s)
 rm -f "$g/test-system.img"
 grep -a "VFM-SELFTEST\|vfm-vmm:" "$log" || true

@@ -1,0 +1,3 @@
+# Started by openbox in the development desktop.
+xterm -geometry 120x30+20+20 -T "VRChat for Mac guest terminal" &
+/usr/libexec/vfm/steam &
