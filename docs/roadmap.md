@@ -1,0 +1,131 @@
+# Roadmap
+
+Milestones follow the project plan's 18 steps. Each one has explicit success criteria and a
+reproducible test. Status: ✅ done, 🔜 next, ⏳ planned. Record results in `docs/measurements/` and
+link them here when a milestone closes.
+
+| # | Milestone | Status |
+|---|---|---|
+| M1 | Clone and verify the SHA-256 repository | ✅ |
+| M2 | Documentation, MIT license, repository configuration | ✅ |
+| M3 | Upstream research and technical constraints | ✅ |
+| M4 | Minimal ARM64 Linux VM with libkrun | 🔜 |
+| M5 | Native Metal triangle (host only) | 🔜 (can run in parallel with M4) |
+| M6 | Remoting protocol design → implementation-ready spec and headers | ⏳ |
+| M7 | Protocol over loopback transports (T0, T1) | ⏳ |
+| M8 | virtio-gpu transport (libkrun external context, T2) | ⏳ |
+| M9 | Apple-GPU rendering from an ARM64 Linux guest | ⏳ |
+| M10 | DXMT integration (full winemetal call table) | ⏳ |
+| M11 | Standalone D3D11 programs through Proton (ARM64EC, then x86-64 + FEX) | ⏳ |
+| M12 | Steam installation and updates in the guest | ⏳ |
+| M13 | VRChat with genuine EAC | ⏳ |
+| M14 | Hybrid storage | ⏳ |
+| M15 | Native macOS application | ⏳ |
+| M16 | Minimal guest (Buildroot) | ⏳ |
+| M17 | Compatibility across Apple silicon generations | ⏳ |
+| M18 | Whole-pipeline profiling and optimisation | ⏳ |
+
+---
+
+### M1-M3 (done 2026-12-11)
+SHA-256 repository verified. LICENSE, README, `.gitignore`, `.gitattributes`. Pinned dependency
+fetching. Research documents in `docs/research/`. Tests: see the commit messages and
+[dependency-management](dependency-management.md).
+
+### M4: Minimal ARM64 Linux VM
+- **Build:** libkrun (pinned, `make BLK=1 NET=1 GPU=1 INPUT=1` or the Cargo equivalent); a minimal
+  `vfm-vmm` runner (Rust); our ARM64 kernel config (4 KiB pages, 48-bit VA, virtio drivers, DRM
+  virtio-gpu); a Fedora aarch64 rootfs in a sparse raw image (ADR-0006).
+- **Success:**
+  1. The VM boots to a shell over virtio-console in < 5 s on this Mac.
+  2. `getconf PAGESIZE` = 4096.
+  3. `/dev/dri/renderD128` exists, and virtio-gpu reports `CONTEXT_INIT`, `RESOURCE_BLOB` and
+     `blob_alignment` = 16384.
+  4. Networking works (`curl` to an HTTPS endpoint).
+  5. TSO works: one of `prctl(PR_SET_MEM_MODEL, TSO)` with a patched kernel, or whole-VM EnTSO via
+     `HV_SYS_REG_ACTLR_EL1`. A litmus test (message passing) shows no reordering under TSO.
+- **Test:** `scripts/test-vm-boot.sh` boots the VM, checks 1-5 over the console, and exits non-zero
+  on failure.
+
+### M5: Native Metal triangle
+- **Build:** a small host program (Swift or ObjC) rendering a triangle offscreen and on screen
+  (CAMetalLayer).
+- **Success:** offscreen render matches a checked-in golden image (pixel-exact on the same device;
+  tolerance documented for other GPUs). The on-screen variant presents at display refresh.
+- **Test:** `gpu/tests/native-triangle`, run in CI on macOS runners if available, otherwise locally.
+
+### M6: Protocol design → headers
+- **Deliverables:** `gpu/proto/vfm_gpu_proto.h` and the Rust mirror implementing
+  [gpu-remoting-poc.md](gpu-remoting-poc.md) §4-§9.
+- **Success:** L1 layout test passes. The spec is updated with every change.
+
+### M7: Loopback
+- **Success:** V1, F1, R1, R2, I1, P1 from the PoC spec pass. Latency numbers recorded.
+
+### M8: virtio-gpu transport
+- **Build:** libkrun external context provider patch (`patches/libkrun/`), the T2 client transport,
+  the vmm context proxy, and cross-process blob sharing with the executor.
+- **Success:**
+  1. A guest program creates a context of capset 29, maps a blob, and exchanges a SYNC no-op with the
+     executor.
+  2. `hv_vm_map` of executor-shared memory is verified working (risk R-TECH-3).
+  3. P1 numbers recorded for T2.
+
+### M9: Render from the guest
+- **Success:** G1 and G2 pass. Optional: present the guest-rendered frame in a host window through an
+  IOSurface.
+
+### M10: DXMT integration
+- **Build:** DXMT pinned and patched (staging allocator); full client call table; host opcodes,
+  airconv compilation and cache; presentation surfaces; Win32 event notification.
+- **Success:**
+  1. DXMT's own test programs and a D3D11 triangle (built with mingw) render correctly through the
+     client in a Linux guest under ARM64EC Wine, compared against stock DXMT on macOS where possible.
+  2. No validator rejections in normal operation.
+  3. Fuzzed winemetal-level sequences cannot crash the executor.
+
+### M11: D3D11 programs through Proton
+- **Success:** a set of D3D11 samples (triangle, textured cube, compute, MSAA, a Unity-built test
+  scene) render correctly under ARM64EC Proton and under x86-64 Proton + FEX. CPU time per frame is
+  recorded for both.
+
+### M12: Steam
+- **Decide:** native ARM64 Steam client vs x86-64 under FEX; display stack for Steam's UI;
+  networking option.
+- **Success:** Steam signs in through its own UI (QR or password + Steam Guard), installs and updates
+  a free D3D11 title. The client restarts after a guest reboot without signing in again. No
+  credentials are stored outside Steam's own files in the guest image.
+
+### M13: VRChat with genuine EAC
+- **Success:**
+  1. VRChat (app 438100) installs through Steam with the Windows depot (Proton compatibility tool
+     forced).
+  2. EAC's bootstrapper logs `Easy Anti-Cheat successfully loaded in-game`.
+  3. The user can log in and join a world, rendering through DXMT and vfm-gpu with audio.
+- **Constraints:** no modification of VRChat or EAC, and no environment masking (ADR-0010). If EAC
+  rejects the genuine environment, stop and report.
+
+### M14: Hybrid storage
+- **Success:** a test suite in the guest on virtio-fs vs virtio-blk covering case sensitivity,
+  symlinks, permissions, `flock`/`fcntl` locks, rename atomicity and fsync, with throughput and
+  latency. Each directory is relocated only if it passes. Guest TRIM is shown to shrink
+  `system.img`'s allocated size (`du`).
+
+### M15: macOS application
+- **Success:** one app manages hardware detection, VM sizing, start and stop, Steam sign-in, VRChat
+  launch, window and presentation, mouse capture, keyboard, audio in and out, shared directories,
+  logs and settings. A clean quit leaves no processes or mapped resources.
+
+### M16: Minimal guest
+- **Success:** a Buildroot image replaces Fedora with no functional regression on the M13 checklist.
+  Report image size, boot time and idle RAM before and after.
+
+### M17: Hardware compatibility
+- **Success:** a matrix of tested Macs (chip, RAM, macOS) with `tools/hwprobe` output, M9/M11/M13
+  results and FPS. Configurations only known theoretically are labelled as such.
+
+### M18: Profiling and optimisation
+- **Method:** measure first (Instruments: Metal System Trace, Time Profiler for vmm and executor;
+  guest `perf`; FEX statistics). Optimise only measured bottlenecks: FEX host thunk for the client,
+  doorbell batching, shader cache warm-up, and others.
+- **Success:** documented before/after numbers for each change.

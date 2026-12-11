@@ -1,0 +1,53 @@
+# Unresolved technical risks
+
+Likelihood and impact: H/M/L. "Retire by" names the milestone whose test settles the risk. Update
+this file whenever a risk is retired or a new one appears.
+
+## Anti-cheat and policy
+
+| ID | Risk | L | I | Mitigation / next step | Retire by |
+|---|---|---|---|---|---|
+| R-EAC-1 | EAC's Proton module is x86-64. VRChat must use x86-64 Proton fully under FEX, which costs CPU (~16% VM CPU in one third-party measurement) | — (known) | M | ADR-0005. Measure. FEX host thunk for the client. Watch for aarch64 EAC modules | M13/M18 |
+| R-EAC-2 | Stock FEX may still fail EAC's ptrace/signal behaviour, so fidelity patches from a third-party branch would be needed. Those patches may lag FEX releases or be rejected upstream | H | H | Test with Steam's FEX tool first. If needed, a reviewed, pinned FEX patch set limited to Linux-fidelity fixes (ADR-0010). Track upstream FEX | M13 |
+| R-EAC-3 | EAC may refuse our libkrun guest (VM heuristics). We will not mask the environment | M | **Critical** | Test early, at M13, with a minimal x86-64 Proton + EAC sample if one is available. Report honestly. SteamAC Lite reports success without masking **[R]** | M13 |
+| R-EAC-4 | VRChat's VM policy is "unsupported, but we don't mind". Policy or EAC behaviour can change and affect accounts | M | H | Document clearly for users. Never spoof | ongoing |
+| R-EAC-5 | Long-session integrity checks interacting with FEX's code cache and SMC handling (a DEP check reported on another title) | M | M | Long-session soak tests in M13 | M13 |
+
+## Graphics and remoting
+
+| ID | Risk | L | I | Mitigation / next step | Retire by |
+|---|---|---|---|---|---|
+| R-SEC-1 | DXMT writes **GPU virtual addresses** into argument buffers from the guest side. A hostile guest can make the GPU read or write arbitrary addresses in the executor's GPU address space. This cannot be validated on the CPU | — (inherent) | H | Dedicated, sandboxed executor process per VM holding nothing but this guest's resources (ADR-0004). Assumption to verify: per-process GPU address-space isolation on Apple GPUs | M10 (doc + test) |
+| R-SEC-2 | airconv/LLVM 15 parses guest-supplied DXBC on the host | M | H | Executor sandbox. Fuzz airconv inputs. Compile in a separately restartable worker if crashes are observed | M10 |
+| R-SEC-3 | DXMT Unix functions assume trusted arguments (for example, enum values cast directly to Metal enums) | H | M | The validator whitelists every enum and size before calling DXMT functions. Per-opcode fuzzing | M10 |
+| R-TECH-1 | Synchronous round-trip latency over virtio-gpu (doorbell → host thread → fence → guest wake-up) is too high for calls DXMT makes synchronously (`newBuffer`, `newTexture`, pipeline creation, compile) | M | H | Measure P1. Client-side pooling, prefetching of buffers, asynchronous pipeline compilation where DXMT allows. DXMT patches to batch creations if needed | M8/M10 |
+| R-TECH-2 | The guest kernel places host-visible blobs without honouring the 16 KiB `blob_alignment` (SteamAC carries a kernel fix **[R]**) | M | M | Check the upstream kernel version. Carry a minimal kernel patch, or use the 4 KiB IPA granule (macOS 26) | M8 |
+| R-TECH-3 | `hv_vm_map` of memory that is also mapped in the executor process (shm/mach memory entry), and `newBufferWithBytesNoCopy` over that memory, are unverified | M | H | Early spike in M8. Fallback: executor in-process for the first release (weaker isolation, documented) | M8 |
+| R-TECH-4 | libkrun has no extension point for custom virtio-gpu contexts. Our patch (E2) may not be accepted upstream | M | M | Keep the patch small and generic. Propose it upstream with an `Assisted-by:` trailer. Carry it locally meanwhile | M8 |
+| R-TECH-5 | DXMT's unix-call table changes between versions, so the client must be updated per pin | H | L | Our own opcode space. Per-version mapping table. CI check that the table length and names match the pinned DXMT | M10 |
+| R-PERF-1 | Under x86-64 Proton the DXMT front end is FEX-translated. CPU-bound in draw-heavy VRChat worlds? | M | H | Measure. Thunk the client. Consider Approach B for hot paths (remoting-boundary) | M18 |
+| R-PERF-2 | **Shader/pipeline compile stutter.** VRChat loads new avatar and world shaders continuously, at ~50-100 ms per Metal pipeline **[R]** | H | H | Asynchronous compilation where DXMT supports it, persistent host caches (airconv + `MTLBinaryArchive`), cache keyed by content hash, and pre-warming of popular shaders | M13/M18 |
+| R-COMPAT-1 | DXMT feature gaps relevant to VRChat avatars: no stream output **[R]**; geometry and tessellation shader emulation paths; `ID3D11Fence` unsupported (Unity logs it and continues **[R]**) | M | H | Test a corpus of VRChat-like shaders in M11. Report upstream (human-authored, ADR-0011) | M11/M13 |
+| R-COMPAT-2 | Presentation: frame pacing, VRR, window resize and fullscreen, and cursor visibility with the game layer over the guest scanout | M | M | IOSurface swapchain and an app compositor that draws the cursor. Test resize, fullscreen and Retina scaling | M15 |
+
+## Platform and environment
+
+| ID | Risk | L | I | Mitigation / next step | Retire by |
+|---|---|---|---|---|---|
+| R-ENV-1 | Native ARM64 Linux Steam client is officially unsupported outside Steam Frame **[R]**. The x86-64 client under FEX costs CPU | M | M | Evaluate both in M12. Keep the choice switchable | M12 |
+| R-ENV-2 | ARM64 Steam installs VRChat's Android build by default **[R]** | H | M | Force the Proton compatibility tool for app 438100 via Steam's config (`CompatToolMapping`) and verify the depot | M13 |
+| R-ENV-3 | Guest display stack: Steam's UI (CEF) and Wine need a compositor and X11/Wayland without Venus/Vulkan, so software rendering only for the UI | M | M | Choose a small wlroots kiosk compositor (pixman) + Xwayland in M12. Measure CPU | M12 |
+| R-ENV-4 | Audio: no virtio-snd in upstream libkrun **[V]**. VRChat requires voice (microphone) | H | H | Implement virtio-snd + CoreAudio backend (separate work item). Test latency | M13/M15 |
+| R-ENV-5 | Networking: VRChat (Photon) uses UDP. TSI and virtio-net options differ in UDP and NAT behaviour | M | M | Test both in M12 | M12 |
+| R-ENV-6 | Video players in VRChat worlds (AVPro/Unity video through Proton's media stack) are reported broken or fragile **[R]** | H | M | Out of scope until M13 passes. Then investigate GStreamer and Media Foundation in Proton | after M13 |
+| R-ENV-7 | TSO availability: per-thread needs out-of-tree kernel patches (Asahi). Whole-VM EnTSO (macOS 15+) slows native ARM64 guest code | L | M | Evaluate both in M4 | M4 |
+| R-ENV-8 | Memory on 8 GB Macs: guest RAM + Steam + VRChat + executor + Metal resources | M | H | Dynamic sizing from `hwprobe`, balloon/free page reporting (`krun` balloon device **[V]**), measurement on an 8 GB Mac | M17 |
+| R-ENV-9 | Only one test machine (M1 Max, macOS 26.6). Other generations are untested | H | M | Community test matrix (M17). Avoid generation-specific assumptions (families come from the capability block) | M17 |
+
+## Legal and process
+
+| ID | Risk | L | I | Mitigation | Retire by |
+|---|---|---|---|---|---|
+| R-LIC-1 | Distribution of GPL components (kernel, BusyBox) and LGPL components (DXMT, glibc, Wine) requires source availability | — | M | [licensing.md](licensing.md) obligations checklist before any binary release | first release |
+| R-LIC-2 | DXMT forbids AI-generated upstream contributions, so fixes we need may not reach upstream | H | L | Local patch set. A human writes upstream submissions (ADR-0011) | ongoing |
+| R-LIC-3 | Accidental redistribution of proprietary Steam, VRChat or EAC files in images or caches | L | H | Never build images containing them. `.gitignore` covers `steamapps`, `userdata`, `*.img`. Release checklist | first release |

@@ -1,0 +1,182 @@
+# System architecture
+
+Status: **design**. Nothing here is implemented yet. Statements of fact about upstream components
+cite the research documents, where they are labelled verified **[V]**, reported **[R]** or inferred
+**[I]**. Design choices are recorded as ADRs in [decisions.md](decisions.md).
+
+## 1. Overview
+
+```
+┌──────────────────────────────────────── macOS host (Apple silicon) ─────────────────────────────────────────┐
+│                                                                                                             │
+│  VRChatForMac.app (Swift/AppKit)                vfm-vmm (Rust, libkrun)               vfm-gpu-executor      │
+│  ┌───────────────────────────────┐   control    ┌─────────────────────────────┐       (Rust + C/ObjC, own   │
+│  │ UI, settings, lifecycle       │◀────────────▶│ HVF vCPUs, guest RAM        │       sandboxed process)   │
+│  │ hardware detection            │  (socket)    │ virtio: blk, fs, net, input,│      ┌───────────────────┐ │
+│  │ window + compositor           │              │   console/vsock, snd*,      │ ring │ decode → validate │ │
+│  │   CAMetalLayer, IOSurfaces    │◀──────┐      │   gpu (2D scanout +         │◀────▶│ → handle tables   │ │
+│  │ keyboard/mouse/gamepad capture│       │      │   vfm-gpu context proxy)    │ fds/ │ → DXMT unix funcs │ │
+│  │ CoreAudio in/out              │       │      └─────────────────────────────┘ ports│ → airconv (DXBC)  │ │
+│  └───────────────────────────────┘       │            ▲ hv_vm_map(guest RAM,       │ → Metal           │ │
+│                                          │            │   host-visible blobs)      │ swapchain:        │ │
+│                                          └────────────┼─── IOSurface frames ───────│  IOSurface pool   │ │
+│                                                       │                            └───────────────────┘ │
+├───────────────────────────────────────────────────────┼─────────────────────────────────────────────────────┤
+│  ARM64 Linux guest (4 KiB pages, 48-bit VA, TSO)      │ virtio-mmio                                          │
+│   init ─ guest agent ─ compositor (Steam UI, Wine windows) ─ PipeWire/ALSA ─ network                        │
+│   Steam client ─ Steam Linux Runtime ─ FEX ─ Proton x86-64 (Wine) ─ VRChat.exe + EAC (genuine, unmodified)  │
+│        DXMT d3d11/dxgi (PE) ─ winemetal.dll (PE) ─ __wine_unix_call ─ winemetal.so = vfm-gpu client         │
+│        ─ /dev/dri/renderD128 (virtio-gpu context, capset "vfm-gpu") ─ shared rings in host-visible blobs     │
+└─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+* virtio-snd is not in upstream libkrun and has to be added (libkrun assessment §5).
+```
+
+Processes on the host:
+
+| Process | Language | Responsibilities | Why separate |
+|---|---|---|---|
+| `VRChatForMac.app` | Swift | UI, settings, hardware detection, window, compositing, input capture, audio I/O, storage management, starting and stopping the other processes | The user-facing process must survive VM and GPU failures |
+| `vfm-vmm` | Rust | libkrun VM: vCPUs (HVF), guest RAM, virtio devices, the vfm-gpu **context proxy** (rings, blobs, doorbells, fences) | libkrun takes over its process (`krun_start_enter`-style lifecycle). Needs the hypervisor entitlement; crash containment |
+| `vfm-gpu-executor` | Rust core; C/ObjC for DXMT glue | Protocol decoding and validation, handle tables, Metal execution via DXMT's Unix-side functions, airconv shader compilation and caching, swapchain | Guest-controlled data and GPU addresses are confined to a process with no other secrets and a strict sandbox (ADR-0004) |
+
+## 2. CPU execution
+
+```
+VRChat.exe (x86-64 PE)   ─┐
+EAC client (x86-64)      ─┤ translated by FEX (Linux-level, x86-64 Proton; hardware TSO)
+Wine/Proton (x86-64)     ─┤
+DXMT front end (x86-64)  ─┤
+vfm-gpu client (x86-64)  ─┘ ← candidate for a FEX host thunk (native ARM64)
+Steam client, compositor, init, kernel, audio, network: native ARM64
+HVF: guest runs at EL1/EL0 directly on the Apple CPU; no instruction emulation of ARM64 code
+```
+
+- Path X (x86-64 Proton under FEX) is required for VRChat because EAC's Proton module is x86-64
+  Linux code. Path E (ARM64EC Proton) is used for non-EAC D3D11 tests
+  ([analysis](research/arm64ec-proton-and-eac.md), ADR-0005).
+- QEMU TCG and other full-system emulation are not used.
+- TSO: either per-thread, through the guest kernel (`PR_SET_MEM_MODEL`, used by
+  `FEXInterpreter.cpp:276-291` **[V]**), or whole-VM through `HV_SYS_REG_ACTLR_EL1` (macOS 15+
+  **[V]**). Chosen in M4.
+- Steam client: the native ARM64 Linux client (`linux_arm64_beta`) exists but is officially
+  unsupported outside Steam Frame **[R]**. Alternative: the x86-64 client under FEX. Chosen in M12 by
+  measurement.
+
+## 3. Graphics
+
+### 3.1 Command path (ADR-0002, ADR-0003)
+
+1. VRChat calls D3D11. DXMT (unchanged apart from a small patch) tracks state, encodes argument
+   buffers and batches encoder work into `wmtcmd_*` lists ([DXMT internals](research/dxmt-internals.md)).
+2. `winemetal.dll` issues `__wine_unix_call(code, params)`. Our `winemetal.so` (the vfm-gpu client)
+   implements all ~145 calls:
+   - It allocates **opaque handles** for created objects. They are never host pointers.
+   - It flattens command lists into length-prefixed records with handle and arena references.
+   - It places CPU-visible buffer memory in **shared arenas** (host-visible virtio-gpu blobs mapped
+     into the process).
+   - It appends messages to a **shared-memory ring** and rings a **doorbell** (`EXECBUFFER`) only
+     when the executor is idle.
+   - It waits for replies only for calls whose results the caller needs immediately.
+3. The vmm's context proxy forwards doorbells and fences. Bulk data never passes through it.
+4. The executor copies each message out of shared memory (no double fetch), validates sizes, opcodes,
+   handle types and generations, arena ranges and enum values, translates handles to Metal objects,
+   then calls DXMT's own Unix-side function for the operation, or our replacement for OS-integration
+   calls.
+5. Completion: `MTLSharedEvent` values are mirrored into a shared, guest-readable table, so
+   `signaledValue()` is a local read. Blocking waits use virtio-gpu fences.
+
+### 3.2 Presentation (no copy back to the guest)
+
+- `CreateMetalViewFromHWND(hwnd)` becomes "create surface for window W". Wine's window geometry comes
+  from the guest compositor and the guest agent.
+- The executor owns a pool of IOSurface-backed textures per surface. `nextDrawable` hands one out;
+  `presentDrawable` sends its IOSurface ID and timing to the app.
+- The app composites the game surface above the guest desktop scanout in its window (CAMetalLayer, or
+  layer contents for the IOSurface), and draws the guest cursor itself (SteamAC finding, see
+  [study](research/steamac-study.md)).
+- Frames never return to guest memory. Unified memory does not make this free: IOSurfaces are shared
+  by reference across processes, and the remaining copy is the app's composition pass, which is
+  avoidable for a full-window game by presenting the IOSurface directly. Measure in M15/M18.
+- The guest desktop (Steam UI) uses the ordinary virtio-gpu 2D/blob scanout through libkrun's display
+  backend.
+
+### 3.3 Memory
+
+| Memory | Backing | Visible to |
+|---|---|---|
+| Guest RAM | host anonymous memory, `hv_vm_map` | guest; vmm |
+| Rings, reply slots, event mirror, data arenas | host shared memory (16 KiB aligned), host-visible virtio-gpu blobs | guest process (mmap of blob), vmm (`hv_vm_map`), executor (MTLBuffer no-copy over the same pages). Cross-process sharing still needs to be verified (risk R-TECH-3) |
+| Private GPU resources (render targets, private textures and buffers) | Metal private storage | executor and GPU only |
+| Shader caches | files under `Cache/` | executor only |
+
+### 3.4 Shaders
+
+DXBC from the guest is compiled on the host by DXMT's airconv (LLVM 15) inside the executor sandbox,
+then by Metal's compiler service. Caches are keyed by content hash and stored under the app's `Cache/`
+directory at a host-chosen path. Guest-supplied paths are ignored (DXMT internals §3.5). VRChat loads
+user-generated shaders continuously, so pipeline compilation latency is a primary risk (R-PERF-2).
+
+## 4. Guest environment
+
+| Layer | Baseline (M4-M13) | Minimal target (M16) |
+|---|---|---|
+| Kernel | Our ARM64 build: 4 KiB pages, 48-bit VA, virtio-{gpu,blk,fs,net,input,snd,vsock,console}, DRM virtio-gpu, TSO support, no modules or initrd where possible; direct boot via `krun_payload_load_external` **[V]** | same |
+| Userland | Distribution rootfs (ADR-0006: provisional Fedora aarch64) | Buildroot: BusyBox, glibc, minimal init and guest agent |
+| Display | Small compositor for Steam's UI and Wine windows, plus Xwayland | same, trimmed |
+| Steam | Steam client (native ARM64 or x86-64 under FEX), Steam Linux Runtime, Steam's FEX tool, Proton (x86-64), Proton EAC Runtime | same, installed by Steam into `system.img` |
+| Ours | vfm-gpu client (`winemetal.so`), DXMT PE DLLs (patched), guest agent | same |
+
+Not included: GNOME, KDE or any desktop environment, display managers, package managers in the final
+image, GRUB, or development tools at runtime.
+
+## 5. Storage (ADR-0007, M14)
+
+```
+~/Library/Application Support/VRChatForMac/
+├── system.img        sparse raw image, virtio-blk, discard→punch-hole: rootfs, Steam, Proton, prefixes, FEX, EAC runtime
+├── Games/            virtio-fs (candidate: VRChat game files)       ┐
+├── Cache/            virtio-fs (avatar/world cache), host shader cache │ relocation only after
+├── Screenshots/      virtio-fs                                         │ compatibility tests
+├── Logs/             virtio-fs + host logs                             │ (case sensitivity, symlinks,
+└── Configuration/    app settings (host); guest config via virtio-fs   ┘  locks, permissions, perf)
+```
+
+The image is created sparse and grows on demand. Nothing is preallocated. TRIM in the guest becomes
+discard on the host (`krun_block_device_*` handles discards **[V]**). Reclaim and compaction policy
+is defined in M14.
+
+## 6. Input, audio, networking
+
+- **Input:** AppKit and GameController events in the app become virtio-input devices (keyboard,
+  relative mouse when captured, absolute tablet otherwise, gamepad), then the guest compositor, then
+  Wine (`include/libkrun_input.h` **[V]**).
+- **Audio:** virtio-snd is not in upstream libkrun **[V]**. Plan: implement a virtio-snd device with a
+  CoreAudio backend, output plus microphone (VRChat voice). Separate work item, not on the GPU
+  critical path.
+- **Networking:** VRChat needs UDP (Photon) and Steam needs TCP and UDP. Options are libkrun TSI,
+  virtio-net + gvproxy/passt, or vmnet. Chosen in M12 by testing.
+
+## 7. Trust boundaries
+
+| Boundary | Untrusted side | Enforcement |
+|---|---|---|
+| Guest → vmm (virtio) | guest kernel and userland | libkrun device emulation, our context proxy bounds checks |
+| Guest → executor (protocol) | any guest process that can open the render node | copy-then-validate, typed generation-checked handles, arena bounds, opcode and enum whitelists, quotas, sticky error state, no guest paths or Mach ports, executor sandbox |
+| Guest-controlled GPU addresses | DXMT argument buffers | not CPU-validatable. Contained by the executor's dedicated process and GPU address space (R-SEC-1) |
+| Guest DXBC → airconv/LLVM | shader bytecode | executor sandbox, resource limits, crash = context loss, not host compromise |
+| App ↔ vmm ↔ executor | n/a (same user) | narrow IPC, explicit message schemas |
+
+EAC and VRChat binaries are never modified. No hypervisor-identity masking is done (CLAUDE.md
+policy).
+
+## 8. Lifecycle (summary)
+
+1. The app probes the hardware and sizes the VM: vCPUs from P/E core counts, RAM from physical memory
+   minus host reserve, and render resolution from the display.
+2. The app starts the executor, then the vmm, passing shared-memory and IPC endpoints.
+3. The guest boots, the guest agent reports readiness, and Steam starts.
+4. The user signs in through Steam's own UI. Steam installs and updates VRChat.
+5. The app launches VRChat through Steam (`steam -applaunch 438100` with the compatibility tool set
+   to Proton).
+6. Shutdown: the guest agent asks Steam and VRChat to exit, the guest powers off, then the vmm and the
+   executor exit. On a crash, the app tears down the remaining processes and keeps logs.

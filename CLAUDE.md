@@ -1,0 +1,72 @@
+# CLAUDE.md: VRChat for Mac
+
+Durable guidance for working in this repository. Details live in `docs/`. Read `docs/README.md`
+first, then the document relevant to your task.
+
+## What this is
+An unofficial, lightweight runtime that runs the official Windows build of VRChat on Apple silicon
+macOS:
+
+    VRChat (x86-64) → Proton x86-64 + FEX → ARM64 Linux microVM (libkrun + Hypervisor.framework)
+    D3D11 → DXMT → our vfm-gpu remoting over virtio-gpu → host executor → Metal → Apple GPU
+
+It is not an official port. VRChat, Steam and EAC are installed by the user through Steam.
+
+## Hard rules
+- **Easy Anti-Cheat and VRChat:**
+  - Never modify, disable, spoof, hide from or short-circuit EAC.
+  - Never modify VRChat binaries.
+  - Never present fake hardware identity (SMBIOS/DMI, hypervisor vendor, "realism" scripts).
+  - Emulator (FEX) fixes are allowed only when they make the emulator behave like Linux on x86-64
+    (ADR-0010).
+- **Untrusted guest:**
+  - Never interpret guest-supplied values as host pointers, file paths, Mach ports or selectors.
+  - Copy messages out of shared memory before validating them.
+  - Validate every size, handle (type + generation), arena range and enum (`docs/gpu-remoting-poc.md` §9).
+- **Primary rendering path:** no Vulkan intermediate. No DXVK, Venus, MoltenVK or virglrenderer.
+- **Independent remoting:** do not use code, headers or protocol definitions from SteamAC's `wmtr`.
+  Studying it is fine. Record lessons in `docs/research/steamac-study.md`.
+- **No proprietary files** (Steam, VRChat, EAC) in the repo, images or caches. **No credentials or
+  personal data** in commits.
+- **DXMT:** LGPL-2.1+. Keep changes as local patch files. Never submit AI-generated patches upstream
+  (DXMT `AGENTS.md`). libkrun accepts AI-assisted contributions only with an `Assisted-by:` trailer.
+
+## Repository conventions
+- Git object format is **SHA-256**. Never reinitialise as SHA-1. Upstreams are SHA-1, so **no
+  submodules** (Git refuses them). Pin upstreams in `deps/sources.lock`, then fetch with
+  `scripts/fetch-deps.sh` (`--verify` to check). Fetched sources go in `external/` (ignored).
+  Patches go in `patches/<upstream>/` (ADR-0001).
+- Original code is MIT, with `SPDX-License-Identifier: MIT` in new files. Upstream licenses are
+  preserved (`docs/licensing.md`).
+- Small, coherent local commits with descriptive messages. Never push, force-push, rewrite history or
+  delete branches without explicit instruction.
+- Don't add speculative scaffolding. Create directories when real content lands
+  (`docs/repository-structure.md`).
+- Label claims in docs **[V]** verified / **[R]** reported / **[I]** inferred, and cite
+  `external/<upstream>/<path>:<line>` at the pinned commit.
+- Keep docs in sync with code. Record decisions as ADRs in `docs/decisions.md` and measurements in
+  `docs/measurements/`.
+
+## Languages (ADR-0008)
+- Rust: vmm, context proxy, executor core, protocol crate.
+- C: guest client `winemetal.so` (built for x86_64-linux-gnu and aarch64-linux-gnu), thin glue to
+  DXMT.
+- Swift: macOS app.
+- The protocol layout is canonical in the C header and mirrored in Rust with layout tests.
+
+## Environment notes
+- Dev machine: M1 Max, macOS 26.6, Xcode 26.2 at `/Applications/Xcode.app`. `xcode-select` points to
+  the Command Line Tools, which have no `metal` compiler, so use
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun metal`.
+- Rust 1.100 (Homebrew). Swift 6.3. Docker Desktop available for Linux builds. meson and ninja are not
+  installed yet.
+- Host page size 16 KiB. Guest must use 4 KiB pages (FEX). Blobs mapped into the guest are 16 KiB
+  aligned.
+
+## Commands
+- `scripts/fetch-deps.sh [names…] | --verify | --list`: fetch and verify upstream sources.
+- `swift tools/hwprobe/hwprobe.swift`: print host capabilities as JSON.
+
+## Current state
+See `docs/roadmap.md`. M1-M3 (setup and research) are done. Next: M4 (libkrun VM baseline) and M5
+(native Metal triangle).

@@ -8,16 +8,17 @@ Windows build of VRChat on Apple Silicon Macs.
 
 ## Status
 
-Research and design phase. No runnable components yet.
-See [`docs/`](docs/) for architecture, research findings and the roadmap.
+Research and design phase (milestones M1-M3 of [the roadmap](docs/roadmap.md) done).
+No runnable components yet apart from a host capability probe (`tools/hwprobe`).
+Start with the [documentation index](docs/README.md).
 
 ## Approach (summary)
 
 ```
 VRChat (x86-64, unmodified, genuine EAC)
-  -> Proton (Wine) + FEX (x86-64 -> ARM64 translation, user mode only)
+  -> x86-64 Proton (Wine) under FEX (x86-64 -> ARM64 translation, user mode only)
   -> ARM64 Linux microVM (libkrun + Hypervisor.framework)
-  -> Direct3D 11 -> DXMT -> custom GPU remoting over virtio-gpu
+  -> Direct3D 11 -> DXMT -> our own GPU remoting protocol over virtio-gpu
   -> macOS host: Metal on the Apple GPU, presented in a native window
 ```
 

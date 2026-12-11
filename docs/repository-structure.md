@@ -1,0 +1,39 @@
+# Repository structure
+
+Status: **current** for directories that exist; **proposed** for the rest, which are created when
+their first real content lands. Empty placeholder directories are not created.
+
+```
+vrchat-for-mac/
+├── README.md, LICENSE, CLAUDE.md, .gitignore, .gitattributes      [exists]
+├── deps/sources.lock            pinned upstreams (ADR-0001)                        [exists]
+├── scripts/                     fetch-deps.sh; later: build and test entry points   [exists]
+├── tools/hwprobe/               host capability probe (Swift)                      [exists]
+├── docs/                        architecture, decisions, roadmap, risks, specs     [exists]
+│   ├── research/                upstream studies (DXMT, libkrun, ARM64EC/EAC, SteamAC)
+│   └── measurements/            dated benchmark and test results (from M5)
+├── patches/<upstream>/          NNNN-*.patch per upstream, with LICENSE-NOTE        [M4/M8/M10]
+├── gpu/                         vfm-gpu remoting (the project's core)              [M5-M10]
+│   ├── proto/                   vfm_gpu_proto.h + Rust mirror crate
+│   ├── executor/                host executor (Rust + thin ObjC/C glue to DXMT)
+│   ├── client/                  guest client: libvfmgpu + winemetal.so (C)
+│   └── tests/                   native triangle, loopback, fuzz targets, benchmarks
+├── vmm/                         vfm-vmm (Rust): libkrun runner, context proxy, devices [M4/M8]
+├── guest/                       guest system                                         [M4]
+│   ├── kernel/                  kernel config fragment (+ patches/linux)
+│   ├── rootfs/                  baseline rootfs build (container) → later buildroot/
+│   ├── agent/                   guest agent (lifecycle, launch, focus/cursor info)
+│   └── buildroot/               BR2_EXTERNAL tree for the minimal image             [M16]
+├── app/                         VRChatForMac.app (Swift)                             [M15]
+├── external/                    fetched upstream sources (ignored)
+└── build/                       build outputs (ignored)
+```
+
+Rationale:
+
+- A **Cargo workspace** at the root, created in M4, covers `gpu/proto`, `gpu/executor` and `vmm`.
+  The C client is built with a small Makefile or Meson file per target triple: `x86_64-linux-gnu`
+  for Path X and `aarch64-linux-gnu` for Path E.
+- `gpu/` is separate from `vmm/` because the remoting protocol and executor must be testable without
+  a VM (transports T0/T1).
+- Guest artifacts (kernel images, rootfs images) are build outputs, never committed (`.gitignore`).

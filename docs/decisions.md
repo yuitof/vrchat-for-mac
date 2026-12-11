@@ -1,0 +1,143 @@
+# Architecture decision records
+
+Each record: context → decision → consequences. Status is **accepted**, **provisional** (pending
+evidence from a named milestone), or **superseded**. Add new records at the end and never renumber.
+
+---
+
+## ADR-0001: SHA-256 repository with pinned, script-fetched upstreams (accepted)
+
+**Context.** This repository uses SHA-256 object IDs. Every upstream we depend on is SHA-1. Verified
+with Git 2.56.1: `git submodule add` of a SHA-1 repo fails with *"cannot add a submodule of a
+different hash algorithm"*, and `git fetch` from one fails with *"mismatched algorithms: client
+sha256; server sha1"*. That rules out submodules and `git subtree`.
+
+**Decision.** Pin every upstream in `deps/sources.lock` by full commit ID (git) or SHA-256 (archives).
+`scripts/fetch-deps.sh` fetches them into the ignored `external/` directory and verifies them. Our
+modifications live as patch files in this repository (`patches/<upstream>/NNNN-*.patch`) and are
+applied by the build scripts. CI uses the same script.
+
+**Consequences.** No cross-format Git plumbing. Updating a dependency means editing the pin and
+re-testing. Patch sets stay reviewable as files. See [dependency-management.md](dependency-management.md).
+
+## ADR-0002: Remote the GPU at DXMT's unixlib boundary (accepted)
+
+**Context.** Two required candidates (DXMT-internal vs D3D11 API) are compared in
+[remoting-boundary.md](research/remoting-boundary.md).
+
+**Decision.** Remote DXMT's `__wine_unix_call` table (winemetal unix calls). The guest uses DXMT's PE
+DLLs with a replacement `winemetal.so`. The host executor reuses DXMT's Unix-side Metal functions and
+airconv after validation.
+
+**Consequences.** DXMT's D3D11 front end runs in the guest, translated by FEX under x86-64 Proton
+(cost to be measured in M18). The client is coupled to the DXMT version's call table, so it is built
+per pinned DXMT. The wire protocol has its own stable opcodes.
+
+## ADR-0003: Independent protocol with typed opaque handles and copy-then-validate (accepted)
+
+**Context.** DXMT's in-process ABI uses host pointers as handles and process pointers in command
+lists. The guest is untrusted. SteamAC's existing remoting passes DXMT handles and is explicitly not a
+security boundary ([study](research/steamac-study.md)).
+
+**Decision.** Our own wire protocol ([PoC spec](gpu-remoting-poc.md)):
+
+- 64-bit handles = type | generation | index, allocated by the client, validated by the host.
+- Memory references as `(arena, offset, length)`.
+- Messages copied out of shared memory before validation.
+- Sticky per-context error state.
+- Protocol version negotiation.
+
+No SteamAC code or headers are used.
+
+**Consequences.** Most creations are asynchronous, so fewer round trips. The host needs per-type
+tables and per-opcode validators, which is more code but auditable and fuzzable.
+
+## ADR-0004: Executor in a separate, sandboxed host process (accepted; dev builds may run in-process)
+
+**Context.** DXMT exposes GPU virtual addresses to its front end, and those are written into argument
+buffers ([DXMT internals §3.4](research/dxmt-internals.md)). A hostile guest can make the GPU access
+any address in the executor's GPU address space. airconv/LLVM parses guest bytecode.
+
+**Decision.** Run the executor as its own process with an App Sandbox profile: no network, file access
+limited to its cache directory, no Mach service registration, one per VM. The vmm and app hold no
+GPU resources of the executor. An in-process mode behind the same interface is allowed for
+development and the loopback tests only.
+
+**Consequences.** Blob memory must be shared across processes, and `hv_vm_map` on such memory must be
+verified (risk R-TECH-3). Doorbells and fences cost one IPC hop. Frames reach the app as IOSurfaces.
+
+## ADR-0005: VRChat runs on x86-64 Proton under FEX; ARM64EC Proton for tests (accepted)
+
+**Context.** [ARM64EC/EAC analysis](research/arm64ec-proton-and-eac.md): EAC's Proton module is
+x86-64 Linux code that ARM64EC Proton cannot load. The x86-64 path with FEX is reported to run
+genuine EAC.
+
+**Decision.** VRChat uses Path X. The client and DXMT are built for both x86-64 and
+aarch64/ARM64X. Path E is used for D3D11 test programs and as the future path if Epic supports it.
+
+**Consequences.** Wine and DXMT's front end are translated for VRChat. FEX fidelity for EAC may need a
+reviewed FEX patch set (ADR-0010). Evaluate a FEX host thunk for the client (M18).
+
+## ADR-0006: Baseline guest userland: Fedora aarch64 rootfs (provisional, M4/M12)
+
+**Context.** The plan calls for a working baseline on a standard ARM64 distribution before Buildroot.
+Requirements: glibc and aarch64, FEX availability, a proven Steam + FEX + Proton stack on non-Valve
+ARM64 Linux, and a rootfs reproducible from a container.
+
+**Decision.** Use a Fedora aarch64 rootfs built with `dnf --installroot` in a container, with our own
+kernel. Rationale: the Asahi Linux ecosystem (Fedora Asahi Remix + muvm + FEX) is where x86-64 Steam,
+Proton and the VRChat/EAC proof of concept were reported working **[R]**. Alternatives:
+Debian/mmdebstrap (also reasonable) and Valve's ARM64 SteamOS image (rejected for the baseline: full
+desktop OS with A/B update machinery, against the minimal-system goal).
+
+**Consequences.** Confirm by booting the rootfs in M4 and running Steam in M12. Revert to Debian if
+Fedora's userland causes friction.
+
+## ADR-0007: Hybrid storage: sparse raw system image plus virtio-fs for user data (provisional, M14)
+
+**Decision.** `system.img` is a sparse raw image on virtio-blk with discard. Its size is set at
+creation but nothing is preallocated, and APFS stores it sparsely (`supports_sparse_files: true`
+measured by `tools/hwprobe`). Candidate host directories over virtio-fs are listed in
+[architecture §5](architecture.md). Each moves to virtio-fs only after compatibility and performance
+tests (case sensitivity: the default APFS volume here is case-insensitive per `hwprobe`; symlinks;
+locks; permissions; I/O).
+
+## ADR-0008: Implementation languages (accepted)
+
+| Component | Language | Reason |
+|---|---|---|
+| vmm, context proxy, executor core (decode, validate, tables, scheduling), protocol crate | **Rust** | Memory safety where untrusted input is parsed; libkrun is Rust |
+| Executor ↔ DXMT Unix functions, airconv, Metal glue | **C / Objective-C** (thin) | DXMT's Unix side is C/ObjC. Call it rather than port it |
+| Guest client `winemetal.so` | **C** (C11) | It is a Wine unixlib loaded into Wine's process. No runtime, trivial x86-64/aarch64 cross builds, and FEX's thunk generator consumes C headers |
+| App | **Swift** (AppKit, Metal, GameController, CoreAudio) | Native platform integration |
+| Protocol definition | C header as the canonical layout, mirrored by `#[repr(C)]` Rust types with compile-time size/offset assertions and a cross-language layout test | One source of truth without a code generator dependency |
+
+## ADR-0009: Minimum macOS 15, tested on 26.6 (provisional, M17)
+
+**Context.** [apple-silicon-compatibility.md](apple-silicon-compatibility.md): libkrun needs macOS 14+.
+DXMT enables Metal 3.2 behaviour and residency sets on 15+. The HVF `ACTLR_EL1` (TSO) register is 15+.
+The 4 KiB IPA granule is 26+.
+
+**Decision.** Support macOS 15 and later. Use 26-only features (4 KiB IPA granule) opportunistically.
+macOS 14 is not targeted.
+
+## ADR-0010: No spoofing; emulator fidelity fixes only (accepted)
+
+**Decision.**
+
+- Never modify, disable, spoof, hide from or short-circuit EAC, and never modify VRChat binaries.
+- Do not present fake hardware identity (SMBIOS/DMI strings, hypervisor CPUID vendor, hostnames
+  chosen to look like physical machines).
+- Patches to FEX are acceptable only when they make the emulator behave as Linux on x86-64 does, they
+  are reviewed and documented, and they do not single out EAC.
+- If EAC refuses our genuine, unmasked environment, we report that and do not work around it.
+
+## ADR-0011: DXMT modifications are a local, LGPL-compliant patch set (accepted)
+
+**Context.** DXMT is LGPL-2.1-or-later and forbids AI-generated contributions (`AGENTS.md`).
+
+**Decision.** Keep DXMT changes minimal, as patch files under `patches/dxmt/`. Ship DXMT as separate
+shared libraries, with source and patches available, to satisfy the LGPL. Do not submit AI-generated
+patches upstream. If a change should go upstream, a human maintainer writes and submits it
+independently. Our MIT code interacts with DXMT through its existing interfaces (the unix-call table
+and its exported Unix functions).

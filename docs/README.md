@@ -1,0 +1,22 @@
+# Documentation
+
+| Document | Contents |
+|---|---|
+| [architecture.md](architecture.md) | System architecture (host processes, guest, graphics, storage, trust boundaries) |
+| [decisions.md](decisions.md) | Architecture decision records (ADR-0001 …) |
+| [roadmap.md](roadmap.md) | Milestones M1-M18 with success criteria and tests |
+| [risks.md](risks.md) | Unresolved technical, anti-cheat, platform and licensing risks |
+| [gpu-remoting-poc.md](gpu-remoting-poc.md) | Specification of the vfm-gpu protocol proof of concept |
+| [licensing.md](licensing.md) | Dependency and license analysis, release obligations |
+| [dependency-management.md](dependency-management.md) | SHA-256-compatible upstream pinning, fetching and patching |
+| [apple-silicon-compatibility.md](apple-silicon-compatibility.md) | macOS and hardware requirements, detection plan, tested configurations |
+| [repository-structure.md](repository-structure.md) | Current and planned layout |
+| [research/dxmt-internals.md](research/dxmt-internals.md) | DXMT's PE/Unix boundary and in-process assumptions |
+| [research/remoting-boundary.md](research/remoting-boundary.md) | Comparison of remoting boundaries (DXMT unixlib vs D3D11 API) |
+| [research/libkrun-virtio-gpu.md](research/libkrun-virtio-gpu.md) | libkrun virtio-gpu extensibility and required extensions |
+| [research/arm64ec-proton-and-eac.md](research/arm64ec-proton-and-eac.md) | ARM64EC vs x86-64 Proton, FEX, Easy Anti-Cheat |
+| [research/steamac-study.md](research/steamac-study.md) | What we learned from SteamAC / SteamAC Lite and where we differ |
+
+Conventions: **[V]** verified against pinned source, SDK headers or our own measurement;
+**[R]** reported by a third party, not reproduced; **[I]** inference. Source citations use
+`external/<upstream>/<path>:<line>` at the commit pinned in `deps/sources.lock`.
