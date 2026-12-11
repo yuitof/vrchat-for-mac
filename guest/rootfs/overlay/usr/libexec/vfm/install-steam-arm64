@@ -122,10 +122,21 @@ def main():
             os.unlink(p)
         if not os.path.exists(p):
             os.symlink(target, p)
-    for rel in ("steamrtarm64/steam", "steamrtarm64/steamwebhelper", "steam.sh"):
-        p = os.path.join(ROOT, rel)
-        if os.path.exists(p):
-            os.chmod(p, 0o755)
+    # Some archive entries carry no Unix mode bits: make every ELF binary and
+    # #! script under the client's runtime directories executable.
+    for top in ("steamrtarm64", "linuxarm64", "."):
+        base = os.path.join(ROOT, top)
+        entries = os.listdir(base) if top == "." else None
+        walker = [(base, [], entries)] if entries is not None else os.walk(base)
+        for dirpath, _, files in walker:
+            for name in files:
+                p = os.path.join(dirpath, name)
+                if os.path.islink(p) or not os.path.isfile(p):
+                    continue
+                with open(p, "rb") as f:
+                    magic = f.read(4)
+                if magic == b"\x7fELF" or magic[:2] == b"#!":
+                    os.chmod(p, 0o755)
     print("steam arm64 client installed in", ROOT, flush=True)
 
 
