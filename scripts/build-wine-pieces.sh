@@ -20,10 +20,16 @@ image=${WINE_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af
 docker run --rm --platform linux/arm64 -v vfm-wine-build-arm64:/work \
   -v "$root/external/archives/$rev.tar.gz:/in/wine.tar.gz:ro" -v "$out:/out" \
   -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" "$image" sh -euc '
-  dnf -q -y install gcc make flex bison mingw64-gcc perl >/dev/null
+  dnf -q -y install gcc make flex bison mingw64-gcc perl autoconf automake >/dev/null
   src=/work/wine
   if [ ! -f $src/.unpacked ]; then
-    rm -rf $src; mkdir -p $src; tar -xzf /in/wine.tar.gz -C $src --strip-components=1; touch $src/.unpacked
+    rm -rf $src; mkdir -p $src; tar -xzf /in/wine.tar.gz -C $src --strip-components=1
+    touch $src/.unpacked
+  fi
+  if [ ! -f $src/.generated ]; then
+    # git tree: generate configure as Proton does
+    (cd $src && tools/make_requests && tools/make_specfiles && autoreconf -fi)
+    touch $src/.generated
   fi
   mkdir -p /work/build && cd /work/build
   [ -f Makefile ] || $src/configure --enable-win64 --enable-archs=x86_64 --without-x --without-freetype \

@@ -2931,15 +2931,135 @@
   }
  ],
  "structs": {
+  "__darwin_pthread_handler_rec": [
+   {
+    "type": "void *",
+    "name": "__arg",
+    "array": ""
+   },
+   {
+    "type": "struct __darwin_pthread_handler_rec *",
+    "name": "__next",
+    "array": ""
+   }
+  ],
+  "_opaque_pthread_attr_t": [
+   {
+    "type": "long",
+    "name": "__sig",
+    "array": ""
+   },
+   {
+    "type": "char",
+    "name": "__opaque",
+    "array": "[56]"
+   }
+  ],
+  "_opaque_pthread_cond_t": [
+   {
+    "type": "long",
+    "name": "__sig",
+    "array": ""
+   },
+   {
+    "type": "char",
+    "name": "__opaque",
+    "array": "[40]"
+   }
+  ],
+  "_opaque_pthread_condattr_t": [
+   {
+    "type": "long",
+    "name": "__sig",
+    "array": ""
+   },
+   {
+    "type": "char",
+    "name": "__opaque",
+    "array": "[8]"
+   }
+  ],
+  "_opaque_pthread_mutex_t": [
+   {
+    "type": "long",
+    "name": "__sig",
+    "array": ""
+   },
+   {
+    "type": "char",
+    "name": "__opaque",
+    "array": "[56]"
+   }
+  ],
+  "_opaque_pthread_mutexattr_t": [
+   {
+    "type": "long",
+    "name": "__sig",
+    "array": ""
+   },
+   {
+    "type": "char",
+    "name": "__opaque",
+    "array": "[8]"
+   }
+  ],
+  "_opaque_pthread_once_t": [
+   {
+    "type": "long",
+    "name": "__sig",
+    "array": ""
+   },
+   {
+    "type": "char",
+    "name": "__opaque",
+    "array": "[8]"
+   }
+  ],
+  "_opaque_pthread_rwlock_t": [
+   {
+    "type": "long",
+    "name": "__sig",
+    "array": ""
+   },
+   {
+    "type": "char",
+    "name": "__opaque",
+    "array": "[192]"
+   }
+  ],
+  "_opaque_pthread_rwlockattr_t": [
+   {
+    "type": "long",
+    "name": "__sig",
+    "array": ""
+   },
+   {
+    "type": "char",
+    "name": "__opaque",
+    "array": "[16]"
+   }
+  ],
+  "_opaque_pthread_t": [
+   {
+    "type": "long",
+    "name": "__sig",
+    "array": ""
+   },
+   {
+    "type": "struct __darwin_pthread_handler_rec *",
+    "name": "__cleanup_stack",
+    "array": ""
+   },
+   {
+    "type": "char",
+    "name": "__opaque",
+    "array": "[8176]"
+   }
+  ],
   "WMTMemoryPointer": [
    {
     "type": "void *",
     "name": "ptr",
-    "array": ""
-   },
-   {
-    "type": "} #",
-    "name": "endif",
     "array": ""
    }
   ],
@@ -2947,11 +3067,6 @@
    {
     "type": "const void *",
     "name": "ptr",
-    "array": ""
-   },
-   {
-    "type": "} #",
-    "name": "endif",
     "array": ""
    }
   ],
@@ -3034,17 +3149,17 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "normalized_coords",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "lod_average",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "support_argument_buffers",
     "array": ""
    },
@@ -3056,7 +3171,7 @@
   ],
   "WMTStencilInfo": [
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "enabled",
     "array": ""
    },
@@ -3098,7 +3213,7 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "depth_write_enabled",
     "array": ""
    },
@@ -3224,17 +3339,17 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "fail_on_binary_archive_miss",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "support_indirect_command_buffers",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "tgsize_is_multiple_of_sgwidth",
     "array": ""
    },
@@ -3491,7 +3606,7 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "blending_enabled",
     "array": ""
    }
@@ -3503,12 +3618,12 @@
     "array": "[8]"
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "alpha_to_coverage_enabled",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "logic_operation_enabled",
     "array": ""
    },
@@ -3525,12 +3640,12 @@
     "array": "[8]"
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "alpha_to_coverage_enabled",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "logic_operation_enabled",
     "array": ""
    },
@@ -3540,7 +3655,7 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "rasterization_enabled",
     "array": ""
    },
@@ -3620,12 +3735,12 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "fail_on_binary_archive_miss",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "support_indirect_command_buffers",
     "array": ""
    },
@@ -3642,12 +3757,12 @@
     "array": "[8]"
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "alpha_to_coverage_enabled",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "logic_operation_enabled",
     "array": ""
    },
@@ -3657,7 +3772,7 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "rasterization_enabled",
     "array": ""
    },
@@ -3712,12 +3827,12 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "mesh_tgsize_is_multiple_of_sgwidth",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "object_tgsize_is_multiple_of_sgwidth",
     "array": ""
    },
@@ -3737,12 +3852,12 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "fail_on_binary_archive_miss",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "support_indirect_command_buffers",
     "array": ""
    },
@@ -6041,17 +6156,17 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "auto_exposure",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "input_content_properties_enabled",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "requires_synchronous_initialization",
     "array": ""
    }
@@ -6100,12 +6215,12 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "reset",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "depth_reversed",
     "array": ""
    },
@@ -6157,17 +6272,17 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "opaque",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "display_sync_enabled",
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "framebuffer_only",
     "array": ""
    },
@@ -6329,7 +6444,7 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "tgsize_matches_tile_size",
     "array": ""
    },
@@ -6349,7 +6464,7 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "fail_on_binary_archive_miss",
     "array": ""
    },
@@ -7053,7 +7168,7 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "ret",
     "array": ""
    }
@@ -7281,7 +7396,7 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "ret",
     "array": ""
    }
@@ -7566,7 +7681,7 @@
     "array": ""
    },
    {
-    "type": "bool",
+    "type": "_Bool",
     "name": "ret_timeout",
     "array": ""
    }
@@ -7815,6 +7930,429 @@
    {
     "type": "obj_handle_t",
     "name": "ret",
+    "array": ""
+   }
+  ],
+  "MTL_SM50_SHADER_ARGUMENT": [
+   {
+    "type": "SM50BindingType",
+    "name": "Type",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "SM50BindingSlot",
+    "array": ""
+   },
+   {
+    "type": "enum MTL_SM50_SHADER_ARGUMENT_FLAG",
+    "name": "Flags",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "StructurePtrOffset",
+    "array": ""
+   }
+  ],
+  "MTL_TESSELLATOR_REFLECTION": [
+   {
+    "type": "uint32_t",
+    "name": "Partition",
+    "array": ""
+   },
+   {
+    "type": "float",
+    "name": "MaxFactor",
+    "array": ""
+   },
+   {
+    "type": "enum MTL_TESSELLATOR_OUTPUT_PRIMITIVE",
+    "name": "OutputPrimitive",
+    "array": ""
+   }
+  ],
+  "MTL_GEOMETRY_SHADER_PASS_THROUGH": [
+   {
+    "type": "uint8_t",
+    "name": "RenderTargetArrayIndexReg",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "RenderTargetArrayIndexComponent",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "ViewportArrayIndexReg",
+    "array": ""
+   },
+   {
+    "type": "uint8_t",
+    "name": "ViewportArrayIndexComponent",
+    "array": ""
+   }
+  ],
+  "MTL_GEOMETRY_SHADER_REFLECTION": [
+   {
+    "type": "union { struct MTL_GEOMETRY_SHADER_PASS_THROUGH",
+    "name": "Data",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "GSPassThrough",
+    "array": ""
+   }
+  ],
+  "MTL_POST_TESSELLATOR_REFLECTION": [
+   {
+    "type": "uint32_t",
+    "name": "MaxPotentialTessFactor",
+    "array": ""
+   }
+  ],
+  "MTL_PIXEL_SHADER_REFLECTION": [
+   {
+    "type": "uint32_t",
+    "name": "ValidRenderTargets",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "HasCoverageOutput",
+    "array": ""
+   }
+  ],
+  "MTL_SHADER_REFLECTION": [
+   {
+    "type": "uint32_t",
+    "name": "ConstanttBufferTableBindIndex",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "ArgumentBufferBindIndex",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "NumConstantBuffers",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "NumArguments",
+    "array": ""
+   },
+   {
+    "type": "union { uint32_t",
+    "name": "ThreadgroupSize",
+    "array": "[3]"
+   },
+   {
+    "type": "struct MTL_TESSELLATOR_REFLECTION",
+    "name": "Tessellator",
+    "array": ""
+   },
+   {
+    "type": "struct MTL_GEOMETRY_SHADER_REFLECTION",
+    "name": "GeometryShader",
+    "array": ""
+   },
+   {
+    "type": "struct MTL_POST_TESSELLATOR_REFLECTION",
+    "name": "PostTessellator",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "PSValidRenderTargets",
+    "array": ""
+   },
+   {
+    "type": "struct MTL_PIXEL_SHADER_REFLECTION",
+    "name": "PixelShader",
+    "array": ""
+   }
+  ],
+  "SM50_COMPILED_BITCODE": [
+   {
+    "type": "sm50_ptr64_t",
+    "name": "Data",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "Size",
+    "array": ""
+   }
+  ],
+  "SM50_SHADER_COMPILATION_ARGUMENT_DATA": [
+   {
+    "type": "void *",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_COMPILATION_ARGUMENT_TYPE",
+    "name": "type",
+    "array": ""
+   }
+  ],
+  "SM50_STREAM_OUTPUT_ELEMENT": [
+   {
+    "type": "uint32_t",
+    "name": "reg_id",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "component",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "output_slot",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "offset",
+    "array": ""
+   }
+  ],
+  "SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT_DATA": [
+   {
+    "type": "void *",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_COMPILATION_ARGUMENT_TYPE",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "num_output_slots",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "num_elements",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "strides",
+    "array": "[4]"
+   },
+   {
+    "type": "struct SM50_STREAM_OUTPUT_ELEMENT *",
+    "name": "elements",
+    "array": ""
+   }
+  ],
+  "SM50_SHADER_COMMON_DATA": [
+   {
+    "type": "void *",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_COMPILATION_ARGUMENT_TYPE",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_METAL_VERSION",
+    "name": "metal_version",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_FLAG",
+    "name": "flags",
+    "array": ""
+   }
+  ],
+  "SM50_SHADER_PSO_PIXEL_SHADER_DATA": [
+   {
+    "type": "void *",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_COMPILATION_ARGUMENT_TYPE",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "sample_mask",
+    "array": ""
+   },
+   {
+    "type": "_Bool",
+    "name": "dual_source_blending",
+    "array": ""
+   },
+   {
+    "type": "_Bool",
+    "name": "disable_depth_output",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "unorm_output_reg_mask",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "pixel_formats",
+    "array": "[8]"
+   }
+  ],
+  "SM50_IA_INPUT_ELEMENT": [
+   {
+    "type": "uint32_t",
+    "name": "reg",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "slot",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "aligned_byte_offset",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "format",
+    "array": ""
+   },
+   {
+    "type": "uint32_t step_function:",
+    "name": "1",
+    "array": ""
+   },
+   {
+    "type": "uint32_t step_rate:",
+    "name": "31",
+    "array": ""
+   }
+  ],
+  "SM50_SHADER_IA_INPUT_LAYOUT_DATA": [
+   {
+    "type": "void *",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_COMPILATION_ARGUMENT_TYPE",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_INDEX_BUFFER_FORMAT",
+    "name": "index_buffer_format",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "slot_mask",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "num_elements",
+    "array": ""
+   },
+   {
+    "type": "struct SM50_IA_INPUT_ELEMENT *",
+    "name": "elements",
+    "array": ""
+   }
+  ],
+  "SM50_SHADER_GS_PASS_THROUGH_DATA": [
+   {
+    "type": "void *",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_COMPILATION_ARGUMENT_TYPE",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "union { struct MTL_GEOMETRY_SHADER_PASS_THROUGH",
+    "name": "Data",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "DataEncoded",
+    "array": ""
+   }
+  ],
+  "SM50_SHADER_PSO_GEOMETRY_SHADER_DATA": [
+   {
+    "type": "void *",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_COMPILATION_ARGUMENT_TYPE",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "_Bool",
+    "name": "strip_topology",
+    "array": ""
+   }
+  ],
+  "SM50_SHADER_PSO_TESSELLATOR_DATA": [
+   {
+    "type": "void *",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_COMPILATION_ARGUMENT_TYPE",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "max_potential_tess_factor",
+    "array": ""
+   }
+  ],
+  "SM50_SHADER_ROOT_SIGNATURE_DATA": [
+   {
+    "type": "void *",
+    "name": "next",
+    "array": ""
+   },
+   {
+    "type": "enum SM50_SHADER_COMPILATION_ARGUMENT_TYPE",
+    "name": "type",
+    "array": ""
+   },
+   {
+    "type": "const void*",
+    "name": "bytecode",
+    "array": ""
+   },
+   {
+    "type": "size_t",
+    "name": "bytecode_length",
     "array": ""
    }
   ],
@@ -9108,6 +9646,63 @@
    "WMTIndirectCommandTypeConcurrentDispatchThreads",
    "WMTIndirectCommandTypeDrawMeshThreadgroups",
    "WMTIndirectCommandTypeDrawMeshThreads"
+  ],
+  "SM50_BINDING_INDEX": [
+   "SM50_BINDING_INDEX_CONSTANT_BUFFER",
+   "SM50_BINDING_INDEX_ARGUMENT_TABLE",
+   "SM50_BINDING_INDEX_VERTEX_BUFFER",
+   "SM50_BINDING_INDEX_INDEX_BUFFER",
+   "SM50_BINDING_INDEX_DRAW_ARGUMENTS",
+   "SM50_BINDING_INDEX_INDIRECT_ARGUMENTS",
+   "SM50_BINDING_INDEX_STREAM_OUTPUT0",
+   "SM50_BINDING_INDEX_CONSTANT_BUFFER2",
+   "SM50_BINDING_INDEX_ARGUMENT_TABLE2",
+   "SM50_BINDING_INDEX_ROOT_ARGUMENTS",
+   "SM50_BINDING_INDEX_STATIC_SAMPLERS"
+  ],
+  "MTL_SM50_SHADER_ARGUMENT_FLAG": [
+   "MTL_SM50_SHADER_ARGUMENT_BUFFER",
+   "MTL_SM50_SHADER_ARGUMENT_TEXTURE",
+   "MTL_SM50_SHADER_ARGUMENT_ELEMENT_WIDTH",
+   "MTL_SM50_SHADER_ARGUMENT_UAV_COUNTER",
+   "MTL_SM50_SHADER_ARGUMENT_TEXTURE_MINLOD_CLAMP",
+   "MTL_SM50_SHADER_ARGUMENT_TBUFFER_OFFSET",
+   "MTL_SM50_SHADER_ARGUMENT_TEXTURE_ARRAY",
+   "MTL_SM50_SHADER_ARGUMENT_READ_ACCESS",
+   "MTL_SM50_SHADER_ARGUMENT_WRITE_ACCESS"
+  ],
+  "MTL_TESSELLATOR_OUTPUT_PRIMITIVE": [
+   "MTL_TESSELLATOR_OUTPUT_POINT",
+   "MTL_TESSELLATOR_OUTPUT_LINE",
+   "MTL_TESSELLATOR_OUTPUT_TRIANGLE_CW",
+   "MTL_TESSELLATOR_TRIANGLE_CCW"
+  ],
+  "SM50_SHADER_COMPILATION_ARGUMENT_TYPE": [
+   "SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT",
+   "SM50_SHADER_COMMON",
+   "SM50_SHADER_PSO_PIXEL_SHADER",
+   "SM50_SHADER_IA_INPUT_LAYOUT",
+   "SM50_SHADER_GS_PASS_THROUGH",
+   "SM50_SHADER_PSO_GEOMETRY_SHADER",
+   "SM50_SHADER_PSO_TESSELLATOR",
+   "SM50_SHADER_ROOT_SIGNATURE",
+   "SM50_SHADER_ROOT_SIGNATURE2",
+   "SM50_SHADER_ARGUMENT_TYPE_MAX"
+  ],
+  "SM50_SHADER_METAL_VERSION": [
+   "SM50_SHADER_METAL_310",
+   "SM50_SHADER_METAL_320",
+   "SM50_SHADER_METAL_MAX"
+  ],
+  "SM50_SHADER_FLAG": [
+   "SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO",
+   "SM50_SHADER_FLAG_DEFUSE_FMA"
+  ],
+  "SM50_INDEX_BUFFER_FORMAT": [
+   "SM50_INDEX_BUFFER_FORMAT_NONE",
+   "SM50_INDEX_BUFFER_FORMAT_UINT16",
+   "SM50_INDEX_BUFFER_FORMAT_UINT32",
+   "SM50_INDEX_BUFFER_FORMAT_DYNAMIC"
   ],
   "airconv_unixcalls": [
    "unix_sm50_initialize",

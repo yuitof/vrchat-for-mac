@@ -1,0 +1,2173 @@
+{
+ "MTL_GEOMETRY_SHADER_PASS_THROUGH": {
+  "offsets": {
+   "RenderTargetArrayIndexComponent": 1,
+   "RenderTargetArrayIndexReg": 0,
+   "ViewportArrayIndexComponent": 3,
+   "ViewportArrayIndexReg": 2
+  },
+  "size": 4
+ },
+ "MTL_GEOMETRY_SHADER_REFLECTION": {
+  "offsets": {
+   "Data": 0,
+   "GSPassThrough": 0
+  },
+  "size": 8
+ },
+ "MTL_PIXEL_SHADER_REFLECTION": {
+  "offsets": {
+   "HasCoverageOutput": 4,
+   "ValidRenderTargets": 0
+  },
+  "size": 8
+ },
+ "MTL_POST_TESSELLATOR_REFLECTION": {
+  "offsets": {
+   "MaxPotentialTessFactor": 0
+  },
+  "size": 4
+ },
+ "MTL_SHADER_REFLECTION": {
+  "offsets": {
+   "ArgumentBufferBindIndex": 4,
+   "ConstanttBufferTableBindIndex": 0,
+   "GeometryShader": 16,
+   "NumArguments": 12,
+   "NumConstantBuffers": 8,
+   "PSValidRenderTargets": 16,
+   "PixelShader": 16,
+   "PostTessellator": 16,
+   "Tessellator": 16,
+   "ThreadgroupSize": 16
+  },
+  "size": 72
+ },
+ "MTL_SM50_SHADER_ARGUMENT": {
+  "offsets": {
+   "Flags": 8,
+   "SM50BindingSlot": 4,
+   "StructurePtrOffset": 12,
+   "Type": 0
+  },
+  "size": 16
+ },
+ "MTL_TESSELLATOR_REFLECTION": {
+  "offsets": {
+   "MaxFactor": 4,
+   "OutputPrimitive": 8,
+   "Partition": 0
+  },
+  "size": 12
+ },
+ "SM50_COMPILED_BITCODE": {
+  "offsets": {
+   "Data": 0,
+   "Size": 8
+  },
+  "size": 16
+ },
+ "SM50_IA_INPUT_ELEMENT": {
+  "offsets": {
+   "aligned_byte_offset": 8,
+   "format": 12,
+   "reg": 0,
+   "slot": 4
+  },
+  "size": 20
+ },
+ "SM50_SHADER_COMMON_DATA": {
+  "offsets": {
+   "flags": 16,
+   "metal_version": 12,
+   "next": 0,
+   "type": 8
+  },
+  "size": 24
+ },
+ "SM50_SHADER_COMPILATION_ARGUMENT_DATA": {
+  "offsets": {
+   "next": 0,
+   "type": 8
+  },
+  "size": 16
+ },
+ "SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT_DATA": {
+  "offsets": {
+   "elements": 40,
+   "next": 0,
+   "num_elements": 16,
+   "num_output_slots": 12,
+   "strides": 20,
+   "type": 8
+  },
+  "size": 48
+ },
+ "SM50_SHADER_GS_PASS_THROUGH_DATA": {
+  "offsets": {
+   "Data": 12,
+   "DataEncoded": 12,
+   "next": 0,
+   "type": 8
+  },
+  "size": 24
+ },
+ "SM50_SHADER_IA_INPUT_LAYOUT_DATA": {
+  "offsets": {
+   "elements": 24,
+   "index_buffer_format": 12,
+   "next": 0,
+   "num_elements": 20,
+   "slot_mask": 16,
+   "type": 8
+  },
+  "size": 32
+ },
+ "SM50_SHADER_PSO_GEOMETRY_SHADER_DATA": {
+  "offsets": {
+   "next": 0,
+   "strip_topology": 12,
+   "type": 8
+  },
+  "size": 16
+ },
+ "SM50_SHADER_PSO_PIXEL_SHADER_DATA": {
+  "offsets": {
+   "disable_depth_output": 17,
+   "dual_source_blending": 16,
+   "next": 0,
+   "pixel_formats": 24,
+   "sample_mask": 12,
+   "type": 8,
+   "unorm_output_reg_mask": 20
+  },
+  "size": 56
+ },
+ "SM50_SHADER_PSO_TESSELLATOR_DATA": {
+  "offsets": {
+   "max_potential_tess_factor": 12,
+   "next": 0,
+   "type": 8
+  },
+  "size": 16
+ },
+ "SM50_SHADER_ROOT_SIGNATURE_DATA": {
+  "offsets": {
+   "bytecode": 16,
+   "bytecode_length": 24,
+   "next": 0,
+   "type": 8
+  },
+  "size": 32
+ },
+ "SM50_STREAM_OUTPUT_ELEMENT": {
+  "offsets": {
+   "component": 4,
+   "offset": 12,
+   "output_slot": 8,
+   "reg_id": 0
+  },
+  "size": 16
+ },
+ "WMTBufferInfo": {
+  "offsets": {
+   "gpu_address": 24,
+   "length": 0,
+   "memory": 16,
+   "options": 8
+  },
+  "size": 32
+ },
+ "WMTCaptureInfo": {
+  "offsets": {
+   "capture_object": 0,
+   "destination": 16,
+   "output_url": 8
+  },
+  "size": 24
+ },
+ "WMTClearColor": {
+  "offsets": {
+   "a": 24,
+   "b": 16,
+   "g": 8,
+   "r": 0
+  },
+  "size": 32
+ },
+ "WMTColorAttachmentBlendInfo": {
+  "offsets": {
+   "alpha_blend_operation": 5,
+   "blending_enabled": 11,
+   "dst_alpha_blend_factor": 9,
+   "dst_rgb_blend_factor": 7,
+   "pixel_format": 0,
+   "rgb_blend_operation": 4,
+   "src_alpha_blend_factor": 8,
+   "src_rgb_blend_factor": 6,
+   "write_mask": 10
+  },
+  "size": 12
+ },
+ "WMTColorAttachmentInfo": {
+  "offsets": {
+   "clear_color": 24,
+   "depth_plane": 20,
+   "level": 16,
+   "load_action": 8,
+   "resolve_depth_plane": 68,
+   "resolve_level": 64,
+   "resolve_slice": 66,
+   "resolve_texture": 56,
+   "slice": 18,
+   "store_action": 12,
+   "texture": 0
+  },
+  "size": 72
+ },
+ "WMTComputePipelineInfo": {
+  "offsets": {
+   "binary_archive_for_serialization": 16,
+   "binary_archives_for_lookup": 8,
+   "compute_function": 0,
+   "fail_on_binary_archive_miss": 25,
+   "immutable_buffers": 28,
+   "num_binary_archives_for_lookup": 24,
+   "support_indirect_command_buffers": 26,
+   "tgsize_is_multiple_of_sgwidth": 27
+  },
+  "size": 32
+ },
+ "WMTConstMemoryPointer": {
+  "offsets": {
+   "ptr": 0
+  },
+  "size": 8
+ },
+ "WMTDepthAttachmentInfo": {
+  "offsets": {
+   "clear_depth": 24,
+   "depth_plane": 20,
+   "level": 16,
+   "load_action": 8,
+   "slice": 18,
+   "store_action": 12,
+   "texture": 0
+  },
+  "size": 32
+ },
+ "WMTDepthStencilInfo": {
+  "offsets": {
+   "back_stencil": 9,
+   "depth_compare_function": 0,
+   "depth_write_enabled": 1,
+   "front_stencil": 2
+  },
+  "size": 16
+ },
+ "WMTDisplayDescription": {
+  "offsets": {
+   "blue_primaries": 8,
+   "green_primaries": 16,
+   "maximum_edr_color_component_value": 32,
+   "maximum_potential_edr_color_component_value": 36,
+   "maximum_reference_edr_color_component_value": 40,
+   "red_primaries": 0,
+   "white_points": 24
+  },
+  "size": 44
+ },
+ "WMTEDRValue": {
+  "offsets": {
+   "maximum_edr_color_component_value": 0,
+   "maximum_potential_edr_color_component_value": 4
+  },
+  "size": 8
+ },
+ "WMTFXSpatialScalerInfo": {
+  "offsets": {
+   "color_format": 0,
+   "input_height": 12,
+   "input_width": 8,
+   "output_format": 4,
+   "output_height": 20,
+   "output_width": 16
+  },
+  "size": 24
+ },
+ "WMTFXTemporalScalerInfo": {
+  "offsets": {
+   "auto_exposure": 40,
+   "color_format": 0,
+   "depth_format": 8,
+   "input_content_max_scale": 36,
+   "input_content_min_scale": 32,
+   "input_content_properties_enabled": 41,
+   "input_height": 20,
+   "input_width": 16,
+   "motion_format": 12,
+   "output_format": 4,
+   "output_height": 28,
+   "output_width": 24,
+   "requires_synchronous_initialization": 42
+  },
+  "size": 44
+ },
+ "WMTFXTemporalScalerProps": {
+  "offsets": {
+   "depth_reversed": 9,
+   "input_content_height": 4,
+   "input_content_width": 0,
+   "jitter_offset_x": 20,
+   "jitter_offset_y": 24,
+   "motion_vector_scale_x": 12,
+   "motion_vector_scale_y": 16,
+   "pre_exposure": 28,
+   "reset": 8
+  },
+  "size": 32
+ },
+ "WMTFunctionConstant": {
+  "offsets": {
+   "data": 0,
+   "index": 10,
+   "reserved": 12,
+   "type": 8
+  },
+  "size": 16
+ },
+ "WMTHDRMetadata": {
+  "offsets": {
+   "blue_primary": 8,
+   "green_primary": 4,
+   "max_content_light_level": 24,
+   "max_frame_average_light_level": 26,
+   "max_mastering_luminance": 16,
+   "min_mastering_luminance": 20,
+   "red_primary": 0,
+   "white_point": 12
+  },
+  "size": 28
+ },
+ "WMTHeapInfo": {
+  "offsets": {
+   "options": 8,
+   "size": 0,
+   "sparse_page_size": 20,
+   "type": 16
+  },
+  "size": 24
+ },
+ "WMTIndirectCommandBufferInfo": {
+  "offsets": {
+   "gpu_resource_id": 16,
+   "max_fragment_buffer_binding": 9,
+   "max_kernel_buffer_binding": 10,
+   "max_kernel_threadgroup_memory_binding": 14,
+   "max_mesh_buffer_binding": 11,
+   "max_object_buffer_binding": 12,
+   "max_object_threadgroup_memory_binding": 13,
+   "max_vertex_buffer_binding": 8,
+   "padding": 15,
+   "type": 0
+  },
+  "size": 24
+ },
+ "WMTLayerProps": {
+  "offsets": {
+   "contents_scale": 8,
+   "device": 0,
+   "display_sync_enabled": 33,
+   "drawable_height": 24,
+   "drawable_width": 16,
+   "framebuffer_only": 34,
+   "opaque": 32,
+   "pixel_format": 36
+  },
+  "size": 40
+ },
+ "WMTMemoryPointer": {
+  "offsets": {
+   "ptr": 0
+  },
+  "size": 8
+ },
+ "WMTMeshRenderPipelineInfo": {
+  "offsets": {
+   "alpha_to_coverage_enabled": 96,
+   "binary_archive_for_serialization": 152,
+   "binary_archives_for_lookup": 160,
+   "colors": 0,
+   "depth_pixel_format": 104,
+   "fail_on_binary_archive_miss": 169,
+   "fragment_function": 128,
+   "immutable_fragment_buffers": 144,
+   "immutable_mesh_buffers": 140,
+   "immutable_object_buffers": 136,
+   "logic_operation": 98,
+   "logic_operation_enabled": 97,
+   "mesh_function": 120,
+   "mesh_tgsize_is_multiple_of_sgwidth": 150,
+   "num_binary_archives_for_lookup": 168,
+   "object_function": 112,
+   "object_tgsize_is_multiple_of_sgwidth": 151,
+   "padding": 171,
+   "payload_memory_length": 148,
+   "raster_sample_count": 100,
+   "rasterization_enabled": 99,
+   "stencil_pixel_format": 108,
+   "support_indirect_command_buffers": 170
+  },
+  "size": 176
+ },
+ "WMTOrigin": {
+  "offsets": {
+   "x": 0,
+   "y": 8,
+   "z": 16
+  },
+  "size": 24
+ },
+ "WMTRenderPassInfo": {
+  "offsets": {
+   "colors": 0,
+   "default_raster_sample_count": 640,
+   "depth": 576,
+   "render_target_array_length": 641,
+   "render_target_height": 644,
+   "render_target_width": 648,
+   "stencil": 608,
+   "tile_height": 643,
+   "tile_width": 642,
+   "visibility_buffer": 656
+  },
+  "size": 664
+ },
+ "WMTRenderPipelineBlendInfo": {
+  "offsets": {
+   "alpha_to_coverage_enabled": 96,
+   "colors": 0,
+   "logic_operation": 98,
+   "logic_operation_enabled": 97
+  },
+  "size": 100
+ },
+ "WMTRenderPipelineInfo": {
+  "offsets": {
+   "alpha_to_coverage_enabled": 96,
+   "binary_archive_for_serialization": 144,
+   "binary_archives_for_lookup": 152,
+   "colors": 0,
+   "depth_pixel_format": 104,
+   "fail_on_binary_archive_miss": 161,
+   "fragment_function": 120,
+   "immutable_fragment_buffers": 132,
+   "immutable_vertex_buffers": 128,
+   "input_primitive_topology": 136,
+   "logic_operation": 98,
+   "logic_operation_enabled": 97,
+   "max_tessellation_factor": 141,
+   "num_binary_archives_for_lookup": 160,
+   "padding": 163,
+   "raster_sample_count": 100,
+   "rasterization_enabled": 99,
+   "stencil_pixel_format": 108,
+   "support_indirect_command_buffers": 162,
+   "tessellation_factor_step": 143,
+   "tessellation_output_winding_order": 142,
+   "tessellation_partition_mode": 140,
+   "vertex_function": 112
+  },
+  "size": 168
+ },
+ "WMTSampleBufferAttachmentInfo": {
+  "offsets": {
+   "end_of_encoder_sample_index": 16,
+   "sample_buffer": 0,
+   "start_of_encoder_sample_index": 8
+  },
+  "size": 24
+ },
+ "WMTSamplerInfo": {
+  "offsets": {
+   "border_color": 6,
+   "compare_function": 7,
+   "gpu_resource_id": 24,
+   "lod_average": 21,
+   "lod_max_clamp": 12,
+   "lod_min_clamp": 8,
+   "mag_filter": 1,
+   "max_anisotroy": 16,
+   "min_filter": 0,
+   "mip_filter": 2,
+   "normalized_coords": 20,
+   "r_address_mode": 3,
+   "s_address_mode": 4,
+   "support_argument_buffers": 22,
+   "t_address_mode": 5
+  },
+  "size": 32
+ },
+ "WMTScissorRect": {
+  "offsets": {
+   "height": 24,
+   "width": 16,
+   "x": 0,
+   "y": 8
+  },
+  "size": 32
+ },
+ "WMTSize": {
+  "offsets": {
+   "depth": 16,
+   "height": 8,
+   "width": 0
+  },
+  "size": 24
+ },
+ "WMTSizeAndAlign": {
+  "offsets": {
+   "align": 4,
+   "size": 0
+  },
+  "size": 8
+ },
+ "WMTStencilAttachmentInfo": {
+  "offsets": {
+   "clear_stencil": 24,
+   "depth_plane": 20,
+   "level": 16,
+   "load_action": 8,
+   "slice": 18,
+   "store_action": 12,
+   "texture": 0
+  },
+  "size": 32
+ },
+ "WMTStencilInfo": {
+  "offsets": {
+   "depth_fail_op": 3,
+   "depth_stencil_pass_op": 1,
+   "enabled": 0,
+   "read_mask": 6,
+   "stencil_compare_function": 4,
+   "stencil_fail_op": 2,
+   "write_mask": 5
+  },
+  "size": 7
+ },
+ "WMTTextureInfo": {
+  "offsets": {
+   "array_length": 16,
+   "depth": 12,
+   "gpu_resource_id": 40,
+   "height": 8,
+   "mach_port": 36,
+   "options": 24,
+   "pixel_format": 0,
+   "reserved": 32,
+   "width": 4
+  },
+  "size": 48
+ },
+ "WMTTextureSwizzleChannels": {
+  "offsets": {
+   "a": 3,
+   "b": 2,
+   "g": 1,
+   "r": 0
+  },
+  "size": 4
+ },
+ "WMTTileRenderPipelineInfo": {
+  "offsets": {
+   "binary_archive_for_serialization": 48,
+   "binary_archives_for_lookup": 56,
+   "color_formats": 0,
+   "fail_on_binary_archive_miss": 65,
+   "immutable_tile_buffers": 40,
+   "num_binary_archives_for_lookup": 64,
+   "padding": 66,
+   "raster_sample_count": 44,
+   "tgsize_matches_tile_size": 45,
+   "tile_function": 32
+  },
+  "size": 72
+ },
+ "WMTViewport": {
+  "offsets": {
+   "height": 24,
+   "originX": 0,
+   "originY": 8,
+   "width": 16,
+   "zfar": 40,
+   "znear": 32
+  },
+  "size": 48
+ },
+ "__darwin_pthread_handler_rec": {
+  "offsets": {
+   "__arg": 8,
+   "__next": 16
+  },
+  "size": 24
+ },
+ "_opaque_pthread_attr_t": {
+  "offsets": {
+   "__opaque": 8,
+   "__sig": 0
+  },
+  "size": 64
+ },
+ "_opaque_pthread_cond_t": {
+  "offsets": {
+   "__opaque": 8,
+   "__sig": 0
+  },
+  "size": 48
+ },
+ "_opaque_pthread_condattr_t": {
+  "offsets": {
+   "__opaque": 8,
+   "__sig": 0
+  },
+  "size": 16
+ },
+ "_opaque_pthread_mutex_t": {
+  "offsets": {
+   "__opaque": 8,
+   "__sig": 0
+  },
+  "size": 64
+ },
+ "_opaque_pthread_mutexattr_t": {
+  "offsets": {
+   "__opaque": 8,
+   "__sig": 0
+  },
+  "size": 16
+ },
+ "_opaque_pthread_once_t": {
+  "offsets": {
+   "__opaque": 8,
+   "__sig": 0
+  },
+  "size": 16
+ },
+ "_opaque_pthread_rwlock_t": {
+  "offsets": {
+   "__opaque": 8,
+   "__sig": 0
+  },
+  "size": 200
+ },
+ "_opaque_pthread_rwlockattr_t": {
+  "offsets": {
+   "__opaque": 8,
+   "__sig": 0
+  },
+  "size": 24
+ },
+ "_opaque_pthread_t": {
+  "offsets": {
+   "__cleanup_stack": 8,
+   "__opaque": 16,
+   "__sig": 0
+  },
+  "size": 8192
+ },
+ "sm50_compile_geometry_pipeline_geometry_params": {
+  "offsets": {
+   "bitcode": 32,
+   "error": 40,
+   "func_name": 24,
+   "geometry": 8,
+   "geometry_args": 16,
+   "ret": 48,
+   "vertex": 0
+  },
+  "size": 56
+ },
+ "sm50_compile_geometry_pipeline_geometry_params32": {
+  "offsets": {
+   "bitcode": 24,
+   "error": 28,
+   "func_name": 20,
+   "geometry": 8,
+   "geometry_args": 16,
+   "ret": 32,
+   "vertex": 0
+  },
+  "size": 40
+ },
+ "sm50_compile_geometry_pipeline_vertex_params": {
+  "offsets": {
+   "bitcode": 32,
+   "error": 40,
+   "func_name": 24,
+   "geometry": 8,
+   "ret": 48,
+   "vertex": 0,
+   "vertex_args": 16
+  },
+  "size": 56
+ },
+ "sm50_compile_geometry_pipeline_vertex_params32": {
+  "offsets": {
+   "bitcode": 24,
+   "error": 28,
+   "func_name": 20,
+   "geometry": 8,
+   "ret": 32,
+   "vertex": 0,
+   "vertex_args": 16
+  },
+  "size": 40
+ },
+ "sm50_compile_params": {
+  "offsets": {
+   "args": 8,
+   "bitcode": 24,
+   "error": 32,
+   "func_name": 16,
+   "ret": 40,
+   "shader": 0
+  },
+  "size": 48
+ },
+ "sm50_compile_params32": {
+  "offsets": {
+   "args": 8,
+   "bitcode": 16,
+   "error": 20,
+   "func_name": 12,
+   "ret": 24,
+   "shader": 0
+  },
+  "size": 32
+ },
+ "sm50_compile_tessellation_pipeline_domain_params": {
+  "offsets": {
+   "bitcode": 32,
+   "domain": 8,
+   "domain_args": 16,
+   "error": 40,
+   "func_name": 24,
+   "hull": 0,
+   "ret": 48
+  },
+  "size": 56
+ },
+ "sm50_compile_tessellation_pipeline_domain_params32": {
+  "offsets": {
+   "bitcode": 24,
+   "domain": 8,
+   "domain_args": 16,
+   "error": 28,
+   "func_name": 20,
+   "hull": 0,
+   "ret": 32
+  },
+  "size": 40
+ },
+ "sm50_compile_tessellation_pipeline_hull_params": {
+  "offsets": {
+   "bitcode": 32,
+   "error": 40,
+   "func_name": 24,
+   "hull": 8,
+   "hull_args": 16,
+   "ret": 48,
+   "vertex": 0
+  },
+  "size": 56
+ },
+ "sm50_compile_tessellation_pipeline_hull_params32": {
+  "offsets": {
+   "bitcode": 24,
+   "error": 28,
+   "func_name": 20,
+   "hull": 8,
+   "hull_args": 16,
+   "ret": 32,
+   "vertex": 0
+  },
+  "size": 40
+ },
+ "sm50_compile_tessellation_pipeline_vertex_params": {
+  "offsets": {
+   "bitcode": 32,
+   "error": 40,
+   "func_name": 24,
+   "hull": 8,
+   "ret": 48,
+   "vertex": 0,
+   "vertex_args": 16
+  },
+  "size": 56
+ },
+ "sm50_compile_tessellation_pipeline_vertex_params32": {
+  "offsets": {
+   "bitcode": 24,
+   "error": 28,
+   "func_name": 20,
+   "hull": 8,
+   "ret": 32,
+   "vertex": 0,
+   "vertex_args": 16
+  },
+  "size": 40
+ },
+ "sm50_destroy_bitcode_params": {
+  "offsets": {
+   "bitcode": 0
+  },
+  "size": 8
+ },
+ "sm50_destroy_params": {
+  "offsets": {
+   "shader": 0
+  },
+  "size": 8
+ },
+ "sm50_free_error_params": {
+  "offsets": {
+   "error": 0
+  },
+  "size": 8
+ },
+ "sm50_get_arguments_info_params": {
+  "offsets": {
+   "arguments": 16,
+   "constant_buffers": 8,
+   "shader": 0
+  },
+  "size": 24
+ },
+ "sm50_get_arguments_info_params32": {
+  "offsets": {
+   "arguments": 12,
+   "constant_buffers": 8,
+   "shader": 0
+  },
+  "size": 16
+ },
+ "sm50_get_compiled_bitcode_params": {
+  "offsets": {
+   "bitcode": 0,
+   "data_out": 8
+  },
+  "size": 16
+ },
+ "sm50_get_compiled_bitcode_params32": {
+  "offsets": {
+   "bitcode": 0,
+   "data_out": 8
+  },
+  "size": 16
+ },
+ "sm50_get_error_message_params": {
+  "offsets": {
+   "buffer": 8,
+   "buffer_size": 16,
+   "error": 0,
+   "ret_size": 24
+  },
+  "size": 32
+ },
+ "sm50_get_error_message_params32": {
+  "offsets": {
+   "buffer": 8,
+   "buffer_size": 12,
+   "error": 0,
+   "ret_size": 16
+  },
+  "size": 24
+ },
+ "sm50_initialize_params": {
+  "offsets": {
+   "bytecode": 0,
+   "bytecode_size": 8,
+   "error": 32,
+   "reflection": 24,
+   "ret": 40,
+   "shader": 16
+  },
+  "size": 48
+ },
+ "sm50_initialize_params32": {
+  "offsets": {
+   "bytecode": 0,
+   "bytecode_size": 4,
+   "error": 16,
+   "reflection": 12,
+   "ret": 20,
+   "shader": 8
+  },
+  "size": 24
+ },
+ "unixcall_bootstrap": {
+  "offsets": {
+   "mach_port": 128,
+   "name": 0,
+   "reserved": 132
+  },
+  "size": 136
+ },
+ "unixcall_cache_alloc_init": {
+  "offsets": {
+   "path": 0,
+   "ret_cache": 16,
+   "version": 8
+  },
+  "size": 24
+ },
+ "unixcall_cache_get": {
+  "offsets": {
+   "cache": 0,
+   "key": 8,
+   "key_length": 16,
+   "ret_data": 24
+  },
+  "size": 32
+ },
+ "unixcall_cache_set": {
+  "offsets": {
+   "cache": 0,
+   "key": 8,
+   "key_length": 16,
+   "value_data": 24
+  },
+  "size": 32
+ },
+ "unixcall_create_metal_view_from_hwnd": {
+  "offsets": {
+   "device": 8,
+   "hwnd": 0,
+   "ret_layer": 24,
+   "ret_view": 16
+  },
+  "size": 32
+ },
+ "unixcall_enumerate": {
+  "offsets": {
+   "buffer": 24,
+   "buffer_size": 16,
+   "enumerable": 0,
+   "ret_read": 32,
+   "start": 8
+  },
+  "size": 40
+ },
+ "unixcall_generic_obj_cmd_noret": {
+  "offsets": {
+   "cmd_head": 8,
+   "encoder": 0
+  },
+  "size": 16
+ },
+ "unixcall_generic_obj_constptr_noret": {
+  "offsets": {
+   "arg": 8,
+   "handle": 0
+  },
+  "size": 16
+ },
+ "unixcall_generic_obj_noret": {
+  "offsets": {
+   "handle": 0
+  },
+  "size": 8
+ },
+ "unixcall_generic_obj_obj_double_noret": {
+  "offsets": {
+   "arg0": 8,
+   "arg1": 16,
+   "handle": 0
+  },
+  "size": 24
+ },
+ "unixcall_generic_obj_obj_noret": {
+  "offsets": {
+   "arg": 8,
+   "handle": 0
+  },
+  "size": 16
+ },
+ "unixcall_generic_obj_obj_obj_noret": {
+  "offsets": {
+   "arg0": 8,
+   "arg1": 16,
+   "handle": 0
+  },
+  "size": 24
+ },
+ "unixcall_generic_obj_obj_obj_uint64_ret": {
+  "offsets": {
+   "arg0": 8,
+   "arg1": 16,
+   "handle": 0,
+   "ret": 24
+  },
+  "size": 32
+ },
+ "unixcall_generic_obj_obj_ret": {
+  "offsets": {
+   "handle": 0,
+   "ret": 8
+  },
+  "size": 16
+ },
+ "unixcall_generic_obj_obj_uint64_noret": {
+  "offsets": {
+   "arg0": 8,
+   "arg1": 16,
+   "handle": 0
+  },
+  "size": 24
+ },
+ "unixcall_generic_obj_ptr_noret": {
+  "offsets": {
+   "arg": 8,
+   "handle": 0
+  },
+  "size": 16
+ },
+ "unixcall_generic_obj_ret": {
+  "offsets": {
+   "ret": 0
+  },
+  "size": 8
+ },
+ "unixcall_generic_obj_uint64_noret": {
+  "offsets": {
+   "arg": 8,
+   "handle": 0
+  },
+  "size": 16
+ },
+ "unixcall_generic_obj_uint64_obj_ret": {
+  "offsets": {
+   "arg": 8,
+   "handle": 0,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_generic_obj_uint64_ret": {
+  "offsets": {
+   "handle": 0,
+   "ret": 8
+  },
+  "size": 16
+ },
+ "unixcall_generic_obj_uint64_uint64_ret": {
+  "offsets": {
+   "arg": 8,
+   "handle": 0,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_get_os_version": {
+  "offsets": {
+   "ret_major": 0,
+   "ret_minor": 8,
+   "ret_patch": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtlbinaryarchive_serialize": {
+  "offsets": {
+   "archive": 0,
+   "ret_error": 16,
+   "url": 8
+  },
+  "size": 24
+ },
+ "unixcall_mtlbuffer_newtexture": {
+  "offsets": {
+   "buffer": 0,
+   "bytes_per_row": 24,
+   "info": 8,
+   "offset": 16,
+   "ret": 32
+  },
+  "size": 40
+ },
+ "unixcall_mtlbuffer_updatecontents": {
+  "offsets": {
+   "buffer": 0,
+   "data": 16,
+   "length": 24,
+   "offset": 8
+  },
+  "size": 32
+ },
+ "unixcall_mtlcapturemanager_startcapture": {
+  "offsets": {
+   "capture_manager": 0,
+   "info": 8,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtlcommandbuffer_blitcommandencoderwithsamplebuffers": {
+  "offsets": {
+   "attachments": 8,
+   "cmdbuf": 0,
+   "num_attachments": 16,
+   "ret": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtlcommandbuffer_spatial_scale": {
+  "offsets": {
+   "cmdbuf": 0,
+   "color": 16,
+   "fence": 32,
+   "output": 24,
+   "scaler": 8
+  },
+  "size": 40
+ },
+ "unixcall_mtlcommandbuffer_temporal_scale": {
+  "offsets": {
+   "cmdbuf": 0,
+   "color": 16,
+   "depth": 32,
+   "exposure": 48,
+   "fence": 56,
+   "motion": 40,
+   "output": 24,
+   "props": 64,
+   "scaler": 8
+  },
+  "size": 72
+ },
+ "unixcall_mtlcountersamplebuffer_newtimestampbuffer": {
+  "offsets": {
+   "device": 0,
+   "ret": 16,
+   "sample_count": 8,
+   "shared": 12
+  },
+  "size": 24
+ },
+ "unixcall_mtlcountersamplebuffer_resolvecounterrange": {
+  "offsets": {
+   "data_length": 24,
+   "data_out": 16,
+   "len": 12,
+   "sample_buffer": 0,
+   "start": 8
+  },
+  "size": 32
+ },
+ "unixcall_mtldevice_heapbuffersizeandalign": {
+  "offsets": {
+   "device": 0,
+   "length": 8,
+   "options": 16,
+   "ret_align": 28,
+   "ret_size": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtldevice_heaptexturesizeandalign": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret_align": 20,
+   "ret_size": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtldevice_newbinaryarchive": {
+  "offsets": {
+   "device": 0,
+   "ret_archive": 16,
+   "ret_error": 24,
+   "url": 8
+  },
+  "size": 32
+ },
+ "unixcall_mtldevice_newbuffer": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtldevice_newcomputepso": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret_error": 16,
+   "ret_pso": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtldevice_newdepthstencilstate": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtldevice_newfxspatialscaler": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtldevice_newfxtemporalscaler": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtldevice_newheap": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtldevice_newicb": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "max_count": 16,
+   "options": 24,
+   "ret": 32
+  },
+  "size": 40
+ },
+ "unixcall_mtldevice_newlibrary": {
+  "offsets": {
+   "data": 8,
+   "device": 0,
+   "ret_error": 16,
+   "ret_library": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtldevice_newlibrarywithsource": {
+  "offsets": {
+   "device": 0,
+   "length": 16,
+   "ret_error": 24,
+   "ret_library": 32,
+   "source": 8
+  },
+  "size": 40
+ },
+ "unixcall_mtldevice_newmeshrenderpso": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret_error": 16,
+   "ret_pso": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtldevice_newrenderpso": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret_error": 16,
+   "ret_pso": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtldevice_newresidencyset": {
+  "offsets": {
+   "device": 0,
+   "init_capacity": 8,
+   "ret_error": 16,
+   "ret_set": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtldevice_newsamplerstate": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtldevice_newsharedeventwithmachport": {
+  "offsets": {
+   "device": 0,
+   "mach_port": 8,
+   "ret_event": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtldevice_newtexture": {
+  "offsets": {
+   "device": 0,
+   "info": 8,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_mtlheap_newbuffer": {
+  "offsets": {
+   "heap": 0,
+   "info": 8,
+   "offset": 16,
+   "ret": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtlheap_newtexture": {
+  "offsets": {
+   "heap": 0,
+   "info": 8,
+   "offset": 16,
+   "ret": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtllibrary_newfunction_with_constants": {
+  "offsets": {
+   "constants": 16,
+   "library": 0,
+   "name": 8,
+   "num_constants": 24,
+   "ret": 32,
+   "ret_error": 40
+  },
+  "size": 48
+ },
+ "unixcall_mtlresidencyset_addallocations": {
+  "offsets": {
+   "allocations": 8,
+   "count": 16,
+   "set": 0
+  },
+  "size": 24
+ },
+ "unixcall_mtlsharedevent_createmachport": {
+  "offsets": {
+   "event": 0,
+   "ret_mach_port": 8
+  },
+  "size": 16
+ },
+ "unixcall_mtlsharedevent_setevent": {
+  "offsets": {
+   "event_handle": 8,
+   "shared_event": 0,
+   "shared_event_listener": 16,
+   "value": 24
+  },
+  "size": 32
+ },
+ "unixcall_mtlsharedevent_waituntilsignaledvalue": {
+  "offsets": {
+   "event": 0,
+   "ret_timeout": 24,
+   "timeout_ms": 16,
+   "value": 8
+  },
+  "size": 32
+ },
+ "unixcall_mtltexture_newtextureview": {
+  "offsets": {
+   "format": 8,
+   "gpu_resource_id": 40,
+   "level_count": 18,
+   "level_start": 16,
+   "ret": 32,
+   "slice_count": 22,
+   "slice_start": 20,
+   "swizzle": 24,
+   "texture": 0,
+   "texture_type": 12
+  },
+  "size": 48
+ },
+ "unixcall_mtltexture_replaceregion": {
+  "offsets": {
+   "bytes_per_image": 88,
+   "bytes_per_row": 80,
+   "data": 72,
+   "level": 56,
+   "origin": 8,
+   "size": 32,
+   "slice": 64,
+   "texture": 0
+  },
+  "size": 96
+ },
+ "unixcall_nsstring_getcstring": {
+  "offsets": {
+   "buffer_ptr": 8,
+   "encoding": 24,
+   "max_length": 16,
+   "ret": 32,
+   "str": 0
+  },
+  "size": 40
+ },
+ "unixcall_nsstring_string": {
+  "offsets": {
+   "buffer_ptr": 0,
+   "encoding": 8,
+   "ret": 16
+  },
+  "size": 24
+ },
+ "unixcall_query_display_setting": {
+  "offsets": {
+   "colorspace": 8,
+   "display_id": 0,
+   "hdr_metadata": 16,
+   "ret": 24
+  },
+  "size": 32
+ },
+ "unixcall_query_display_setting_for_layer": {
+  "offsets": {
+   "colorspace": 16,
+   "edr_value": 32,
+   "hdr_metadata": 24,
+   "layer": 0,
+   "version": 8
+  },
+  "size": 40
+ },
+ "unixcall_setmetalcachepath": {
+  "offsets": {
+   "path": 0,
+   "ret_success": 8
+  },
+  "size": 16
+ },
+ "unixcall_update_display_setting": {
+  "offsets": {
+   "colorspace": 8,
+   "display_id": 0,
+   "hdr_metadata": 16
+  },
+  "size": 24
+ },
+ "wmtcmd_base": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 16
+ },
+ "wmtcmd_blit_copy_from_buffer_to_buffer": {
+  "offsets": {
+   "copy_length": 48,
+   "dst": 32,
+   "dst_offset": 40,
+   "next": 8,
+   "reserved": 2,
+   "src": 16,
+   "src_offset": 24,
+   "type": 0
+  },
+  "size": 56
+ },
+ "wmtcmd_blit_copy_from_buffer_to_texture": {
+  "offsets": {
+   "bytes_per_image": 36,
+   "bytes_per_row": 32,
+   "dst": 64,
+   "level": 76,
+   "next": 8,
+   "origin": 80,
+   "reserved": 2,
+   "size": 40,
+   "slice": 72,
+   "src": 16,
+   "src_offset": 24,
+   "type": 0
+  },
+  "size": 104
+ },
+ "wmtcmd_blit_copy_from_buffer_to_texture_withblitoption": {
+  "offsets": {
+   "bytes_per_image": 36,
+   "bytes_per_row": 32,
+   "dst": 64,
+   "level": 76,
+   "next": 8,
+   "options": 78,
+   "origin": 80,
+   "reserved": 2,
+   "size": 40,
+   "slice": 72,
+   "src": 16,
+   "src_offset": 24,
+   "type": 0
+  },
+  "size": 104
+ },
+ "wmtcmd_blit_copy_from_texture_to_buffer": {
+  "offsets": {
+   "bytes_per_image": 100,
+   "bytes_per_row": 96,
+   "dst": 80,
+   "level": 28,
+   "next": 8,
+   "offset": 88,
+   "origin": 32,
+   "reserved": 2,
+   "size": 56,
+   "slice": 24,
+   "src": 16,
+   "type": 0
+  },
+  "size": 104
+ },
+ "wmtcmd_blit_copy_from_texture_to_buffer_withblitoption": {
+  "offsets": {
+   "bytes_per_image": 100,
+   "bytes_per_row": 96,
+   "dst": 80,
+   "level": 28,
+   "next": 8,
+   "offset": 88,
+   "options": 30,
+   "origin": 32,
+   "reserved": 2,
+   "size": 56,
+   "slice": 24,
+   "src": 16,
+   "type": 0
+  },
+  "size": 104
+ },
+ "wmtcmd_blit_copy_from_texture_to_texture": {
+  "offsets": {
+   "dst": 80,
+   "dst_level": 92,
+   "dst_origin": 96,
+   "dst_slice": 88,
+   "next": 8,
+   "reserved": 2,
+   "src": 16,
+   "src_level": 28,
+   "src_origin": 32,
+   "src_size": 56,
+   "src_slice": 24,
+   "type": 0
+  },
+  "size": 120
+ },
+ "wmtcmd_blit_copy_texture": {
+  "offsets": {
+   "dst": 24,
+   "next": 8,
+   "reserved": 2,
+   "src": 16,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_blit_fence_op": {
+  "offsets": {
+   "fence": 16,
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 24
+ },
+ "wmtcmd_blit_fillbuffer": {
+  "offsets": {
+   "buffer": 16,
+   "length": 32,
+   "next": 8,
+   "offset": 24,
+   "reserved": 2,
+   "type": 0,
+   "value": 40
+  },
+  "size": 48
+ },
+ "wmtcmd_blit_generate_mipmaps": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "texture": 16,
+   "type": 0
+  },
+  "size": 24
+ },
+ "wmtcmd_blit_nop": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 16
+ },
+ "wmtcmd_blit_resetcommands": {
+  "offsets": {
+   "indirect_command_buffer": 16,
+   "length": 28,
+   "location": 24,
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_blit_resolvecounters": {
+  "offsets": {
+   "dst_buffer": 32,
+   "dst_offset": 40,
+   "len": 28,
+   "next": 8,
+   "reserved": 2,
+   "sample_buffer": 16,
+   "start": 24,
+   "type": 0
+  },
+  "size": 48
+ },
+ "wmtcmd_compute_dispatch": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "size": 16,
+   "type": 0
+  },
+  "size": 40
+ },
+ "wmtcmd_compute_dispatch_indirect": {
+  "offsets": {
+   "indirect_args_buffer": 16,
+   "indirect_args_offset": 24,
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_compute_executecommands": {
+  "offsets": {
+   "indirect_command_buffer": 16,
+   "length": 28,
+   "location": 24,
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_compute_fence_op": {
+  "offsets": {
+   "fence": 16,
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 24
+ },
+ "wmtcmd_compute_memory_barrier": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "scope": 16,
+   "type": 0
+  },
+  "size": 24
+ },
+ "wmtcmd_compute_nop": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 16
+ },
+ "wmtcmd_compute_setbuffer": {
+  "offsets": {
+   "buffer": 16,
+   "index": 32,
+   "next": 8,
+   "offset": 24,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 40
+ },
+ "wmtcmd_compute_setbufferoffset": {
+  "offsets": {
+   "index": 24,
+   "next": 8,
+   "offset": 16,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_compute_setbytes": {
+  "offsets": {
+   "bytes": 16,
+   "index": 32,
+   "length": 24,
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 40
+ },
+ "wmtcmd_compute_setpso": {
+  "offsets": {
+   "next": 8,
+   "pso": 16,
+   "reserved": 2,
+   "threadgroup_size": 24,
+   "type": 0
+  },
+  "size": 48
+ },
+ "wmtcmd_compute_settexture": {
+  "offsets": {
+   "index": 24,
+   "next": 8,
+   "reserved": 2,
+   "texture": 16,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_compute_useresource": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "resource": 16,
+   "type": 0,
+   "usage": 24
+  },
+  "size": 32
+ },
+ "wmtcmd_render_dispatch_threads_per_tile": {
+  "offsets": {
+   "height": 20,
+   "next": 8,
+   "reserved": 2,
+   "type": 0,
+   "width": 16
+  },
+  "size": 24
+ },
+ "wmtcmd_render_draw": {
+  "offsets": {
+   "base_instance": 44,
+   "instance_count": 40,
+   "next": 8,
+   "primitive_type": 16,
+   "reserved": 2,
+   "type": 0,
+   "vertex_count": 32,
+   "vertex_start": 24
+  },
+  "size": 48
+ },
+ "wmtcmd_render_draw_indexed": {
+  "offsets": {
+   "base_instance": 56,
+   "base_vertex": 52,
+   "index_buffer": 32,
+   "index_buffer_offset": 40,
+   "index_count": 24,
+   "index_type": 17,
+   "instance_count": 48,
+   "next": 8,
+   "primitive_type": 16,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 64
+ },
+ "wmtcmd_render_draw_indexed_indirect": {
+  "offsets": {
+   "index_buffer": 24,
+   "index_buffer_offset": 32,
+   "index_type": 17,
+   "indirect_args_buffer": 40,
+   "indirect_args_offset": 48,
+   "next": 8,
+   "primitive_type": 16,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 56
+ },
+ "wmtcmd_render_draw_indirect": {
+  "offsets": {
+   "indirect_args_buffer": 24,
+   "indirect_args_offset": 32,
+   "next": 8,
+   "primitive_type": 16,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 40
+ },
+ "wmtcmd_render_draw_meshthreadgroups": {
+  "offsets": {
+   "mesh_threadgroup_size": 64,
+   "next": 8,
+   "object_threadgroup_size": 40,
+   "reserved": 2,
+   "threadgroup_per_grid": 16,
+   "type": 0
+  },
+  "size": 88
+ },
+ "wmtcmd_render_draw_meshthreadgroups_indirect": {
+  "offsets": {
+   "indirect_args_buffer": 16,
+   "indirect_args_offset": 24,
+   "mesh_threadgroup_size": 56,
+   "next": 8,
+   "object_threadgroup_size": 32,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 80
+ },
+ "wmtcmd_render_dxmt_geometry_draw": {
+  "offsets": {
+   "draw_arguments_offset": 16,
+   "instance_count": 28,
+   "next": 8,
+   "reserved": 2,
+   "type": 0,
+   "vertex_per_warp": 32,
+   "warp_count": 24
+  },
+  "size": 40
+ },
+ "wmtcmd_render_dxmt_geometry_draw_indexed": {
+  "offsets": {
+   "draw_arguments_offset": 16,
+   "index_buffer": 24,
+   "index_buffer_offset": 32,
+   "instance_count": 44,
+   "next": 8,
+   "reserved": 2,
+   "type": 0,
+   "vertex_per_warp": 48,
+   "warp_count": 40
+  },
+  "size": 56
+ },
+ "wmtcmd_render_dxmt_geometry_draw_indexed_indirect": {
+  "offsets": {
+   "dispatch_args_buffer": 56,
+   "dispatch_args_offset": 64,
+   "imm_draw_arguments": 32,
+   "index_buffer": 16,
+   "index_buffer_offset": 24,
+   "indirect_args_buffer": 40,
+   "indirect_args_offset": 48,
+   "next": 8,
+   "reserved": 2,
+   "type": 0,
+   "vertex_per_warp": 72
+  },
+  "size": 80
+ },
+ "wmtcmd_render_dxmt_geometry_draw_indirect": {
+  "offsets": {
+   "dispatch_args_buffer": 40,
+   "dispatch_args_offset": 48,
+   "imm_draw_arguments": 16,
+   "indirect_args_buffer": 24,
+   "indirect_args_offset": 32,
+   "next": 8,
+   "reserved": 2,
+   "type": 0,
+   "vertex_per_warp": 56
+  },
+  "size": 64
+ },
+ "wmtcmd_render_dxmt_tessellation_mesh_draw": {
+  "offsets": {
+   "draw_arguments_offset": 16,
+   "instance_count": 24,
+   "next": 8,
+   "patch_per_group": 32,
+   "patch_per_mesh_instance": 36,
+   "reserved": 2,
+   "threads_per_patch": 28,
+   "type": 0
+  },
+  "size": 40
+ },
+ "wmtcmd_render_dxmt_tessellation_mesh_draw_indexed": {
+  "offsets": {
+   "draw_arguments_offset": 16,
+   "index_buffer": 24,
+   "index_buffer_offset": 32,
+   "instance_count": 40,
+   "next": 8,
+   "patch_per_group": 48,
+   "patch_per_mesh_instance": 52,
+   "reserved": 2,
+   "threads_per_patch": 44,
+   "type": 0
+  },
+  "size": 56
+ },
+ "wmtcmd_render_dxmt_tessellation_mesh_draw_indexed_indirect": {
+  "offsets": {
+   "dispatch_args_buffer": 40,
+   "dispatch_args_offset": 48,
+   "imm_draw_arguments": 16,
+   "index_buffer": 56,
+   "index_buffer_offset": 64,
+   "indirect_args_buffer": 24,
+   "indirect_args_offset": 32,
+   "next": 8,
+   "patch_per_group": 76,
+   "reserved": 2,
+   "threads_per_patch": 72,
+   "type": 0
+  },
+  "size": 80
+ },
+ "wmtcmd_render_dxmt_tessellation_mesh_draw_indirect": {
+  "offsets": {
+   "dispatch_args_buffer": 40,
+   "dispatch_args_offset": 48,
+   "imm_draw_arguments": 16,
+   "indirect_args_buffer": 24,
+   "indirect_args_offset": 32,
+   "next": 8,
+   "patch_per_group": 60,
+   "reserved": 2,
+   "threads_per_patch": 56,
+   "type": 0
+  },
+  "size": 64
+ },
+ "wmtcmd_render_executecommands": {
+  "offsets": {
+   "indirect_command_buffer": 16,
+   "length": 28,
+   "location": 24,
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_render_fence_op": {
+  "offsets": {
+   "fence": 16,
+   "next": 8,
+   "reserved": 2,
+   "stages": 24,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_render_memory_barrier": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "scope": 16,
+   "stages_after": 18,
+   "stages_before": 17,
+   "type": 0
+  },
+  "size": 24
+ },
+ "wmtcmd_render_nop": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 16
+ },
+ "wmtcmd_render_setblendcolor": {
+  "offsets": {
+   "alpha": 28,
+   "blue": 24,
+   "green": 20,
+   "next": 8,
+   "red": 16,
+   "reserved": 2,
+   "stencil_ref": 32,
+   "type": 0
+  },
+  "size": 40
+ },
+ "wmtcmd_render_setbuffer": {
+  "offsets": {
+   "buffer": 16,
+   "index": 32,
+   "next": 8,
+   "offset": 24,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 40
+ },
+ "wmtcmd_render_setbufferoffset": {
+  "offsets": {
+   "index": 24,
+   "next": 8,
+   "offset": 16,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_render_setbytes": {
+  "offsets": {
+   "bytes": 16,
+   "index": 32,
+   "length": 24,
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 40
+ },
+ "wmtcmd_render_setdepthstencilstate": {
+  "offsets": {
+   "depth_stencil_state": 16,
+   "next": 8,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 24
+ },
+ "wmtcmd_render_setdsso": {
+  "offsets": {
+   "dsso": 16,
+   "next": 8,
+   "reserved": 2,
+   "stencil_ref": 24,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_render_setpso": {
+  "offsets": {
+   "next": 8,
+   "pso": 16,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 24
+ },
+ "wmtcmd_render_setrasterizerstate": {
+  "offsets": {
+   "cull_mode": 17,
+   "depth_bias": 20,
+   "depth_bias_clamp": 28,
+   "depth_clip_mode": 18,
+   "fill_mode": 16,
+   "next": 8,
+   "reserved": 2,
+   "scole_scale": 24,
+   "type": 0,
+   "winding": 19
+  },
+  "size": 32
+ },
+ "wmtcmd_render_setscissorrect": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "scissor_rect": 16,
+   "type": 0
+  },
+  "size": 48
+ },
+ "wmtcmd_render_setscissorrects": {
+  "offsets": {
+   "next": 8,
+   "rect_count": 24,
+   "reserved": 2,
+   "scissor_rects": 16,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_render_setstencilref": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "stencil_ref": 16,
+   "type": 0
+  },
+  "size": 24
+ },
+ "wmtcmd_render_settexture": {
+  "offsets": {
+   "index": 24,
+   "next": 8,
+   "reserved": 2,
+   "texture": 16,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_render_setviewport": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "type": 0,
+   "viewport": 16
+  },
+  "size": 64
+ },
+ "wmtcmd_render_setviewports": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "type": 0,
+   "viewport_count": 24,
+   "viewports": 16
+  },
+  "size": 32
+ },
+ "wmtcmd_render_setvisibilitymode": {
+  "offsets": {
+   "mode": 24,
+   "next": 8,
+   "offset": 16,
+   "reserved": 2,
+   "type": 0
+  },
+  "size": 32
+ },
+ "wmtcmd_render_useresource": {
+  "offsets": {
+   "next": 8,
+   "reserved": 2,
+   "resource": 16,
+   "stages": 28,
+   "type": 0,
+   "usage": 24
+  },
+  "size": 32
+ }
+}

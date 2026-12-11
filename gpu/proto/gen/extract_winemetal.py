@@ -63,11 +63,20 @@ def thunks(src):
     return calls
 
 
+def preprocess(dxmt):
+    """The headers as the C compiler sees them (64-bit, C, no C++ helpers)."""
+    import subprocess
+    wm = dxmt / "src/winemetal"
+    src = '#define WINEMETAL_API\n#include "winemetal_thunks.h"\n#include "airconv_thunks.h"\n'
+    r = subprocess.run(["cc", "-E", "-P", "-x", "c", "-std=c11", "-I", str(wm), "-I", str(dxmt / "src/airconv"),
+                        "-I", str(dxmt / "include"), "-"], input=src, capture_output=True, text=True, check=True)
+    return r.stdout
+
+
 def main():
     dxmt = Path(sys.argv[1])
     wm = dxmt / "src/winemetal"
-    headers = strip_comments((wm / "winemetal.h").read_text() + (wm / "winemetal_thunks.h").read_text()
-                             + (wm / "airconv_thunks.h").read_text())
+    headers = strip_comments(preprocess(dxmt))
     thunk_src = strip_comments((wm / "winemetal_thunks.c").read_text() + (wm / "airconv_thunks.c").read_text())
     unix_c = strip_comments((wm / "unix/winemetal_unix.c").read_text())
     table = dispatch_table(unix_c)
