@@ -1,0 +1,61 @@
+# --- Upstream sources fetched by scripts/fetch-deps.sh (never committed) ---
+/external/
+
+# --- Build outputs ---
+/build/
+/out/
+/target/
+**/target/
+*.o
+*.a
+*.dylib
+*.so
+*.dll
+*.exe
+*.metallib
+*.air
+.build/
+DerivedData/
+*.xcarchive
+
+# --- VM / guest artifacts (large, machine-specific, possibly licensed content) ---
+*.img
+*.raw
+*.qcow2
+*.iso
+*.ext4
+*.squashfs
+*.cpio
+*.cpio.gz
+*.initramfs
+/rootfs/
+/guest-out/
+
+# --- Runtime state, caches, logs ---
+*.log
+/logs/
+/cache/
+/run/
+*.sock
+
+# --- Credentials and personal data (never commit) ---
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.mobileprovision
+config/local.*
+**/steamapps/
+**/userdata/
+**/loginusers.vdf
+**/config.vdf
+ssfn*
+
+# --- Editors / OS ---
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*~
+.claude/settings.local.json
