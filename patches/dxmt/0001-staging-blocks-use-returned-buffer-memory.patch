@@ -1,0 +1,60 @@
+From: VRChat for Mac (local patch; not for upstream submission, see ADR-0011)
+Subject: [PATCH] dxmt: staging blocks write where newBuffer says the contents are
+
+WMTBufferInfo.memory is in/out: the unix side may back a buffer with other
+memory than the caller placed (vfm-gpu: shared arena memory visible to the
+host). StagingBufferBlockAllocator kept writing through its own malloc'd
+pointer. Keep that pointer only for freeing and map through the pointer
+newBuffer returns. In process both are the same address.
+
+License: LGPL-2.1-or-later (DXMT).
+---
+diff --git a/src/dxmt/dxmt_ring_bump_allocator.hpp b/src/dxmt/dxmt_ring_bump_allocator.hpp
+index 5c92d92..171fd08 100644
+--- a/src/dxmt/dxmt_ring_bump_allocator.hpp
++++ b/src/dxmt/dxmt_ring_bump_allocator.hpp
+@@ -93,12 +93,15 @@ public:
+   public:
+     WMT::Reference<WMT::Buffer> buffer;
+     uint64_t gpu_address;
++    /* where the CPU writes: the memory newBuffer reports (WMTBufferInfo.memory is in/out) */
+     void *mapped_address;
++    /* memory this allocator placed under the buffer, owned for freeing only */
++    void *placed_memory;
+ 
+     ~Block() {
+-      if (mapped_address) {
+-        free(mapped_address);
+-        mapped_address = nullptr;
++      if (placed_memory) {
++        free(placed_memory);
++        placed_memory = nullptr;
+       }
+     };
+ 
+@@ -109,20 +112,23 @@ public:
+       buffer = std::move(move.buffer);
+       gpu_address = move.gpu_address;
+       mapped_address = move.mapped_address;
++      placed_memory = move.placed_memory;
+       move.mapped_address = nullptr;
++      move.placed_memory = nullptr;
+     };
+   };
+ 
+   Block
+   allocate(size_t block_size) {
+     Block block{};
+-    block.mapped_address = placed_buffer_ ? malloc(block_size) : nullptr;
++    block.placed_memory = placed_buffer_ ? malloc(block_size) : nullptr;
+     WMTBufferInfo info;
+     info.options = buffer_info_;
+-    info.memory.set(block.mapped_address);
++    info.memory.set(block.placed_memory);
+     info.length = block_size;
+     block.buffer = device_.newBuffer(info);
+     block.gpu_address = info.gpu_address;
++    block.mapped_address = info.memory.get();
+     return block;
+   };
+ 

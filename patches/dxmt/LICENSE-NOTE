@@ -1,0 +1,4 @@
+Patches in this directory modify DXMT (https://github.com/3Shain/dxmt) and are
+licensed under DXMT's license, LGPL-2.1-or-later, not under this repository's
+MIT License. They are local patches: DXMT does not accept AI-generated
+contributions (DXMT AGENTS.md), so they are not submitted upstream (ADR-0011).
