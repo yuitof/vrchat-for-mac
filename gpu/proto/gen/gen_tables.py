@@ -41,7 +41,12 @@ FLAG = {"sync": 1, "host_impl": 2, "forbidden": 4, "special": 8}
 
 
 def width(ctype):
-    return 4 if ctype in ("uint32_t", "int32_t", "int", "unsigned int") else 8
+    """Byte width of a length/count field."""
+    widths = {"uint8_t": 1, "int8_t": 1, "uint16_t": 2, "int16_t": 2, "uint32_t": 4, "int32_t": 4, "int": 4,
+              "unsigned int": 4, "uint64_t": 8, "int64_t": 8, "size_t": 8}
+    if ctype not in widths:
+        raise SystemExit("unsupported length/count field type %r" % ctype)
+    return widths[ctype]
 
 
 def main():
@@ -130,6 +135,40 @@ def main():
                 flags |= FLAG["sync"]
         calls.append((c["index"], c["unix_function"], size, flags, descs))
 
+    # ---- command records (encodeCommands) ----
+    commands = {}
+    for kind, cases in data["commands"].items():
+        table = {}
+        for case in cases:
+            st = case["struct"]
+            if not st:
+                table[case["value"]] = (None, 0, [])
+                continue
+            descs = []
+            for f in S[st]:
+                k = schema.cmd_field_kind(kind, st, f)
+                if k[0] in ("value", "next"):
+                    continue
+                if k[0] == "handle_in":
+                    descs.append((layout[st]["offsets"][f["name"]], KIND_ID["HANDLE_IN"], TYPE_ID[k[1]], 0, 0))
+                elif k[0] == "bytes_in":
+                    descs.append((layout[st]["offsets"][f["name"]], KIND_ID["BYTES_IN"], 0,
+                                  layout[st]["offsets"][k[1]], width(field_type(st, k[1]))))
+                elif k[0] == "struct_array_in":
+                    descs.append((layout[st]["offsets"][f["name"]], KIND_ID["STRUCT_ARRAY_IN"], nested(k[1]),
+                                  layout[st]["offsets"][k[2]], width(field_type(st, k[2]))))
+            table[case["value"]] = (st, layout[st]["size"], descs)
+        commands[kind] = table
+    next_offset = layout["wmtcmd_base"]["offsets"]["next"]
+
+    # named offsets for hand-written host code (host-implemented and special calls)
+    named = set()
+    for c in data["calls"]:
+        for use in c["uses"]:
+            if use["params_type"] and (c["unix_function"] in schema.HOST_IMPL or c["unix_function"] in schema.SPECIAL):
+                named.add(use["params_type"])
+    named |= {n for n in S if n.startswith("SM50_") or n.startswith("MTL_SM50")}
+
     digest = hashlib.sha256(json.dumps([c["unix_function"] for c in data["calls"]]).encode()
                             + (PROTO / "winemetal_layout.json").read_bytes()).hexdigest()
 
@@ -166,7 +205,22 @@ def main():
         else:
             h.append("  {\"%s\", %d, %d, %d, %s}," % (c[1], c[2], c[3], len(c[4]),
                                                     ("vfmg_v1_cdesc_%d" % c[0]) if c[4] else "0"))
-    h += ["};", "#endif", ""]
+    h.append("};")
+    h.append("#define VFMG_CMD_NEXT_OFFSET %d" % next_offset)
+    h.append("struct vfmg_v1_cmd { uint32_t size; uint32_t ndesc; const struct vfmg_v1_desc *desc; };")
+    for kind, table in commands.items():
+        n = max(table) + 1
+        for v, (st, size, descs) in sorted(table.items()):
+            if descs:
+                h.append("static const struct vfmg_v1_desc vfmg_v1_%s_%d[] = {%s};" % (
+                    kind, v, ", ".join("{%d, %d, %d, %d, %du}" % (o, k, lw, a, lo) for o, k, a, lo, lw in descs)))
+        h.append("#define VFMG_%s_CMDS %d" % (kind.upper(), n))
+        h.append("static const struct vfmg_v1_cmd vfmg_v1_%s_cmds[VFMG_%s_CMDS] = {" % (kind, kind.upper()))
+        for v in range(n):
+            st, size, descs = table.get(v, (None, 0, []))
+            h.append("  {%d, %d, %s}," % (size, len(descs), ("vfmg_v1_%s_%d" % (kind, v)) if descs else "0"))
+        h.append("};")
+    h += ["#endif", ""]
     (PROTO / "vfm_gpu_v1_tables.h").write_text("\n".join(h))
 
     # ---- Rust ----
@@ -199,11 +253,31 @@ def main():
             r.append("    Call { name: \"\", params_size: 0, flags: CF_FORBIDDEN, desc: &[] },")
         else:
             r.append("    Call { name: \"%s\", params_size: %d, flags: %d, desc: %s }," % (c[1], c[2], c[3], rdesc(c[4])))
-    r += ["];", ""]
+    r.append("];")
+    r.append("pub const CMD_NEXT_OFFSET: usize = %d;" % next_offset)
+    r.append("#[derive(Clone, Copy, Debug)] pub struct Cmd { pub name: &'static str, pub size: u32, pub desc: &'static [Desc] }")
+    for kind, table in commands.items():
+        n = max(table) + 1
+        r.append("pub static %s_CMDS: [Cmd; %d] = [" % (kind.upper(), n))
+        for v in range(n):
+            st, size, descs = table.get(v, (None, 0, []))
+            r.append("    Cmd { name: \"%s\", size: %d, desc: %s }," % (st or "", size, rdesc(descs)))
+        r.append("];")
+    r.append("/// Measured field offsets of params structs handled by hand-written host code.")
+    r.append("pub mod off {")
+    for st in sorted(named):
+        if st not in layout:
+            continue
+        r.append("    pub const %s__SIZEOF: usize = %d;" % (st.upper(), layout[st]["size"]))
+        for fname, o in sorted(layout[st]["offsets"].items()):
+            r.append("    pub const %s__%s: usize = %d;" % (st.upper(), fname.upper(), o))
+    r.append("}")
+    r.append("")
     (PROTO / "src/v1_tables.rs").write_text("\n".join(r))
 
     n_sync = sum(1 for c in calls if c and c[3] & 1)
-    print("tables: %d calls (%d sync), %d nested structs, digest %s" % (len(calls), n_sync, len(structs), digest[:16]))
+    print("tables: %d calls (%d sync), %d nested structs, commands %s, %d named structs, digest %s" % (
+        len(calls), n_sync, len(structs), {k: len(v) for k, v in commands.items()}, len(named), digest[:16]))
 
 
 if __name__ == "__main__":

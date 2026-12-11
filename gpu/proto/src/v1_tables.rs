@@ -76,17 +76,19 @@ pub static STRUCTS: &[Struct] = &[
     Struct { name: "WMTSamplerInfo", size: 32, desc: &[] },
     Struct { name: "WMTDepthStencilInfo", size: 16, desc: &[] },
     Struct { name: "WMTTextureInfo", size: 48, desc: &[Desc { offset: 36, kind: 13, len_width: 0, arg: 0, len_offset: 0 }] },
-    Struct { name: "WMTComputePipelineInfo", size: 32, desc: &[Desc { offset: 0, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 16, kind: 2, len_width: 0, arg: 22, len_offset: 0 }, Desc { offset: 8, kind: 10, len_width: 8, arg: 22, len_offset: 24 }] },
-    Struct { name: "WMTRenderPipelineInfo", size: 168, desc: &[Desc { offset: 112, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 120, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 144, kind: 2, len_width: 0, arg: 22, len_offset: 0 }, Desc { offset: 152, kind: 10, len_width: 8, arg: 22, len_offset: 160 }] },
-    Struct { name: "WMTMeshRenderPipelineInfo", size: 176, desc: &[Desc { offset: 112, kind: 2, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 120, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 128, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 152, kind: 2, len_width: 0, arg: 22, len_offset: 0 }, Desc { offset: 160, kind: 10, len_width: 8, arg: 22, len_offset: 168 }] },
+    Struct { name: "WMTComputePipelineInfo", size: 32, desc: &[Desc { offset: 0, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 16, kind: 2, len_width: 0, arg: 22, len_offset: 0 }, Desc { offset: 8, kind: 10, len_width: 1, arg: 22, len_offset: 24 }] },
+    Struct { name: "WMTRenderPipelineInfo", size: 168, desc: &[Desc { offset: 112, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 120, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 144, kind: 2, len_width: 0, arg: 22, len_offset: 0 }, Desc { offset: 152, kind: 10, len_width: 1, arg: 22, len_offset: 160 }] },
+    Struct { name: "WMTMeshRenderPipelineInfo", size: 176, desc: &[Desc { offset: 112, kind: 2, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 120, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 128, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 152, kind: 2, len_width: 0, arg: 22, len_offset: 0 }, Desc { offset: 160, kind: 10, len_width: 1, arg: 22, len_offset: 168 }] },
     Struct { name: "WMTFXTemporalScalerInfo", size: 44, desc: &[] },
     Struct { name: "WMTFXSpatialScalerInfo", size: 24, desc: &[] },
     Struct { name: "WMTFXTemporalScalerProps", size: 32, desc: &[] },
     Struct { name: "WMTFunctionConstant", size: 16, desc: &[Desc { offset: 0, kind: 7, len_width: 0, arg: 0, len_offset: 4294901762 }] },
     Struct { name: "WMTSampleBufferAttachmentInfo", size: 24, desc: &[Desc { offset: 0, kind: 1, len_width: 0, arg: 24, len_offset: 0 }] },
-    Struct { name: "WMTTileRenderPipelineInfo", size: 72, desc: &[Desc { offset: 32, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 48, kind: 2, len_width: 0, arg: 22, len_offset: 0 }, Desc { offset: 56, kind: 10, len_width: 8, arg: 22, len_offset: 64 }] },
+    Struct { name: "WMTTileRenderPipelineInfo", size: 72, desc: &[Desc { offset: 32, kind: 1, len_width: 0, arg: 14, len_offset: 0 }, Desc { offset: 48, kind: 2, len_width: 0, arg: 22, len_offset: 0 }, Desc { offset: 56, kind: 10, len_width: 1, arg: 22, len_offset: 64 }] },
     Struct { name: "WMTHeapInfo", size: 24, desc: &[] },
     Struct { name: "WMTIndirectCommandBufferInfo", size: 24, desc: &[] },
+    Struct { name: "WMTViewport", size: 48, desc: &[] },
+    Struct { name: "WMTScissorRect", size: 32, desc: &[] },
 ];
 pub static CALL_TABLE: [Call; CALLS] = [
     Call { name: "_NSObject_retain", params_size: 8, flags: 0, desc: &[Desc { offset: 0, kind: 1, len_width: 0, arg: 255, len_offset: 0 }] },
@@ -236,3 +238,309 @@ pub static CALL_TABLE: [Call; CALLS] = [
     Call { name: "_MTLDevice_newLibraryWithSource", params_size: 40, flags: 1, desc: &[Desc { offset: 0, kind: 1, len_width: 0, arg: 1, len_offset: 0 }, Desc { offset: 8, kind: 7, len_width: 8, arg: 0, len_offset: 16 }, Desc { offset: 24, kind: 1, len_width: 0, arg: 255, len_offset: 0 }, Desc { offset: 32, kind: 1, len_width: 0, arg: 255, len_offset: 0 }] },
     Call { name: "_MTLTexture_getBytes", params_size: 96, flags: 1, desc: &[Desc { offset: 0, kind: 1, len_width: 0, arg: 10, len_offset: 0 }, Desc { offset: 72, kind: 8, len_width: 0, arg: 0, len_offset: 4294901761 }] },
 ];
+pub const CMD_NEXT_OFFSET: usize = 8;
+#[derive(Clone, Copy, Debug)] pub struct Cmd { pub name: &'static str, pub size: u32, pub desc: &'static [Desc] }
+pub static BLIT_CMDS: [Cmd; 14] = [
+    Cmd { name: "", size: 0, desc: &[] },
+    Cmd { name: "wmtcmd_blit_copy_from_buffer_to_buffer", size: 56, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 32, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_copy_from_buffer_to_texture", size: 104, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 64, kind: 1, len_width: 0, arg: 10, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_copy_from_texture_to_buffer", size: 104, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 10, len_offset: 0 }, Desc { offset: 80, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_copy_from_texture_to_texture", size: 120, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 10, len_offset: 0 }, Desc { offset: 80, kind: 1, len_width: 0, arg: 10, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_generate_mipmaps", size: 24, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 10, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_fence_op", size: 24, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 19, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_fence_op", size: 24, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 19, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_fillbuffer", size: 48, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_resolvecounters", size: 48, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 24, len_offset: 0 }, Desc { offset: 32, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_copy_from_buffer_to_texture_withblitoption", size: 104, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 64, kind: 1, len_width: 0, arg: 10, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_copy_from_texture_to_buffer_withblitoption", size: 104, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 10, len_offset: 0 }, Desc { offset: 80, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_resetcommands", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 23, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_blit_copy_texture", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 10, len_offset: 0 }, Desc { offset: 24, kind: 1, len_width: 0, arg: 10, len_offset: 0 }] },
+];
+pub static COMPUTE_CMDS: [Cmd; 14] = [
+    Cmd { name: "", size: 0, desc: &[] },
+    Cmd { name: "wmtcmd_compute_dispatch", size: 40, desc: &[] },
+    Cmd { name: "wmtcmd_compute_dispatch_indirect", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_compute_setpso", size: 48, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 15, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_compute_setbuffer", size: 40, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_compute_setbufferoffset", size: 32, desc: &[] },
+    Cmd { name: "wmtcmd_compute_useresource", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 42, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_compute_setbytes", size: 40, desc: &[Desc { offset: 16, kind: 7, len_width: 8, arg: 0, len_offset: 24 }] },
+    Cmd { name: "wmtcmd_compute_settexture", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 10, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_compute_dispatch", size: 40, desc: &[] },
+    Cmd { name: "wmtcmd_compute_fence_op", size: 24, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 19, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_compute_fence_op", size: 24, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 19, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_compute_memory_barrier", size: 24, desc: &[] },
+    Cmd { name: "wmtcmd_compute_executecommands", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 23, len_offset: 0 }] },
+];
+pub static RENDER_CMDS: [Cmd; 46] = [
+    Cmd { name: "", size: 0, desc: &[] },
+    Cmd { name: "wmtcmd_render_useresource", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 42, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setbuffer", size: 40, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setbufferoffset", size: 32, desc: &[] },
+    Cmd { name: "wmtcmd_render_setbuffer", size: 40, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setbufferoffset", size: 32, desc: &[] },
+    Cmd { name: "wmtcmd_render_setbuffer", size: 40, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setbufferoffset", size: 32, desc: &[] },
+    Cmd { name: "wmtcmd_render_setbuffer", size: 40, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setbufferoffset", size: 32, desc: &[] },
+    Cmd { name: "wmtcmd_render_settexture", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 10, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setbytes", size: 40, desc: &[Desc { offset: 16, kind: 7, len_width: 8, arg: 0, len_offset: 24 }] },
+    Cmd { name: "wmtcmd_render_setrasterizerstate", size: 32, desc: &[] },
+    Cmd { name: "wmtcmd_render_setviewports", size: 32, desc: &[Desc { offset: 16, kind: 11, len_width: 1, arg: 15, len_offset: 24 }] },
+    Cmd { name: "wmtcmd_render_setscissorrects", size: 32, desc: &[Desc { offset: 16, kind: 11, len_width: 1, arg: 16, len_offset: 24 }] },
+    Cmd { name: "wmtcmd_render_setpso", size: 24, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 16, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setdsso", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 12, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setblendcolor", size: 40, desc: &[] },
+    Cmd { name: "wmtcmd_render_setvisibilitymode", size: 32, desc: &[] },
+    Cmd { name: "wmtcmd_render_draw", size: 48, desc: &[] },
+    Cmd { name: "wmtcmd_render_draw_indexed", size: 64, desc: &[Desc { offset: 32, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_draw_indirect", size: 40, desc: &[Desc { offset: 24, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_draw_indexed_indirect", size: 56, desc: &[Desc { offset: 24, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 40, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_draw_meshthreadgroups", size: 88, desc: &[] },
+    Cmd { name: "wmtcmd_render_draw_meshthreadgroups_indirect", size: 80, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_memory_barrier", size: 24, desc: &[] },
+    Cmd { name: "", size: 0, desc: &[] },
+    Cmd { name: "", size: 0, desc: &[] },
+    Cmd { name: "", size: 0, desc: &[] },
+    Cmd { name: "wmtcmd_render_dxmt_geometry_draw", size: 40, desc: &[] },
+    Cmd { name: "wmtcmd_render_dxmt_geometry_draw_indexed", size: 56, desc: &[Desc { offset: 24, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_dxmt_geometry_draw_indirect", size: 64, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 24, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 40, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_dxmt_geometry_draw_indexed_indirect", size: 80, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 32, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 40, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 56, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_fence_op", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 19, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_fence_op", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 19, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setviewport", size: 64, desc: &[] },
+    Cmd { name: "wmtcmd_render_setscissorrect", size: 48, desc: &[] },
+    Cmd { name: "wmtcmd_render_dxmt_tessellation_mesh_draw", size: 40, desc: &[] },
+    Cmd { name: "wmtcmd_render_dxmt_tessellation_mesh_draw_indexed", size: 56, desc: &[Desc { offset: 24, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_dxmt_tessellation_mesh_draw_indirect", size: 64, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 24, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 40, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_dxmt_tessellation_mesh_draw_indexed_indirect", size: 80, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 24, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 40, kind: 1, len_width: 0, arg: 9, len_offset: 0 }, Desc { offset: 56, kind: 1, len_width: 0, arg: 9, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_dispatch_threads_per_tile", size: 24, desc: &[] },
+    Cmd { name: "wmtcmd_render_executecommands", size: 32, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 23, len_offset: 0 }] },
+    Cmd { name: "wmtcmd_render_setblendcolor", size: 40, desc: &[] },
+    Cmd { name: "wmtcmd_render_setstencilref", size: 24, desc: &[] },
+    Cmd { name: "wmtcmd_render_setdepthstencilstate", size: 24, desc: &[Desc { offset: 16, kind: 1, len_width: 0, arg: 12, len_offset: 0 }] },
+];
+/// Measured field offsets of params structs handled by hand-written host code.
+pub mod off {
+    pub const MTL_SM50_SHADER_ARGUMENT__SIZEOF: usize = 16;
+    pub const MTL_SM50_SHADER_ARGUMENT__FLAGS: usize = 8;
+    pub const MTL_SM50_SHADER_ARGUMENT__SM50BINDINGSLOT: usize = 4;
+    pub const MTL_SM50_SHADER_ARGUMENT__STRUCTUREPTROFFSET: usize = 12;
+    pub const MTL_SM50_SHADER_ARGUMENT__TYPE: usize = 0;
+    pub const SM50_COMPILED_BITCODE__SIZEOF: usize = 16;
+    pub const SM50_COMPILED_BITCODE__DATA: usize = 0;
+    pub const SM50_COMPILED_BITCODE__SIZE: usize = 8;
+    pub const SM50_IA_INPUT_ELEMENT__SIZEOF: usize = 20;
+    pub const SM50_IA_INPUT_ELEMENT__ALIGNED_BYTE_OFFSET: usize = 8;
+    pub const SM50_IA_INPUT_ELEMENT__FORMAT: usize = 12;
+    pub const SM50_IA_INPUT_ELEMENT__REG: usize = 0;
+    pub const SM50_IA_INPUT_ELEMENT__SLOT: usize = 4;
+    pub const SM50_SHADER_COMMON_DATA__SIZEOF: usize = 24;
+    pub const SM50_SHADER_COMMON_DATA__FLAGS: usize = 16;
+    pub const SM50_SHADER_COMMON_DATA__METAL_VERSION: usize = 12;
+    pub const SM50_SHADER_COMMON_DATA__NEXT: usize = 0;
+    pub const SM50_SHADER_COMMON_DATA__TYPE: usize = 8;
+    pub const SM50_SHADER_COMPILATION_ARGUMENT_DATA__SIZEOF: usize = 16;
+    pub const SM50_SHADER_COMPILATION_ARGUMENT_DATA__NEXT: usize = 0;
+    pub const SM50_SHADER_COMPILATION_ARGUMENT_DATA__TYPE: usize = 8;
+    pub const SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT_DATA__SIZEOF: usize = 48;
+    pub const SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT_DATA__ELEMENTS: usize = 40;
+    pub const SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT_DATA__NEXT: usize = 0;
+    pub const SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT_DATA__NUM_ELEMENTS: usize = 16;
+    pub const SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT_DATA__NUM_OUTPUT_SLOTS: usize = 12;
+    pub const SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT_DATA__STRIDES: usize = 20;
+    pub const SM50_SHADER_EMULATE_VERTEX_STREAM_OUTPUT_DATA__TYPE: usize = 8;
+    pub const SM50_SHADER_GS_PASS_THROUGH_DATA__SIZEOF: usize = 24;
+    pub const SM50_SHADER_GS_PASS_THROUGH_DATA__DATA: usize = 12;
+    pub const SM50_SHADER_GS_PASS_THROUGH_DATA__DATAENCODED: usize = 12;
+    pub const SM50_SHADER_GS_PASS_THROUGH_DATA__NEXT: usize = 0;
+    pub const SM50_SHADER_GS_PASS_THROUGH_DATA__TYPE: usize = 8;
+    pub const SM50_SHADER_IA_INPUT_LAYOUT_DATA__SIZEOF: usize = 32;
+    pub const SM50_SHADER_IA_INPUT_LAYOUT_DATA__ELEMENTS: usize = 24;
+    pub const SM50_SHADER_IA_INPUT_LAYOUT_DATA__INDEX_BUFFER_FORMAT: usize = 12;
+    pub const SM50_SHADER_IA_INPUT_LAYOUT_DATA__NEXT: usize = 0;
+    pub const SM50_SHADER_IA_INPUT_LAYOUT_DATA__NUM_ELEMENTS: usize = 20;
+    pub const SM50_SHADER_IA_INPUT_LAYOUT_DATA__SLOT_MASK: usize = 16;
+    pub const SM50_SHADER_IA_INPUT_LAYOUT_DATA__TYPE: usize = 8;
+    pub const SM50_SHADER_PSO_GEOMETRY_SHADER_DATA__SIZEOF: usize = 16;
+    pub const SM50_SHADER_PSO_GEOMETRY_SHADER_DATA__NEXT: usize = 0;
+    pub const SM50_SHADER_PSO_GEOMETRY_SHADER_DATA__STRIP_TOPOLOGY: usize = 12;
+    pub const SM50_SHADER_PSO_GEOMETRY_SHADER_DATA__TYPE: usize = 8;
+    pub const SM50_SHADER_PSO_PIXEL_SHADER_DATA__SIZEOF: usize = 56;
+    pub const SM50_SHADER_PSO_PIXEL_SHADER_DATA__DISABLE_DEPTH_OUTPUT: usize = 17;
+    pub const SM50_SHADER_PSO_PIXEL_SHADER_DATA__DUAL_SOURCE_BLENDING: usize = 16;
+    pub const SM50_SHADER_PSO_PIXEL_SHADER_DATA__NEXT: usize = 0;
+    pub const SM50_SHADER_PSO_PIXEL_SHADER_DATA__PIXEL_FORMATS: usize = 24;
+    pub const SM50_SHADER_PSO_PIXEL_SHADER_DATA__SAMPLE_MASK: usize = 12;
+    pub const SM50_SHADER_PSO_PIXEL_SHADER_DATA__TYPE: usize = 8;
+    pub const SM50_SHADER_PSO_PIXEL_SHADER_DATA__UNORM_OUTPUT_REG_MASK: usize = 20;
+    pub const SM50_SHADER_PSO_TESSELLATOR_DATA__SIZEOF: usize = 16;
+    pub const SM50_SHADER_PSO_TESSELLATOR_DATA__MAX_POTENTIAL_TESS_FACTOR: usize = 12;
+    pub const SM50_SHADER_PSO_TESSELLATOR_DATA__NEXT: usize = 0;
+    pub const SM50_SHADER_PSO_TESSELLATOR_DATA__TYPE: usize = 8;
+    pub const SM50_SHADER_ROOT_SIGNATURE_DATA__SIZEOF: usize = 32;
+    pub const SM50_SHADER_ROOT_SIGNATURE_DATA__BYTECODE: usize = 16;
+    pub const SM50_SHADER_ROOT_SIGNATURE_DATA__BYTECODE_LENGTH: usize = 24;
+    pub const SM50_SHADER_ROOT_SIGNATURE_DATA__NEXT: usize = 0;
+    pub const SM50_SHADER_ROOT_SIGNATURE_DATA__TYPE: usize = 8;
+    pub const SM50_STREAM_OUTPUT_ELEMENT__SIZEOF: usize = 16;
+    pub const SM50_STREAM_OUTPUT_ELEMENT__COMPONENT: usize = 4;
+    pub const SM50_STREAM_OUTPUT_ELEMENT__OFFSET: usize = 12;
+    pub const SM50_STREAM_OUTPUT_ELEMENT__OUTPUT_SLOT: usize = 8;
+    pub const SM50_STREAM_OUTPUT_ELEMENT__REG_ID: usize = 0;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_GEOMETRY_PARAMS__SIZEOF: usize = 56;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_GEOMETRY_PARAMS__BITCODE: usize = 32;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_GEOMETRY_PARAMS__ERROR: usize = 40;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_GEOMETRY_PARAMS__FUNC_NAME: usize = 24;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_GEOMETRY_PARAMS__GEOMETRY: usize = 8;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_GEOMETRY_PARAMS__GEOMETRY_ARGS: usize = 16;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_GEOMETRY_PARAMS__RET: usize = 48;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_GEOMETRY_PARAMS__VERTEX: usize = 0;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_VERTEX_PARAMS__SIZEOF: usize = 56;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_VERTEX_PARAMS__BITCODE: usize = 32;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_VERTEX_PARAMS__ERROR: usize = 40;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_VERTEX_PARAMS__FUNC_NAME: usize = 24;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_VERTEX_PARAMS__GEOMETRY: usize = 8;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_VERTEX_PARAMS__RET: usize = 48;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_VERTEX_PARAMS__VERTEX: usize = 0;
+    pub const SM50_COMPILE_GEOMETRY_PIPELINE_VERTEX_PARAMS__VERTEX_ARGS: usize = 16;
+    pub const SM50_COMPILE_PARAMS__SIZEOF: usize = 48;
+    pub const SM50_COMPILE_PARAMS__ARGS: usize = 8;
+    pub const SM50_COMPILE_PARAMS__BITCODE: usize = 24;
+    pub const SM50_COMPILE_PARAMS__ERROR: usize = 32;
+    pub const SM50_COMPILE_PARAMS__FUNC_NAME: usize = 16;
+    pub const SM50_COMPILE_PARAMS__RET: usize = 40;
+    pub const SM50_COMPILE_PARAMS__SHADER: usize = 0;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_DOMAIN_PARAMS__SIZEOF: usize = 56;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_DOMAIN_PARAMS__BITCODE: usize = 32;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_DOMAIN_PARAMS__DOMAIN: usize = 8;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_DOMAIN_PARAMS__DOMAIN_ARGS: usize = 16;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_DOMAIN_PARAMS__ERROR: usize = 40;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_DOMAIN_PARAMS__FUNC_NAME: usize = 24;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_DOMAIN_PARAMS__HULL: usize = 0;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_DOMAIN_PARAMS__RET: usize = 48;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_HULL_PARAMS__SIZEOF: usize = 56;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_HULL_PARAMS__BITCODE: usize = 32;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_HULL_PARAMS__ERROR: usize = 40;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_HULL_PARAMS__FUNC_NAME: usize = 24;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_HULL_PARAMS__HULL: usize = 8;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_HULL_PARAMS__HULL_ARGS: usize = 16;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_HULL_PARAMS__RET: usize = 48;
+    pub const SM50_COMPILE_TESSELLATION_PIPELINE_HULL_PARAMS__VERTEX: usize = 0;
+    pub const SM50_DESTROY_BITCODE_PARAMS__SIZEOF: usize = 8;
+    pub const SM50_DESTROY_BITCODE_PARAMS__BITCODE: usize = 0;
+    pub const SM50_DESTROY_PARAMS__SIZEOF: usize = 8;
+    pub const SM50_DESTROY_PARAMS__SHADER: usize = 0;
+    pub const SM50_FREE_ERROR_PARAMS__SIZEOF: usize = 8;
+    pub const SM50_FREE_ERROR_PARAMS__ERROR: usize = 0;
+    pub const SM50_GET_ARGUMENTS_INFO_PARAMS__SIZEOF: usize = 24;
+    pub const SM50_GET_ARGUMENTS_INFO_PARAMS__ARGUMENTS: usize = 16;
+    pub const SM50_GET_ARGUMENTS_INFO_PARAMS__CONSTANT_BUFFERS: usize = 8;
+    pub const SM50_GET_ARGUMENTS_INFO_PARAMS__SHADER: usize = 0;
+    pub const SM50_GET_COMPILED_BITCODE_PARAMS__SIZEOF: usize = 16;
+    pub const SM50_GET_COMPILED_BITCODE_PARAMS__BITCODE: usize = 0;
+    pub const SM50_GET_COMPILED_BITCODE_PARAMS__DATA_OUT: usize = 8;
+    pub const SM50_GET_ERROR_MESSAGE_PARAMS__SIZEOF: usize = 32;
+    pub const SM50_GET_ERROR_MESSAGE_PARAMS__BUFFER: usize = 8;
+    pub const SM50_GET_ERROR_MESSAGE_PARAMS__BUFFER_SIZE: usize = 16;
+    pub const SM50_GET_ERROR_MESSAGE_PARAMS__ERROR: usize = 0;
+    pub const SM50_GET_ERROR_MESSAGE_PARAMS__RET_SIZE: usize = 24;
+    pub const SM50_INITIALIZE_PARAMS__SIZEOF: usize = 48;
+    pub const SM50_INITIALIZE_PARAMS__BYTECODE: usize = 0;
+    pub const SM50_INITIALIZE_PARAMS__BYTECODE_SIZE: usize = 8;
+    pub const SM50_INITIALIZE_PARAMS__ERROR: usize = 32;
+    pub const SM50_INITIALIZE_PARAMS__REFLECTION: usize = 24;
+    pub const SM50_INITIALIZE_PARAMS__RET: usize = 40;
+    pub const SM50_INITIALIZE_PARAMS__SHADER: usize = 16;
+    pub const UNIXCALL_CACHE_ALLOC_INIT__SIZEOF: usize = 24;
+    pub const UNIXCALL_CACHE_ALLOC_INIT__PATH: usize = 0;
+    pub const UNIXCALL_CACHE_ALLOC_INIT__RET_CACHE: usize = 16;
+    pub const UNIXCALL_CACHE_ALLOC_INIT__VERSION: usize = 8;
+    pub const UNIXCALL_CREATE_METAL_VIEW_FROM_HWND__SIZEOF: usize = 32;
+    pub const UNIXCALL_CREATE_METAL_VIEW_FROM_HWND__DEVICE: usize = 8;
+    pub const UNIXCALL_CREATE_METAL_VIEW_FROM_HWND__HWND: usize = 0;
+    pub const UNIXCALL_CREATE_METAL_VIEW_FROM_HWND__RET_LAYER: usize = 24;
+    pub const UNIXCALL_CREATE_METAL_VIEW_FROM_HWND__RET_VIEW: usize = 16;
+    pub const UNIXCALL_ENUMERATE__SIZEOF: usize = 40;
+    pub const UNIXCALL_ENUMERATE__BUFFER: usize = 24;
+    pub const UNIXCALL_ENUMERATE__BUFFER_SIZE: usize = 16;
+    pub const UNIXCALL_ENUMERATE__ENUMERABLE: usize = 0;
+    pub const UNIXCALL_ENUMERATE__RET_READ: usize = 32;
+    pub const UNIXCALL_ENUMERATE__START: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_CMD_NORET__SIZEOF: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_CMD_NORET__CMD_HEAD: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_CMD_NORET__ENCODER: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_CONSTPTR_NORET__SIZEOF: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_CONSTPTR_NORET__ARG: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_CONSTPTR_NORET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_NORET__SIZEOF: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_NORET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_DOUBLE_NORET__SIZEOF: usize = 24;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_DOUBLE_NORET__ARG0: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_DOUBLE_NORET__ARG1: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_DOUBLE_NORET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_NORET__SIZEOF: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_NORET__ARG: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_NORET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_OBJ_NORET__SIZEOF: usize = 24;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_OBJ_NORET__ARG0: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_OBJ_NORET__ARG1: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_OBJ_NORET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_OBJ_UINT64_RET__SIZEOF: usize = 32;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_OBJ_UINT64_RET__ARG0: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_OBJ_UINT64_RET__ARG1: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_OBJ_UINT64_RET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_OBJ_UINT64_RET__RET: usize = 24;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_RET__SIZEOF: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_RET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_OBJ_RET__RET: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_PTR_NORET__SIZEOF: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_PTR_NORET__ARG: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_PTR_NORET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_RET__SIZEOF: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_RET__RET: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_OBJ_RET__SIZEOF: usize = 24;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_OBJ_RET__ARG: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_OBJ_RET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_OBJ_RET__RET: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_RET__SIZEOF: usize = 16;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_RET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_RET__RET: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_UINT64_RET__SIZEOF: usize = 24;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_UINT64_RET__ARG: usize = 8;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_UINT64_RET__HANDLE: usize = 0;
+    pub const UNIXCALL_GENERIC_OBJ_UINT64_UINT64_RET__RET: usize = 16;
+    pub const UNIXCALL_GET_OS_VERSION__SIZEOF: usize = 24;
+    pub const UNIXCALL_GET_OS_VERSION__RET_MAJOR: usize = 0;
+    pub const UNIXCALL_GET_OS_VERSION__RET_MINOR: usize = 8;
+    pub const UNIXCALL_GET_OS_VERSION__RET_PATCH: usize = 16;
+    pub const UNIXCALL_MTLBINARYARCHIVE_SERIALIZE__SIZEOF: usize = 24;
+    pub const UNIXCALL_MTLBINARYARCHIVE_SERIALIZE__ARCHIVE: usize = 0;
+    pub const UNIXCALL_MTLBINARYARCHIVE_SERIALIZE__RET_ERROR: usize = 16;
+    pub const UNIXCALL_MTLBINARYARCHIVE_SERIALIZE__URL: usize = 8;
+    pub const UNIXCALL_MTLDEVICE_NEWBINARYARCHIVE__SIZEOF: usize = 32;
+    pub const UNIXCALL_MTLDEVICE_NEWBINARYARCHIVE__DEVICE: usize = 0;
+    pub const UNIXCALL_MTLDEVICE_NEWBINARYARCHIVE__RET_ARCHIVE: usize = 16;
+    pub const UNIXCALL_MTLDEVICE_NEWBINARYARCHIVE__RET_ERROR: usize = 24;
+    pub const UNIXCALL_MTLDEVICE_NEWBINARYARCHIVE__URL: usize = 8;
+    pub const UNIXCALL_MTLSHAREDEVENT_SETEVENT__SIZEOF: usize = 32;
+    pub const UNIXCALL_MTLSHAREDEVENT_SETEVENT__EVENT_HANDLE: usize = 8;
+    pub const UNIXCALL_MTLSHAREDEVENT_SETEVENT__SHARED_EVENT: usize = 0;
+    pub const UNIXCALL_MTLSHAREDEVENT_SETEVENT__SHARED_EVENT_LISTENER: usize = 16;
+    pub const UNIXCALL_MTLSHAREDEVENT_SETEVENT__VALUE: usize = 24;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING__SIZEOF: usize = 32;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING__COLORSPACE: usize = 8;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING__DISPLAY_ID: usize = 0;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING__HDR_METADATA: usize = 16;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING__RET: usize = 24;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__SIZEOF: usize = 40;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__COLORSPACE: usize = 16;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__EDR_VALUE: usize = 32;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__HDR_METADATA: usize = 24;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__LAYER: usize = 0;
+    pub const UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__VERSION: usize = 8;
+    pub const UNIXCALL_UPDATE_DISPLAY_SETTING__SIZEOF: usize = 24;
+    pub const UNIXCALL_UPDATE_DISPLAY_SETTING__COLORSPACE: usize = 8;
+    pub const UNIXCALL_UPDATE_DISPLAY_SETTING__DISPLAY_ID: usize = 0;
+    pub const UNIXCALL_UPDATE_DISPLAY_SETTING__HDR_METADATA: usize = 16;
+}

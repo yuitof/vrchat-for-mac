@@ -103,8 +103,23 @@ def main():
     for idx, unix_fn in enumerate(table):
         uses = th.get(str(idx), [])
         calls.append({"index": idx, "unix_function": unix_fn, "uses": uses})
+    # encodeCommands: command type value -> record struct, from the unix-side switch statements
+    commands = {}
+    for kind, fn in (("blit", "_MTLBlitCommandEncoder_encodeCommands"),
+                     ("compute", "_MTLComputeCommandEncoder_encodeCommands"),
+                     ("render", "_MTLRenderCommandEncoder_encodeCommands")):
+        m = re.search(r"\n" + fn + r"\(void \*obj\) \{(.*?)\n\}", unix_c, re.S)
+        cases = {}
+        for cm in re.finditer(r"case\s+(\w+)\s*:\s*\{\s*(?:const\s+)?struct\s+(\w+)\s*\*\s*body", m.group(1)):
+            cases[cm.group(1)] = cm.group(2)
+        for cm in re.finditer(r"case\s+(\w+)\s*:\s*break;", m.group(1)):
+            cases.setdefault(cm.group(1), None)
+        enum_name = {"blit": "WMTBlitCommandType", "compute": "WMTComputeCommandType",
+                     "render": "WMTRenderCommandType"}[kind]
+        values = {name: i for i, name in enumerate(enums.get(enum_name, []))}
+        commands[kind] = [{"type": name, "value": values.get(name), "struct": st} for name, st in cases.items()]
     json.dump({"dxmt": str(dxmt), "call_count": len(table), "calls": calls, "structs": structs(headers),
-               "enums": enums}, sys.stdout, indent=1)
+               "enums": enums, "commands": commands}, sys.stdout, indent=1)
 
 
 if __name__ == "__main__":

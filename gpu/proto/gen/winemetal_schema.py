@@ -201,6 +201,44 @@ STRUCT_FIELDS = {
 }
 
 
+# Command record handle fields (wmtcmd_*): field name -> type, per encoder kind.
+CMD_HANDLE_TYPES = {
+    "buffer": "Buffer", "index_buffer": "Buffer", "dst_buffer": "Buffer", "indirect_args_buffer": "Buffer",
+    "dispatch_args_buffer": "Buffer", "imm_draw_arguments": "Buffer",
+    "texture": "Texture", "fence": "Fence", "sample_buffer": "CounterSampleBuffer",
+    "indirect_command_buffer": "IndirectCommandBuffer", "resource": "Allocation",
+    "dsso": "DepthStencil", "depth_stencil_state": "DepthStencil",
+}
+CMD_PSO_TYPE = {"render": "RenderPipeline", "compute": "ComputePipeline"}
+# Command record pointer fields: field -> (kind, element bytes or length field, count field)
+CMD_POINTERS = {
+    "bytes": ("bytes_in", "length"),
+    "viewports": ("struct_array_in", "WMTViewport", "viewport_count"),
+    "scissor_rects": ("struct_array_in", "WMTScissorRect", "rect_count"),
+}
+
+
+def cmd_field_kind(kind, struct, field):
+    """Classification of one field of a wmtcmd record."""
+    if field["name"] == "next":
+        return ("next",)
+    if "obj_handle_t" in field["type"]:
+        n = field["name"]
+        if n == "pso":
+            return ("handle_in", CMD_PSO_TYPE[kind])
+        if n in ("src", "dst"):
+            m = re.search(r"copy_from_(buffer|texture)_to_(buffer|texture)", struct)
+            if m:
+                return ("handle_in", (m.group(1) if n == "src" else m.group(2)).capitalize())
+            if "copy_texture" in struct:
+                return ("handle_in", "Texture")
+            return ("?",)
+        return ("handle_in", CMD_HANDLE_TYPES.get(n, "?"))
+    if "MemoryPointer" in field["type"] or "*" in field["type"]:
+        return CMD_POINTERS.get(field["name"], ("?",))
+    return ("value",)
+
+
 def load():
     return json.loads(CALLS_JSON.read_text())
 
@@ -301,6 +339,22 @@ def check(verbose=True):
         for name, kind in ann.items():
             if kind[0] == "bytes_in" and kind[1] not in ("by_data_type",) and kind[1] not in {f["name"] for f in S.get(struct, [])}:
                 missing.append((-1, struct, "length field %s missing" % kind[1]))
+
+    # Command records: every handle and pointer field typed, every count field present.
+    for kind, cases in data.get("commands", {}).items():
+        for case in cases:
+            st = case["struct"]
+            if not st:
+                continue
+            names = {f["name"] for f in S[st]}
+            for f in S[st]:
+                k = cmd_field_kind(kind, st, f)
+                if k[0] == "?" or (len(k) > 1 and k[1] == "?"):
+                    missing.append((-2, st, "%s (%s)" % (f["name"], f["type"])))
+                if k[0] in ("bytes_in", "struct_array_in") and k[-1] not in names:
+                    missing.append((-2, st, "count/length field %s missing" % k[-1]))
+                if k[0] == "struct_array_in" and k[1] not in S:
+                    missing.append((-2, st, "element struct %s missing" % k[1]))
 
     if verbose:
         for m in missing:

@@ -9719,5 +9719,358 @@
    "unix_sm50_compile_tessellation_domain",
    "unix_sm50_get_arguments_info"
   ]
+ },
+ "commands": {
+  "blit": [
+   {
+    "type": "WMTBlitCommandCopyFromBufferToBuffer",
+    "value": 1,
+    "struct": "wmtcmd_blit_copy_from_buffer_to_buffer"
+   },
+   {
+    "type": "WMTBlitCommandCopyFromBufferToTexture",
+    "value": 2,
+    "struct": "wmtcmd_blit_copy_from_buffer_to_texture"
+   },
+   {
+    "type": "WMTBlitCommandCopyFromBufferToTextureWithBlitOption",
+    "value": 10,
+    "struct": "wmtcmd_blit_copy_from_buffer_to_texture_withblitoption"
+   },
+   {
+    "type": "WMTBlitCommandCopyFromTextureToBuffer",
+    "value": 3,
+    "struct": "wmtcmd_blit_copy_from_texture_to_buffer"
+   },
+   {
+    "type": "WMTBlitCommandCopyFromTextureToBufferWithBlitOption",
+    "value": 11,
+    "struct": "wmtcmd_blit_copy_from_texture_to_buffer_withblitoption"
+   },
+   {
+    "type": "WMTBlitCommandCopyFromTextureToTexture",
+    "value": 4,
+    "struct": "wmtcmd_blit_copy_from_texture_to_texture"
+   },
+   {
+    "type": "WMTBlitCommandGenerateMipmaps",
+    "value": 5,
+    "struct": "wmtcmd_blit_generate_mipmaps"
+   },
+   {
+    "type": "WMTBlitCommandUpdateFence",
+    "value": 7,
+    "struct": "wmtcmd_blit_fence_op"
+   },
+   {
+    "type": "WMTBlitCommandWaitForFence",
+    "value": 6,
+    "struct": "wmtcmd_blit_fence_op"
+   },
+   {
+    "type": "WMTBlitCommandFillBuffer",
+    "value": 8,
+    "struct": "wmtcmd_blit_fillbuffer"
+   },
+   {
+    "type": "WMTBlitCommandResolveCounters",
+    "value": 9,
+    "struct": "wmtcmd_blit_resolvecounters"
+   },
+   {
+    "type": "WMTBlitCommandResetCommandsInBuffer",
+    "value": 12,
+    "struct": "wmtcmd_blit_resetcommands"
+   },
+   {
+    "type": "WMTBlitCommandCopyTexture",
+    "value": 13,
+    "struct": "wmtcmd_blit_copy_texture"
+   }
+  ],
+  "compute": [
+   {
+    "type": "WMTComputeCommandDispatch",
+    "value": 1,
+    "struct": "wmtcmd_compute_dispatch"
+   },
+   {
+    "type": "WMTComputeCommandDispatchThreads",
+    "value": 9,
+    "struct": "wmtcmd_compute_dispatch"
+   },
+   {
+    "type": "WMTComputeCommandDispatchIndirect",
+    "value": 2,
+    "struct": "wmtcmd_compute_dispatch_indirect"
+   },
+   {
+    "type": "WMTComputeCommandSetPSO",
+    "value": 3,
+    "struct": "wmtcmd_compute_setpso"
+   },
+   {
+    "type": "WMTComputeCommandSetBuffer",
+    "value": 4,
+    "struct": "wmtcmd_compute_setbuffer"
+   },
+   {
+    "type": "WMTComputeCommandSetBufferOffset",
+    "value": 5,
+    "struct": "wmtcmd_compute_setbufferoffset"
+   },
+   {
+    "type": "WMTComputeCommandUseResource",
+    "value": 6,
+    "struct": "wmtcmd_compute_useresource"
+   },
+   {
+    "type": "WMTComputeCommandSetBytes",
+    "value": 7,
+    "struct": "wmtcmd_compute_setbytes"
+   },
+   {
+    "type": "WMTComputeCommandSetTexture",
+    "value": 8,
+    "struct": "wmtcmd_compute_settexture"
+   },
+   {
+    "type": "WMTComputeCommandUpdateFence",
+    "value": 11,
+    "struct": "wmtcmd_compute_fence_op"
+   },
+   {
+    "type": "WMTComputeCommandWaitForFence",
+    "value": 10,
+    "struct": "wmtcmd_compute_fence_op"
+   },
+   {
+    "type": "WMTComputeCommandMemoryBarrier",
+    "value": 12,
+    "struct": "wmtcmd_compute_memory_barrier"
+   },
+   {
+    "type": "WMTComputeCommandExecuteCommandsInBuffer",
+    "value": 13,
+    "struct": "wmtcmd_compute_executecommands"
+   }
+  ],
+  "render": [
+   {
+    "type": "WMTRenderCommandUseResource",
+    "value": 1,
+    "struct": "wmtcmd_render_useresource"
+   },
+   {
+    "type": "WMTRenderCommandSetVertexBuffer",
+    "value": 2,
+    "struct": "wmtcmd_render_setbuffer"
+   },
+   {
+    "type": "WMTRenderCommandSetVertexBufferOffset",
+    "value": 3,
+    "struct": "wmtcmd_render_setbufferoffset"
+   },
+   {
+    "type": "WMTRenderCommandSetFragmentBuffer",
+    "value": 4,
+    "struct": "wmtcmd_render_setbuffer"
+   },
+   {
+    "type": "WMTRenderCommandSetFragmentBufferOffset",
+    "value": 5,
+    "struct": "wmtcmd_render_setbufferoffset"
+   },
+   {
+    "type": "WMTRenderCommandSetMeshBuffer",
+    "value": 6,
+    "struct": "wmtcmd_render_setbuffer"
+   },
+   {
+    "type": "WMTRenderCommandSetMeshBufferOffset",
+    "value": 7,
+    "struct": "wmtcmd_render_setbufferoffset"
+   },
+   {
+    "type": "WMTRenderCommandSetObjectBuffer",
+    "value": 8,
+    "struct": "wmtcmd_render_setbuffer"
+   },
+   {
+    "type": "WMTRenderCommandSetObjectBufferOffset",
+    "value": 9,
+    "struct": "wmtcmd_render_setbufferoffset"
+   },
+   {
+    "type": "WMTRenderCommandSetFragmentBytes",
+    "value": 11,
+    "struct": "wmtcmd_render_setbytes"
+   },
+   {
+    "type": "WMTRenderCommandSetFragmentTexture",
+    "value": 10,
+    "struct": "wmtcmd_render_settexture"
+   },
+   {
+    "type": "WMTRenderCommandSetRasterizerState",
+    "value": 12,
+    "struct": "wmtcmd_render_setrasterizerstate"
+   },
+   {
+    "type": "WMTRenderCommandSetViewports",
+    "value": 13,
+    "struct": "wmtcmd_render_setviewports"
+   },
+   {
+    "type": "WMTRenderCommandSetScissorRects",
+    "value": 14,
+    "struct": "wmtcmd_render_setscissorrects"
+   },
+   {
+    "type": "WMTRenderCommandSetPSO",
+    "value": 15,
+    "struct": "wmtcmd_render_setpso"
+   },
+   {
+    "type": "WMTRenderCommandSetDSSO",
+    "value": 16,
+    "struct": "wmtcmd_render_setdsso"
+   },
+   {
+    "type": "WMTRenderCommandSetDepthStencilState",
+    "value": 45,
+    "struct": "wmtcmd_render_setdepthstencilstate"
+   },
+   {
+    "type": "WMTRenderCommandSetBlendFactorAndStencilRef",
+    "value": 17,
+    "struct": "wmtcmd_render_setblendcolor"
+   },
+   {
+    "type": "WMTRenderCommandSetBlendFactor",
+    "value": 43,
+    "struct": "wmtcmd_render_setblendcolor"
+   },
+   {
+    "type": "WMTRenderCommandSetStencilRef",
+    "value": 44,
+    "struct": "wmtcmd_render_setstencilref"
+   },
+   {
+    "type": "WMTRenderCommandSetVisibilityMode",
+    "value": 18,
+    "struct": "wmtcmd_render_setvisibilitymode"
+   },
+   {
+    "type": "WMTRenderCommandDraw",
+    "value": 19,
+    "struct": "wmtcmd_render_draw"
+   },
+   {
+    "type": "WMTRenderCommandDrawIndexed",
+    "value": 20,
+    "struct": "wmtcmd_render_draw_indexed"
+   },
+   {
+    "type": "WMTRenderCommandDrawIndirect",
+    "value": 21,
+    "struct": "wmtcmd_render_draw_indirect"
+   },
+   {
+    "type": "WMTRenderCommandDrawIndexedIndirect",
+    "value": 22,
+    "struct": "wmtcmd_render_draw_indexed_indirect"
+   },
+   {
+    "type": "WMTRenderCommandDrawMeshThreadgroups",
+    "value": 23,
+    "struct": "wmtcmd_render_draw_meshthreadgroups"
+   },
+   {
+    "type": "WMTRenderCommandDrawMeshThreadgroupsIndirect",
+    "value": 24,
+    "struct": "wmtcmd_render_draw_meshthreadgroups_indirect"
+   },
+   {
+    "type": "WMTRenderCommandMemoryBarrier",
+    "value": 25,
+    "struct": "wmtcmd_render_memory_barrier"
+   },
+   {
+    "type": "WMTRenderCommandDXMTGeometryDraw",
+    "value": 29,
+    "struct": "wmtcmd_render_dxmt_geometry_draw"
+   },
+   {
+    "type": "WMTRenderCommandDXMTGeometryDrawIndexed",
+    "value": 30,
+    "struct": "wmtcmd_render_dxmt_geometry_draw_indexed"
+   },
+   {
+    "type": "WMTRenderCommandDXMTGeometryDrawIndirect",
+    "value": 31,
+    "struct": "wmtcmd_render_dxmt_geometry_draw_indirect"
+   },
+   {
+    "type": "WMTRenderCommandDXMTGeometryDrawIndexedIndirect",
+    "value": 32,
+    "struct": "wmtcmd_render_dxmt_geometry_draw_indexed_indirect"
+   },
+   {
+    "type": "WMTRenderCommandDXMTTessellationMeshDraw",
+    "value": 37,
+    "struct": "wmtcmd_render_dxmt_tessellation_mesh_draw"
+   },
+   {
+    "type": "WMTRenderCommandDXMTTessellationMeshDrawIndexed",
+    "value": 38,
+    "struct": "wmtcmd_render_dxmt_tessellation_mesh_draw_indexed"
+   },
+   {
+    "type": "WMTRenderCommandDXMTTessellationMeshDrawIndirect",
+    "value": 39,
+    "struct": "wmtcmd_render_dxmt_tessellation_mesh_draw_indirect"
+   },
+   {
+    "type": "WMTRenderCommandDXMTTessellationMeshDrawIndexedIndirect",
+    "value": 40,
+    "struct": "wmtcmd_render_dxmt_tessellation_mesh_draw_indexed_indirect"
+   },
+   {
+    "type": "WMTRenderCommandUpdateFence",
+    "value": 34,
+    "struct": "wmtcmd_render_fence_op"
+   },
+   {
+    "type": "WMTRenderCommandWaitForFence",
+    "value": 33,
+    "struct": "wmtcmd_render_fence_op"
+   },
+   {
+    "type": "WMTRenderCommandSetViewport",
+    "value": 35,
+    "struct": "wmtcmd_render_setviewport"
+   },
+   {
+    "type": "WMTRenderCommandSetScissorRect",
+    "value": 36,
+    "struct": "wmtcmd_render_setscissorrect"
+   },
+   {
+    "type": "WMTRenderCommandDispatchThreadsPerTile",
+    "value": 41,
+    "struct": "wmtcmd_render_dispatch_threads_per_tile"
+   },
+   {
+    "type": "WMTRenderCommandExecuteCommandsInBuffer",
+    "value": 42,
+    "struct": "wmtcmd_render_executecommands"
+   },
+   {
+    "type": "WMTRenderCommandNop",
+    "value": 0,
+    "struct": null
+   }
+  ]
  }
 }
