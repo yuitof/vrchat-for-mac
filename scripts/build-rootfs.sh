@@ -42,7 +42,7 @@ docker run --rm --platform linux/arm64 \
       mesa-dri-drivers mesa-libGL mesa-libEGL libglvnd-glx \
       gtk2 gtk3 libvpx SDL2 openal-soft alsa-lib pulseaudio-libs nss nspr libXScrnSaver \
       libXtst libXrandr libXcomposite libXdamage libXi libxkbcommon libdrm \
-      dejavu-sans-fonts liberation-sans-fonts xdg-utils zenity openssh-server ImageMagick pipewire-libs ibus-libs NetworkManager-libnm libvdpau bzip2-libs \
+      dejavu-sans-fonts liberation-sans-fonts xdg-utils zenity openssh-server ImageMagick xdotool pipewire-libs ibus-libs NetworkManager-libnm libvdpau bzip2-libs \
       >/dev/null
     cp -a /in/overlay/. $R/
     gcc -O2 -Wall -Wextra -pthread -o $R/usr/libexec/vfm/tso-litmus /in/tests/tso-litmus.c

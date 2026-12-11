@@ -1,0 +1,76 @@
+#!/usr/bin/python3
+"""Pin a Steam app to a compatibility tool in Steam's config.vdf.
+
+    steam-set-compat-tool APPID TOOL     e.g. 438100 proton_experimental
+
+Steam must not be running (it rewrites config.vdf on exit). Writes
+InstallConfigStore/Software/Valve/Steam/CompatToolMapping/<APPID> =
+{name TOOL, config "", priority 250}, keeping everything else unchanged,
+and leaves a backup next to the file. On ARM64 Steam, forcing the x86-64
+`proton_experimental` selects VRChat's Windows depot instead of the Android
+build.
+
+SPDX-License-Identifier: MIT
+"""
+import os, re, shutil, subprocess, sys
+
+CONFIG = os.path.expanduser("~/.local/share/Steam/config/config.vdf")
+TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])')
+
+
+def parse(text):
+    tokens = TOKEN.findall(text)
+    def block(i):
+        out = {}
+        while i < len(tokens):
+            s, brace = tokens[i]
+            if brace == "}":
+                return out, i + 1
+            s2, brace2 = tokens[i + 1]
+            if brace2 == "{":
+                out[s], i = block(i + 2)
+            else:
+                out[s], i = s2, i + 2
+        return out, i
+    return block(0)[0]
+
+
+def dump(node, depth=0):
+    tab = "\t" * depth
+    lines = []
+    for key, value in node.items():
+        if isinstance(value, dict):
+            lines += [f'{tab}"{key}"', f"{tab}{{", *dump(value, depth + 1), f"{tab}}}"]
+        else:
+            lines.append(f'{tab}"{key}"\t\t"{value}"')
+    return lines
+
+
+def child(node, key):
+    for k in node:                      # Steam's VDF keys are case-insensitive
+        if k.lower() == key.lower() and isinstance(node[k], dict):
+            return node[k]
+    node[key] = {}
+    return node[key]
+
+
+def main():
+    if len(sys.argv) != 3 or not sys.argv[1].isdigit() or not re.fullmatch(r"[A-Za-z0-9_.-]+", sys.argv[2]):
+        sys.exit(__doc__.split("\n\n")[1])
+    appid, tool = sys.argv[1], sys.argv[2]
+    if subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode == 0:
+        sys.exit("Steam is running; shut it down first (steam -shutdown)")
+    tree = parse(open(CONFIG, encoding="utf-8").read())
+    steam = child(child(child(child(tree, "InstallConfigStore"), "Software"), "Valve"), "Steam")
+    mapping = child(steam, "CompatToolMapping")
+    mapping[appid] = {"name": tool, "config": "", "priority": "250"}
+    shutil.copy2(CONFIG, CONFIG + ".vfm-backup")
+    tmp = CONFIG + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(dump(tree)) + "\n")
+    os.replace(tmp, CONFIG)
+    print(f"app {appid} -> {tool}")
+
+
+if __name__ == "__main__":
+    main()
