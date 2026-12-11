@@ -19,7 +19,7 @@ including when we carry patches against it.
 | rutabaga_gfx 0.1.90 | via libkrun (host) | BSD-3-Clause (crate metadata; LICENSE text) **[V]**. `src/remote/*` files are SPDX MIT **[V]** | transitive dependency | Reproduce copyright and license |
 | Other Rust crates of libkrun | host | mostly MIT/Apache-2.0 **[U]** | transitive | Generate a notices file from `Cargo.lock` with `cargo about` or `cargo deny` before release |
 | **DXMT** (`v0.81`) | d3d11/dxgi PE DLLs (guest), Unix-side Metal functions + airconv (host executor) | **LGPL-2.1-or-later** **[V]** (MIT up to v0.80) | separate shared libraries, unmodified except for our patch files. The executor links DXMT's Unix library dynamically | Provide DXMT source + our patches (or a written offer). Allow relinking or replacement of the DXMT libraries. Keep DXMT notices |
-| mingw-directx-headers (DXMT submodule `include/native/directx`, `9df86f23`) | build-time headers | **[U]** | build only | check before first release |
+| mingw-directx-headers (DXMT submodule `include/native/directx`, `9df86f23`) | build-time headers | MinGW-w64 headers; README states LGPL v2.1 with a note that projects using them are not bound by it **[V]** (README.md, COPYING.MinGW-w64.txt) | build only | include notices if headers end up in distributed sources |
 | LLVM 15 (airconv) | host executor | Apache-2.0 WITH LLVM-exception **[R]** | static library inside DXMT's airconv | Notice |
 | **FEX** | guest (x86-64 translation) | MIT **[V]** | installed by Steam's FEX tool, or built from a pinned source plus a reviewed patch set (ADR-0010) | Notice |
 | EAC fidelity patches for FEX (third party, `StonkGuy/FEX`) | maybe, guest | MIT **[R]** | only if needed, after review | Notice |

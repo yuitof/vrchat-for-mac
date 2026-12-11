@@ -1,0 +1,22 @@
+#!/bin/sh
+# Build DXMT natively for macOS arm64 (no Wine): winemetal.dylib (DXMT's
+# unix-side Metal functions + airconv, LLVM 15) for the vfm-gpu executor, and
+# the native d3d11/dxgi/d3d10core dylibs used as a host-side test vehicle.
+#
+#   scripts/build-dxmt-host.sh     -> build/dxmt-host/src/{nativemetal,d3d11,dxgi,d3d10}/*.dylib
+#
+# Needs Xcode's Metal toolchain (xcodebuild -downloadComponent MetalToolchain)
+# and LLVM 15 (scripts/build-llvm15.sh).
+#
+# SPDX-License-Identifier: MIT
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
+"$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx >/dev/null
+[ -x "$root/build/llvm15/install/bin/llvm-tblgen" ] || "$root/scripts/build-llvm15.sh"
+if [ ! -f "$root/build/dxmt-host/build.ninja" ]; then
+  meson setup "$root/build/dxmt-host" "$root/external/dxmt" \
+    -Dnative_llvm_path="$root/build/llvm15/install" --buildtype release >/dev/null
+fi
+meson compile -C "$root/build/dxmt-host"
+ls -la "$root"/build/dxmt-host/src/*/*.dylib
