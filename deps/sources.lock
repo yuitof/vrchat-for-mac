@@ -1,0 +1,28 @@
+# Pinned upstream sources for VRChat for Mac.
+#
+# This repository uses SHA-256 object IDs; every upstream below uses SHA-1.
+# Git cannot add a SHA-1 submodule to a SHA-256 superproject ("cannot add a
+# submodule of a different hash algorithm") or fetch across object formats
+# ("mismatched algorithms: client sha256; server sha1"), verified with Git
+# 2.56.1. Upstreams are therefore fetched by scripts/fetch-deps.sh into the
+# ignored external/ directory and pinned here by full commit ID (git) or by
+# SHA-256 of the archive (archive). See docs/dependency-management.md.
+#
+# Columns (whitespace-separated, one source per line):
+#   name     directory under external/
+#   kind     git | archive
+#   url      clone URL or archive URL
+#   rev      git: full 40-hex commit ID; archive: "-"
+#   sha256   archive: SHA-256 of the downloaded file; git: "-"
+#   role     reference | build | study  (informational)
+#
+# name          kind     url                                                                        rev                                       sha256                                                            role
+dxmt            git      https://github.com/3Shain/dxmt.git                                         ca4f7fb1865e8b5bf4e09026ed1763898b2e6709  -                                                                 build
+libkrun         git      https://github.com/libkrun/libkrun.git                                     f6f5811a91bb44015a4c46b02e529f06e55dc166  -                                                                 build
+krunkit         git      https://github.com/libkrun/krunkit.git                                     5e227fa884ee16762695e7581123ce8d502d80a5  -                                                                 reference
+FEX             git      https://github.com/FEX-Emu/FEX.git                                         b328dc17c592e05fd0ffee95babecd2e001943e4  -                                                                 reference
+Proton          git      https://github.com/ValveSoftware/Proton.git                                e78e12322b45bb31e95420a98d41e9aa13c2c07f  -                                                                 reference
+virtio-spec     git      https://github.com/oasis-tcs/virtio-spec.git                               bb1dd2e1fe89b862f38f15873d835a698b196f89  -                                                                 reference
+steamac         git      https://github.com/fxgl/steamac.git                                        671c66b0ac0e580d09e8bb80d7bf4faff9b2871c  -                                                                 study
+steamac-lite    git      https://github.com/r-fallingstar/steamac-lite.git                          6ab739ce15d86db03a2e0156a2aabb4e599c306b  -                                                                 study
+rutabaga_gfx    archive  https://static.crates.io/crates/rutabaga_gfx/rutabaga_gfx-0.1.90.crate    -                                         70cb7d48fd9a6b612304826130dfa1d777f4c31a956d42f1a4045d24c7dd172f  reference
