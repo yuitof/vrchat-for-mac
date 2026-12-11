@@ -9,9 +9,9 @@ link them here when a milestone closes.
 | M1 | Clone and verify the SHA-256 repository | ✅ |
 | M2 | Documentation, MIT license, repository configuration | ✅ |
 | M3 | Upstream research and technical constraints | ✅ |
-| M4 | Minimal ARM64 Linux VM with libkrun | 🔜 |
-| M5 | Native Metal triangle (host only) | 🔜 (can run in parallel with M4) |
-| M6 | Remoting protocol design → implementation-ready spec and headers | ⏳ |
+| M4 | Minimal ARM64 Linux VM with libkrun | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
+| M5 | Native Metal triangle (host only) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
+| M6 | Remoting protocol design → implementation-ready spec and headers | 🔜 |
 | M7 | Protocol over loopback transports (T0, T1) | ⏳ |
 | M8 | virtio-gpu transport (libkrun external context, T2) | ⏳ |
 | M9 | Apple-GPU rendering from an ARM64 Linux guest | ⏳ |
