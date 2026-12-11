@@ -34,6 +34,12 @@ marshalling client → protocol (T0/T1) → executor → DXMT's real unix functi
 client code then becomes the guest `winemetal.so` (part F). Reference results come from the same
 test against unmodified native DXMT.
 
+Reference result (2026-12-11): `gpu/tests/d3d11-triangle` (HLSL → DXBC with vkd3d-compiler 1.19,
+offscreen draw, staging copy, Map, analytic check) against unmodified native DXMT: device at
+feature level 11_0 on the Apple M1 Max, 20,200 interior pixels, max error 1/255, 0 mismatches —
+PASS. (D3D11's default rasterizer culls the shared counter-clockwise test triangle; the test sets
+`CULL_NONE`.)
+
 ## Protocol v1: winemetal call forwarding (design)
 
 DXMT's unix-call ABI at `v0.81`: 146 calls, 64 params structs (39 with guest pointers), nested
