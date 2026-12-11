@@ -116,7 +116,10 @@ def main():
         os.symlink("steamrtarm64", link)
     dot = os.path.expanduser("~/.steam")
     os.makedirs(dot, exist_ok=True)
-    for name, target in (("root", ROOT), ("steam", ROOT), ("sdkarm64", os.path.join(ROOT, "linuxarm64"))):
+    # sdk64/sdk32: the x86-64 and i386 steamclient.so that Proton's lsteamclient
+    # loads under FEX ship with the ARM64 client in linux64/ and linux32/.
+    for name, target in (("root", ROOT), ("steam", ROOT), ("sdkarm64", os.path.join(ROOT, "linuxarm64")),
+                         ("sdk64", os.path.join(ROOT, "linux64")), ("sdk32", os.path.join(ROOT, "linux32"))):
         p = os.path.join(dot, name)
         if os.path.islink(p):
             os.unlink(p)

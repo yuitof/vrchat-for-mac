@@ -30,6 +30,30 @@ Status: in progress, 2026-12-11. Labels as in docs/README.md.
 - Steam reaches its sign-in window (account name / password and QR) in the development desktop,
   software-rendered (`-cef-disable-gpu`, llvmpipe). **[V]** Screenshot taken 2026-12-11.
 
+## VRChat with genuine EAC: first run (2026-12-11)
+Chain verified working: ARM64 Steam → Steam's FEX tool (app 3127680, **FEX-2612**) → Steam Linux
+Runtime 4 (pressure-vessel, arm64 wrapper) → Proton Experimental (x86-64, under FEX) →
+VRChat's Windows depot 438101 (`launch.exe` → `EasyAntiCheat_EOS_Setup.exe` →
+`start_protected_game.exe`). **[V]**
+
+Two guest requirements found on the way:
+- Steam's FEX tool needs an x86-64 sysroot at `/usr/share/guestos/fex-mesa` (SteamOS layout) with a
+  steam-runtime-tools `graphics_provider.json`; otherwise "RootFS path doesn't exist". Built by
+  `scripts/build-fex-rootfs.sh` (Fedora 45 x86-64: glibc, ld.so.cache, Mesa llvmpipe). Fedora 45
+  has no i686 multilib, so there is no i386 sysroot (VRChat is 64-bit). **[V]**
+- Proton's `lsteamclient` loads the x86-64 `steamclient.so` from `~/.steam/sdk64`; the ARM64 client
+  ships it in `linux64/` (and i386 in `linux32/`); the installer now links `sdk64`/`sdk32`. **[V]**
+
+EAC bootstrapper log (identifiers redacted): `System name: 'linux64'`, `bootstrapper version 1.9.4,
+architecture: x86-64`, module download from Epic's CDN `Response Code: 200`, then
+`Starting Wine module mapping, Wine version: 11.0` → **`Launcher finished with: 210, 'Unexpected
+error. (#1)'`**. **[V]**
+
+Interpretation: not a VM rejection (EAC never got far enough to inspect the environment). The
+third-party EAC-on-ARM64 research reports exactly this error without its FEX `ptrace`-emulation
+patch (0001), and `210` from a missing `/proc/<pid>/maps` fidelity fix (0033). **[R]** → Stock FEX-2612
+lacks behaviour EAC's launcher relies on (risk R-EAC-2 confirmed).
+
 ## Open items
 - `steam-runtime-launcher-service possible problem, disabling` and a D-Bus "Unknown address type"
   error in the web helper log — investigate before games are launched.
