@@ -1,0 +1,43 @@
+#!/bin/sh
+# Install the Linux-fidelity FEX build (ADR-0013) into Steam's FEX
+# compatibility tool (app 3127680). Valve's binaries are backed up once to
+# FEX-Emu/.vfm-valve-backup/; re-running is idempotent, and the Steam launcher
+# re-applies it when Steam updates its FEX tool.
+#
+#   install-fex-eac [/usr/share/vfm/fex-eac.tar]
+#   install-fex-eac --restore        put Valve's binaries back
+#
+# SPDX-License-Identifier: MIT
+set -eu
+tool="$HOME/.local/share/Steam/steamapps/common/FEX-Emu"
+tar="${1:-/usr/share/vfm/fex-eac.tar}"
+backup="$tool/.vfm-valve-backup"
+[ -d "$tool/usr/bin" ] || { echo "Steam FEX tool not installed yet" >&2; exit 0; }
+
+if [ "${1:-}" = "--restore" ]; then
+  [ -d "$backup" ] || { echo "no backup" >&2; exit 1; }
+  cp -a "$backup/." "$tool/"
+  echo "restored Valve FEX ($(head -1 "$tool/VERSIONS.txt"))"
+  exit 0
+fi
+
+ours=$(tar -xOf "$tar" ./VERSIONS.txt 2>/dev/null | head -1)
+if [ "$(head -1 "$tool/VERSIONS.txt" 2>/dev/null)" = "$ours" ]; then
+  exit 0    # already installed
+fi
+# (Re)take the backup whenever Valve's version is present.
+case "$(head -1 "$tool/VERSIONS.txt")" in
+  *eac-*) ;;
+  *) rm -rf "$backup"; mkdir -p "$backup/usr"
+     cp -a "$tool/usr/bin" "$backup/usr/"; cp -a "$tool/VERSIONS.txt" "$backup/" ;;
+esac
+staging=$(mktemp -d)
+tar -C "$staging" -xf "$tar"
+for f in FEX FEXServer FEXBash FEXGetConfig FEXOfflineCompiler FEXpidof; do
+  [ -x "$staging/usr/bin/$f" ] && install -m 755 "$staging/usr/bin/$f" "$tool/usr/bin/$f"
+done
+# Steam's tool also calls FEXServerManager; keep Valve's if the fork has none.
+[ -x "$staging/usr/bin/FEXServerManager" ] && install -m 755 "$staging/usr/bin/FEXServerManager" "$tool/usr/bin/"
+cp "$staging/VERSIONS.txt" "$tool/VERSIONS.txt"
+rm -rf "$staging"
+echo "installed $ours"
