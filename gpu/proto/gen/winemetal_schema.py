@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Protocol v1 schema for DXMT's winemetal unix calls (docs/m10-dxmt-integration.md).
+
+Classifies every field of every unix call's params struct, and of every nested
+struct reached through a pointer, as one of:
+
+    ("value",)                         copied after enum/range checks
+    ("handle_in", TYPE | "any")        guest handle -> host object (type checked)
+    ("handle_out", TYPE)               client-assigned handle, host registers result
+    ("ptr_in", STRUCT)                 one input struct, copied in
+    ("ptr_inout", STRUCT)              one struct copied in and back out
+    ("ptr_out", STRUCT)                one struct copied back out
+    ("bytes_in", LEN_FIELD | int)      byte buffer, length from a field or constant
+    ("bytes_out", LEN_FIELD | int)
+    ("string_in", MAX)                 NUL-terminated UTF-8, bounded
+    ("handle_array_in", TYPE, COUNT_FIELD)
+    ("struct_array_in", STRUCT, COUNT_FIELD)
+    ("arena_memory", LEN_FIELD)        WMTBufferInfo.memory: shared arena range
+    ("cmd_list", "render"|"compute"|"blit")
+    ("value_out",)                     written by the host only
+    ("host_impl",)                     the whole call is implemented by the host
+    ("forbidden",)                     the whole call is rejected
+
+`check()` verifies that every field of the extracted interface
+(gpu/proto/winemetal_calls.json) is classified; the generators refuse to run
+otherwise, so a DXMT update cannot silently add an unvalidated field.
+
+SPDX-License-Identifier: MIT
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CALLS_JSON = HERE.parent / "winemetal_calls.json"
+
+# Object types the host tracks (extends the PoC's handle types).
+TYPES = [
+    "Device", "Array", "String", "Queue", "CommandBuffer", "BlitEncoder", "ComputeEncoder",
+    "RenderEncoder", "Buffer", "Texture", "Sampler", "DepthStencil", "Library", "Function",
+    "ComputePipeline", "RenderPipeline", "SharedEvent", "Event", "Fence", "Heap", "ResidencySet",
+    "BinaryArchive", "IndirectCommandBuffer", "CounterSampleBuffer", "AutoreleasePool", "Error",
+    "LogContainer", "DispatchData", "CacheReader", "CacheWriter", "TemporalScaler", "SpatialScaler",
+    "Layer", "View", "Drawable", "CaptureManager", "HUD", "EventListener",
+    "SM50Shader", "SM50Bitcode", "SM50Error",
+]
+
+# Receiver type from the unix function's class prefix.
+PREFIX_TYPE = {
+    "NSArray": "Array", "NSString": "String", "MTLDevice": "Device", "MTLCommandQueue": "Queue",
+    "MTLCommandBuffer": "CommandBuffer", "MTLBlitCommandEncoder": "BlitEncoder",
+    "MTLComputeCommandEncoder": "ComputeEncoder", "MTLRenderCommandEncoder": "RenderEncoder",
+    "MTLCommandEncoder": "AnyEncoder", "MTLBuffer": "Buffer", "MTLTexture": "Texture",
+    "MTLLibrary": "Library", "MTLSharedEvent": "SharedEvent", "MTLHeap": "Heap",
+    "MTLResidencySet": "ResidencySet", "MTLBinaryArchive": "BinaryArchive",
+    "MTLCounterSampleBuffer": "CounterSampleBuffer", "MTLLogContainer": "LogContainer",
+    "MTLCaptureManager": "CaptureManager", "MetalLayer": "Layer", "MetalDrawable": "Drawable",
+    "CacheReader": "CacheReader", "CacheWriter": "CacheWriter", "SharedEventListener": "EventListener",
+    "DeveloperHUDProperties": "HUD",
+}
+
+# Result type of creating calls (unix function -> type of `ret`).
+CREATES = {
+    "_NSArray_object": "Device", "_MTLCopyAllDevices": "Array", "_MTLDevice_name": "String",
+    "_MTLDevice_newCommandQueue": "Queue", "_NSAutoreleasePool_alloc_init": "AutoreleasePool",
+    "_MTLCommandQueue_commandBuffer": "CommandBuffer", "_MTLDevice_newSharedEvent": "SharedEvent",
+    "_MTLDevice_newBuffer": "Buffer", "_MTLDevice_newSamplerState": "Sampler",
+    "_MTLDevice_newDepthStencilState": "DepthStencil", "_MTLDevice_newTexture": "Texture",
+    "_MTLBuffer_newTexture": "Texture", "_MTLTexture_newTextureView": "Texture",
+    "_MTLLibrary_newFunction": "Function", "_NSObject_description": "String",
+    "_MTLCommandBuffer_blitCommandEncoder": "BlitEncoder",
+    "_MTLCommandBuffer_computeCommandEncoder": "ComputeEncoder",
+    "_MTLCommandBuffer_renderCommandEncoder": "RenderEncoder",
+    "_MTLDevice_newTemporalScaler": "TemporalScaler", "_MTLDevice_newSpatialScaler": "SpatialScaler",
+    "_NSString_string": "String", "_NSString_alloc_init": "String", "_MetalDrawable_texture": "Texture",
+    "_MetalLayer_nextDrawable": "Drawable", "_MTLCommandBuffer_error": "Error",
+    "_MTLCommandBuffer_logs": "LogContainer", "_MTLLibrary_newFunctionWithConstants": "Function",
+    "_MTLDevice_newFence": "Fence", "_MTLDevice_newEvent": "Event",
+    "_SharedEventListener_create": "EventListener", "_MTLDevice_newBinaryArchive": "BinaryArchive",
+    "_DispatchData_alloc_init": "DispatchData", "_CacheReader_alloc_init": "CacheReader",
+    "_CacheWriter_alloc_init": "CacheWriter", "_CacheReader_get": "DispatchData",
+    "_MTLDevice_newSharedTexture": "Texture", "_MTLDevice_newResidencySet": "ResidencySet",
+    "_MTLDevice_newHeap": "Heap", "_MTLHeap_newBuffer": "Buffer", "_MTLHeap_newTexture": "Texture",
+    "_MTLDevice_newIndirectCommandBuffer": "IndirectCommandBuffer",
+    "_MTLCounterSampleBuffer_newTimestampBuffer": "CounterSampleBuffer",
+    "_MTLCommandBuffer_blitCommandEncoderWithSampleBuffers": "BlitEncoder",
+    "_MTLDevice_newLibraryWithSource": "Library", "_MTLDevice_newLibrary": "Library",
+    "_MTLDevice_newComputePipelineState": "ComputePipeline",
+    "_MTLDevice_newRenderPipelineState": "RenderPipeline",
+    "_MTLDevice_newMeshRenderPipelineState": "RenderPipeline",
+    "_MTLDevice_newTileRenderPipelineState": "RenderPipeline",
+    "_MTLCaptureManager_sharedCaptureManager": "CaptureManager",
+    "_DeveloperHUDProperties_instance": "HUD", "_CreateMetalViewFromHWND": "View",
+}
+
+# Calls the host implements itself (presentation, OS integration) or rejects.
+HOST_IMPL = {
+    "_CreateMetalViewFromHWND", "_ReleaseMetalView", "_MetalLayer_setProps", "_MetalLayer_getProps",
+    "_MetalLayer_nextDrawable", "_MetalDrawable_texture", "_MetalLayer_setColorSpace",
+    "_MetalLayer_getEDRValue", "_MTLCommandBuffer_presentDrawable",
+    "_MTLCommandBuffer_presentDrawableAfterMinimumDuration", "_MTLSharedEvent_setWin32EventAtValue",
+    "_SharedEventListener_create", "_SharedEventListener_start", "_SharedEventListener_destroy",
+    "_WMTGetOSVersion", "_WMTGetPrimaryDisplayId", "_WMTGetSecondaryDisplayId", "_WMTGetDisplayDescription",
+    "_WMTQueryDisplaySetting", "_WMTUpdateDisplaySetting", "_WMTQueryDisplaySettingForLayer",
+    "_CGColorSpace_checkColorSpaceSupported", "_CacheReader_alloc_init", "_CacheWriter_alloc_init",
+    "_DeveloperHUDProperties_instance", "_DeveloperHUDProperties_addLabel",
+    "_DeveloperHUDProperties_updateLabel", "_DeveloperHUDProperties_remove",
+    # writes unretained Objective-C objects into a guest array (diagnostic shader logs):
+    # the host reports no entries rather than exposing object references
+    "_MTLLogContainer_enumerate",
+}
+FORBIDDEN = {
+    "_MTLDevice_newSharedTexture",  # cross-process sharing by Mach port; revisit if D3D11 shared resources matter
+    "_WMTBootstrapRegister", "_WMTBootstrapLookUp", "_MTLSharedEvent_createMachPort",
+    "_MTLDevice_newSharedEventWithMachPort", "_WMTSetMetalShaderCachePath",
+    "_MTLCaptureManager_startCapture", "_MTLCaptureManager_stopCapture",
+}
+
+# Calls with hand-written marshalling on both sides (protocol v1 "special"):
+#  - airconv (DXBC -> AIR) runs on the host; the argument chain is flattened
+#    by the client and validated per argument type; shader/bitcode/error
+#    objects are host handles; compiled bitcode never leaves the host
+#    (GetCompiledBitcode returns a bitcode token that DispatchData_alloc_init
+#    accepts in place of a pointer).
+#  - encodeCommands: wmtcmd_* linked lists flattened into records (cmd_list).
+#  - binary archives: guest URLs replaced by host-chosen cache paths.
+SPECIAL = {
+    "thunk_SM50Initialize", "thunk_SM50Destroy", "thunk_SM50Compile", "thunk_SM50GetCompiledBitcode",
+    "thunk_SM50DestroyBitcode", "thunk_SM50GetErrorMessage", "thunk_SM50FreeError",
+    "thunk_SM50CompileGeometryPipelineVertex", "thunk_SM50CompileGeometryPipelineGeometry",
+    "thunk_SM50CompileTessellationPipelineHull", "thunk_SM50CompileTessellationPipelineDomain",
+    "thunk_SM50GetArgumentsInfo", "_DispatchData_alloc_init",
+    "_MTLBlitCommandEncoder_encodeCommands", "_MTLComputeCommandEncoder_encodeCommands",
+    "_MTLRenderCommandEncoder_encodeCommands",
+    "_MTLDevice_newBinaryArchive", "_MTLBinaryArchive_serialize",
+}
+
+# Per-call pointer annotations (call -> field -> kind), from the unix-side code
+# of DXMT v0.81 (src/winemetal/unix/winemetal_unix.c, unix/cache.c).
+CALL_FIELDS = {
+    "_NSString_getCString": {"buffer_ptr": ("bytes_out", "max_length")},
+    "_MTLDevice_newBuffer": {"info": ("ptr_inout", "WMTBufferInfo")},
+    "_MTLDevice_newSamplerState": {"info": ("ptr_inout", "WMTSamplerInfo")},
+    "_MTLDevice_newDepthStencilState": {"info": ("ptr_in", "WMTDepthStencilInfo")},
+    "_MTLDevice_newTexture": {"info": ("ptr_inout", "WMTTextureInfo")},
+    "_MTLBuffer_newTexture": {"info": ("ptr_inout", "WMTTextureInfo")},
+    "_MTLDevice_newComputePipelineState": {"info": ("ptr_in", "WMTComputePipelineInfo")},
+    "_MTLDevice_newRenderPipelineState": {"info": ("ptr_in", "WMTRenderPipelineInfo")},
+    "_MTLDevice_newMeshRenderPipelineState": {"info": ("ptr_in", "WMTMeshRenderPipelineInfo")},
+    "_MTLDevice_newTileRenderPipelineState": {"info": ("ptr_in", "WMTTileRenderPipelineInfo")},
+    "_MTLTexture_replaceRegion": {"data": ("bytes_in", "texture_region")},
+    "_MTLTexture_getBytes": {"data": ("bytes_out", "texture_region")},
+    "_MTLDevice_newTemporalScaler": {"info": ("ptr_in", "WMTFXTemporalScalerInfo")},
+    "_MTLDevice_newSpatialScaler": {"info": ("ptr_in", "WMTFXSpatialScalerInfo")},
+    "_MTLCommandBuffer_encodeTemporalScale": {"props": ("ptr_in", "WMTFXTemporalScalerProps")},
+    "_NSString_string": {"buffer_ptr": ("string_in", 4096)},
+    "_NSString_alloc_init": {"buffer_ptr": ("string_in", 4096)},
+    "_MTLLibrary_newFunctionWithConstants": {"name": ("string_in", 256),
+                                             "constants": ("struct_array_in", "WMTFunctionConstant", "num_constants")},
+    "_MTLBuffer_updateContents": {"data": ("bytes_in", "length")},
+    "_CacheReader_get": {"key": ("bytes_in", "key_length")},
+    "_CacheWriter_set": {"key": ("bytes_in", "key_length")},
+    "_MTLCounterSampleBuffer_resolveCounterRange": {"data_out": ("bytes_out", "data_length")},
+    "_MTLCommandBuffer_blitCommandEncoderWithSampleBuffers": {
+        "attachments": ("struct_array_in", "WMTSampleBufferAttachmentInfo", "num_attachments")},
+    "_MTLResidencySet_addAllocations": {"allocations": ("handle_array_in", "Allocation", "count")},
+    "_MTLResidencySet_removeAllocations": {"allocations": ("handle_array_in", "Allocation", "count")},
+    "_MTLDevice_newHeap": {"info": ("ptr_in", "WMTHeapInfo")},
+    "_MTLDevice_heapTextureSizeAndAlign": {"info": ("ptr_in", "WMTTextureInfo")},
+    "_MTLHeap_newBuffer": {"info": ("ptr_inout", "WMTBufferInfo")},
+    "_MTLHeap_newTexture": {"info": ("ptr_inout", "WMTTextureInfo")},
+    "_MTLDevice_newIndirectCommandBuffer": {"info": ("ptr_inout", "WMTIndirectCommandBufferInfo")},
+    "_MTLDevice_newLibraryWithSource": {"source": ("bytes_in", "length")},
+}
+
+# Nested struct annotations (struct -> field -> kind); fields not listed are values.
+STRUCT_FIELDS = {
+    "WMTBufferInfo": {"memory": ("arena_memory", "length"), "gpu_address": ("value_out",)},
+    "WMTTextureInfo": {"mach_port": ("must_be_zero",), "gpu_resource_id": ("value_out",)},
+    "WMTSamplerInfo": {"gpu_resource_id": ("value_out",)},
+    "WMTRenderPipelineInfo": {
+        "vertex_function": ("handle_in", "Function"), "fragment_function": ("handle_in", "Function"),
+        "binary_archive_for_serialization": ("handle_in_opt", "BinaryArchive"),
+        "binary_archives_for_lookup": ("handle_array_in", "BinaryArchive", "num_binary_archives_for_lookup")},
+    "WMTMeshRenderPipelineInfo": {
+        "object_function": ("handle_in_opt", "Function"), "mesh_function": ("handle_in", "Function"),
+        "fragment_function": ("handle_in", "Function"),
+        "binary_archive_for_serialization": ("handle_in_opt", "BinaryArchive"),
+        "binary_archives_for_lookup": ("handle_array_in", "BinaryArchive", "num_binary_archives_for_lookup")},
+    "WMTComputePipelineInfo": {
+        "compute_function": ("handle_in", "Function"),
+        "binary_archive_for_serialization": ("handle_in_opt", "BinaryArchive"),
+        "binary_archives_for_lookup": ("handle_array_in", "BinaryArchive", "num_binary_archives_for_lookup")},
+    "WMTTileRenderPipelineInfo": {
+        "tile_function": ("handle_in", "Function"),
+        "binary_archive_for_serialization": ("handle_in_opt", "BinaryArchive"),
+        "binary_archives_for_lookup": ("handle_array_in", "BinaryArchive", "num_binary_archives_for_lookup")},
+    "WMTFunctionConstant": {"data": ("bytes_in", "by_data_type")},
+    "WMTSampleBufferAttachmentInfo": {"sample_buffer": ("handle_in", "CounterSampleBuffer")},
+}
+
+
+def load():
+    return json.loads(CALLS_JSON.read_text())
+
+
+def receiver_type(unix_fn):
+    name = unix_fn.lstrip("_")
+    if name.startswith("thunk_SM50"):
+        return None
+    prefix = name.split("_", 1)[0]
+    return PREFIX_TYPE.get(prefix, "any")
+
+
+def classify(call, use, structs):
+    """Return {field: kind} for one call, or None for host/forbidden calls."""
+    fn = call["unix_function"]
+    if fn in HOST_IMPL:
+        return {"*": ("host_impl",)}
+    if fn in FORBIDDEN:
+        return {"*": ("forbidden",)}
+    if fn in SPECIAL:
+        return {"*": ("special",)}
+    explicit = CALL_FIELDS.get(fn, {})
+    out = {}
+    ptype = use["params_type"]
+    fields = structs.get(ptype, []) if ptype else [{"type": "obj_handle_t", "name": "obj", "array": ""}]
+    for f in fields:
+        name, ty = f["name"], f["type"]
+        if name in explicit:
+            out[name] = explicit[name]
+        elif "obj_handle_t" in ty and not f["array"]:
+            if name in use["read_back"] and name not in use["written"]:
+                out[name] = ("handle_out", CREATES.get(fn, "?"))
+            else:
+                out[name] = ("handle_in", receiver_type(fn) if name in ("handle", "obj", "device", "queue",
+                             "cmdbuf", "encoder", "texture", "buffer", "library", "event") else "any")
+        elif "MemoryPointer" in ty or "*" in ty or name.endswith("_ptr"):
+            out[name] = ("?",)
+        elif name in use["read_back"] and name not in use["written"]:
+            out[name] = ("value_out",)
+        else:
+            out[name] = ("value",)
+    return out
+
+
+def check(verbose=True):
+    data = load()
+    missing = []
+    for call in data["calls"]:
+        if call["unix_function"] == "NULL":
+            continue
+        for use in call["uses"]:
+            kinds = classify(call, use, data["structs"])
+            for field, kind in kinds.items():
+                if kind[0] == "?" or (kind[0] == "handle_out" and kind[1] == "?"):
+                    missing.append((call["index"], call["unix_function"], field))
+    # Nested structs reached through pointers: every handle/pointer field classified,
+    # recursively; every referenced length/count field must exist.
+    S = data["structs"]
+    seen = set()
+
+    def walk(struct, path):
+        if struct in seen:
+            return
+        seen.add(struct)
+        if struct not in S:
+            missing.append((-1, path, "struct %s not found in DXMT headers" % struct))
+            return
+        names = {f["name"] for f in S[struct]}
+        ann = STRUCT_FIELDS.get(struct, {})
+        for name in ann:
+            if name not in names:
+                missing.append((-1, path, "annotated field %s.%s does not exist" % (struct, name)))
+        for f in S[struct]:
+            ty, name = f["type"], f["name"]
+            kind = ann.get(name)
+            if kind is None and ("obj_handle_t" in ty or "MemoryPointer" in ty or "*" in ty):
+                missing.append((-1, path, "%s.%s (%s)" % (struct, name, ty)))
+            if kind and len(kind) > 2 and isinstance(kind[2], str) and kind[2] not in names:
+                missing.append((-1, path, "count field %s.%s missing" % (struct, kind[2])))
+            m = re.match(r"struct (\w+)$", ty)
+            if m and m.group(1) in S and "MemoryPointer" not in ty:
+                walk(m.group(1), path + "." + name)
+
+    for call in data["calls"]:
+        for use in call["uses"]:
+            kinds = classify(call, use, S)
+            pnames = {f["name"] for f in S.get(use["params_type"] or "", [])}
+            for field, kind in kinds.items():
+                if kind[0] in ("ptr_in", "ptr_out", "ptr_inout", "struct_array_in"):
+                    walk(kind[1], "%s.%s" % (call["unix_function"], field))
+                for ref in kind[1:]:
+                    if isinstance(ref, str) and ref in ("texture_region", "by_data_type"):
+                        continue
+                    if kind[0] in ("bytes_in", "bytes_out", "handle_array_in", "handle_array_out", "struct_array_in") \
+                            and ref is kind[-1] and isinstance(ref, str) and ref not in pnames:
+                        missing.append((call["index"], call["unix_function"], "count/length field %s missing" % ref))
+    for struct, ann in STRUCT_FIELDS.items():
+        for name, kind in ann.items():
+            if kind[0] == "bytes_in" and kind[1] not in ("by_data_type",) and kind[1] not in {f["name"] for f in S.get(struct, [])}:
+                missing.append((-1, struct, "length field %s missing" % kind[1]))
+
+    if verbose:
+        for m in missing:
+            print("problem: #%d %s: %s" % m)
+        print("%d problems" % len(missing))
+    return not missing
+
+
+if __name__ == "__main__":
+    sys.exit(0 if check() else 1)

@@ -4,7 +4,8 @@
 #   libs/winecrt0/x86_64-windows/libwinecrt0.a
 #   dlls/ntdll/x86_64-windows/libntdll.a, dlls/dbghelp/x86_64-windows/libdbghelp.a
 #   include/ (generated headers), tools/winebuild sources + config.h
-# in an x86-64 Linux container (Wine source has case-colliding file names).
+# in a native arm64 Linux container (x86-64 PE code is cross-built with mingw;
+# Wine source has case-colliding file names, so not on the macOS file system).
 #
 #   scripts/build-wine-pieces.sh   -> build/wine/ (a minimal "wine build tree")
 #
@@ -16,7 +17,7 @@ rev=$(awk '$1=="wine"{print $3}' "$root/deps/sources.lock" | sed 's#.*/##; s#\.t
 out="$root/build/wine"
 mkdir -p "$out"
 image=${WINE_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
-docker run --rm --platform linux/amd64 -v vfm-wine-build:/work \
+docker run --rm --platform linux/arm64 -v vfm-wine-build-arm64:/work \
   -v "$root/external/archives/$rev.tar.gz:/in/wine.tar.gz:ro" -v "$out:/out" \
   -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" "$image" sh -euc '
   dnf -q -y install gcc make flex bison mingw64-gcc perl >/dev/null
