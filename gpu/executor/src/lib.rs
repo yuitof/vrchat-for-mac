@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use vfm_gpu_proto as p;
 
 mod metal;
+pub mod shm;
 use metal::Obj;
 
 /// Shared memory the transport mapped for this context.
