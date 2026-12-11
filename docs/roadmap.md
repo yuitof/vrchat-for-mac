@@ -15,7 +15,7 @@ link them here when a milestone closes.
 | M7 | Protocol over loopback transports (T0, T1) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
 | M8 | virtio-gpu transport (libkrun external context, T2) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
 | M9 | Apple-GPU rendering from an ARM64 Linux guest | ✅ G1, G2 pass |
-| M10 | DXMT integration (full winemetal call table) | ⏳ |
+| M10 | DXMT integration (full winemetal call table) | 🔜 [plan](m10-dxmt-integration.md) |
 | M11 | Standalone D3D11 programs through Proton (ARM64EC, then x86-64 + FEX) | ⏳ |
 | M12 | Steam installation and updates in the guest | 🔜 spike: client installs, updates, reaches sign-in ([notes](research/steam-arm64.md)) |
 | M13 | VRChat with genuine EAC | 🔜 EAC `301` loaded; VRChat starts (software rendering) — needs the GPU layer (M8–M10) to be usable |

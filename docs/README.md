@@ -6,6 +6,7 @@
 | [decisions.md](decisions.md) | Architecture decision records (ADR-0001 …) |
 | [roadmap.md](roadmap.md) | Milestones M1-M18 with success criteria and tests |
 | [risks.md](risks.md) | Unresolved technical, anti-cheat, platform and licensing risks |
+| [m10-dxmt-integration.md](m10-dxmt-integration.md) | M10 working plan: DXMT build, protocol v1 call forwarding schema |
 | [gpu-remoting-poc.md](gpu-remoting-poc.md) | Specification of the vfm-gpu protocol proof of concept |
 | [licensing.md](licensing.md) | Dependency and license analysis, release obligations |
 | [dependency-management.md](dependency-management.md) | SHA-256-compatible upstream pinning, fetching and patching |

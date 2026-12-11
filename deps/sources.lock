@@ -29,3 +29,5 @@ rutabaga_gfx    archive  https://static.crates.io/crates/rutabaga_gfx/rutabaga_g
 libkrunfw       git      https://github.com/containers/libkrunfw.git                                0197bbc420fdeed30831065ee83bc7450e23db03  -                                                                 reference
 # libkrun's kernel fork, branch libkrunfw-linux-7.3.x at 546a7ae2 (Linux 7.3.6 + libkrun patches: TSI, TSO prctl, ...)
 linux           file     https://github.com/libkrun/linux/archive/546a7ae2603ff0771c3f0f1cfc88d2c0beebf4fb.tar.gz  -          870c2dc4458b186f445a369b05f5e4f95a82ea77ec9be1ecd503d1f7492405dc  build
+# LLVM 15.0.7 (exact major version required by DXMT's airconv), source release
+llvm-project    file     https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.7/llvm-project-15.0.7.src.tar.xz  -  8b5fcb24b4128cf04df1b0b9410ce8b1a729cb3c544e6da885d234280dedeac6  build
