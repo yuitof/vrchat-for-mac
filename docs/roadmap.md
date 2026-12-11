@@ -11,8 +11,8 @@ link them here when a milestone closes.
 | M3 | Upstream research and technical constraints | ✅ |
 | M4 | Minimal ARM64 Linux VM with libkrun | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
 | M5 | Native Metal triangle (host only) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
-| M6 | Remoting protocol design → implementation-ready spec and headers | 🔜 |
-| M7 | Protocol over loopback transports (T0, T1) | ⏳ |
+| M6 | Remoting protocol design → implementation-ready spec and headers | ✅ (L1: 158 C/Rust layout checks) |
+| M7 | Protocol over loopback transports (T0, T1) | 🔜 T0 done (R1, V1, I1, F1 stand-in pass); T1 cross-process + P1 latency open |
 | M8 | virtio-gpu transport (libkrun external context, T2) | ⏳ |
 | M9 | Apple-GPU rendering from an ARM64 Linux guest | ⏳ |
 | M10 | DXMT integration (full winemetal call table) | ⏳ |
