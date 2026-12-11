@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Generate protocol v1 descriptor tables from the schema and measured layouts.
+
+Inputs: gpu/proto/winemetal_calls.json (extract_winemetal.py),
+        gpu/proto/winemetal_layout.json (probe_layout.py),
+        winemetal_schema.py (classification; must check() clean).
+Outputs (both generated, both committed so diffs are reviewable):
+        gpu/proto/vfm_gpu_v1_tables.h   (C client)
+        gpu/proto/src/v1_tables.rs      (Rust executor)
+
+Every call gets: params size, flags (sync / host_impl / forbidden / special),
+and the descriptors of its handle and pointer fields. Nested structs reached
+through pointers get their own descriptor lists. Plain values are copied as
+bytes and need no descriptor.
+
+SPDX-License-Identifier: MIT
+"""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import winemetal_schema as schema  # noqa: E402
+
+PROTO = HERE.parent
+KINDS = ["HANDLE_IN", "HANDLE_IN_OPT", "HANDLE_OUT", "PTR_IN", "PTR_INOUT", "PTR_OUT", "BYTES_IN", "BYTES_OUT",
+         "STRING_IN", "HANDLE_ARRAY_IN", "STRUCT_ARRAY_IN", "ARENA_MEMORY", "MUST_BE_ZERO"]
+KIND_ID = {k: i + 1 for i, k in enumerate(KINDS)}
+SCHEMA_KIND = {"handle_in": "HANDLE_IN", "handle_in_opt": "HANDLE_IN_OPT", "handle_out": "HANDLE_OUT",
+               "ptr_in": "PTR_IN", "ptr_inout": "PTR_INOUT", "ptr_out": "PTR_OUT", "bytes_in": "BYTES_IN",
+               "bytes_out": "BYTES_OUT", "string_in": "STRING_IN", "handle_array_in": "HANDLE_ARRAY_IN",
+               "struct_array_in": "STRUCT_ARRAY_IN", "arena_memory": "ARENA_MEMORY", "must_be_zero": "MUST_BE_ZERO"}
+# Special length rules (negative "length offsets").
+LEN_TEXTURE_REGION = 0xFFFF0001
+LEN_BY_DATA_TYPE = 0xFFFF0002
+TYPE_ID = {t: i + 1 for i, t in enumerate(schema.TYPES + ["Allocation", "AnyEncoder"])}
+TYPE_ID["any"] = 0xFF
+FLAG = {"sync": 1, "host_impl": 2, "forbidden": 4, "special": 8}
+
+
+def width(ctype):
+    return 4 if ctype in ("uint32_t", "int32_t", "int", "unsigned int") else 8
+
+
+def main():
+    if not schema.check(verbose=False):
+        sys.exit("schema has problems; run winemetal_schema.py")
+    data = schema.load()
+    layout = json.loads((PROTO / "winemetal_layout.json").read_text())
+    S = data["structs"]
+
+    structs = []          # nested struct descriptor lists, by id
+    struct_id = {}
+
+    def field_type(struct, name):
+        return next(f["type"] for f in S[struct] if f["name"] == name)
+
+    def desc(struct, name, kind):
+        """One descriptor: (offset, kind, arg, len_offset, len_width)."""
+        off = layout[struct]["offsets"][name]
+        k = SCHEMA_KIND[kind[0]]
+        arg, loff, lw = 0, 0, 0
+        if k in ("HANDLE_IN", "HANDLE_IN_OPT", "HANDLE_OUT"):
+            arg = TYPE_ID[kind[1]] if kind[1] in TYPE_ID else 0xFF
+        elif k in ("PTR_IN", "PTR_INOUT", "PTR_OUT"):
+            arg = nested(kind[1])
+        elif k in ("BYTES_IN", "BYTES_OUT"):
+            if kind[1] == "texture_region":
+                loff = LEN_TEXTURE_REGION
+            elif kind[1] == "by_data_type":
+                loff = LEN_BY_DATA_TYPE
+            else:
+                loff, lw = layout[struct]["offsets"][kind[1]], width(field_type(struct, kind[1]))
+        elif k == "STRING_IN":
+            arg = kind[1]
+        elif k == "HANDLE_ARRAY_IN":
+            arg = TYPE_ID.get(kind[1], 0xFF)
+            loff, lw = layout[struct]["offsets"][kind[2]], width(field_type(struct, kind[2]))
+        elif k == "STRUCT_ARRAY_IN":
+            arg = nested(kind[1])
+            loff, lw = layout[struct]["offsets"][kind[2]], width(field_type(struct, kind[2]))
+        elif k == "ARENA_MEMORY":
+            loff, lw = layout[struct]["offsets"][kind[1]], width(field_type(struct, kind[1]))
+        return (off, KIND_ID[k], arg, loff, lw)
+
+    def nested(name):
+        if name in struct_id:
+            return struct_id[name]
+        struct_id[name] = len(structs)
+        structs.append(None)
+        ann = schema.STRUCT_FIELDS.get(name, {})
+        descs = [desc(name, f, k) for f, k in ann.items() if k[0] not in ("value", "value_out")]
+        structs[struct_id[name]] = (name, layout[name]["size"], descs)
+        return struct_id[name]
+
+    calls = []
+    for c in data["calls"]:
+        if c["unix_function"] == "NULL" or not c["uses"]:
+            calls.append(None)
+            continue
+        use = c["uses"][0]
+        kinds = schema.classify(c, use, S)
+        ptype = use["params_type"]
+        size = layout[ptype]["size"] if ptype else 8
+        flags = 0
+        descs = []
+        if "*" in kinds:
+            flags |= FLAG[kinds["*"][0]] if kinds["*"][0] in FLAG else 0
+            if kinds["*"][0] == "special":
+                flags |= FLAG["sync"]
+        else:
+            outputs = bool(use["read_back"])
+            for f, k in kinds.items():
+                if k[0] in ("value", "value_out"):
+                    continue
+                if not ptype:     # bare scalar (retain/release): one input handle at offset 0
+                    descs.append((0, KIND_ID["HANDLE_IN"], 0xFF, 0, 0))
+                    continue
+                d = desc(ptype, f, k)
+                descs.append(d)
+                if k[0] in ("ptr_out", "ptr_inout", "bytes_out"):
+                    outputs = True
+            # async only when every output is a client-assigned handle
+            only_handles = all(f in [n for n, kk in kinds.items() if kk[0] == "handle_out"] for f in use["read_back"])
+            if outputs and not only_handles:
+                flags |= FLAG["sync"]
+            if any(k[0] in ("ptr_out", "ptr_inout", "bytes_out") for k in kinds.values()):
+                flags |= FLAG["sync"]
+        calls.append((c["index"], c["unix_function"], size, flags, descs))
+
+    digest = hashlib.sha256(json.dumps([c["unix_function"] for c in data["calls"]]).encode()
+                            + (PROTO / "winemetal_layout.json").read_bytes()).hexdigest()
+
+    # ---- C ----
+    h = ["/* Generated by gpu/proto/gen/gen_tables.py -- do not edit. SPDX-License-Identifier: MIT */",
+         "#ifndef VFM_GPU_V1_TABLES_H", "#define VFM_GPU_V1_TABLES_H", "#include <stdint.h>", "",
+         "#define VFMG_V1_DIGEST \"%s\"" % digest, "#define VFMG_V1_CALLS %d" % len(calls),
+         "#define VFMG_LEN_TEXTURE_REGION 0x%Xu" % LEN_TEXTURE_REGION,
+         "#define VFMG_LEN_BY_DATA_TYPE 0x%Xu" % LEN_BY_DATA_TYPE]
+    for k, i in KIND_ID.items():
+        h.append("#define VFMG_K_%s %d" % (k, i))
+    for f, v in FLAG.items():
+        h.append("#define VFMG_CF_%s %d" % (f.upper(), v))
+    for t, i in TYPE_ID.items():
+        h.append("#define VFMG_TY_%s %d" % (t.upper(), i))
+    h += ["", "struct vfmg_v1_desc { uint32_t offset; uint8_t kind; uint8_t len_width; uint16_t arg; uint32_t len_offset; };",
+          "struct vfmg_v1_struct { const char *name; uint32_t size; uint32_t ndesc; const struct vfmg_v1_desc *desc; };",
+          "struct vfmg_v1_call { const char *name; uint32_t params_size; uint32_t flags; uint32_t ndesc; const struct vfmg_v1_desc *desc; };", ""]
+    for i, (name, size, descs) in enumerate(structs):
+        h.append("static const struct vfmg_v1_desc vfmg_v1_sdesc_%d[] = {%s};" % (
+            i, ", ".join("{%d, %d, %d, %d, %du}" % (o, k, lw, a, lo) for o, k, a, lo, lw in descs) or "{0}"))
+    h.append("static const struct vfmg_v1_struct vfmg_v1_structs[] = {")
+    for i, (name, size, descs) in enumerate(structs):
+        h.append("  {\"%s\", %d, %d, vfmg_v1_sdesc_%d}," % (name, size, len(descs), i))
+    h.append("};")
+    for c in calls:
+        if c and c[4]:
+            h.append("static const struct vfmg_v1_desc vfmg_v1_cdesc_%d[] = {%s};" % (
+                c[0], ", ".join("{%d, %d, %d, %d, %du}" % (o, k, lw, a, lo) for o, k, a, lo, lw in c[4])))
+    h.append("static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {")
+    for c in calls:
+        if not c:
+            h.append("  {0, 0, VFMG_CF_FORBIDDEN, 0, 0},")
+        else:
+            h.append("  {\"%s\", %d, %d, %d, %s}," % (c[1], c[2], c[3], len(c[4]),
+                                                    ("vfmg_v1_cdesc_%d" % c[0]) if c[4] else "0"))
+    h += ["};", "#endif", ""]
+    (PROTO / "vfm_gpu_v1_tables.h").write_text("\n".join(h))
+
+    # ---- Rust ----
+    r = ["// Generated by gpu/proto/gen/gen_tables.py -- do not edit. SPDX-License-Identifier: MIT",
+         "#![allow(dead_code)]", "",
+         "pub const DIGEST: &str = \"%s\";" % digest, "pub const CALLS: usize = %d;" % len(calls),
+         "pub const LEN_TEXTURE_REGION: u32 = 0x%X;" % LEN_TEXTURE_REGION,
+         "pub const LEN_BY_DATA_TYPE: u32 = 0x%X;" % LEN_BY_DATA_TYPE]
+    for k, i in KIND_ID.items():
+        r.append("pub const K_%s: u8 = %d;" % (k, i))
+    for f, v in FLAG.items():
+        r.append("pub const CF_%s: u32 = %d;" % (f.upper(), v))
+    for t, i in TYPE_ID.items():
+        r.append("pub const TY_%s: u16 = %d;" % (t.upper(), i))
+    r += ["", "#[derive(Clone, Copy, Debug)] pub struct Desc { pub offset: u32, pub kind: u8, pub len_width: u8, pub arg: u16, pub len_offset: u32 }",
+          "#[derive(Clone, Copy, Debug)] pub struct Struct { pub name: &'static str, pub size: u32, pub desc: &'static [Desc] }",
+          "#[derive(Clone, Copy, Debug)] pub struct Call { pub name: &'static str, pub params_size: u32, pub flags: u32, pub desc: &'static [Desc] }",
+          ""]
+
+    def rdesc(descs):
+        return "&[%s]" % ", ".join("Desc { offset: %d, kind: %d, len_width: %d, arg: %d, len_offset: %d }" % (o, k, lw, a, lo)
+                                   for o, k, a, lo, lw in descs)
+    r.append("pub static STRUCTS: &[Struct] = &[")
+    for name, size, descs in structs:
+        r.append("    Struct { name: \"%s\", size: %d, desc: %s }," % (name, size, rdesc(descs)))
+    r.append("];")
+    r.append("pub static CALL_TABLE: [Call; CALLS] = [")
+    for c in calls:
+        if not c:
+            r.append("    Call { name: \"\", params_size: 0, flags: CF_FORBIDDEN, desc: &[] },")
+        else:
+            r.append("    Call { name: \"%s\", params_size: %d, flags: %d, desc: %s }," % (c[1], c[2], c[3], rdesc(c[4])))
+    r += ["];", ""]
+    (PROTO / "src/v1_tables.rs").write_text("\n".join(r))
+
+    n_sync = sum(1 for c in calls if c and c[3] & 1)
+    print("tables: %d calls (%d sync), %d nested structs, digest %s" % (len(calls), n_sync, len(structs), digest[:16]))
+
+
+if __name__ == "__main__":
+    main()
