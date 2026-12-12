@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use std::time::{Duration, Instant};
 
 use vfm_gpu_proto as p;
+use vfm_gpu_proto::v1_tables as t;
 
 mod metal;
 pub mod diag;
@@ -205,8 +206,12 @@ impl<B: Blobs> Context<B> {
         }
     }
 
-    /// Record a failure in the sticky error record; LOST after repeated failures.
-    fn fail(&mut self, seq: u64, opcode: u16, status: p::Status) {
+    /// Record a failure in the sticky error record. Protocol violations (`violation`:
+    /// malformed headers, sequence errors) make the context LOST when repeated; a call
+    /// that fails validation or execution is only answered with its status: every call is
+    /// checked before it runs, and losing the context froze the game (VRChat stopped
+    /// rendering with its messages unprocessed).
+    fn fail(&mut self, seq: u64, opcode: u16, status: p::Status, violation: bool) {
         self.rejected += 1;
         let rec = self.at::<p::ErrorRecord>(p::OFF_ERROR);
         // SAFETY: the error record lies within the control blob.
@@ -218,10 +223,15 @@ impl<B: Blobs> Context<B> {
                 r.failing_opcode = opcode;
             }
             r.error_count = r.error_count.saturating_add(1);
+            if !violation {
+                ptr::write_volatile(rec, r);
+                return;
+            }
             let now = Instant::now();
             self.recent_failures.retain(|t| now.duration_since(*t) < Duration::from_secs(1));
             self.recent_failures.push(now);
             if self.recent_failures.len() as u32 >= LOSS_THRESHOLD {
+                eprintln!("executor: context lost after {LOSS_THRESHOLD} protocol violations within 1 s (last: seq {seq}, op {opcode:#x}, {status:?})");
                 self.lost = true;
                 r.context_lost = 1;
             }
@@ -231,10 +241,8 @@ impl<B: Blobs> Context<B> {
 
     /// Ring corruption (impossible head/size): the context is LOST at once.
     fn corrupt(&mut self, seq: u64, opcode: u16) {
-        if crate::diag::debug() {
-            eprintln!("executor: context lost (malformed ring at seq {seq}, op {opcode:#x})");
-        }
-        self.fail(seq, opcode, p::Status::BadMessage);
+        eprintln!("executor: context lost (malformed ring at seq {seq}, op {opcode:#x})");
+        self.fail(seq, opcode, p::Status::BadMessage, true);
         self.lost = true;
         // SAFETY: the error record lies within the control blob.
         unsafe { (*self.at::<p::ErrorRecord>(p::OFF_ERROR)).context_lost = 1 };
@@ -331,7 +339,7 @@ impl<B: Blobs> Context<B> {
             && hdr.seq > self.last_seq
             && (!sync || hdr.reply_slot < p::REPLY_SLOTS);
         if !valid_header {
-            self.fail(hdr.seq, hdr.opcode, p::Status::BadMessage);
+            self.fail(hdr.seq, hdr.opcode, p::Status::BadMessage, true);
             return;
         }
         self.last_seq = hdr.seq;
@@ -343,10 +351,15 @@ impl<B: Blobs> Context<B> {
         let status = match self.execute(hdr.opcode, body, &mut out) {
             Ok(()) => p::Status::Ok,
             Err(Error(s)) => {
-                if crate::diag::debug() {
-                    eprintln!("executor: op {:#x} seq {} -> {:?}", hdr.opcode, hdr.seq, s);
+                // Rare in normal operation: always reported, then thinned out.
+                if crate::diag::debug() || self.rejected < 50 || self.rejected % 1000 == 0 {
+                    let name = (hdr.opcode >= 0x1000)
+                        .then(|| t::CALL_TABLE.get((hdr.opcode - 0x1000) as usize).map(|c| c.name))
+                        .flatten()
+                        .unwrap_or("");
+                    eprintln!("executor: rejected {name} (op {:#x}) seq {}: {:?} [{} so far]", hdr.opcode, hdr.seq, s, self.rejected + 1);
                 }
-                self.fail(hdr.seq, hdr.opcode, s);
+                self.fail(hdr.seq, hdr.opcode, s, false);
                 s
             }
         };

@@ -115,9 +115,13 @@ static void report(const char *what, uint32_t slot, uint64_t want, uint64_t have
     uint64_t head = atomic_load((_Atomic uint64_t *)(t.ctrl + VFMG_OFF_RING_CTRL));
     uint64_t tail = atomic_load((_Atomic uint64_t *)(t.ctrl + VFMG_OFF_RING_CTRL + 128));
     uint32_t idle = atomic_load((_Atomic uint32_t *)(t.ctrl + VFMG_OFF_RING_CTRL + 136));
-    fprintf(stderr, "vfmg: still waiting for %s (slot %u: want %llu, have %llu; ring head %llu tail %llu, host_idle %u)\n",
+    struct vfmg_error_record e;
+    memcpy(&e, t.ctrl + VFMG_OFF_ERROR, sizeof e);
+    fprintf(stderr, "vfmg: still waiting for %s (slot %u: want %llu, have %llu; ring head %llu tail %llu, host_idle %u; "
+            "host errors %u, first status %u at seq %llu op %#x, context lost %u)\n",
             what, slot, (unsigned long long)want, (unsigned long long)have, (unsigned long long)head,
-            (unsigned long long)tail, idle);
+            (unsigned long long)tail, idle, e.error_count, e.sticky_status, (unsigned long long)e.failing_seq,
+            e.failing_opcode, e.context_lost);
 }
 
 static void wait_reply(uint32_t slot, uint64_t seq) {

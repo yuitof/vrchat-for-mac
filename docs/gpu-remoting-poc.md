@@ -121,9 +121,16 @@ handles.
 
 Some errors put the context into `LOST`, where every later sync call returns `DEVICE_LOST`:
 
-- three validation failures within one second (*tunable*);
+- three protocol violations within one second (*tunable*): malformed headers, sequence errors;
 - any ring corruption: a bad size, or `head` behind `tail`;
 - quota exhaustion.
+
+A call that fails validation or execution (a bad handle or value, an unsupported call, Metal
+refusing a creation) is only answered with its status and logged by the host: every call is checked
+before it runs, so going on is safe, and counting such failures towards `LOST` froze VRChat
+(2026-12-12: rendering stopped with its messages unprocessed). **[V]** Not implemented yet: answering
+sync calls of a `LOST` context with `DEVICE_LOST` (the host stops reading the ring; the client
+reports the error record after waiting 2 s).
 
 Context destruction releases every object.
 
