@@ -15,6 +15,10 @@ struct vfmg_transport {
     void (*kick)(void);                                     /* doorbell */
     void (*wait_reply)(uint32_t slot, uint64_t seq);         /* until slot done_seq >= seq */
     void (*wait_space)(uint64_t tail);                      /* until ring tail >= tail */
+    /* Optional (guest): wait until event mirror slot >= value or timeout; 0 if reached. */
+    int (*wait_event)(uint32_t slot, uint64_t value, int timeout_ms);
+    /* Optional (guest): set a Win32 event (Wine's NtSetEvent). */
+    void (*set_event)(void *nt_event);
 };
 
 int vfmg_init(struct vfmg_transport *t);

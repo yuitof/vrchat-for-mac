@@ -297,6 +297,91 @@ static int32_t encode_commands(unsigned code, struct unixcall_generic_obj_cmd_no
     return STATUS_SUCCESS;
 }
 
+/* ---- Win32 events at shared-event values ------------------------------------------
+ * Each shared event gets an event-mirror slot (1..EVENT_SLOTS-1). The host raises the
+ * slot when Metal reports the value and bumps the generation in slot 0; listener
+ * threads (SharedEventListener_start) wait on the generation and set the Win32
+ * events whose values have been reached. */
+
+struct ev_slot { uint64_t event; uint32_t slot; };
+struct ev_wait { uint32_t slot; uint64_t value; void *nt_event; };
+static struct ev_slot ev_slots[VFMG_EVENT_SLOTS];
+static uint32_t ev_nslots;
+static struct ev_wait *ev_waits;
+static size_t ev_nwaits, ev_capwaits;
+static uint64_t ev_live[64];          /* running listeners */
+static pthread_mutex_t ev_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint64_t mirror(uint32_t slot) {
+    return atomic_load_explicit((_Atomic uint64_t *)(T->ctrl + VFMG_OFF_EVENTS + 8 * slot), memory_order_acquire);
+}
+
+static uint32_t ev_slot_of(uint64_t event) {
+    for (uint32_t i = 0; i < ev_nslots; i++)
+        if (ev_slots[i].event == event) return ev_slots[i].slot;
+    if (ev_nslots + 1 >= VFMG_EVENT_SLOTS) return 0;
+    ev_slots[ev_nslots] = (struct ev_slot){ event, ev_nslots + 1 };
+    return ev_slots[ev_nslots++].slot;
+}
+
+/* Set every Win32 event whose value has been reached. */
+static void ev_pump(void) {
+    pthread_mutex_lock(&ev_lock);
+    for (size_t i = 0; i < ev_nwaits;) {
+        if (mirror(ev_waits[i].slot) >= ev_waits[i].value) {
+            if (T->set_event) T->set_event(ev_waits[i].nt_event);
+            ev_waits[i] = ev_waits[--ev_nwaits];
+        } else {
+            i++;
+        }
+    }
+    pthread_mutex_unlock(&ev_lock);
+}
+
+static int ev_is_live(uint64_t listener) {
+    int live = 0;
+    pthread_mutex_lock(&ev_lock);
+    for (int i = 0; i < 64; i++) if (ev_live[i] == listener) live = 1;
+    pthread_mutex_unlock(&ev_lock);
+    return live;
+}
+
+static int32_t set_event_at_value(unsigned code, struct unixcall_mtlsharedevent_setevent *p) {
+    pthread_mutex_lock(&ev_lock);
+    uint32_t slot = ev_slot_of(p->shared_event);
+    if (slot && ev_nwaits == ev_capwaits) {
+        ev_capwaits = ev_capwaits ? ev_capwaits * 2 : 64;
+        ev_waits = realloc(ev_waits, ev_capwaits * sizeof *ev_waits);
+    }
+    if (slot) ev_waits[ev_nwaits++] = (struct ev_wait){ slot, p->value, (void *)(uintptr_t)p->event_handle };
+    pthread_mutex_unlock(&ev_lock);
+    if (!slot) return STATUS_UNSUCCESSFUL;
+    struct unixcall_mtlsharedevent_setevent w = *p;
+    w.event_handle = slot;                  /* the host sees a slot, never the Win32 handle */
+    send_async(code, &w, sizeof w);
+    ev_pump();                              /* the value may already have been reached */
+    return STATUS_SUCCESS;
+}
+
+static int32_t listener_start(struct unixcall_generic_obj_noret *p) {
+    if (!T->wait_event) return STATUS_SUCCESS;   /* native host loop: no Win32 events */
+    pthread_mutex_lock(&ev_lock);
+    for (int i = 0; i < 64; i++) if (!ev_live[i]) { ev_live[i] = p->handle; break; }
+    pthread_mutex_unlock(&ev_lock);
+    while (ev_is_live(p->handle)) {
+        uint64_t gen = mirror(0);
+        ev_pump();
+        T->wait_event(0, gen + 1, 2000);         /* destroy bumps the generation too */
+    }
+    return STATUS_SUCCESS;
+}
+
+static void listener_stop(uint64_t listener) {
+    pthread_mutex_lock(&ev_lock);
+    for (int i = 0; i < 64; i++) if (ev_live[i] == listener) ev_live[i] = 0;
+    pthread_mutex_unlock(&ev_lock);
+}
+
 /* ---- dispatch ------------------------------------------------------------------ */
 
 static int32_t special_call(unsigned code, void *params) {
@@ -316,16 +401,13 @@ static int32_t special_call(unsigned code, void *params) {
         if (n[1] == 'N') pool_push(h);
         return STATUS_SUCCESS;
     }
-    if (!strcmp(n, "_SharedEventListener_start"))
-        return STATUS_SUCCESS;  /* TODO(M11): guest build pumps event-mirror notifications here */
+    if (!strcmp(n, "_SharedEventListener_start")) return listener_start(params);
     if (!strcmp(n, "_SharedEventListener_destroy")) {
+        listener_stop(((struct unixcall_generic_obj_noret *)params)->handle);
         send_async(code, params, sizeof(struct unixcall_generic_obj_noret));
         return STATUS_SUCCESS;
     }
-    if (!strcmp(n, "_MTLSharedEvent_setWin32EventAtValue")) {
-        send_async(code, params, sizeof(struct unixcall_mtlsharedevent_setevent));
-        return STATUS_SUCCESS;
-    }
+    if (!strcmp(n, "_MTLSharedEvent_setWin32EventAtValue")) return set_event_at_value(code, params);
     if (!strcmp(n, "_WMTGetOSVersion") || !strcmp(n, "_MTLLogContainer_enumerate")) {
         size_t size = vfmg_v1_calls[code].params_size;
         const uint8_t *reply; uint32_t rlen;
@@ -345,6 +427,20 @@ static int32_t special_call(unsigned code, void *params) {
         free(extra.p);
         if (st || rlen < sizeof w) return STATUS_UNSUCCESSFUL;
         memcpy(&p->ret, reply + 16, 8);
+        return STATUS_SUCCESS;
+    }
+
+    /* blocking waits: the host answers when done (deferred reply) */
+    if (!strcmp(n, "_MTLCommandBuffer_waitUntilCompleted")) {
+        const uint8_t *reply; uint32_t rlen;
+        return send_sync(code, params, sizeof(struct unixcall_generic_obj_noret), NULL, &reply, &rlen)
+                   ? STATUS_UNSUCCESSFUL : STATUS_SUCCESS;
+    }
+    if (!strcmp(n, "_MTLSharedEvent_waitUntilSignaledValue")) {
+        struct unixcall_mtlsharedevent_waituntilsignaledvalue *p = params;
+        const uint8_t *reply; uint32_t rlen;
+        if (send_sync(code, p, sizeof *p, NULL, &reply, &rlen) || rlen < sizeof *p) return STATUS_UNSUCCESSFUL;
+        p->ret_timeout = ((const struct unixcall_mtlsharedevent_waituntilsignaledvalue *)reply)->ret_timeout;
         return STATUS_SUCCESS;
     }
 
