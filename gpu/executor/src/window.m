@@ -98,10 +98,41 @@ static uint32_t keysym_of(unsigned short kc) {
 
 @interface VfmView : NSView
 @property(nonatomic) BOOL captured;
+@property(nonatomic) CGSize lastDrawable;
+@property(nonatomic, strong) NSTimer *follow;
 @end
 
 @implementation VfmView
 - (BOOL)acceptsFirstResponder { return YES; }
+
+// The window follows the guest swapchain: DXMT sets the layer's drawableSize (on
+// the main thread); the content size becomes that many points, capped to the
+// screen, and the window stays fully on screen.
+// Checked twice a second on the main thread (CAMetalLayer does not reliably post
+// KVO notifications for drawableSize).
+- (void)followDrawable {
+    CGSize px = ((CAMetalLayer *)self.layer).drawableSize;
+    if (CGSizeEqualToSize(px, _lastDrawable)) return;
+    _lastDrawable = px;
+    NSWindow *w = self.window;
+    if (!w || px.width < 1 || px.height < 1) return;
+    // one point per guest pixel (games pick resolutions in pixels; on Retina screens
+    // the layer is scaled up, aspect preserved); capped to the visible screen
+    CGFloat scale = 1;
+    NSSize want = NSMakeSize(px.width, px.height);
+    NSRect vis = (w.screen ?: NSScreen.mainScreen).visibleFrame;
+    NSRect frame = [w frameRectForContentRect:NSMakeRect(0, 0, want.width, want.height)];
+    CGFloat k = MIN(1.0, MIN(vis.size.width / frame.size.width, vis.size.height / frame.size.height));
+    want = NSMakeSize(floor(want.width * k), floor(want.height * k));
+    NSLog(@"vfm-window: drawable %.0fx%.0f px -> content %.0fx%.0f pt (scale %.1f)", px.width, px.height, want.width,
+          want.height, scale);
+    if (NSEqualSizes(self.bounds.size, want)) return;
+    [w setContentSize:want];
+    NSRect f = w.frame;
+    f.origin.x = MIN(MAX(f.origin.x, vis.origin.x), NSMaxX(vis) - f.size.width);
+    f.origin.y = MIN(MAX(f.origin.y, vis.origin.y), NSMaxY(vis) - f.size.height);
+    [w setFrame:f display:YES];
+}
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 - (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
 
@@ -205,7 +236,12 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         l.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
         w.contentView = v;
         w.title = @"vfm (click to capture the mouse)";
-        w.frameAutosaveName = [NSString stringWithFormat:@"vfm-window-%llx", (unsigned long long)tag];
+        (void)tag;   // Wine reuses HWND values: no per-HWND frame memory
+        __weak VfmView *weak = v;
+        v.follow = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+            if (!weak) { [t invalidate]; return; }
+            [weak followDrawable];
+        }];
         [w center];
         [w makeKeyAndOrderFront:nil];
         [w makeFirstResponder:v];
@@ -224,6 +260,7 @@ void vfmx_window_release(void *view, void *layer) {
         NSView *v = (__bridge_transfer NSView *)view;
         CALayer *l = (__bridge_transfer CALayer *)layer;
         (void)l;
+        [((VfmView *)v).follow invalidate];
         [v.window orderOut:nil];
         ((VfmView *)v).captured = NO;
     });

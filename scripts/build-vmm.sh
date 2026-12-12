@@ -25,18 +25,24 @@ done
 LIBKRUN_LIB_DIR="$krun/target/release" cargo build --release -p vfm-vmm -p vfm-gpu-provider --manifest-path "$root/Cargo.toml"
 bin="$root/build/bin"
 mkdir -p "$bin"
-cp "$krun/target/release/libkrun.dylib" "$bin/libkrun.2.dylib"
-install_name_tool -id @rpath/libkrun.2.dylib "$bin/libkrun.2.dylib"
-cp "$root/target/release/vfm-vmm" "$bin/vfm-vmm"
-install_name_tool -change libkrun.2.dylib @rpath/libkrun.2.dylib "$bin/vfm-vmm"
-install_name_tool -add_rpath @executable_path "$bin/vfm-vmm" 2>/dev/null || true
-cp "$root/target/release/libvfm_gpu_provider.dylib" "$bin/libvfm_gpu_provider.dylib"
-codesign -f -s - "$bin/libvfm_gpu_provider.dylib"
+# Each file is prepared under a temporary name and renamed into place, so a running
+# VM keeps its (unlinked) files intact instead of having them rewritten under it.
+stage="$bin/.stage"
+rm -rf "$stage"; mkdir -p "$stage"
+cp "$krun/target/release/libkrun.dylib" "$stage/libkrun.2.dylib"
+install_name_tool -id @rpath/libkrun.2.dylib "$stage/libkrun.2.dylib"
+cp "$root/target/release/vfm-vmm" "$stage/vfm-vmm"
+install_name_tool -change libkrun.2.dylib @rpath/libkrun.2.dylib "$stage/vfm-vmm"
+install_name_tool -add_rpath @executable_path "$stage/vfm-vmm" 2>/dev/null || true
+cp "$root/target/release/libvfm_gpu_provider.dylib" "$stage/libvfm_gpu_provider.dylib"
+codesign -f -s - "$stage/libvfm_gpu_provider.dylib"
 # DXMT's unix side for protocol v1 (optional: without it the provider serves the PoC only)
 if [ -f "$root/build/dxmt-host/src/nativemetal/winemetal.dylib" ]; then
-  cp "$root/build/dxmt-host/src/nativemetal/winemetal.dylib" "$bin/winemetal.dylib"
-  codesign -f -s - "$bin/winemetal.dylib"
+  cp "$root/build/dxmt-host/src/nativemetal/winemetal.dylib" "$stage/winemetal.dylib"
+  codesign -f -s - "$stage/winemetal.dylib"
 fi
-codesign -f -s - "$bin/libkrun.2.dylib"
-codesign -f -s - --entitlements "$root/vmm/vfm-vmm.entitlements" "$bin/vfm-vmm"
+codesign -f -s - "$stage/libkrun.2.dylib"
+codesign -f -s - --entitlements "$root/vmm/vfm-vmm.entitlements" "$stage/vfm-vmm"
+for f in "$stage"/*; do mv -f "$f" "$bin/"; done
+rmdir "$stage"
 echo "vmm: $bin/vfm-vmm"
