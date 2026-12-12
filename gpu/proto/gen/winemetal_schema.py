@@ -140,6 +140,8 @@ ASYNC_CREATES = {
 #  - encodeCommands: wmtcmd_* linked lists flattened into records (cmd_list).
 #  - binary archives: guest URLs replaced by host-chosen cache paths.
 SPECIAL = {
+    # blocking waits: answered later (deferred reply) so the executor never blocks
+    "_MTLCommandBuffer_waitUntilCompleted", "_MTLSharedEvent_waitUntilSignaledValue",
     "thunk_SM50Initialize", "thunk_SM50Destroy", "thunk_SM50Compile", "thunk_SM50GetCompiledBitcode",
     "thunk_SM50DestroyBitcode", "thunk_SM50GetErrorMessage", "thunk_SM50FreeError",
     "thunk_SM50CompileGeometryPipelineVertex", "thunk_SM50CompileGeometryPipelineGeometry",

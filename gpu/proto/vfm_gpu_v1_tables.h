@@ -3,7 +3,7 @@
 #define VFM_GPU_V1_TABLES_H
 #include <stdint.h>
 
-#define VFMG_V1_DIGEST "82f2fda9c53e29a217717d7c1ba6567a83bd60f208d826e731aa84bb657d2dcf"
+#define VFMG_V1_DIGEST "d3a9e5be7d35e45ade93961e9023f182d272b3cc569c10729199f3f1fb425034"
 #define VFMG_V1_CALLS 146
 #define VFMG_LEN_TEXTURE_REGION 0xFFFF0001u
 #define VFMG_LEN_BY_DATA_TYPE 0xFFFF0002u
@@ -124,7 +124,6 @@ static const struct vfmg_v1_desc vfmg_v1_cdesc_8[] = {{0, 1, 0, 255, 0u}, {8, 8,
 static const struct vfmg_v1_desc vfmg_v1_cdesc_9[] = {{0, 1, 0, 1, 0u}, {16, 3, 0, 4, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_11[] = {{0, 1, 0, 4, 0u}, {8, 3, 0, 5, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_12[] = {{0, 1, 0, 5, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_13[] = {{0, 1, 0, 5, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_14[] = {{0, 1, 0, 5, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_15[] = {{0, 1, 0, 1, 0u}, {8, 3, 0, 17, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_16[] = {{0, 1, 0, 17, 0u}};
@@ -181,7 +180,6 @@ static const struct vfmg_v1_desc vfmg_v1_cdesc_107[] = {{0, 1, 0, 9, 0u}, {16, 7
 static const struct vfmg_v1_desc vfmg_v1_cdesc_116[] = {{0, 1, 0, 255, 0u}, {8, 7, 8, 0, 16u}, {24, 3, 0, 28, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_118[] = {{0, 1, 0, 255, 0u}, {8, 7, 8, 0, 16u}, {24, 1, 0, 255, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_125[] = {{0, 1, 0, 1, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_126[] = {{0, 1, 0, 17, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_127[] = {{0, 1, 0, 24, 0u}, {16, 3, 0, 24, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_128[] = {{0, 1, 0, 255, 0u}, {16, 8, 8, 0, 24u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_129[] = {{0, 1, 0, 5, 0u}, {8, 11, 8, 12, 16u}, {24, 3, 0, 6, 0u}};
@@ -215,7 +213,7 @@ static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {
   {"_NSAutoreleasePool_alloc_init", 8, 18, 0, 0},
   {"_MTLCommandQueue_commandBuffer", 16, 0, 2, vfmg_v1_cdesc_11},
   {"_MTLCommandBuffer_commit", 8, 0, 1, vfmg_v1_cdesc_12},
-  {"_MTLCommandBuffer_waitUntilCompleted", 8, 0, 1, vfmg_v1_cdesc_13},
+  {"_MTLCommandBuffer_waitUntilCompleted", 8, 9, 0, 0},
   {"_MTLCommandBuffer_status", 16, 1, 1, vfmg_v1_cdesc_14},
   {"_MTLDevice_newSharedEvent", 16, 17, 2, vfmg_v1_cdesc_15},
   {"_MTLSharedEvent_signaledValue", 16, 1, 1, vfmg_v1_cdesc_16},
@@ -328,7 +326,7 @@ static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {
   {"_MTLSharedEvent_createMachPort", 16, 4, 0, 0},
   {"_MTLDevice_newSharedEventWithMachPort", 24, 20, 0, 0},
   {"_MTLDevice_registryID", 16, 1, 1, vfmg_v1_cdesc_125},
-  {"_MTLSharedEvent_waitUntilSignaledValue", 32, 1, 1, vfmg_v1_cdesc_126},
+  {"_MTLSharedEvent_waitUntilSignaledValue", 32, 9, 0, 0},
   {"_MTLCounterSampleBuffer_newTimestampBuffer", 24, 17, 2, vfmg_v1_cdesc_127},
   {"_MTLCounterSampleBuffer_resolveCounterRange", 32, 1, 2, vfmg_v1_cdesc_128},
   {"_MTLCommandBuffer_blitCommandEncoderWithSampleBuffers", 32, 1, 3, vfmg_v1_cdesc_129},
