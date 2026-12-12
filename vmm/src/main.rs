@@ -119,10 +119,11 @@ fn default_cpus() -> u8 {
     p.clamp(2, 16) as u8
 }
 
-/// Default RAM: half of physical memory, between 4 and 16 GiB.
+/// Default RAM: half of physical memory, between 4 and 24 GiB.
 fn default_ram_mib() -> u32 {
     let mib = sysctl_u64("hw.memsize").unwrap_or(8 << 30) >> 20;
-    (mib / 2).clamp(4096, 16384) as u32
+    // VRChat in a busy instance uses 12 GB and more (the guest's OOM killer ended it at 16).
+    (mib / 2).clamp(4096, 24576) as u32
 }
 
 /// Eight random characters from [A-Za-z0-9] (VNC passwords are at most 8 bytes).

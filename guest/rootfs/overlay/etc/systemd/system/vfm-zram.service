@@ -1,0 +1,14 @@
+# Compressed swap in RAM, so a game outgrowing the guest's memory is paged instead of killed.
+[Unit]
+Description=VRChat for Mac: zram swap
+DefaultDependencies=no
+Before=swap.target
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/vfm/zram-swap
+
+[Install]
+WantedBy=swap.target

@@ -19,13 +19,18 @@ agent="$root/build/guest/vfm-input-agent"
 for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" "$so" "$agent" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/install-proton-dxmt" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/steam" \
+         "$root/guest/rootfs/overlay/usr/libexec/vfm/zram-swap" \
+         "$root/guest/rootfs/overlay/etc/systemd/system/vfm-zram.service" \
          "$root/guest/rootfs/overlay/etc/xdg/openbox/autostart"; do
   "$ssh" "cat > /tmp/vfm-dev/$(basename "$f")" < "$f"
 done
 "$ssh" 'set -e; cd /tmp/vfm-dev
   sudo -n mkdir -p /usr/share/vfm/dxmt
   sudo -n install -m 644 d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so /usr/share/vfm/dxmt/
-  sudo -n install -m 755 install-proton-dxmt steam vfm-input-agent /usr/libexec/vfm/
+  sudo -n install -m 755 install-proton-dxmt steam vfm-input-agent zram-swap /usr/libexec/vfm/
+  sudo -n install -m 644 vfm-zram.service /etc/systemd/system/
+  sudo -n systemctl daemon-reload
+  sudo -n systemctl enable --now vfm-zram.service
   sudo -n install -m 644 autostart /etc/xdg/openbox/autostart
   /usr/libexec/vfm/install-proton-dxmt
   # start the input agent in the running desktop

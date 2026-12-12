@@ -84,7 +84,7 @@ docker run --rm --platform linux/arm64 \
       chown 1000:1000 $R/home/vfm/.ssh/authorized_keys; chmod 600 $R/home/vfm/.ssh/authorized_keys
       chroot $R systemctl enable sshd.service >/dev/null 2>&1
     fi
-    chroot $R systemctl enable systemd-networkd.service vfm-dns.service vfm-selftest.service vfm-desktop.service >/dev/null 2>&1
+    chroot $R systemctl enable systemd-networkd.service vfm-dns.service vfm-selftest.service vfm-desktop.service vfm-zram.service >/dev/null 2>&1
     chroot $R systemctl mask systemd-firstboot.service >/dev/null 2>&1 || true
     dnf -q --installroot=$R clean all >/dev/null
     rm -f /out/system.img.part
