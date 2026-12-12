@@ -122,7 +122,7 @@ impl V1 {
                     self.install(vh, view, true);
                     self.install(lh, layer, true);
                     // the view remembers its layer's handle for ReleaseMetalView
-                    if let Some(o) = self.objs[t::TY_VIEW as usize][p::handle_index(vh) as usize].as_mut() {
+                    if let Some(o) = self.objs[t::TY_VIEW as usize].get_mut(&p::handle_index(vh)) {
                         o.aux = [p::handle_index(lh), p::handle_gen(lh)];
                     }
                     put(&mut reply, 16, vh)?;
@@ -138,8 +138,8 @@ impl V1 {
                 let lh = p::handle_make(t::TY_LAYER as u8, aux[1], aux[0]);
                 let layer = self.lookup(lh, t::TY_LAYER, false)?;
                 for h in [vh, lh] {
-                    let (ty, idx) = (p::handle_type(h) as usize, p::handle_index(h) as usize);
-                    if let Some(o) = self.objs[ty][idx].take() {
+                    let (ty, idx) = (p::handle_type(h) as usize, p::handle_index(h));
+                    if let Some(o) = self.objs[ty].remove(&idx) {
                         self.dxmt.release(o.host); // the executor's own reference
                     }
                 }

@@ -140,7 +140,9 @@ impl Drop for Executor {
 }
 
 fn spawn() -> (Client, Region, Executor) {
-    let tag = format!("{}-{}", std::process::id(), Instant::now().elapsed().as_nanos());
+    // unique per spawn: tests run in parallel threads of one process
+    static SPAWNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let tag = format!("{}-{}", std::process::id(), SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let names = [format!("/vfmg-c-{tag}"), format!("/vfmg-a-{tag}")];
     let ctrl = shm::map(&names[0], p::CONTROL_BLOB_BYTES as usize, true).expect("create control shm");
     let arena = shm::map(&names[1], ARENA, true).expect("create arena shm");

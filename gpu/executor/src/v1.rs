@@ -35,7 +35,30 @@ pub const REF_INLINE: u64 = 0x01 << 56;
 pub const REF_ARENA: u64 = 0x02 << 56;
 /// Largest single byte transfer accepted (bytes_in / bytes_out / strings).
 const MAX_TRANSFER: u64 = 256 << 20;
-const MAX_OBJECTS: u32 = 1 << 20;
+/// Live objects per type (a quota; handle indices themselves may grow to 2^32: clients
+/// number objects with a counter, and a busy VRChat world creates ~1500 render encoders a
+/// second, so an index limit of 2^20 ran out after ~12 minutes and the game flickered).
+const MAX_OBJECTS: usize = 1 << 20;
+
+/// Objects of one type by handle index.
+type Table = std::collections::HashMap<u32, Obj, std::hash::BuildHasherDefault<IndexHasher>>;
+
+/// Handle indices are dense counters: a multiplicative mix is enough and much cheaper than SipHash.
+#[derive(Default)]
+struct IndexHasher(u64);
+impl std::hash::Hasher for IndexHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ *b as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        }
+    }
+    fn write_u32(&mut self, i: u32) {
+        self.0 = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
 
 type UnixFn = unsafe extern "C" fn(*mut c_void) -> i32;
 
@@ -250,7 +273,7 @@ pub trait Arenas {
 pub struct V1 {
     dxmt: Dxmt,
     /// One table per handle type, indexed by handle index.
-    objs: Vec<Vec<Option<Obj>>>,
+    objs: Vec<Table>,
     /// Private copies the current call's pointers refer to (kept alive until the call returns).
     scratch: Vec<Box<[u8]>>,
     pub events: std::sync::Arc<EventQueue>,
@@ -278,7 +301,7 @@ fn wr(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
 
 impl V1 {
     pub fn new(dxmt: Dxmt, events: std::sync::Arc<EventQueue>) -> V1 {
-        V1 { dxmt, objs: vec![Vec::new(); 256], scratch: Vec::new(), events, stats: None, arena_use: None, current: None, deferred: false }
+        V1 { dxmt, objs: (0..256).map(|_| Table::default()).collect(), scratch: Vec::new(), events, stats: None, arena_use: None, current: None, deferred: false }
     }
 
     // ---- handles -------------------------------------------------------------
@@ -288,7 +311,7 @@ impl V1 {
             return if optional { Ok(0) } else { Err(Status::BadHandle) };
         }
         let (hty, gen_, idx) = (p::handle_type(h) as u16, p::handle_gen(h), p::handle_index(h));
-        let o = self.objs[hty as u8 as usize].get(idx as usize).and_then(|o| *o).ok_or(Status::BadHandle)?;
+        let o = *self.objs[hty as u8 as usize].get(&idx).ok_or(Status::BadHandle)?;
         // wildcard lookups (NSObject calls) only reach Objective-C objects
         let type_ok = (ty == t::TY_ANY && !(o.foreign && o.host != 0))
             || o.ty == ty
@@ -304,27 +327,23 @@ impl V1 {
     /// Validate a client-chosen handle for a new object of type `ty`.
     fn check_new(&self, h: u64, ty: u16) -> Result<(), Status> {
         let (hty, gen_, idx) = (p::handle_type(h) as u16, p::handle_gen(h), p::handle_index(h));
-        if hty != ty || gen_ == 0 || idx >= MAX_OBJECTS {
+        let tbl = &self.objs[hty as u8 as usize];
+        if hty != ty || gen_ == 0 || tbl.contains_key(&idx) {
             return Err(Status::BadHandle);
         }
-        match self.objs[hty as u8 as usize].get(idx as usize) {
-            Some(Some(_)) => Err(Status::BadHandle),
-            _ => Ok(()),
+        if tbl.len() >= MAX_OBJECTS {
+            return Err(Status::OutOfMemory);
         }
+        Ok(())
     }
 
     fn install(&mut self, h: u64, host: u64, owned: bool) {
-        let idx = p::handle_index(h) as usize;
-        let tbl = &mut self.objs[p::handle_type(h) as usize];
-        if tbl.len() <= idx {
-            tbl.resize(idx + 1, None);
-        }
         // The executor's own reference keeps the object alive while it is in the table.
         self.dxmt.retain(host);
         if owned {
             // the guest owns the +1 the creation returned
         }
-        self.objs[p::handle_type(h) as usize][idx] = Some(Obj {
+        self.objs[p::handle_type(h) as usize].insert(p::handle_index(h), Obj {
             ty: p::handle_type(h) as u16,
             generation: p::handle_gen(h),
             host,
@@ -337,16 +356,12 @@ impl V1 {
 
     /// Install a non-Objective-C object (or a placeholder with `host` 0).
     fn install_foreign(&mut self, h: u64, host: u64, aux: [u32; 2]) {
-        let idx = p::handle_index(h) as usize;
-        let tbl = &mut self.objs[p::handle_type(h) as usize];
-        if tbl.len() <= idx {
-            tbl.resize(idx + 1, None);
-        }
-        tbl[idx] = Some(Obj { ty: p::handle_type(h) as u16, generation: p::handle_gen(h), host, guest_refs: 1, pool_refs: 0, foreign: true, aux });
+        self.objs[p::handle_type(h) as usize]
+            .insert(p::handle_index(h), Obj { ty: p::handle_type(h) as u16, generation: p::handle_gen(h), host, guest_refs: 1, pool_refs: 0, foreign: true, aux });
     }
 
     fn obj(&self, h: u64) -> Option<Obj> {
-        self.objs[p::handle_type(h) as usize].get(p::handle_index(h) as usize).and_then(|o| *o)
+        self.objs[p::handle_type(h) as usize].get(&p::handle_index(h)).copied()
     }
 
     /// Remove a foreign object after its destroy call; returns its host value.
@@ -356,7 +371,7 @@ impl V1 {
         if !o.foreign {
             return Err(Status::BadHandle);
         }
-        self.objs[p::handle_type(h) as usize][p::handle_index(h) as usize] = None;
+        self.objs[p::handle_type(h) as usize].remove(&p::handle_index(h));
         Ok(host)
     }
 
@@ -366,15 +381,15 @@ impl V1 {
             return Err(Status::BadHandle);
         }
         self.dxmt.retain(host);
-        self.objs[p::handle_type(h) as usize][p::handle_index(h) as usize].as_mut().unwrap().guest_refs += 1;
+        self.objs[p::handle_type(h) as usize].get_mut(&p::handle_index(h)).unwrap().guest_refs += 1;
         Ok(())
     }
 
     fn guest_release(&mut self, h: u64) -> Result<(), Status> {
         let host = self.lookup(h, t::TY_ANY, false)?;
-        let idx = p::handle_index(h) as usize;
+        let idx = p::handle_index(h);
         let ty = p::handle_type(h) as usize;
-        let o = self.objs[ty][idx].as_mut().unwrap();
+        let o = self.objs[ty].get_mut(&idx).unwrap();
         if o.guest_refs <= 0 || (o.foreign && o.host != 0) {
             return Err(Status::BadHandle); // over-release: never forwarded
         }
@@ -382,7 +397,7 @@ impl V1 {
             // placeholder (autorelease pool): nothing on the host to release
             o.guest_refs -= 1;
             if o.guest_refs == 0 {
-                self.objs[ty][idx] = None;
+                self.objs[ty].remove(&idx);
             }
             return Ok(());
         }
@@ -390,7 +405,7 @@ impl V1 {
         self.dxmt.release(host);
         if o.guest_refs == 0 && o.pool_refs == 0 {
             self.dxmt.release(host); // the executor's own reference
-            self.objs[ty][idx] = None;
+            self.objs[ty].remove(&idx);
         }
         Ok(())
     }
@@ -428,8 +443,8 @@ impl V1 {
                     eprintln!("v1: drain: unknown handle {h:#x}");
                 }
             })?;
-            let (ty, idx) = (p::handle_type(h) as usize, p::handle_index(h) as usize);
-            let o = self.objs[ty][idx].as_mut().unwrap();
+            let (ty, idx) = (p::handle_type(h) as usize, p::handle_index(h));
+            let o = self.objs[ty].get_mut(&idx).unwrap();
             if o.pool_refs <= 0 || o.foreign {
                 if dbg {
                     eprintln!("v1: drain: {h:#x} has no pool reference (guest_refs {})", o.guest_refs);
@@ -439,7 +454,7 @@ impl V1 {
             o.pool_refs -= 1;
             if o.guest_refs == 0 && o.pool_refs == 0 {
                 self.dxmt.release(host);
-                self.objs[ty][idx] = None;
+                self.objs[ty].remove(&idx);
             }
         }
         Ok(())

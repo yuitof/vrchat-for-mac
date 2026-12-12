@@ -337,10 +337,13 @@ int vfmg_send_ex(uint16_t op, uint16_t flags, const void *a, size_t alen, const 
 
 /* ---- handles --------------------------------------------------------------------- */
 
-static uint32_t next_index[256];
+/* Handles are numbered by a 64-bit counter per type and never reused: the low 32 bits are the
+ * index, the next 24 bits + 1 the generation, so a handle stays unique after the index wraps
+ * (the host limits live objects, not indices). */
+static uint64_t next_index[256];
 static uint64_t new_handle(uint16_t type) {
-    uint32_t i = __atomic_fetch_add(&next_index[type & 0xff], 1, __ATOMIC_RELAXED);
-    return VFMG_HANDLE_MAKE(type, 1, i);    /* generation 1: indices are never reused yet */
+    uint64_t n = __atomic_fetch_add(&next_index[type & 0xff], 1, __ATOMIC_RELAXED);
+    return VFMG_HANDLE_MAKE(type, 1 + ((n >> 32) % 0xffffffu), (uint32_t)n);
 }
 
 /* ---- guest autorelease pools ------------------------------------------------------
