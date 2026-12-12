@@ -1,0 +1,469 @@
+/* vfm-gpu protocol v1 client: DXMT's winemetal unix calls marshalled to the
+ * host executor (docs/m10-dxmt-integration.md).
+ *
+ * Built two ways from this source:
+ *  - guest: winemetal.so, the Wine unixlib behind DXMT's winemetal.dll
+ *    (transport: virtio-gpu, gpu/client/transport_virtgpu.c);
+ *  - host test loop: a native winemetal.dylib for DXMT's native d3d11.dylib
+ *    (transport: named shared memory + pipe to vfm-gpu-executor).
+ *
+ * Mirrors gpu/executor/src/v1.rs: the same generated descriptor tables
+ * (vfm_gpu_v1_tables.h), the same traversal order, the same reference
+ * encoding. Guest pointers never travel: pointer fields carry references to
+ * data appended to the message (INLINE) or to shared arena memory (ARENA).
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "vfm_gpu_proto.h"
+#include "vfm_gpu_v1_tables.h"
+#include "vfmg_client.h"
+
+#define REF_INLINE (1ull << 56)
+#define REF_ARENA (2ull << 56)
+#define INLINE_MAX (32u << 10)       /* larger transfers go through arena memory */
+#define ARENA_BYTES (64u << 20)
+#define MAX_ARENAS 255
+#define STATUS_SUCCESS 0
+#define STATUS_NOT_SUPPORTED ((int32_t)0xC00000BB)
+#define STATUS_UNSUCCESSFUL ((int32_t)0xC0000001)
+
+static struct vfmg_transport *T;
+static pthread_mutex_t ring_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t head, seq;
+static uint32_t next_slot;
+static __thread int my_slot = -1;
+
+/* ---- arenas ------------------------------------------------------------------ */
+
+struct arena { uint8_t *base; uint64_t size, used; };
+static struct arena arenas[MAX_ARENAS];
+static uint32_t narenas;
+static pthread_mutex_t arena_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint64_t round_page(uint64_t n) { return (n + VFMG_PAGE - 1) & ~(uint64_t)(VFMG_PAGE - 1); }
+
+/* Allocate page-aligned arena memory; returns the client pointer and the reference. */
+static void *arena_alloc(uint64_t len, uint64_t *ref) {
+    len = round_page(len ? len : 1);
+    pthread_mutex_lock(&arena_lock);
+    struct arena *a = NULL;
+    for (uint32_t i = 0; i < narenas; i++)
+        if (arenas[i].size - arenas[i].used >= len) { a = &arenas[i]; break; }
+    if (!a) {
+        if (narenas == MAX_ARENAS) { pthread_mutex_unlock(&arena_lock); return NULL; }
+        uint64_t size = len > ARENA_BYTES ? len : ARENA_BYTES;
+        uint32_t id = narenas;
+        uint8_t *base = T->add_blob(id + 1, size);
+        if (!base) { pthread_mutex_unlock(&arena_lock); return NULL; }
+        arenas[id] = (struct arena){ base, size, 0 };
+        narenas++;
+        a = &arenas[id];
+        struct vfmg_arena_register r = { id, id + 1, size };
+        pthread_mutex_unlock(&arena_lock);
+        vfmg_send(VFMG_OP_ARENA_REGISTER, 0, &r, sizeof r, NULL, 0);
+        pthread_mutex_lock(&arena_lock);
+    }
+    /* TODO(M10): reclaim ranges when the host reports the MTLBuffer deallocated. */
+    uint64_t off = a->used;
+    a->used += len;
+    *ref = REF_ARENA | ((uint64_t)(a - arenas) << 40) | off;
+    pthread_mutex_unlock(&arena_lock);
+    return a->base + off;
+}
+
+/* Reference of client memory that lies inside an arena, or 0. */
+static uint64_t arena_ref_of(const void *p, uint64_t len) {
+    for (uint32_t i = 0; i < narenas; i++) {
+        const uint8_t *b = arenas[i].base;
+        if ((const uint8_t *)p >= b && (const uint8_t *)p + len <= b + arenas[i].size)
+            return REF_ARENA | ((uint64_t)i << 40) | (uint64_t)((const uint8_t *)p - b);
+    }
+    return 0;
+}
+
+/* ---- ring ---------------------------------------------------------------------- */
+
+static int slot_of_thread(void) {
+    if (my_slot < 0) my_slot = (int)(__atomic_fetch_add(&next_slot, 1, __ATOMIC_RELAXED) % VFMG_REPLY_SLOTS);
+    return my_slot;
+}
+
+static void ring_write(uint16_t op, uint16_t flags, uint32_t slot, const void *a, size_t alen, const void *b,
+                       size_t blen, uint64_t *out_seq) {
+    size_t size = (sizeof(struct vfmg_msg) + alen + blen + 15) & ~(size_t)15;
+    uint8_t *ring = T->ctrl + VFMG_OFF_RING_DATA;
+    _Atomic uint64_t *tail = (_Atomic uint64_t *)(T->ctrl + VFMG_OFF_RING_CTRL + 128);
+    for (;;) {
+        size_t off = head % VFMG_RING_BYTES;
+        size_t need = size + (off + size > VFMG_RING_BYTES ? VFMG_RING_BYTES - off : 0);
+        if (head + need - atomic_load_explicit(tail, memory_order_acquire) <= VFMG_RING_BYTES) break;
+        T->kick();
+        T->wait_space(head + need - VFMG_RING_BYTES);
+    }
+    size_t off = head % VFMG_RING_BYTES;
+    if (off + size > VFMG_RING_BYTES) {            /* pad to the ring end */
+        struct vfmg_msg pad = { (uint32_t)(VFMG_RING_BYTES - off), 0, VFMG_F_PAD, 0, 0, 0 };
+        memcpy(ring + off, &pad, sizeof pad);
+        head += VFMG_RING_BYTES - off;
+        off = 0;
+    }
+    struct vfmg_msg m = { (uint32_t)size, op, flags, ++seq, slot, 0 };
+    memcpy(ring + off, &m, sizeof m);
+    if (alen) memcpy(ring + off + sizeof m, a, alen);
+    if (blen) memcpy(ring + off + sizeof m + alen, b, blen);
+    memset(ring + off + sizeof m + alen + blen, 0, size - sizeof m - alen - blen);
+    head += size;
+    if (out_seq) *out_seq = m.seq;
+    atomic_store_explicit((_Atomic uint64_t *)(T->ctrl + VFMG_OFF_RING_CTRL), head, memory_order_seq_cst);
+}
+
+/* Send one message (params `a` + extra `b`); for SYNC, wait and return the reply. */
+int vfmg_send(uint16_t op, uint16_t flags, const void *a, size_t alen, const void *b, size_t blen) {
+    return vfmg_send_ex(op, flags, a, alen, b, blen, NULL, NULL);
+}
+
+int vfmg_send_ex(uint16_t op, uint16_t flags, const void *a, size_t alen, const void *b, size_t blen,
+                 const uint8_t **reply, uint32_t *reply_len) {
+    uint32_t slot = (flags & VFMG_F_SYNC) ? (uint32_t)slot_of_thread() : 0;
+    uint64_t s;
+    pthread_mutex_lock(&ring_lock);
+    ring_write(op, flags, slot, a, alen, b, blen, &s);
+    pthread_mutex_unlock(&ring_lock);
+    _Atomic uint32_t *idle = (_Atomic uint32_t *)(T->ctrl + VFMG_OFF_RING_CTRL + 136);
+    if (atomic_load_explicit(idle, memory_order_seq_cst)) T->kick();
+    if (!(flags & VFMG_F_SYNC)) return 0;
+    T->wait_reply(slot, s);
+    uint8_t *sl = T->ctrl + VFMG_OFF_SLOTS + slot * sizeof(struct vfmg_reply_slot);
+    if (reply) *reply = sl + 64;
+    if (reply_len) *reply_len = *(volatile uint32_t *)(sl + 12);
+    return (int)*(volatile uint32_t *)(sl + 8);
+}
+
+/* ---- handles --------------------------------------------------------------------- */
+
+static uint32_t next_index[256];
+static uint64_t new_handle(uint16_t type) {
+    uint32_t i = __atomic_fetch_add(&next_index[type & 0xff], 1, __ATOMIC_RELAXED);
+    return VFMG_HANDLE_MAKE(type, 1, i);    /* generation 1: indices are never reused yet */
+}
+
+/* ---- guest autorelease pools ------------------------------------------------------
+ * Non-owned results (getters) stay valid until the guest pool that received them
+ * drains; the host keeps a pool reference for each until told. Pools nest per thread. */
+
+struct pool { uint64_t handle; uint64_t *held; size_t n, cap; struct pool *outer; };
+static __thread struct pool *pools;
+
+static void pool_push(uint64_t handle) {
+    struct pool *p = calloc(1, sizeof *p);
+    p->handle = handle;
+    p->outer = pools;
+    pools = p;
+}
+
+static void pool_hold(uint64_t h) {
+    struct pool *p = pools;
+    if (!p) return;              /* no pool: the reference lives as long as the process (as natively) */
+    if (p->n == p->cap) { p->cap = p->cap ? p->cap * 2 : 16; p->held = realloc(p->held, p->cap * 8); }
+    p->held[p->n++] = h;
+}
+
+/* Releasing `handle`: if it is a pool of this thread, drain it (and any inner pools). */
+static void pool_release(uint64_t handle) {
+    struct pool *p = pools;
+    while (p && p->handle != handle) p = p->outer;
+    if (!p) return;
+    for (;;) {
+        struct pool *top = pools;
+        pools = top->outer;
+        if (top->n) vfmg_send(VFMG_OP_AUTORELEASE_DRAIN, 0, top->held, top->n * 8, NULL, 0);
+        int last = top == p;
+        free(top->held);
+        free(top);
+        if (last) break;
+    }
+}
+
+/* ---- marshalling ------------------------------------------------------------------ */
+
+struct buf { uint8_t *p; size_t len, cap; };
+static size_t buf_add(struct buf *b, const void *src, size_t len) {
+    size_t off = (b->len + 7) & ~(size_t)7;
+    if (off + len > b->cap) {
+        b->cap = (off + len) * 2 + 4096;
+        b->p = realloc(b->p, b->cap);
+    }
+    memset(b->p + b->len, 0, off - b->len);
+    if (src) memcpy(b->p + off, src, len);
+    else memset(b->p + off, 0, len);
+    b->len = off + len;
+    return off;
+}
+
+static uint64_t rd(const uint8_t *p, unsigned w) { uint64_t v = 0; memcpy(&v, p, w); return v; }
+static void wr64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
+
+/* An output the reply will carry, in host order. */
+struct out { void *dst; size_t len; const uint8_t *orig; const struct vfmg_v1_struct *st; uint64_t arena_ptr_fix; };
+struct marshal {
+    struct buf extra;
+    struct out outs[64];
+    int nouts;
+    void *temp_out[16]; void *temp_dst[16]; size_t temp_len[16]; int ntemp;   /* arena-routed outputs */
+    int must_sync;
+    struct { uint8_t *field; uint64_t handle; } created[64];
+    int ncreated;
+    struct { uint8_t *guest_field; void *value; } arena_fixups[8];
+    int nfix;
+};
+
+static int marshal_struct(struct marshal *m, uint8_t *copy, const struct vfmg_v1_desc *d, uint32_t n,
+                          uint8_t *guest_struct);
+static void *bounce_alloc(uint64_t len, uint64_t *ref);   /* vfmg_special.c */
+static void bounce_begin(void);
+
+/* Process one descriptor on `copy` (the wire copy of a struct whose guest
+ * original is `guest`). */
+static int marshal_field(struct marshal *m, uint8_t *copy, const struct vfmg_v1_desc *d, uint8_t *guest) {
+    uint8_t *f = copy + d->offset;
+    uint64_t v = rd(f, 8);
+    switch (d->kind) {
+    case VFMG_K_HANDLE_IN: case VFMG_K_HANDLE_IN_OPT: case VFMG_K_MUST_BE_ZERO:
+        return 0;
+    case VFMG_K_HANDLE_OUT: {
+        if (m->ncreated == 64) return -1;
+        uint64_t h = new_handle(d->arg);
+        wr64(f, h);
+        m->created[m->ncreated].field = guest + d->offset;
+        m->created[m->ncreated++].handle = h;
+        return 0;
+    }
+    case VFMG_K_PTR_IN: case VFMG_K_PTR_INOUT: case VFMG_K_PTR_OUT: {
+        if (!v) return 0;
+        const struct vfmg_v1_struct *st = &vfmg_v1_structs[d->arg];
+        uint8_t *src = (uint8_t *)(uintptr_t)v;
+        size_t off;
+        if (d->kind == VFMG_K_PTR_OUT) {
+            off = buf_add(&m->extra, NULL, 0);
+        } else {
+            off = buf_add(&m->extra, src, st->size);
+            /* nested descriptors operate on the copy inside the extra buffer */
+            uint8_t *tmp = malloc(st->size);
+            memcpy(tmp, m->extra.p + off, st->size);
+            if (marshal_struct(m, tmp, st->desc, st->ndesc, src)) { free(tmp); return -1; }
+            memcpy(m->extra.p + off, tmp, st->size);
+            free(tmp);
+        }
+        if (d->kind != VFMG_K_PTR_IN) {
+            if (m->nouts == 64) return -1;
+            m->outs[m->nouts++] = (struct out){ src, st->size, NULL, st, 0 };
+            m->must_sync = 1;
+        }
+        wr64(f, REF_INLINE | off);
+        return 0;
+    }
+    case VFMG_K_BYTES_IN: case VFMG_K_BYTES_OUT: {
+        if (!v) return 0;
+        if (d->len_offset == VFMG_LEN_TEXTURE_REGION || d->len_offset == VFMG_LEN_BY_DATA_TYPE)
+            return -1;                                 /* special-cased by the caller */
+        uint64_t len = rd(copy + d->len_offset, d->len_width);
+        void *src = (void *)(uintptr_t)v;
+        if (d->kind == VFMG_K_BYTES_IN) {
+            if (len > INLINE_MAX) {
+                uint64_t ref;
+                void *tmp = bounce_alloc(len, &ref);
+                if (!tmp) return -1;
+                memcpy(tmp, src, len);
+                wr64(f, ref);
+                m->must_sync = 1;
+            } else {
+                wr64(f, REF_INLINE | buf_add(&m->extra, src, len));
+            }
+        } else {
+            m->must_sync = 1;
+            uint64_t ref = arena_ref_of(src, len);
+            if (ref) { wr64(f, ref); return 0; }       /* host writes straight into the arena */
+            if (len > INLINE_MAX) {
+                void *tmp = bounce_alloc(len, &ref);
+                if (!tmp) return -1;
+                if (m->ntemp == 16) return -1;
+                m->temp_out[m->ntemp] = tmp; m->temp_dst[m->ntemp] = src; m->temp_len[m->ntemp++] = len;
+                wr64(f, ref);
+            } else {
+                if (m->nouts == 64) return -1;
+                m->outs[m->nouts++] = (struct out){ src, len, NULL, NULL, 0 };
+                wr64(f, REF_INLINE);                   /* nonzero: present */
+            }
+        }
+        return 0;
+    }
+    case VFMG_K_STRING_IN: {
+        if (!v) return 0;
+        const char *s = (const char *)(uintptr_t)v;
+        size_t n = strnlen(s, d->arg);
+        if (n == d->arg) return -1;
+        wr64(f, REF_INLINE | buf_add(&m->extra, s, n + 1));
+        return 0;
+    }
+    case VFMG_K_HANDLE_ARRAY_IN: {
+        uint64_t count = rd(copy + d->len_offset, d->len_width);
+        if (!v || !count) return 0;
+        wr64(f, REF_INLINE | buf_add(&m->extra, (void *)(uintptr_t)v, count * 8));
+        return 0;
+    }
+    case VFMG_K_STRUCT_ARRAY_IN: {
+        uint64_t count = rd(copy + d->len_offset, d->len_width);
+        if (!v || !count) return 0;
+        const struct vfmg_v1_struct *st = &vfmg_v1_structs[d->arg];
+        uint8_t *src = (uint8_t *)(uintptr_t)v;
+        size_t off = buf_add(&m->extra, src, count * st->size);
+        for (uint64_t i = 0; i < count; i++) {
+            uint8_t *tmp = malloc(st->size);
+            memcpy(tmp, m->extra.p + off + i * st->size, st->size);
+            if (marshal_struct(m, tmp, st->desc, st->ndesc, src + i * st->size)) { free(tmp); return -1; }
+            memcpy(m->extra.p + off + i * st->size, tmp, st->size);
+            free(tmp);
+        }
+        wr64(f, REF_INLINE | off);
+        return 0;
+    }
+    case VFMG_K_ARENA_MEMORY: {
+        uint64_t len = rd(copy + d->len_offset, d->len_width);
+        /* WMTBufferInfo: options follow length; private storage needs no client memory */
+        uint64_t options = rd(copy + 8, 8);
+        if (!v && (options & 0x30) == 0x20) return 0;
+        uint64_t ref = v ? arena_ref_of((void *)(uintptr_t)v, len) : 0;
+        if (!ref && m->nfix == 8) return -1;
+        if (!ref) {
+            /* memory the host cannot see (or none): substitute arena memory; DXMT maps
+             * through the pointer newBuffer returns (patches/dxmt/0001) */
+            void *mem = arena_alloc(len, &ref);
+            if (!mem) return -1;
+            m->arena_fixups[m->nfix].guest_field = guest + d->offset;
+            m->arena_fixups[m->nfix++].value = mem;
+            m->must_sync = 1;
+        }
+        wr64(f, ref);
+        return 0;
+    }
+    }
+    return -1;
+}
+
+static int marshal_struct(struct marshal *m, uint8_t *copy, const struct vfmg_v1_desc *d, uint32_t n,
+                          uint8_t *guest_struct) {
+    for (uint32_t i = 0; i < n; i++)
+        if (marshal_field(m, copy, &d[i], guest_struct)) return -1;
+    return 0;
+}
+
+/* Copy a returned struct back into guest memory, keeping the guest's own
+ * values in every descriptor field (pointers, handles). */
+static void copy_back_struct(uint8_t *guest, const uint8_t *reply, const struct vfmg_v1_struct *st) {
+    uint8_t *keep = malloc(st->size);
+    memcpy(keep, guest, st->size);
+    memcpy(guest, reply, st->size);
+    for (uint32_t i = 0; i < st->ndesc; i++) {
+        unsigned w = st->desc[i].kind == VFMG_K_MUST_BE_ZERO ? 4 : 8;
+        memcpy(guest + st->desc[i].offset, keep + st->desc[i].offset, w);
+    }
+    free(keep);
+}
+
+static int32_t special_call(unsigned code, void *params);
+
+static int32_t generic_call(unsigned code, void *params) {
+    const struct vfmg_v1_call *c = &vfmg_v1_calls[code];
+    struct marshal m;
+    memset(&m, 0, sizeof m);
+    bounce_begin();
+    uint8_t *copy = malloc(c->params_size);
+    memcpy(copy, params, c->params_size);
+    if (marshal_struct(&m, copy, c->desc, c->ndesc, params)) {
+        fprintf(stderr, "vfmg: cannot marshal %s\n", c->name);
+        free(copy); free(m.extra.p);
+        return STATUS_NOT_SUPPORTED;
+    }
+    int sync = (c->flags & VFMG_CF_SYNC) || m.must_sync;
+    uint64_t created_mask = ~0ull;  /* async: creation is assumed; failures surface on later use */
+    const uint8_t *reply = NULL;
+    uint32_t reply_len = 0;
+    int st = vfmg_send_ex(VFMG_OP_V1_BASE + code, sync ? VFMG_F_SYNC : 0, copy, c->params_size, m.extra.p, m.extra.len,
+                          &reply, &reply_len);
+    if (sync) {
+        if (st) {
+            fprintf(stderr, "vfmg: %s failed with status %d\n", c->name, st);
+        } else if (reply_len >= c->params_size) {
+            /* params: take the reply, keep the guest's own descriptor fields */
+            uint8_t *keep = malloc(c->params_size);
+            memcpy(keep, params, c->params_size);
+            memcpy(params, reply, c->params_size);
+            for (uint32_t i = 0; i < c->ndesc; i++) {
+                unsigned w = c->desc[i].kind == VFMG_K_MUST_BE_ZERO ? 4 : 8;
+                memcpy((uint8_t *)params + c->desc[i].offset, keep + c->desc[i].offset, w);
+            }
+            free(keep);
+            size_t off = c->params_size;
+            for (int i = 0; i < m.nouts; i++) {
+                if (off + m.outs[i].len > reply_len) break;
+                if (m.outs[i].st) copy_back_struct(m.outs[i].dst, reply + off, m.outs[i].st);
+                else memcpy(m.outs[i].dst, reply + off, m.outs[i].len);
+                off += m.outs[i].len;
+            }
+            for (int i = 0; i < m.ntemp; i++) memcpy(m.temp_dst[i], m.temp_out[i], m.temp_len[i]);
+            /* which new handles the host actually created (nil results stay 0) */
+            if (m.ncreated && off + 8 <= reply_len) memcpy(&created_mask, reply + off, 8);
+        }
+    }
+    /* outputs the protocol defines: new handles and substituted buffer memory */
+    for (int i = 0; i < m.ncreated; i++) {
+        uint64_t h = m.created[i].handle;
+        if ((sync && st) || !(created_mask >> i & 1)) h = 0;
+        if (h && !(c->flags & VFMG_CF_OWNED)) pool_hold(h);
+        memcpy(m.created[i].field, &h, 8);
+    }
+    for (int i = 0; i < m.nfix; i++) memcpy(m.arena_fixups[i].guest_field, &m.arena_fixups[i].value, 8);
+    free(copy);
+    free(m.extra.p);
+    return st ? STATUS_UNSUCCESSFUL : STATUS_SUCCESS;
+}
+
+int32_t vfmg_unix_call(unsigned code, void *params) {
+    if (code >= VFMG_V1_CALLS) return STATUS_NOT_SUPPORTED;
+    const struct vfmg_v1_call *c = &vfmg_v1_calls[code];
+    if (c->flags & VFMG_CF_FORBIDDEN) return STATUS_NOT_SUPPORTED;
+    if (c->flags & VFMG_CF_SPECIAL) return special_call(code, params);
+    if (c->flags & VFMG_CF_HOST_IMPL) return special_call(code, params);   /* host-implemented: hand-written wire */
+    if (code == 1 && VFMG_HANDLE_TYPE(*(uint64_t *)params) == VFMG_TY_AUTORELEASEPOOL)
+        pool_release(*(uint64_t *)params);
+    if (code == 0 || code == 1)                                              /* retain / release */
+        return vfmg_send(VFMG_OP_V1_BASE + code, 0, params, 8, NULL, 0) ? STATUS_UNSUCCESSFUL : STATUS_SUCCESS;
+    return generic_call(code, params);
+}
+
+int vfmg_init(struct vfmg_transport *t) {
+    T = t;
+    struct vfmg_header hdr = { VFMG_MAGIC, VFMG_PROTO_MAJOR, VFMG_PROTO_MINOR, VFMG_RING_BYTES, VFMG_REPLY_SLOTS,
+                               VFMG_REPLY_SLOT_DATA, VFMG_EVENT_SLOTS, 0, {0} };
+    memcpy(T->ctrl + VFMG_OFF_HEADER, &hdr, sizeof hdr);
+    struct vfmg_hello h = { VFMG_PROTO_MAJOR, VFMG_PROTO_MINOR, 0, 0 };
+    if (vfmg_send(VFMG_OP_HELLO, VFMG_F_SYNC, &h, sizeof h, NULL, 0)) return -1;
+    /* both sides must be built from the same DXMT interface */
+    char digest[64];
+    memcpy(digest, VFMG_V1_DIGEST, 64);
+    if (vfmg_send(VFMG_OP_V1_HELLO, VFMG_F_SYNC, digest, 64, NULL, 0)) {
+        fprintf(stderr, "vfmg: host executor was built for a different DXMT interface\n");
+        return -1;
+    }
+    return 0;
+}
+
+/* ---- special calls --------------------------------------------------------------- */
+#include "vfmg_special.c"

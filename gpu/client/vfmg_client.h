@@ -1,0 +1,25 @@
+/* vfm-gpu protocol v1 client interface. SPDX-License-Identifier: MIT */
+#ifndef VFMG_CLIENT_H
+#define VFMG_CLIENT_H
+#include <stddef.h>
+#include <stdint.h>
+
+#define VFMG_OP_V1_HELLO 0x0005   /* body: 64-byte hex digest of the DXMT interface */
+#define VFMG_OP_AUTORELEASE_DRAIN 0x0006 /* body: handles a drained guest pool held */
+#define VFMG_OP_V1_BASE 0x1000    /* + unix call index */
+
+/* How the client reaches the host: shared control blob, arena blobs, doorbell, waits. */
+struct vfmg_transport {
+    uint8_t *ctrl;                                          /* control blob (blob 0), mapped */
+    void *(*add_blob)(uint32_t blob, uint64_t size);         /* create + map an arena blob */
+    void (*kick)(void);                                     /* doorbell */
+    void (*wait_reply)(uint32_t slot, uint64_t seq);         /* until slot done_seq >= seq */
+    void (*wait_space)(uint64_t tail);                      /* until ring tail >= tail */
+};
+
+int vfmg_init(struct vfmg_transport *t);
+int32_t vfmg_unix_call(unsigned code, void *params);
+int vfmg_send(uint16_t op, uint16_t flags, const void *a, size_t alen, const void *b, size_t blen);
+int vfmg_send_ex(uint16_t op, uint16_t flags, const void *a, size_t alen, const void *b, size_t blen,
+                 const uint8_t **reply, uint32_t *reply_len);
+#endif
