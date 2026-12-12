@@ -580,7 +580,7 @@ index 00000000..663976d1
 +type Result<T> = std::result::Result<T, SndError>;
 diff --git a/src/devices/src/virtio/snd/worker.rs b/src/devices/src/virtio/snd/worker.rs
 new file mode 100644
-index 00000000..b89a5e0c
+index 00000000..ed352eb6
 --- /dev/null
 +++ b/src/devices/src/virtio/snd/worker.rs
 @@ -0,0 +1,458 @@
@@ -793,7 +793,7 @@ index 00000000..b89a5e0c
 +                        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
 +                };
 +                eprintln!(
-+                    "snd: control {:#x?} stream {:?} -> {status:#x}",
++                    "snd: control {:x?} stream {:?} -> {status:#x}",
 +                    word(0),
 +                    word(4)
 +                );
