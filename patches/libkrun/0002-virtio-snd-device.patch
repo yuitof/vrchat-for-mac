@@ -580,10 +580,10 @@ index 00000000..663976d1
 +type Result<T> = std::result::Result<T, SndError>;
 diff --git a/src/devices/src/virtio/snd/worker.rs b/src/devices/src/virtio/snd/worker.rs
 new file mode 100644
-index 00000000..ed352eb6
+index 00000000..987eb956
 --- /dev/null
 +++ b/src/devices/src/virtio/snd/worker.rs
-@@ -0,0 +1,458 @@
+@@ -0,0 +1,473 @@
 +use std::env;
 +use std::io::{Read, Write};
 +use std::os::fd::AsRawFd;
@@ -623,6 +623,11 @@ index 00000000..ed352eb6
 +    params: Option<Params>,
 +    stream: Option<Arc<Mutex<Stream>>>,
 +    running: bool,
++    /// Advanced by PREPARE, STOP and RELEASE. A transfer belongs to the epoch it
++    /// arrived in and is returned as soon as that epoch ends: the driver waits for
++    /// every pending transfer after STOP and must never see a late completion count
++    /// against the next stream.
++    epoch: u64,
 +}
 +
 +type Slots = Arc<Mutex<[Slot; defs::STREAMS as usize]>>;
@@ -901,6 +906,7 @@ index 00000000..ed352eb6
 +                            return uapi::S_BAD_MSG;
 +                        };
 +                        slot.running = false;
++                        slot.epoch += 1;
 +                        slot.stream = None;
 +                        let sample = defs::format_bytes(p.format).unwrap();
 +                        let opened = Stream::open(
@@ -930,6 +936,7 @@ index 00000000..ed352eb6
 +                    },
 +                    uapi::R_PCM_STOP => {
 +                        slot.running = false;
++                        slot.epoch += 1;
 +                        match &slot.stream {
 +                            Some(s) if s.lock().unwrap().stop() => uapi::S_OK,
 +                            Some(_) => uapi::S_IO_ERR,
@@ -938,6 +945,7 @@ index 00000000..ed352eb6
 +                    }
 +                    _ => {
 +                        slot.running = false;
++                        slot.epoch += 1;
 +                        slot.stream = None;
 +                        uapi::S_OK
 +                    }
@@ -947,9 +955,15 @@ index 00000000..ed352eb6
 +        }
 +    }
 +
-+    fn state(&self, id: u32) -> StreamState {
++    fn epoch(&self, id: u32) -> u64 {
++        self.slots.lock().unwrap()[id as usize].epoch
++    }
++
++    /// The stream's state for a transfer that arrived in `epoch`.
++    fn state(&self, id: u32, epoch: u64) -> StreamState {
 +        let slots = self.slots.lock().unwrap();
 +        match &slots[id as usize] {
++            slot if slot.epoch != epoch => StreamState::Released,
 +            Slot {
 +                stream: Some(s),
 +                running: true,
@@ -993,12 +1007,13 @@ index 00000000..ed352eb6
 +            if out && status == uapi::S_OK && reader.read_exact(&mut pcm).is_err() {
 +                status = uapi::S_BAD_MSG;
 +            }
-+            // Buffers queued before START (ALSA prefills playback) or during a pause wait for
-+            // the stream to run; only a released stream hands them back unplayed. Completing
-+            // them early tells the guest the audio was played and stalls its position.
++            // Playback queued before START (ALSA prefills) waits for the stream to run:
++            // completing it early would tell the guest it was played. Anything pending when
++            // its epoch ends (STOP, RELEASE, a new PREPARE) is returned at once.
++            let epoch = self.epoch(stream_id);
 +            let mut done = 0;
 +            while status == uapi::S_OK && done < pcm.len() && !self.quit.load(Ordering::Acquire) {
-+                match self.state(stream_id) {
++                match self.state(stream_id, epoch) {
 +                    StreamState::Running(stream) => {
 +                        let mut s = stream.lock().unwrap();
 +                        done += if out {
