@@ -13,6 +13,12 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 size=${1:-64G}
 out="$root/build/guest"
+# Stage the GPU path for the image when it has been built (scripts/build-dxmt-pe.sh,
+# gpu/client/guest/build.sh).
+if [ -f "$root/build/dxmt-pe/x86_64-windows/d3d11.dll" ] && [ -f "$root/build/guest-client/x86_64/winemetal.so" ]; then
+  mkdir -p "$out/dxmt"
+  cp "$root"/build/dxmt-pe/x86_64-windows/*.dll "$root/build/guest-client/x86_64/winemetal.so" "$out/dxmt/"
+fi
 mkdir -p "$out"
 # fedora:45 (aarch64), pinned by digest
 image=${ROOTFS_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
@@ -53,6 +59,15 @@ docker run --rm --platform linux/arm64 \
     fi
     if [ -f /out/fex-eac.tar ]; then
       install -D -m 644 /out/fex-eac.tar $R/usr/share/vfm/fex-eac.tar
+    fi
+    # GPU path (M10-M12), when built: DXMT PE DLLs + guest winemetal.so (staged in
+    # build/guest/dxmt by the host side of this script) and the input agent
+    if [ -d /out/dxmt ]; then
+      mkdir -p $R/usr/share/vfm/dxmt
+      cp /out/dxmt/* $R/usr/share/vfm/dxmt/
+    fi
+    if [ -f /out/vfm-input-agent ]; then
+      install -m 755 /out/vfm-input-agent $R/usr/libexec/vfm/vfm-input-agent
     fi
     gcc -O2 -Wall -Wextra -pthread -o $R/usr/libexec/vfm/tso-litmus /in/tests/tso-litmus.c
     # empty root password is not used: console autologin only (development baseline)

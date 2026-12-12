@@ -387,9 +387,33 @@ impl V1 {
         ptr
     }
 
+    /// Byte length of a BYTES field: a length field, or (exactly what Metal reads) a
+    /// texture region sized by the texture's pixel format, or a function constant's type.
     fn length(&self, d: &t::Desc, container: &[u8]) -> Result<u64, Status> {
+        use vfm_gpu_proto::formats;
         match d.len_offset {
-            t::LEN_TEXTURE_REGION | t::LEN_BY_DATA_TYPE => Err(Status::Unsupported), // special-cased by callers
+            t::LEN_TEXTURE_REGION => {
+                // the texture field (d.arg) already holds the host texture: handles go first
+                let texture = rd(container, d.arg as usize, 8)?;
+                let index = t::CALL_TABLE.iter().position(|c| c.name == "_MTLTexture_pixelFormat").ok_or(Status::Unsupported)?;
+                let mut q = [0u8; 16];
+                wr(&mut q, 0, texture)?;
+                self.dxmt.call(index, q.as_mut_ptr())?;
+                let g = |o| rd(container, o, 8);
+                formats::region_bytes(
+                    rd(&q, 8, 8)? as u32,
+                    g(t::REGION_WIDTH)?,
+                    g(t::REGION_HEIGHT)?,
+                    g(t::REGION_DEPTH)?,
+                    g(t::REGION_BYTES_PER_ROW)?,
+                    g(t::REGION_BYTES_PER_IMAGE)?,
+                )
+                .ok_or(Status::BadValue)
+            }
+            t::LEN_BY_DATA_TYPE => match formats::data_type_size(rd(container, d.arg as usize, 2)? as u32) {
+                0 => Err(Status::BadValue),
+                n => Ok(n as u64),
+            },
             off => rd(container, off as usize, d.len_width as usize),
         }
     }
@@ -405,7 +429,10 @@ impl V1 {
         outs: &mut Vec<Out>,
         new_handles: &mut Vec<(*mut u8, u64)>,
     ) -> Result<(), Status> {
-        for d in descs {
+        // Handles first: other fields may depend on them (a texture region's length).
+        let handles = descs.iter().filter(|d| matches!(d.kind, t::K_HANDLE_IN | t::K_HANDLE_IN_OPT));
+        let others = descs.iter().filter(|d| !matches!(d.kind, t::K_HANDLE_IN | t::K_HANDLE_IN_OPT));
+        for d in handles.chain(others) {
             let off = d.offset as usize;
             let v = rd(buf, off, 8)?;
             match d.kind {

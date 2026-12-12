@@ -3,7 +3,7 @@
 #define VFM_GPU_V1_TABLES_H
 #include <stdint.h>
 
-#define VFMG_V1_DIGEST "48d2354fc3abda53bc673f9ed1068d20cf106a99fd748b346fea787eac46d455"
+#define VFMG_V1_DIGEST "38ca2ee13e3cf8b7eb994c3d4c51c477f7b7854cde40b4bfcc47e4a4c7a6ca41"
 #define VFMG_V1_CALLS 146
 #define VFMG_LEN_TEXTURE_REGION 0xFFFF0001u
 #define VFMG_LEN_BY_DATA_TYPE 0xFFFF0002u
@@ -86,15 +86,17 @@ static const struct vfmg_v1_desc vfmg_v1_sdesc_7[] = {{112, 2, 0, 14, 0u}, {120,
 static const struct vfmg_v1_desc vfmg_v1_sdesc_8[] = {{0}};
 static const struct vfmg_v1_desc vfmg_v1_sdesc_9[] = {{0}};
 static const struct vfmg_v1_desc vfmg_v1_sdesc_10[] = {{0}};
-static const struct vfmg_v1_desc vfmg_v1_sdesc_11[] = {{0}};
-static const struct vfmg_v1_desc vfmg_v1_sdesc_12[] = {{0, 7, 0, 0, 4294901762u}};
+static const struct vfmg_v1_desc vfmg_v1_sdesc_11[] = {{0, 1, 0, 1, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_sdesc_12[] = {{0}};
 static const struct vfmg_v1_desc vfmg_v1_sdesc_13[] = {{0}};
-static const struct vfmg_v1_desc vfmg_v1_sdesc_14[] = {{0, 1, 0, 24, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_sdesc_15[] = {{32, 1, 0, 14, 0u}, {48, 2, 0, 22, 0u}, {56, 10, 1, 22, 64u}};
-static const struct vfmg_v1_desc vfmg_v1_sdesc_16[] = {{0}};
-static const struct vfmg_v1_desc vfmg_v1_sdesc_17[] = {{0}};
+static const struct vfmg_v1_desc vfmg_v1_sdesc_14[] = {{0, 7, 0, 8, 4294901762u}};
+static const struct vfmg_v1_desc vfmg_v1_sdesc_15[] = {{0}};
+static const struct vfmg_v1_desc vfmg_v1_sdesc_16[] = {{0, 1, 0, 24, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_sdesc_17[] = {{32, 1, 0, 14, 0u}, {48, 2, 0, 22, 0u}, {56, 10, 1, 22, 64u}};
 static const struct vfmg_v1_desc vfmg_v1_sdesc_18[] = {{0}};
 static const struct vfmg_v1_desc vfmg_v1_sdesc_19[] = {{0}};
+static const struct vfmg_v1_desc vfmg_v1_sdesc_20[] = {{0}};
+static const struct vfmg_v1_desc vfmg_v1_sdesc_21[] = {{0}};
 static const struct vfmg_v1_struct vfmg_v1_structs[] = {
   {"WMTBufferInfo", 32, 1, vfmg_v1_sdesc_0},
   {"WMTSamplerInfo", 32, 0, vfmg_v1_sdesc_1},
@@ -107,15 +109,17 @@ static const struct vfmg_v1_struct vfmg_v1_structs[] = {
   {"WMTFXTemporalScalerInfo", 44, 0, vfmg_v1_sdesc_8},
   {"WMTFXSpatialScalerInfo", 24, 0, vfmg_v1_sdesc_9},
   {"WMTFXTemporalScalerProps", 32, 0, vfmg_v1_sdesc_10},
-  {"WMTDisplayDescription", 44, 0, vfmg_v1_sdesc_11},
-  {"WMTFunctionConstant", 16, 1, vfmg_v1_sdesc_12},
-  {"WMTHDRMetadata", 28, 0, vfmg_v1_sdesc_13},
-  {"WMTSampleBufferAttachmentInfo", 24, 1, vfmg_v1_sdesc_14},
-  {"WMTTileRenderPipelineInfo", 72, 3, vfmg_v1_sdesc_15},
-  {"WMTHeapInfo", 24, 0, vfmg_v1_sdesc_16},
-  {"WMTIndirectCommandBufferInfo", 24, 0, vfmg_v1_sdesc_17},
-  {"WMTViewport", 48, 0, vfmg_v1_sdesc_18},
-  {"WMTScissorRect", 32, 0, vfmg_v1_sdesc_19},
+  {"WMTLayerProps", 40, 1, vfmg_v1_sdesc_11},
+  {"WMTDisplayDescription", 44, 0, vfmg_v1_sdesc_12},
+  {"WMTEDRValue", 8, 0, vfmg_v1_sdesc_13},
+  {"WMTFunctionConstant", 16, 1, vfmg_v1_sdesc_14},
+  {"WMTHDRMetadata", 28, 0, vfmg_v1_sdesc_15},
+  {"WMTSampleBufferAttachmentInfo", 24, 1, vfmg_v1_sdesc_16},
+  {"WMTTileRenderPipelineInfo", 72, 3, vfmg_v1_sdesc_17},
+  {"WMTHeapInfo", 24, 0, vfmg_v1_sdesc_18},
+  {"WMTIndirectCommandBufferInfo", 24, 0, vfmg_v1_sdesc_19},
+  {"WMTViewport", 48, 0, vfmg_v1_sdesc_20},
+  {"WMTScissorRect", 32, 0, vfmg_v1_sdesc_21},
 };
 static const struct vfmg_v1_desc vfmg_v1_cdesc_0[] = {{0, 1, 0, 255, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_1[] = {{0, 1, 0, 255, 0u}};
@@ -159,6 +163,8 @@ static const struct vfmg_v1_desc vfmg_v1_cdesc_43[] = {{0, 1, 0, 10, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_44[] = {{0, 1, 0, 10, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_45[] = {{0, 1, 0, 10, 0u}, {72, 7, 0, 0, 4294901761u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_46[] = {{0, 1, 0, 9, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_47[] = {{0, 1, 0, 5, 0u}, {8, 1, 0, 35, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_48[] = {{0, 1, 0, 5, 0u}, {8, 1, 0, 35, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_49[] = {{0, 1, 0, 1, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_50[] = {{0, 1, 0, 1, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_51[] = {{0, 1, 0, 1, 0u}};
@@ -170,16 +176,23 @@ static const struct vfmg_v1_desc vfmg_v1_cdesc_58[] = {{0, 1, 0, 5, 0u}, {8, 1, 
 static const struct vfmg_v1_desc vfmg_v1_cdesc_59[] = {{0, 1, 0, 5, 0u}, {8, 1, 0, 32, 0u}, {16, 1, 0, 10, 0u}, {24, 1, 0, 10, 0u}, {32, 2, 0, 19, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_60[] = {{0, 9, 0, 4096, 0u}, {16, 3, 0, 3, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_61[] = {{0, 9, 0, 4096, 0u}, {16, 3, 0, 3, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_66[] = {{0, 1, 0, 35, 0u}, {8, 3, 0, 10, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_67[] = {{0, 1, 0, 33, 0u}, {8, 3, 0, 35, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_68[] = {{0, 1, 0, 1, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_69[] = {{0, 1, 0, 1, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_70[] = {{0, 1, 0, 33, 0u}, {8, 4, 0, 11, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_71[] = {{0, 1, 0, 33, 0u}, {8, 6, 0, 11, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_86[] = {{0, 1, 0, 43, 0u}, {8, 1, 0, 3, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_87[] = {{0, 1, 0, 1, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_89[] = {{0, 1, 0, 5, 0u}, {8, 3, 0, 26, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_90[] = {{0, 1, 0, 5, 0u}, {8, 3, 0, 27, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_96[] = {{8, 6, 0, 11, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_98[] = {{0, 1, 0, 13, 0u}, {8, 9, 0, 256, 0u}, {16, 11, 8, 12, 24u}, {32, 3, 0, 14, 0u}, {40, 3, 0, 26, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_99[] = {{16, 6, 0, 13, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_100[] = {{16, 4, 0, 13, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_93[] = {{0, 1, 0, 33, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_96[] = {{8, 6, 0, 12, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_97[] = {{0, 1, 0, 33, 0u}, {8, 6, 0, 13, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_98[] = {{0, 1, 0, 13, 0u}, {8, 9, 0, 256, 0u}, {16, 11, 8, 14, 24u}, {32, 3, 0, 14, 0u}, {40, 3, 0, 26, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_99[] = {{16, 6, 0, 15, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_100[] = {{16, 4, 0, 15, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_101[] = {{0, 1, 0, 33, 0u}, {24, 6, 0, 15, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_102[] = {{0, 1, 0, 5, 0u}, {8, 1, 0, 44, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_103[] = {{0, 1, 0, 17, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_105[] = {{0, 1, 0, 1, 0u}, {8, 3, 0, 19, 0u}};
@@ -190,21 +203,21 @@ static const struct vfmg_v1_desc vfmg_v1_cdesc_118[] = {{0, 2, 0, 30, 0u}, {8, 7
 static const struct vfmg_v1_desc vfmg_v1_cdesc_125[] = {{0, 1, 0, 1, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_127[] = {{0, 1, 0, 24, 0u}, {16, 3, 0, 24, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_128[] = {{0, 1, 0, 24, 0u}, {16, 8, 8, 0, 24u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_129[] = {{0, 1, 0, 5, 0u}, {8, 11, 8, 14, 16u}, {24, 3, 0, 6, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_129[] = {{0, 1, 0, 5, 0u}, {8, 11, 8, 16, 16u}, {24, 3, 0, 6, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_130[] = {{0, 1, 0, 5, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_131[] = {{0, 1, 0, 1, 0u}, {8, 4, 0, 15, 0u}, {16, 3, 0, 26, 0u}, {24, 3, 0, 16, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_131[] = {{0, 1, 0, 1, 0u}, {8, 4, 0, 17, 0u}, {16, 3, 0, 26, 0u}, {24, 3, 0, 16, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_132[] = {{0, 1, 0, 1, 0u}, {16, 3, 0, 26, 0u}, {24, 3, 0, 21, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_133[] = {{0, 1, 0, 21, 0u}, {8, 10, 8, 42, 16u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_134[] = {{0, 1, 0, 21, 0u}, {8, 10, 8, 42, 16u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_135[] = {{0, 1, 0, 21, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_136[] = {{0, 1, 0, 21, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_137[] = {{0, 1, 0, 4, 0u}, {8, 1, 0, 21, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_138[] = {{0, 1, 0, 1, 0u}, {8, 4, 0, 16, 0u}, {16, 3, 0, 20, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_138[] = {{0, 1, 0, 1, 0u}, {8, 4, 0, 18, 0u}, {16, 3, 0, 20, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_139[] = {{0, 1, 0, 1, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_140[] = {{0, 1, 0, 1, 0u}, {8, 4, 0, 3, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_141[] = {{0, 1, 0, 20, 0u}, {8, 5, 0, 0, 0u}, {24, 3, 0, 9, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_142[] = {{0, 1, 0, 20, 0u}, {8, 5, 0, 3, 0u}, {24, 3, 0, 10, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_143[] = {{0, 1, 0, 1, 0u}, {8, 5, 0, 17, 0u}, {32, 3, 0, 23, 0u}};
+static const struct vfmg_v1_desc vfmg_v1_cdesc_143[] = {{0, 1, 0, 1, 0u}, {8, 5, 0, 19, 0u}, {32, 3, 0, 23, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_144[] = {{0, 1, 0, 1, 0u}, {8, 7, 8, 0, 16u}, {24, 3, 0, 26, 0u}, {32, 3, 0, 13, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_145[] = {{0, 1, 0, 10, 0u}, {72, 8, 0, 0, 4294901761u}};
 static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {
@@ -255,8 +268,8 @@ static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {
   {"_MTLTexture_mipmapLevelCount", 16, 1, 1, vfmg_v1_cdesc_44},
   {"_MTLTexture_replaceRegion", 96, 0, 2, vfmg_v1_cdesc_45},
   {"_MTLBuffer_didModifyRange", 24, 0, 1, vfmg_v1_cdesc_46},
-  {"_MTLCommandBuffer_presentDrawable", 16, 2, 0, 0},
-  {"_MTLCommandBuffer_presentDrawableAfterMinimumDuration", 24, 2, 0, 0},
+  {"_MTLCommandBuffer_presentDrawable", 16, 0, 2, vfmg_v1_cdesc_47},
+  {"_MTLCommandBuffer_presentDrawableAfterMinimumDuration", 24, 0, 2, vfmg_v1_cdesc_48},
   {"_MTLDevice_supportsFamily", 24, 1, 1, vfmg_v1_cdesc_49},
   {"_MTLDevice_supportsBCTextureCompression", 16, 1, 1, vfmg_v1_cdesc_50},
   {"_MTLDevice_supportsTextureSampleCount", 24, 1, 1, vfmg_v1_cdesc_51},
@@ -274,12 +287,12 @@ static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {
   {"_DeveloperHUDProperties_addLabel", 32, 2, 0, 0},
   {"_DeveloperHUDProperties_updateLabel", 24, 2, 0, 0},
   {"_DeveloperHUDProperties_remove", 16, 2, 0, 0},
-  {"_MetalDrawable_texture", 16, 2, 0, 0},
-  {"_MetalLayer_nextDrawable", 16, 2, 0, 0},
+  {"_MetalDrawable_texture", 16, 1, 2, vfmg_v1_cdesc_66},
+  {"_MetalLayer_nextDrawable", 16, 1, 2, vfmg_v1_cdesc_67},
   {"_MTLDevice_supportsFXSpatialScaler", 16, 1, 1, vfmg_v1_cdesc_68},
   {"_MTLDevice_supportsFXTemporalScaler", 16, 1, 1, vfmg_v1_cdesc_69},
-  {"_MetalLayer_setProps", 16, 2, 0, 0},
-  {"_MetalLayer_getProps", 16, 2, 0, 0},
+  {"_MetalLayer_setProps", 16, 0, 2, vfmg_v1_cdesc_70},
+  {"_MetalLayer_getProps", 16, 1, 2, vfmg_v1_cdesc_71},
   {"_CreateMetalViewFromHWND", 32, 2, 0, 0},
   {"_ReleaseMetalView", 8, 2, 0, 0},
   {"thunk_SM50Initialize", 48, 9, 0, 0},
@@ -300,16 +313,16 @@ static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {
   {"_MTLCommandBuffer_error", 16, 1, 2, vfmg_v1_cdesc_89},
   {"_MTLCommandBuffer_logs", 16, 1, 2, vfmg_v1_cdesc_90},
   {"_MTLLogContainer_enumerate", 40, 2, 0, 0},
-  {"_CGColorSpace_checkColorSpaceSupported", 16, 2, 0, 0},
-  {"_MetalLayer_setColorSpace", 24, 2, 0, 0},
+  {"_CGColorSpace_checkColorSpaceSupported", 16, 1, 0, 0},
+  {"_MetalLayer_setColorSpace", 24, 1, 1, vfmg_v1_cdesc_93},
   {"_WMTGetPrimaryDisplayId", 8, 1, 0, 0},
   {"_WMTGetSecondaryDisplayId", 8, 1, 0, 0},
   {"_WMTGetDisplayDescription", 16, 1, 1, vfmg_v1_cdesc_96},
-  {"_MetalLayer_getEDRValue", 16, 2, 0, 0},
+  {"_MetalLayer_getEDRValue", 16, 1, 2, vfmg_v1_cdesc_97},
   {"_MTLLibrary_newFunctionWithConstants", 48, 17, 5, vfmg_v1_cdesc_98},
   {"_WMTQueryDisplaySetting", 32, 1, 1, vfmg_v1_cdesc_99},
   {"_WMTUpdateDisplaySetting", 24, 0, 1, vfmg_v1_cdesc_100},
-  {"_WMTQueryDisplaySettingForLayer", 40, 2, 0, 0},
+  {"_WMTQueryDisplaySettingForLayer", 40, 1, 2, vfmg_v1_cdesc_101},
   {"_MTLCommandBuffer_encodeWaitForEvent", 24, 0, 2, vfmg_v1_cdesc_102},
   {"_MTLSharedEvent_signalValue", 16, 0, 1, vfmg_v1_cdesc_103},
   {"_MTLSharedEvent_setWin32EventAtValue", 32, 2, 0, 0},
@@ -356,6 +369,11 @@ static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {
   {"_MTLTexture_getBytes", 96, 1, 2, vfmg_v1_cdesc_145},
 };
 #define VFMG_CMD_NEXT_OFFSET 8
+#define VFMG_REGION_WIDTH 32
+#define VFMG_REGION_HEIGHT 40
+#define VFMG_REGION_DEPTH 48
+#define VFMG_REGION_BYTES_PER_ROW 80
+#define VFMG_REGION_BYTES_PER_IMAGE 88
 #define VFMG_V1_FOREACH_CALL(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31) X(32) X(33) X(34) X(35) X(36) X(37) X(38) X(39) X(40) X(41) X(42) X(43) X(44) X(45) X(46) X(47) X(48) X(49) X(50) X(51) X(52) X(53) X(54) X(55) X(56) X(57) X(58) X(59) X(60) X(61) X(62) X(63) X(64) X(65) X(66) X(67) X(68) X(69) X(70) X(71) X(72) X(73) X(74) X(75) X(76) X(77) X(78) X(79) X(80) X(81) X(82) X(83) X(84) X(85) X(86) X(87) X(88) X(89) X(90) X(91) X(92) X(93) X(94) X(95) X(96) X(97) X(98) X(99) X(100) X(101) X(102) X(103) X(104) X(105) X(106) X(107) X(108) X(109) X(110) X(111) X(112) X(113) X(114) X(115) X(116) X(117) X(118) X(119) X(120) X(121) X(122) X(123) X(124) X(125) X(126) X(127) X(128) X(129) X(130) X(131) X(132) X(133) X(134) X(135) X(136) X(137) X(138) X(139) X(140) X(141) X(142) X(143) X(144) X(145)
 struct vfmg_v1_cmd { uint32_t size; uint32_t ndesc; const struct vfmg_v1_desc *desc; };
 static const struct vfmg_v1_desc vfmg_v1_blit_1[] = {{16, 1, 0, 9, 0u}, {32, 1, 0, 9, 0u}};
@@ -421,8 +439,8 @@ static const struct vfmg_v1_desc vfmg_v1_render_6[] = {{16, 2, 0, 9, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_render_8[] = {{16, 2, 0, 9, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_render_10[] = {{16, 2, 0, 10, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_render_11[] = {{16, 7, 8, 0, 24u}};
-static const struct vfmg_v1_desc vfmg_v1_render_13[] = {{16, 11, 1, 18, 24u}};
-static const struct vfmg_v1_desc vfmg_v1_render_14[] = {{16, 11, 1, 19, 24u}};
+static const struct vfmg_v1_desc vfmg_v1_render_13[] = {{16, 11, 1, 20, 24u}};
+static const struct vfmg_v1_desc vfmg_v1_render_14[] = {{16, 11, 1, 21, 24u}};
 static const struct vfmg_v1_desc vfmg_v1_render_15[] = {{16, 1, 0, 16, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_render_16[] = {{16, 2, 0, 12, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_render_20[] = {{32, 1, 0, 9, 0u}};

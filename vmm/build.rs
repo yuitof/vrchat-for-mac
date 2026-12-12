@@ -23,8 +23,17 @@ fn main() {
         .status()
         .expect("clang");
     assert!(ok.success(), "compiling net_slirp.c failed");
+    println!("cargo:rerun-if-changed=src/app.m");
+    let app = out_dir.join("app.o");
+    let ok = Command::new("clang")
+        .args(["-c", "-O2", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "src/app.m", "-o"])
+        .arg(&app)
+        .status()
+        .expect("clang");
+    assert!(ok.success(), "compiling app.m failed");
     let _ = std::fs::remove_file(&lib);
-    assert!(Command::new("ar").arg("rcs").arg(&lib).arg(&obj).status().unwrap().success());
+    assert!(Command::new("ar").arg("rcs").arg(&lib).arg(&obj).arg(&app).status().unwrap().success());
+    println!("cargo:rustc-link-lib=framework=AppKit");
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=vfmnet");
     println!("cargo:rustc-link-search=native={prefix}/lib");

@@ -422,6 +422,28 @@ static int32_t special_call(unsigned code, void *params) {
         memcpy(&p->ret_cache, reply + 16, 8);
         return STATUS_SUCCESS;
     }
+    /* presentation: the host opens a window with a CAMetalLayer for the swapchain */
+    if (!strcmp(n, "_CreateMetalViewFromHWND")) {
+        struct unixcall_create_metal_view_from_hwnd *p = params;
+        uint64_t w[4] = { p->hwnd, p->device, new_handle(VFMG_TY_VIEW), new_handle(VFMG_TY_LAYER) };
+        const uint8_t *reply; uint32_t rlen;
+        if (send_sync(code, w, sizeof w, NULL, &reply, &rlen) || rlen < sizeof w) return STATUS_UNSUCCESSFUL;
+        memcpy(&p->ret_view, reply + 16, 8);
+        memcpy(&p->ret_layer, reply + 24, 8);
+        return STATUS_SUCCESS;
+    }
+    if (!strcmp(n, "_ReleaseMetalView")) {
+        send_async(code, params, 8);
+        return STATUS_SUCCESS;
+    }
+    /* DXMT's developer HUD (an on-screen overlay) is not offered: nil HUD, as DXMT allows */
+    if (!strncmp(n, "_DeveloperHUDProperties_", 24)) {
+        if (!strcmp(n, "_DeveloperHUDProperties_instance"))
+            ((struct unixcall_generic_obj_ret *)params)->ret = 0;
+        else if (!strcmp(n, "_DeveloperHUDProperties_addLabel"))
+            ((struct unixcall_generic_obj_obj_obj_uint64_ret *)params)->ret = 0;
+        return STATUS_SUCCESS;
+    }
     if (!strcmp(n, "_WMTGetOSVersion") || !strcmp(n, "_MTLLogContainer_enumerate")) {
         size_t size = vfmg_v1_calls[code].params_size;
         const uint8_t *reply; uint32_t rlen;

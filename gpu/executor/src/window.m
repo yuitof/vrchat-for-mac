@@ -1,0 +1,238 @@
+// Host windows for guest swapchains, and their input (M12).
+//
+// DXMT asks for a Metal view for a guest HWND; the host answers with a native
+// macOS window whose content view is backed by a CAMetalLayer. DXMT's own layer,
+// drawable and present functions then run unchanged on that layer.
+//
+// Input in the window goes to the guest's input agent (guest/input-agent), which
+// injects it into the guest X server: absolute pointer positions normalized to
+// the guest's focused window, or relative motion while the mouse is captured
+// (click to capture, Command-Escape to release). Events flow host -> guest only;
+// nothing the guest sends back on that socket is read.
+//
+// Requires the host process to run AppKit on its main thread (vfm-vmm does; it
+// sets VFM_APP_LOOP=1). Elsewhere windows are refused.
+//
+// SPDX-License-Identifier: MIT
+#import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+// ---- input channel ------------------------------------------------------------------------
+// 8-byte messages: [u8 type][u8 down][u16 a][u32 b]
+//   1 key      down, keysym in b (X11 keysym)
+//   2 button   down, a = X button (1 left, 2 middle, 3 right, 4/5 wheel up/down, 6/7 wheel left/right)
+//   3 motion   relative: a = (int16) dx, b = (int16) dy
+//   4 position absolute in the guest's focused window: a = x, b = y (0..65535 each)
+enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4 };
+
+static int input_fd = -1;
+static dispatch_queue_t input_queue;
+
+static void input_send(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
+    uint8_t m[8] = { type, down, (uint8_t)a, (uint8_t)(a >> 8), (uint8_t)b, (uint8_t)(b >> 8), (uint8_t)(b >> 16),
+                     (uint8_t)(b >> 24) };
+    NSData *msg = [NSData dataWithBytes:m length:8];
+    dispatch_async(input_queue, ^{
+        if (input_fd < 0) {
+            const char *p = getenv("VFM_INPUT_PORT");
+            int port = p ? atoi(p) : 7002;
+            int fd = socket(AF_INET, SOCK_STREAM, 0);
+            struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port),
+                                      .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+            int one = 1;
+            setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+            if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) { close(fd); return; }
+            input_fd = fd;
+        }
+        if (write(input_fd, msg.bytes, 8) != 8) { close(input_fd); input_fd = -1; }
+    });
+}
+
+// macOS virtual key code -> X11 keysym (US layout positions)
+static uint32_t keysym_of(unsigned short kc) {
+    switch (kc) {
+    case kVK_ANSI_A: return 'a'; case kVK_ANSI_B: return 'b'; case kVK_ANSI_C: return 'c'; case kVK_ANSI_D: return 'd';
+    case kVK_ANSI_E: return 'e'; case kVK_ANSI_F: return 'f'; case kVK_ANSI_G: return 'g'; case kVK_ANSI_H: return 'h';
+    case kVK_ANSI_I: return 'i'; case kVK_ANSI_J: return 'j'; case kVK_ANSI_K: return 'k'; case kVK_ANSI_L: return 'l';
+    case kVK_ANSI_M: return 'm'; case kVK_ANSI_N: return 'n'; case kVK_ANSI_O: return 'o'; case kVK_ANSI_P: return 'p';
+    case kVK_ANSI_Q: return 'q'; case kVK_ANSI_R: return 'r'; case kVK_ANSI_S: return 's'; case kVK_ANSI_T: return 't';
+    case kVK_ANSI_U: return 'u'; case kVK_ANSI_V: return 'v'; case kVK_ANSI_W: return 'w'; case kVK_ANSI_X: return 'x';
+    case kVK_ANSI_Y: return 'y'; case kVK_ANSI_Z: return 'z';
+    case kVK_ANSI_0: return '0'; case kVK_ANSI_1: return '1'; case kVK_ANSI_2: return '2'; case kVK_ANSI_3: return '3';
+    case kVK_ANSI_4: return '4'; case kVK_ANSI_5: return '5'; case kVK_ANSI_6: return '6'; case kVK_ANSI_7: return '7';
+    case kVK_ANSI_8: return '8'; case kVK_ANSI_9: return '9';
+    case kVK_ANSI_Minus: return 0x2d; case kVK_ANSI_Equal: return 0x3d; case kVK_ANSI_LeftBracket: return 0x5b;
+    case kVK_ANSI_RightBracket: return 0x5d; case kVK_ANSI_Backslash: return 0x5c; case kVK_ANSI_Semicolon: return 0x3b;
+    case kVK_ANSI_Quote: return 0x27; case kVK_ANSI_Comma: return 0x2c; case kVK_ANSI_Period: return 0x2e;
+    case kVK_ANSI_Slash: return 0x2f; case kVK_ANSI_Grave: return 0x60;
+    case kVK_Space: return 0x20; case kVK_Return: return 0xff0d; case kVK_Tab: return 0xff09;
+    case kVK_Escape: return 0xff1b; case kVK_Delete: return 0xff08; case kVK_ForwardDelete: return 0xffff;
+    case kVK_LeftArrow: return 0xff51; case kVK_UpArrow: return 0xff52; case kVK_RightArrow: return 0xff53;
+    case kVK_DownArrow: return 0xff54; case kVK_Home: return 0xff50; case kVK_End: return 0xff57;
+    case kVK_PageUp: return 0xff55; case kVK_PageDown: return 0xff56;
+    case kVK_Shift: return 0xffe1; case kVK_RightShift: return 0xffe2; case kVK_Control: return 0xffe3;
+    case kVK_RightControl: return 0xffe4; case kVK_Option: return 0xffe9; case kVK_RightOption: return 0xffea;
+    case kVK_CapsLock: return 0xffe5;
+    case kVK_F1: return 0xffbe; case kVK_F2: return 0xffbf; case kVK_F3: return 0xffc0; case kVK_F4: return 0xffc1;
+    case kVK_F5: return 0xffc2; case kVK_F6: return 0xffc3; case kVK_F7: return 0xffc4; case kVK_F8: return 0xffc5;
+    case kVK_F9: return 0xffc6; case kVK_F10: return 0xffc7; case kVK_F11: return 0xffc8; case kVK_F12: return 0xffc9;
+    case kVK_ANSI_Keypad0: return 0xffb0; case kVK_ANSI_Keypad1: return 0xffb1; case kVK_ANSI_Keypad2: return 0xffb2;
+    case kVK_ANSI_Keypad3: return 0xffb3; case kVK_ANSI_Keypad4: return 0xffb4; case kVK_ANSI_Keypad5: return 0xffb5;
+    case kVK_ANSI_Keypad6: return 0xffb6; case kVK_ANSI_Keypad7: return 0xffb7; case kVK_ANSI_Keypad8: return 0xffb8;
+    case kVK_ANSI_Keypad9: return 0xffb9; case kVK_ANSI_KeypadEnter: return 0xff8d;
+    case kVK_ANSI_KeypadPlus: return 0xffab; case kVK_ANSI_KeypadMinus: return 0xffad;
+    case kVK_ANSI_KeypadMultiply: return 0xffaa; case kVK_ANSI_KeypadDivide: return 0xffaf;
+    case kVK_ANSI_KeypadDecimal: return 0xffae;
+    default: return 0;
+    }
+}
+
+@interface VfmView : NSView
+@property(nonatomic) BOOL captured;
+@end
+
+@implementation VfmView
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+- (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
+
+- (void)setCaptured:(BOOL)c {
+    if (c == _captured) return;
+    _captured = c;
+    CGAssociateMouseAndMouseCursorPosition(!c);
+    if (c) [NSCursor hide]; else [NSCursor unhide];
+    self.window.title = c ? @"vfm (mouse captured: Command-Escape releases)" : @"vfm (click to capture the mouse)";
+}
+
+- (void)position:(NSEvent *)e {
+    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
+    NSRect b = self.bounds;
+    double x = p.x / b.size.width, y = 1.0 - p.y / b.size.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    input_send(EV_ABS, 0, (uint16_t)(x * 65535), (uint32_t)(y * 65535));
+}
+- (void)motion:(NSEvent *)e {
+    if (_captured) {
+        int dx = (int)lround(e.deltaX), dy = (int)lround(e.deltaY);
+        if (dx || dy) input_send(EV_REL, 0, (uint16_t)(int16_t)dx, (uint32_t)(uint16_t)(int16_t)dy);
+    } else {
+        [self position:e];
+    }
+}
+- (void)mouseMoved:(NSEvent *)e { [self motion:e]; }
+- (void)mouseDragged:(NSEvent *)e { [self motion:e]; }
+- (void)rightMouseDragged:(NSEvent *)e { [self motion:e]; }
+- (void)otherMouseDragged:(NSEvent *)e { [self motion:e]; }
+- (void)mouseDown:(NSEvent *)e {
+    if (!_captured) { [self position:e]; self.captured = YES; return; }   // the first click only captures
+    input_send(EV_BUTTON, 1, 1, 0);
+}
+- (void)mouseUp:(NSEvent *)e { (void)e; if (_captured) input_send(EV_BUTTON, 0, 1, 0); }
+- (void)rightMouseDown:(NSEvent *)e { (void)e; input_send(EV_BUTTON, 1, 3, 0); }
+- (void)rightMouseUp:(NSEvent *)e { (void)e; input_send(EV_BUTTON, 0, 3, 0); }
+- (void)otherMouseDown:(NSEvent *)e { (void)e; input_send(EV_BUTTON, 1, 2, 0); }
+- (void)otherMouseUp:(NSEvent *)e { (void)e; input_send(EV_BUTTON, 0, 2, 0); }
+- (void)scrollWheel:(NSEvent *)e {
+    int b = e.scrollingDeltaY > 0 ? 4 : e.scrollingDeltaY < 0 ? 5 : e.scrollingDeltaX > 0 ? 6 : e.scrollingDeltaX < 0 ? 7 : 0;
+    if (b) { input_send(EV_BUTTON, 1, (uint16_t)b, 0); input_send(EV_BUTTON, 0, (uint16_t)b, 0); }
+}
+- (void)keyDown:(NSEvent *)e {
+    if (e.keyCode == kVK_Escape && (e.modifierFlags & NSEventModifierFlagCommand)) { self.captured = NO; return; }
+    if (e.modifierFlags & NSEventModifierFlagCommand) { [super keyDown:e]; return; }   // keep macOS shortcuts
+    if (e.isARepeat) return;                                                        // the guest repeats keys itself
+    uint32_t ks = keysym_of(e.keyCode);
+    if (ks) input_send(EV_KEY, 1, 0, ks);
+}
+- (void)keyUp:(NSEvent *)e {
+    uint32_t ks = keysym_of(e.keyCode);
+    if (ks) input_send(EV_KEY, 0, 0, ks);
+}
+- (void)flagsChanged:(NSEvent *)e {
+    uint32_t ks = keysym_of(e.keyCode);
+    if (!ks) return;
+    NSEventModifierFlags f = e.modifierFlags;
+    BOOL down = (ks == 0xffe1 || ks == 0xffe2) ? !!(f & NSEventModifierFlagShift)
+              : (ks == 0xffe3 || ks == 0xffe4) ? !!(f & NSEventModifierFlagControl)
+              : (ks == 0xffe9 || ks == 0xffea) ? !!(f & NSEventModifierFlagOption)
+              : !!(f & NSEventModifierFlagCapsLock);
+    input_send(EV_KEY, down, 0, ks);
+}
+@end
+
+@interface VfmWindowDelegate : NSObject <NSWindowDelegate>
+@end
+@implementation VfmWindowDelegate
+- (void)windowDidResignKey:(NSNotification *)n { ((VfmView *)((NSWindow *)n.object).contentView).captured = NO; }
+- (BOOL)windowShouldClose:(NSWindow *)w { [w miniaturize:nil]; return NO; }   // the guest owns the window's life
+@end
+
+static VfmWindowDelegate *delegate;
+
+// Create a window for a guest swapchain. Returns 0 and retained view/layer, or -1.
+int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer_out) {
+    const char *loop = getenv("VFM_APP_LOOP");
+    if (!loop || strcmp(loop, "1") != 0 || [NSThread isMainThread]) return -1;
+    __block void *view = NULL, *layer = NULL;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        if (!input_queue) {
+            input_queue = dispatch_queue_create("vfm.input", DISPATCH_QUEUE_SERIAL);
+            delegate = [VfmWindowDelegate new];
+        }
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 720)
+                                                  styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                                            NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                                                    backing:NSBackingStoreBuffered
+                                                      defer:NO];
+        w.releasedWhenClosed = NO;
+        w.delegate = delegate;
+        w.acceptsMouseMovedEvents = YES;
+        w.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+        VfmView *v = [[VfmView alloc] initWithFrame:w.contentLayoutRect];
+        v.wantsLayer = YES;
+        CAMetalLayer *l = (CAMetalLayer *)v.layer;
+        l.device = (__bridge id<MTLDevice>)device;
+        l.contentsGravity = kCAGravityResizeAspect;   // the guest sets drawableSize; scale to the window
+        l.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+        w.contentView = v;
+        w.title = @"vfm (click to capture the mouse)";
+        w.frameAutosaveName = [NSString stringWithFormat:@"vfm-window-%llx", (unsigned long long)tag];
+        [w center];
+        [w makeKeyAndOrderFront:nil];
+        [w makeFirstResponder:v];
+        [NSApp activateIgnoringOtherApps:YES];
+        view = (__bridge_retained void *)v;
+        layer = (__bridge_retained void *)l;
+    });
+    *view_out = view;
+    *layer_out = layer;
+    return view ? 0 : -1;
+}
+
+// Close the window of a view created above and drop the references it holds.
+void vfmx_window_release(void *view, void *layer) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSView *v = (__bridge_transfer NSView *)view;
+        CALayer *l = (__bridge_transfer CALayer *)layer;
+        (void)l;
+        [v.window orderOut:nil];
+        ((VfmView *)v).captured = NO;
+    });
+}
+
+// Main-thread application loop for processes that host windows (vfm-vmm).
+void vfmx_app_run(void) {
+    setenv("VFM_APP_LOOP", "1", 1);
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];   // no Dock icon until a window opens
+    [NSApp run];
+}

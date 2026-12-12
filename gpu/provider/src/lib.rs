@@ -121,7 +121,14 @@ struct Pending {
     ring: u32,
     fence_id: u64,
     wait: Option<Wait>,
+    /// A fenced command keeps its virtqueue descriptor until the fence signals, so
+    /// waits are completed by this time even when unsatisfied (clients re-check and
+    /// wait again): a waiting guest thread never holds more than one descriptor.
+    deadline: Instant,
 }
+
+/// Longest a wait fence stays pending.
+const WAIT_FENCE_MAX: Duration = Duration::from_millis(50);
 
 #[derive(Default)]
 struct Shared {
@@ -237,7 +244,7 @@ unsafe extern "C" fn create_fence(_: *mut c_void, ctx_id: u32, ring: u32, fence_
     }
     let mut sh = ctx.shared.lock().unwrap();
     let wait = sh.last_wait[ring as usize].take();
-    sh.pending.push(Pending { ring, fence_id, wait });
+    sh.pending.push(Pending { ring, fence_id, wait, deadline: Instant::now() + WAIT_FENCE_MAX });
     drop(sh);
     ctx.cond.notify_all();
     0
@@ -299,7 +306,13 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
             let mut sh = ctx.shared.lock().unwrap();
             let poc_pending = !v1 && !sh.pending.is_empty();
             if !sh.kicked && !sh.shutdown {
-                let t = if poc_pending { Duration::from_micros(50) } else { Duration::from_millis(100) };
+                let t = if poc_pending {
+                    Duration::from_micros(50)
+                } else if !sh.pending.is_empty() {
+                    WAIT_FENCE_MAX / 2 // expire waits on time
+                } else {
+                    Duration::from_millis(100)
+                };
                 sh = ctx.cond.wait_timeout(sh, t).unwrap().0;
             }
             if sh.shutdown {
@@ -370,8 +383,9 @@ fn complete_fences(ctx_id: u32, ctx: &Ctx) -> bool {
         let done: Vec<(u32, u64)> = {
             let mut sh = ctx.shared.lock().unwrap();
             let mut done = Vec::new();
+            let now = Instant::now();
             sh.pending.retain(|pf| {
-                if satisfied(ctrl, pf.wait) {
+                if now >= pf.deadline || satisfied(ctrl, pf.wait) {
                     done.push((pf.ring, pf.fence_id));
                     false
                 } else {

@@ -8,6 +8,8 @@ root="$HOME/.local/share/Steam"
 mkdir -p "$HOME/.local/state/vfm"
 # Re-apply the Linux-fidelity FEX if Steam updated its FEX tool (ADR-0013).
 [ -f /usr/share/vfm/fex-eac.tar ] && /usr/libexec/vfm/install-fex-eac >>"$HOME/.local/state/vfm/steam.log" 2>&1 || true
+# (Re)create the proton-dxmt compatibility tool after Proton updates (M11).
+[ -f /usr/share/vfm/dxmt/d3d11.dll ] && /usr/libexec/vfm/install-proton-dxmt >>"$HOME/.local/state/vfm/steam.log" 2>&1 || true
 cd "$root"
 export LIBGL_ALWAYS_SOFTWARE=1   # diagnostic desktop: llvmpipe, no virgl
 export LD_LIBRARY_PATH="$root/steamrtarm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

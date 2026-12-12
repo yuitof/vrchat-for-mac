@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "vfm_gpu_formats.h"
 #include "vfm_gpu_proto.h"
 #include "vfm_gpu_v1_tables.h"
 #include "vfmg_client.h"
@@ -226,6 +227,30 @@ struct marshal {
 
 static int marshal_struct(struct marshal *m, uint8_t *copy, const struct vfmg_v1_desc *d, uint32_t n,
                           uint8_t *guest_struct);
+int32_t vfmg_unix_call(unsigned code, void *params);
+
+/* Length of a BYTES field (UINT64_MAX if invalid), mirroring the executor: a length
+ * field, a texture region sized by the texture's pixel format (one query), or a
+ * function constant's data type. */
+static uint64_t special_len(const struct vfmg_v1_desc *d, const uint8_t *copy) {
+    if (d->len_offset == VFMG_LEN_BY_DATA_TYPE) {
+        uint32_t n = vfmg_data_type_size((uint32_t)rd(copy + d->arg, 2));
+        return n ? n : UINT64_MAX;
+    }
+    if (d->len_offset == VFMG_LEN_TEXTURE_REGION) {
+        static int pixel_format = -1;
+        if (pixel_format < 0)
+            for (unsigned i = 0; i < VFMG_V1_CALLS; i++)
+                if (vfmg_v1_calls[i].name && !strcmp(vfmg_v1_calls[i].name, "_MTLTexture_pixelFormat")) pixel_format = (int)i;
+        uint64_t q[2] = { rd(copy + d->arg, 8), 0 };
+        if (pixel_format < 0 || vfmg_unix_call((unsigned)pixel_format, q)) return UINT64_MAX;
+        uint64_t n = vfmg_region_bytes((uint32_t)q[1], rd(copy + VFMG_REGION_WIDTH, 8), rd(copy + VFMG_REGION_HEIGHT, 8),
+                                       rd(copy + VFMG_REGION_DEPTH, 8), rd(copy + VFMG_REGION_BYTES_PER_ROW, 8),
+                                       rd(copy + VFMG_REGION_BYTES_PER_IMAGE, 8));
+        return n ? n : UINT64_MAX;
+    }
+    return rd(copy + d->len_offset, d->len_width);
+}
 static void *bounce_alloc(uint64_t len, uint64_t *ref);   /* vfmg_special.c */
 static void bounce_begin(void);
 
@@ -271,9 +296,8 @@ static int marshal_field(struct marshal *m, uint8_t *copy, const struct vfmg_v1_
     }
     case VFMG_K_BYTES_IN: case VFMG_K_BYTES_OUT: {
         if (!v) return 0;
-        if (d->len_offset == VFMG_LEN_TEXTURE_REGION || d->len_offset == VFMG_LEN_BY_DATA_TYPE)
-            return -1;                                 /* special-cased by the caller */
-        uint64_t len = rd(copy + d->len_offset, d->len_width);
+        uint64_t len = special_len(d, copy);
+        if (len == UINT64_MAX) return -1;
         void *src = (void *)(uintptr_t)v;
         if (d->kind == VFMG_K_BYTES_IN) {
             if (len > INLINE_MAX) {

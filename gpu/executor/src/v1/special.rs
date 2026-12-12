@@ -108,6 +108,46 @@ impl V1 {
                 out.extend_from_slice(&reply);
                 Ok(())
             }
+            // Presentation: a host window with a CAMetalLayer per guest swapchain. The HWND is
+            // only an opaque tag (window placement memory); DXMT's layer functions do the rest.
+            "_CreateMetalViewFromHWND" => {
+                let (tag, dev, vh, lh) = (rd(params, 0, 8)?, rd(params, 8, 8)?, rd(params, 16, 8)?, rd(params, 24, 8)?);
+                let device = self.lookup(dev, t::TY_DEVICE, false)?;
+                self.check_new(vh, t::TY_VIEW)?;
+                self.check_new(lh, t::TY_LAYER)?;
+                let mut reply = params.to_vec();
+                put(&mut reply, 16, 0)?;
+                put(&mut reply, 24, 0)?;
+                if let Some((view, layer)) = crate::metal::window_create(device, tag) {
+                    self.install(vh, view, true);
+                    self.install(lh, layer, true);
+                    // the view remembers its layer's handle for ReleaseMetalView
+                    if let Some(o) = self.objs[t::TY_VIEW as usize][p::handle_index(vh) as usize].as_mut() {
+                        o.aux = [p::handle_index(lh), p::handle_gen(lh)];
+                    }
+                    put(&mut reply, 16, vh)?;
+                    put(&mut reply, 24, lh)?;
+                }
+                out.extend_from_slice(&reply);
+                Ok(())
+            }
+            "_ReleaseMetalView" => {
+                let vh = rd(params, 0, 8)?;
+                let view = self.lookup(vh, t::TY_VIEW, false)?;
+                let aux = self.obj(vh).ok_or(Status::BadHandle)?.aux;
+                let lh = p::handle_make(t::TY_LAYER as u8, aux[1], aux[0]);
+                let layer = self.lookup(lh, t::TY_LAYER, false)?;
+                for h in [vh, lh] {
+                    let (ty, idx) = (p::handle_type(h) as usize, p::handle_index(h) as usize);
+                    if let Some(o) = self.objs[ty][idx].take() {
+                        self.dxmt.release(o.host); // the executor's own reference
+                    }
+                }
+                crate::metal::window_release(view, layer); // the creation references
+                Ok(())
+            }
+            "_DeveloperHUDProperties_instance" | "_DeveloperHUDProperties_addLabel"
+            | "_DeveloperHUDProperties_updateLabel" | "_DeveloperHUDProperties_remove" => Err(Status::Unsupported),
             "_WMTGetOSVersion" => {
                 let mut p = params.to_vec();
                 self.dxmt.call(index, p.as_mut_ptr())?;

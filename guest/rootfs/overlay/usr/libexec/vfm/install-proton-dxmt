@@ -29,7 +29,7 @@ if [ "$(cat "$dst/.vfm-source-version" 2>/dev/null || true)" != "$ver" ]; then
 else
   # an earlier version replaced Wine's builtin d3d11/dxgi/d3d10core: restore the links
   for f in d3d11 dxgi d3d10core; do
-    if ! cmp -s "$src/files/lib/wine/x86_64-windows/$f.dll" "$dst/files/lib/wine/x86_64-windows/$f.dll"; then
+    if ! [ "$src/files/lib/wine/x86_64-windows/$f.dll" -ef "$dst/files/lib/wine/x86_64-windows/$f.dll" ]; then
       rm -f "$dst/files/lib/wine/x86_64-windows/$f.dll"
       ln "$src/files/lib/wine/x86_64-windows/$f.dll" "$dst/files/lib/wine/x86_64-windows/$f.dll"
     fi

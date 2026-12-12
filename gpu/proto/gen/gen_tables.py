@@ -58,6 +58,7 @@ def main():
     S = data["structs"]
 
     structs = []          # nested struct descriptor lists, by id
+    region_structs = set()  # params structs with a texture-region transfer
     struct_id = {}
 
     def field_type(struct, name):
@@ -73,10 +74,13 @@ def main():
         elif k in ("PTR_IN", "PTR_INOUT", "PTR_OUT"):
             arg = nested(kind[1])
         elif k in ("BYTES_IN", "BYTES_OUT"):
+            # special lengths name their governing field in `arg`: the texture handle
+            # (its pixel format sizes the region) or the constant's data type
             if kind[1] == "texture_region":
-                loff = LEN_TEXTURE_REGION
+                loff, arg = LEN_TEXTURE_REGION, layout[struct]["offsets"]["texture"]
+                region_structs.add(struct)
             elif kind[1] == "by_data_type":
-                loff = LEN_BY_DATA_TYPE
+                loff, arg = LEN_BY_DATA_TYPE, layout[struct]["offsets"]["type"]
             else:
                 loff, lw = layout[struct]["offsets"][kind[1]], width(field_type(struct, kind[1]))
         elif k == "STRING_IN":
@@ -192,6 +196,15 @@ def main():
                 named.add(use["params_type"])
     named |= {n for n in S if n.startswith("SM50_") or n.startswith("MTL_SM50")}
 
+    # texture-region geometry (replaceRegion/getBytes share one params struct)
+    assert len(region_structs) == 1, region_structs
+    rs = next(iter(region_structs))
+    o = layout[rs]["offsets"]
+    region_offsets = {"width": o["size"] + layout["WMTSize"]["offsets"]["width"],
+                      "height": o["size"] + layout["WMTSize"]["offsets"]["height"],
+                      "depth": o["size"] + layout["WMTSize"]["offsets"]["depth"],
+                      "bytes_per_row": o["bytes_per_row"], "bytes_per_image": o["bytes_per_image"]}
+
     # Identifies the DXMT interface *and* its classification: a client and an
     # executor built from different tables refuse each other at V1_HELLO.
     digest = hashlib.sha256(json.dumps([c["unix_function"] for c in data["calls"]]).encode()
@@ -234,6 +247,8 @@ def main():
                                                     ("vfmg_v1_cdesc_%d" % c[0]) if c[4] else "0"))
     h.append("};")
     h.append("#define VFMG_CMD_NEXT_OFFSET %d" % next_offset)
+    for name, off in region_offsets.items():
+        h.append("#define VFMG_REGION_%s %d" % (name.upper(), off))
     h.append("#define VFMG_V1_FOREACH_CALL(X) " + " ".join("X(%d)" % i for i in range(len(calls))))
     h.append("struct vfmg_v1_cmd { uint32_t size; uint32_t ndesc; const struct vfmg_v1_desc *desc; };")
     for kind, table in commands.items():
@@ -283,6 +298,8 @@ def main():
             r.append("    Call { name: \"%s\", params_size: %d, flags: %d, desc: %s }," % (c[1], c[2], c[3], rdesc(c[4])))
     r.append("];")
     r.append("pub const CMD_NEXT_OFFSET: usize = %d;" % next_offset)
+    for name, off in region_offsets.items():
+        r.append("pub const REGION_%s: usize = %d;" % (name.upper(), off))
     r.append("#[derive(Clone, Copy, Debug)] pub struct Cmd { pub name: &'static str, pub size: u32, pub desc: &'static [Desc] }")
     for kind, table in commands.items():
         n = max(table) + 1

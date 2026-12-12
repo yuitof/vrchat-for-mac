@@ -96,13 +96,11 @@ CREATES = {
 
 # Calls the host implements itself (presentation, OS integration) or rejects.
 HOST_IMPL = {
-    "_CreateMetalViewFromHWND", "_ReleaseMetalView", "_MetalLayer_setProps", "_MetalLayer_getProps",
-    "_MetalLayer_nextDrawable", "_MetalDrawable_texture", "_MetalLayer_setColorSpace",
-    "_MetalLayer_getEDRValue", "_MTLCommandBuffer_presentDrawable",
-    "_MTLCommandBuffer_presentDrawableAfterMinimumDuration", "_MTLSharedEvent_setWin32EventAtValue",
+    # the host creates the window and its CAMetalLayer (no Wine Mac driver on the host)
+    "_CreateMetalViewFromHWND", "_ReleaseMetalView", "_MTLSharedEvent_setWin32EventAtValue",
     "_SharedEventListener_create", "_SharedEventListener_start", "_SharedEventListener_destroy",
-    "_WMTGetOSVersion", "_WMTQueryDisplaySettingForLayer",
-    "_CGColorSpace_checkColorSpaceSupported", "_CacheReader_alloc_init", "_CacheWriter_alloc_init",
+    "_WMTGetOSVersion",
+    "_CacheReader_alloc_init", "_CacheWriter_alloc_init",
     "_DeveloperHUDProperties_instance", "_DeveloperHUDProperties_addLabel",
     "_DeveloperHUDProperties_updateLabel", "_DeveloperHUDProperties_remove",
     # guest autorelease pools would interleave out of order on the executor thread;
@@ -167,6 +165,20 @@ _TYPED_HANDLES.update({
     "_WMTGetDisplayDescription": {"handle": ("value",), "arg": ("ptr_out", "WMTDisplayDescription")},
     "_WMTQueryDisplaySetting": {"hdr_metadata": ("ptr_out", "WMTHDRMetadata")},
     "_WMTUpdateDisplaySetting": {"hdr_metadata": ("ptr_in", "WMTHDRMetadata")},
+})
+
+# Presentation on the host's CAMetalLayer: DXMT's own layer/drawable functions.
+# getProps reports the layer's device as 0 (a host object never reaches the guest).
+_TYPED_HANDLES.update({
+    "_MetalLayer_setProps": {"arg": ("ptr_in", "WMTLayerProps")},
+    "_MetalLayer_getProps": {"arg": ("ptr_out", "WMTLayerProps")},
+    "_MetalLayer_setColorSpace": {"arg": ("value",)},
+    "_MetalLayer_getEDRValue": {"arg": ("ptr_out", "WMTEDRValue")},
+    "_MTLCommandBuffer_presentDrawable": {"arg": ("handle_in", "Drawable")},
+    "_MTLCommandBuffer_presentDrawableAfterMinimumDuration": {"arg0": ("handle_in", "Drawable")},
+    "_WMTQueryDisplaySettingForLayer": {"layer": ("handle_in", "Layer"),
+                                         "hdr_metadata": ("ptr_out", "WMTHDRMetadata")},
+    "_CGColorSpace_checkColorSpaceSupported": {"handle": ("value",)},
 })
 
 # The only calls that may take a handle of any (Objective-C) type.
@@ -262,6 +274,7 @@ STRUCT_FIELDS = {
         "binary_archives_for_lookup": ("handle_array_in", "BinaryArchive", "num_binary_archives_for_lookup")},
     "WMTFunctionConstant": {"data": ("bytes_in", "by_data_type")},
     "WMTSampleBufferAttachmentInfo": {"sample_buffer": ("handle_in", "CounterSampleBuffer")},
+    "WMTLayerProps": {"device": ("handle_in", "Device")},
     # embedded in WMTRenderPassInfo (colors[8], depth, stencil): expanded by the generator
     "WMTRenderPassInfo": {"visibility_buffer": ("handle_in_opt", "Buffer")},
     "WMTColorAttachmentInfo": {"texture": ("handle_in_opt", "Texture"), "resolve_texture": ("handle_in_opt", "Texture")},

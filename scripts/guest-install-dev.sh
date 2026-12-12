@@ -1,0 +1,34 @@
+#!/bin/sh
+# Development: install the GPU path into the running VM (over the dev SSH forward)
+# without rebuilding the image: DXMT's PE DLLs and the guest winemetal.so into
+# /usr/share/vfm/dxmt, the proton-dxmt compatibility tool, the input agent and the
+# guest scripts from the overlay. Images built by build-rootfs.sh carry the same.
+#
+#   scripts/guest-install-dev.sh
+# SPDX-License-Identifier: MIT
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ssh="$root/scripts/guest-ssh.sh"
+pe="$root/build/dxmt-pe/x86_64-windows"
+so="$root/build/guest-client/x86_64/winemetal.so"
+agent="$root/build/guest/vfm-input-agent"
+[ -f "$pe/d3d11.dll" ] || "$root/scripts/build-dxmt-pe.sh"
+[ -f "$so" ] || "$root/gpu/client/guest/build.sh"
+[ -f "$agent" ] || "$root/guest/input-agent/build.sh"
+"$ssh" 'rm -rf /tmp/vfm-dev && mkdir -p /tmp/vfm-dev'
+for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" "$so" "$agent" \
+         "$root/guest/rootfs/overlay/usr/libexec/vfm/install-proton-dxmt" \
+         "$root/guest/rootfs/overlay/usr/libexec/vfm/steam" \
+         "$root/guest/rootfs/overlay/etc/xdg/openbox/autostart"; do
+  "$ssh" "cat > /tmp/vfm-dev/$(basename "$f")" < "$f"
+done
+"$ssh" 'set -e; cd /tmp/vfm-dev
+  sudo -n mkdir -p /usr/share/vfm/dxmt
+  sudo -n install -m 644 d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so /usr/share/vfm/dxmt/
+  sudo -n install -m 755 install-proton-dxmt steam vfm-input-agent /usr/libexec/vfm/
+  sudo -n install -m 644 autostart /etc/xdg/openbox/autostart
+  /usr/libexec/vfm/install-proton-dxmt
+  # start the input agent in the running desktop
+  pkill -x vfm-input-agent || true
+  DISPLAY=:0 setsid -f /usr/libexec/vfm/vfm-input-agent >/dev/null 2>&1 < /dev/null
+  rm -rf /tmp/vfm-dev'

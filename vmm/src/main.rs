@@ -40,6 +40,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
                       next to vfm-vmm, if present)";
 
 /// VNC port on the Mac for the development desktop (guest 5900).
+const INPUT_PORT: u16 = 7002;
 const VNC_HOST_PORT: u16 = 5905;
 
 fn parse_args() -> Args {
@@ -133,6 +134,8 @@ fn random_password() -> String {
 unsafe extern "C" {
     fn vfm_net_socketpair(fds: *mut i32) -> i32;
     fn vfm_net_start(vm_fd: i32, forwards: *const u16, nforwards: i32) -> i32;
+    /// AppKit loop on the main thread (src/app.m); never returns.
+    fn vfm_app_run();
 }
 
 /// virtio-net on user-mode NAT (libslirp, src/net_slirp.c): guest 10.0.2.15,
@@ -210,9 +213,10 @@ fn main() {
         .unwrap_or_else(|e| fail("root disk", e));
     devices.add(disk);
 
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    let stderr = io::stderr();
+    // 'static: the VM (holding these) may run on its own thread for the process' life
+    let stdin: &'static io::Stdin = Box::leak(Box::new(io::stdin()));
+    let stdout: &'static io::Stdout = Box::leak(Box::new(io::stdout()));
+    let stderr: &'static io::Stderr = Box::leak(Box::new(io::stderr()));
     let mut console = krun::ConsoleDevice::builder();
     console
         .add_default_console(Some(stdin.as_fd()), Some(stdout.as_fd()), Some(stderr.as_fd()))
@@ -223,6 +227,8 @@ fn main() {
         let mut forwards: Vec<(u16, u16)> = args.forwards.iter().map(|f| parse_forward(f)).collect();
         if args.vnc {
             forwards.push((5900, VNC_HOST_PORT));
+            // guest input agent: events from host game windows (gpu/executor/src/window.m)
+            forwards.push((INPUT_PORT, INPUT_PORT));
         }
         if args.dev_ssh {
             forwards.push((22, 2222));
@@ -274,5 +280,23 @@ fn main() {
         .devices(devices)
         .build()
         .unwrap_or_else(|e| fail("build VM", e));
-    vmm.run();
+    if !args.gpu {
+        vmm.run();
+        return;
+    }
+    // Guest swapchains get native windows: AppKit needs the main thread, so the VM
+    // runs on another one and the process exits when it does.
+    /// The built VM moves to its thread once, before anything has used it.
+    struct MoveOnce<T>(T);
+    unsafe impl<T> Send for MoveOnce<T> {}
+    let vm = MoveOnce(vmm);
+    std::thread::Builder::new()
+        .name("vm".into())
+        .spawn(move || {
+            let vm = vm;
+            vm.0.run();
+            std::process::exit(0);
+        })
+        .unwrap_or_else(|e| fail("vm thread", e));
+    unsafe { vfm_app_run() };
 }
