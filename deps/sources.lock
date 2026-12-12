@@ -35,3 +35,6 @@ llvm-project    file     https://github.com/llvm/llvm-project/releases/download/
 wine            file     https://github.com/ValveSoftware/wine/archive/957ac7cfa4f533fe995b3cccdddf9646b25f16f0.tar.gz  -  38514bea5beac26a50f9892f12ec15198cb395fb276ba90f596ffdf978b61773  build
 # DXMT's submodule include/native/directx at the commit DXMT v0.81 records (git ls-tree)
 dxmt/include/native/directx  git  https://github.com/misyltoad/mingw-directx-headers.git  9df86f2341616ef1888ae59919feaa6d4fad693d  -  build
+# WineHQ release 11.0 (Proton 11's base): generated sources included; used for DXMT's PE build pieces.
+# Pinned by SHA-256 on first download (the .sign file was not verified: no WineHQ key here yet).
+wine-release    file     https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz  -  c07a6857933c1fc60dff5448d79f39c92481c1e9db5aa628db9d0358446e0701  build
