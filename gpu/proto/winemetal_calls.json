@@ -44,8 +44,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -64,8 +63,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -83,9 +81,7 @@
      "args": "",
      "params_type": "unixcall_generic_obj_ret",
      "params_var": "params",
-     "written": [
-      "ret"
-     ],
+     "written": [],
      "read_back": [
       "ret"
      ]
@@ -103,8 +99,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -123,8 +118,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -143,8 +137,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -186,8 +179,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -205,9 +197,7 @@
      "args": "",
      "params_type": "unixcall_generic_obj_ret",
      "params_var": "params",
-     "written": [
-      "ret"
-     ],
+     "written": [],
      "read_back": [
       "ret"
      ]
@@ -225,8 +215,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -279,8 +268,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -299,8 +287,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -319,8 +306,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -488,8 +474,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -509,9 +494,7 @@
      "params_var": "params",
      "written": [
       "data",
-      "device",
-      "ret_error",
-      "ret_library"
+      "device"
      ],
      "read_back": [
       "ret_error",
@@ -532,8 +515,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -553,8 +535,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -593,9 +574,7 @@
      "params_var": "params",
      "written": [
       "device",
-      "info",
-      "ret_error",
-      "ret_pso"
+      "info"
      ],
      "read_back": [
       "ret_error",
@@ -615,8 +594,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -636,8 +614,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -657,8 +634,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -695,9 +671,7 @@
      "params_var": "params",
      "written": [
       "device",
-      "info",
-      "ret_error",
-      "ret_pso"
+      "info"
      ],
      "read_back": [
       "ret_error",
@@ -718,9 +692,7 @@
      "params_var": "params",
      "written": [
       "device",
-      "info",
-      "ret_error",
-      "ret_pso"
+      "info"
      ],
      "read_back": [
       "ret_error",
@@ -794,8 +766,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -814,8 +785,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -834,8 +804,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -854,8 +823,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -874,8 +842,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -894,8 +861,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -995,8 +961,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1015,8 +980,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1036,8 +1000,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1056,8 +1019,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1075,9 +1037,7 @@
      "args": "",
      "params_type": "unixcall_generic_obj_ret",
      "params_var": "params",
-     "written": [
-      "ret"
-     ],
+     "written": [],
      "read_back": [
       "ret"
      ]
@@ -1219,8 +1179,7 @@
      "params_var": "params",
      "written": [
       "buffer_ptr",
-      "encoding",
-      "ret"
+      "encoding"
      ],
      "read_back": [
       "ret"
@@ -1240,8 +1199,7 @@
      "params_var": "params",
      "written": [
       "buffer_ptr",
-      "encoding",
-      "ret"
+      "encoding"
      ],
      "read_back": [
       "ret"
@@ -1259,9 +1217,7 @@
      "args": "",
      "params_type": "unixcall_generic_obj_ret",
      "params_var": "params",
-     "written": [
-      "ret"
-     ],
+     "written": [],
      "read_back": [
       "ret"
      ]
@@ -1281,8 +1237,7 @@
      "written": [
       "arg0",
       "arg1",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1338,8 +1293,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1358,8 +1312,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1378,8 +1331,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1398,8 +1350,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1455,9 +1406,7 @@
      "params_var": "params",
      "written": [
       "device",
-      "hwnd",
-      "ret_layer",
-      "ret_view"
+      "hwnd"
      ],
      "read_back": [
       "ret_layer",
@@ -1594,8 +1543,7 @@
      "written": [
       "buffer",
       "buffer_size",
-      "error",
-      "ret_size"
+      "error"
      ],
      "read_back": [
       "ret_size"
@@ -1787,8 +1735,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1807,8 +1754,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1830,7 +1776,6 @@
       "buffer",
       "buffer_size",
       "enumerable",
-      "ret_read",
       "start"
      ],
      "read_back": [
@@ -1850,8 +1795,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1871,8 +1815,7 @@
      "params_var": "params",
      "written": [
       "arg",
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -1890,9 +1833,7 @@
      "args": "",
      "params_type": "unixcall_generic_obj_ret",
      "params_var": "params",
-     "written": [
-      "ret"
-     ],
+     "written": [],
      "read_back": [
       "ret"
      ]
@@ -1909,9 +1850,7 @@
      "args": "",
      "params_type": "unixcall_generic_obj_ret",
      "params_var": "params",
-     "written": [
-      "ret"
-     ],
+     "written": [],
      "read_back": [
       "ret"
      ]
@@ -1968,9 +1907,7 @@
       "constants",
       "library",
       "name",
-      "num_constants",
-      "ret",
-      "ret_error"
+      "num_constants"
      ],
      "read_back": [
       "ret",
@@ -2109,8 +2046,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -2129,8 +2065,7 @@
      "params_type": "unixcall_generic_obj_obj_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -2240,8 +2175,6 @@
      "params_var": "params",
      "written": [
       "device",
-      "ret_archive",
-      "ret_error",
       "url"
      ],
      "read_back": [
@@ -2383,8 +2316,7 @@
      "params_type": "unixcall_setmetalcachepath",
      "params_var": "params",
      "written": [
-      "path",
-      "ret_success"
+      "path"
      ],
      "read_back": [
       "ret_success"
@@ -2441,7 +2373,6 @@
      "params_type": "unixcall_bootstrap",
      "params_var": "params",
      "written": [
-      "mach_port",
       "name"
      ],
      "read_back": [
@@ -2461,8 +2392,7 @@
      "params_type": "unixcall_mtlsharedevent_createmachport",
      "params_var": "params",
      "written": [
-      "event",
-      "ret_mach_port"
+      "event"
      ],
      "read_back": [
       "ret_mach_port"
@@ -2482,8 +2412,7 @@
      "params_var": "params",
      "written": [
       "device",
-      "mach_port",
-      "ret_event"
+      "mach_port"
      ],
      "read_back": [
       "ret_event"
@@ -2502,8 +2431,7 @@
      "params_type": "unixcall_generic_obj_uint64_ret",
      "params_var": "params",
      "written": [
-      "handle",
-      "ret"
+      "handle"
      ],
      "read_back": [
       "ret"
@@ -2523,7 +2451,6 @@
      "params_var": "params",
      "written": [
       "event",
-      "ret_timeout",
       "timeout_ms",
       "value"
      ],
@@ -2545,7 +2472,6 @@
      "params_var": "params",
      "written": [
       "device",
-      "ret",
       "sample_count",
       "shared"
      ],
@@ -2589,8 +2515,7 @@
      "written": [
       "attachments",
       "cmdbuf",
-      "num_attachments",
-      "ret"
+      "num_attachments"
      ],
      "read_back": [
       "ret"
@@ -2630,9 +2555,7 @@
      "params_var": "params",
      "written": [
       "device",
-      "info",
-      "ret_error",
-      "ret_pso"
+      "info"
      ],
      "read_back": [
       "ret_error",
@@ -2653,9 +2576,7 @@
      "params_var": "params",
      "written": [
       "device",
-      "init_capacity",
-      "ret_error",
-      "ret_set"
+      "init_capacity"
      ],
      "read_back": [
       "ret_error",
@@ -2894,8 +2815,6 @@
      "written": [
       "device",
       "length",
-      "ret_error",
-      "ret_library",
       "source"
      ],
      "read_back": [

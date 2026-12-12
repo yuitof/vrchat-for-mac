@@ -54,7 +54,14 @@ def thunks(src):
             if mt:
                 ptype = mt.group(1)
             pre, _, post = body.partition(c.group(0))
-            written = sorted(set(re.findall(var + r"\.(\w+)", pre)))
+            # Thunks zero-initialize return fields before the call ("params.ret = 0;"):
+            # such a field is an output, not an input the guest supplies.
+            zero = {"0", "NULL", "NULL_OBJECT_HANDLE", "false", "0u", "0ull", "{}"}
+            assigns = re.findall(var + r"\.(\w+)\s*=(?!=)\s*([^;]*);", pre)
+            zeroed = {f for f, rhs in assigns if rhs.strip() in zero}
+            nonzero = {f for f, rhs in assigns if rhs.strip() not in zero}
+            mentioned = set(re.findall(var + r"\.(\w+)", pre))
+            written = sorted((mentioned - zeroed) | nonzero)
             read = sorted(set(re.findall(var + r"\.(\w+)", post)))
             calls.setdefault(code, []).append({
                 "pe_function": name, "returns": ret, "args": " ".join(args.split()),

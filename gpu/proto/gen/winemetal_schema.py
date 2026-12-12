@@ -106,6 +106,9 @@ HOST_IMPL = {
     "_CGColorSpace_checkColorSpaceSupported", "_CacheReader_alloc_init", "_CacheWriter_alloc_init",
     "_DeveloperHUDProperties_instance", "_DeveloperHUDProperties_addLabel",
     "_DeveloperHUDProperties_updateLabel", "_DeveloperHUDProperties_remove",
+    # guest autorelease pools would interleave out of order on the executor thread;
+    # the executor drains its own pool per batch and keeps table objects retained
+    "_NSAutoreleasePool_alloc_init",
     # writes unretained Objective-C objects into a guest array (diagnostic shader logs):
     # the host reports no entries rather than exposing object references
     "_MTLLogContainer_enumerate",
@@ -115,6 +118,17 @@ FORBIDDEN = {
     "_WMTBootstrapRegister", "_WMTBootstrapLookUp", "_MTLSharedEvent_createMachPort",
     "_MTLDevice_newSharedEventWithMachPort", "_WMTSetMetalShaderCachePath",
     "_MTLCaptureManager_startCapture", "_MTLCaptureManager_stopCapture",
+}
+
+# Creations that may be sent asynchronously (the client assumes success): hot
+# paths whose result is never nil for valid arguments. Every other call with
+# a handle output is synchronous, because a nil result (or a nil NSError) is
+# an ordinary outcome the guest checks for.
+ASYNC_CREATES = {
+    "_MTLCommandQueue_commandBuffer", "_MTLCommandBuffer_blitCommandEncoder",
+    "_MTLCommandBuffer_computeCommandEncoder", "_MTLCommandBuffer_renderCommandEncoder",
+    "_MTLTexture_newTextureView", "_MTLDevice_newFence", "_MTLDevice_newEvent",
+    "_MTLDevice_newSamplerState", "_MTLDevice_newDepthStencilState",
 }
 
 # Calls with hand-written marshalling on both sides (protocol v1 "special"):
@@ -155,6 +169,9 @@ CALL_FIELDS = {
     "_MTLDevice_newSpatialScaler": {"info": ("ptr_in", "WMTFXSpatialScalerInfo")},
     "_MTLCommandBuffer_encodeTemporalScale": {"props": ("ptr_in", "WMTFXTemporalScalerProps")},
     "_NSString_string": {"buffer_ptr": ("string_in", 4096)},
+    # pointers carried in uint64_t fields (found by check()'s unix-side cast audit)
+    "_MTLLibrary_newFunction": {"arg": ("string_in", 1024)},
+    "_MTLCommandBuffer_renderCommandEncoder": {"arg": ("ptr_in", "WMTRenderPassInfo")},
     "_NSString_alloc_init": {"buffer_ptr": ("string_in", 4096)},
     "_MTLLibrary_newFunctionWithConstants": {"name": ("string_in", 256),
                                              "constants": ("struct_array_in", "WMTFunctionConstant", "num_constants")},
@@ -180,12 +197,13 @@ STRUCT_FIELDS = {
     "WMTTextureInfo": {"mach_port": ("must_be_zero",), "gpu_resource_id": ("value_out",)},
     "WMTSamplerInfo": {"gpu_resource_id": ("value_out",)},
     "WMTRenderPipelineInfo": {
-        "vertex_function": ("handle_in", "Function"), "fragment_function": ("handle_in", "Function"),
+        # nil fragment function: depth-only / rasterization-disabled pipelines
+        "vertex_function": ("handle_in", "Function"), "fragment_function": ("handle_in_opt", "Function"),
         "binary_archive_for_serialization": ("handle_in_opt", "BinaryArchive"),
         "binary_archives_for_lookup": ("handle_array_in", "BinaryArchive", "num_binary_archives_for_lookup")},
     "WMTMeshRenderPipelineInfo": {
         "object_function": ("handle_in_opt", "Function"), "mesh_function": ("handle_in", "Function"),
-        "fragment_function": ("handle_in", "Function"),
+        "fragment_function": ("handle_in_opt", "Function"),
         "binary_archive_for_serialization": ("handle_in_opt", "BinaryArchive"),
         "binary_archives_for_lookup": ("handle_array_in", "BinaryArchive", "num_binary_archives_for_lookup")},
     "WMTComputePipelineInfo": {
@@ -198,6 +216,11 @@ STRUCT_FIELDS = {
         "binary_archives_for_lookup": ("handle_array_in", "BinaryArchive", "num_binary_archives_for_lookup")},
     "WMTFunctionConstant": {"data": ("bytes_in", "by_data_type")},
     "WMTSampleBufferAttachmentInfo": {"sample_buffer": ("handle_in", "CounterSampleBuffer")},
+    # embedded in WMTRenderPassInfo (colors[8], depth, stencil): expanded by the generator
+    "WMTRenderPassInfo": {"visibility_buffer": ("handle_in_opt", "Buffer")},
+    "WMTColorAttachmentInfo": {"texture": ("handle_in_opt", "Texture"), "resolve_texture": ("handle_in_opt", "Texture")},
+    "WMTDepthAttachmentInfo": {"texture": ("handle_in_opt", "Texture")},
+    "WMTStencilAttachmentInfo": {"texture": ("handle_in_opt", "Texture")},
 }
 
 
@@ -233,10 +256,20 @@ def cmd_field_kind(kind, struct, field):
             if "copy_texture" in struct:
                 return ("handle_in", "Texture")
             return ("?",)
-        return ("handle_in", CMD_HANDLE_TYPES.get(n, "?"))
+        # binding commands may unbind (nil is valid for Metal's set*Buffer/Texture/...)
+        kind_ = "handle_in_opt" if re.search(r"_set(?!pso)", struct) else "handle_in"
+        return (kind_, CMD_HANDLE_TYPES.get(n, "?"))
     if "MemoryPointer" in field["type"] or "*" in field["type"]:
         return CMD_POINTERS.get(field["name"], ("?",))
     return ("value",)
+
+
+def returns_owned(unix_fn):
+    """Cocoa naming: new*/alloc*/copy* results are +1 objects the caller owns;
+    everything else is autoreleased (alive until the caller's pool drains)."""
+    n = unix_fn.lstrip("_")
+    method = n.split("_", 1)[1] if "_" in n else n
+    return method.startswith(("new", "alloc", "copy")) or "Copy" in method
 
 
 def load():
@@ -270,7 +303,8 @@ def classify(call, use, structs):
             out[name] = explicit[name]
         elif "obj_handle_t" in ty and not f["array"]:
             if name in use["read_back"] and name not in use["written"]:
-                out[name] = ("handle_out", CREATES.get(fn, "?"))
+                # an NSError returned beside the created object
+                out[name] = ("handle_out", "Error" if name == "ret_error" else CREATES.get(fn, "?"))
             else:
                 out[name] = ("handle_in", receiver_type(fn) if name in ("handle", "obj", "device", "queue",
                              "cmdbuf", "encoder", "texture", "buffer", "library", "event") else "any")
@@ -355,6 +389,25 @@ def check(verbose=True):
                     missing.append((-2, st, "count/length field %s missing" % k[-1]))
                 if k[0] == "struct_array_in" and k[1] not in S:
                     missing.append((-2, st, "element struct %s missing" % k[1]))
+
+    # Every params field DXMT's unix side casts to a pointer or object must not be
+    # classified as a plain value (a guest address would reach the host).
+    unix = Path(__file__).resolve().parents[3] / "external/dxmt/src/winemetal/unix/winemetal_unix.c"
+    if unix.exists():
+        src = unix.read_text()
+        bodies = {m.group(1): m.group(2) for m in re.finditer(
+            r"\n(?:static )?NTSTATUS\s*\n?(_\w+|thunk_\w+)\(void \*\w+\)\s*\{(.*?)\n\}", src, re.S)}
+        cast = re.compile(r"\((?:const )?(?:id<\w+>|[A-Za-z_ ]+\s*\*|dispatch_data_t)\)\s*params->(\w+)")
+        for call in data["calls"]:
+            body = bodies.get(call["unix_function"])
+            if body is None or not call["uses"]:
+                continue
+            kinds = classify(call, call["uses"][0], S)
+            for f in set(cast.findall(body)):
+                if f in kinds and kinds[f][0] in ("value", "value_out"):
+                    missing.append((call["index"], call["unix_function"], "%s is used as a pointer/object on the host" % f))
+    else:
+        missing.append((-3, "unix", "external/dxmt not fetched: cannot audit pointer casts"))
 
     if verbose:
         for m in missing:
