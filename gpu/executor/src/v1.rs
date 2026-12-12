@@ -261,10 +261,11 @@ impl Stats {
             })
             .collect();
         eprintln!(
-            "vfmg-stats: [{}] {:.1} fps ({:.1} drawables/s), {:.0} calls/s ({:.1}/frame, {:.1} sync/frame), {:.1} MB/s in; top host time: {}",
+            "vfmg-stats: [{}] {:.1} fps ({:.1} drawables/s), GPU memory {:.2} GB, {:.0} calls/s ({:.1}/frame, {:.1} sync/frame), {:.1} MB/s in; top host time: {}",
             clock(),
             self.presents as f64 / secs,
             self.drawables as f64 / secs,
+            crate::metal::device_allocated() as f64 / 1e9,
             total as f64 / secs,
             total as f64 / frames,
             self.sync as f64 / frames,

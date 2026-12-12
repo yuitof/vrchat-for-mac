@@ -35,6 +35,7 @@ pub type EventCb = extern "C" fn(*mut c_void, u64);
 unsafe extern "C" {
     fn vfmx_release(o: Obj);
     fn vfmx_device() -> Obj;
+    fn vfmx_device_allocated() -> u64;
     fn vfmx_device_info(d: Obj, name: *mut c_char, name_len: usize, registry: *mut u64, max_buffer: *mut u64,
                         working_set: *mut u64, unified: *mut u32, ab_tier: *mut u32, families: *mut u64) -> i32;
     fn vfmx_queue(d: Obj, max: u64) -> Obj;
@@ -69,6 +70,10 @@ pub fn release(o: Obj) {
     if !o.is_null() {
         unsafe { vfmx_release(o) }
     }
+}
+/// GPU memory allocated by this process (bytes).
+pub fn device_allocated() -> u64 {
+    unsafe { vfmx_device_allocated() }
 }
 pub fn device() -> Option<Obj> {
     let d = unsafe { vfmx_device() };

@@ -121,6 +121,13 @@ void vfmx_event_notify(obj event, uint64_t value, vfmx_event_cb cb, void *ctx) {
 }
 
 uint64_t vfmx_event_value(obj event) { return ((__bridge id<MTLSharedEvent>)event).signaledValue; }
+// Bytes of GPU memory this process has allocated on the device (statistics).
+uint64_t vfmx_device_allocated(void) {
+    static id<MTLDevice> d;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ d = MTLCreateSystemDefaultDevice(); });
+    return d.currentAllocatedSize;
+}
 
 int vfmx_event_wait(obj event, uint64_t value, uint64_t timeout_ms) {
     return [(__bridge id<MTLSharedEvent>)event waitUntilSignaledValue:value timeoutMS:timeout_ms] ? 0 : -1;

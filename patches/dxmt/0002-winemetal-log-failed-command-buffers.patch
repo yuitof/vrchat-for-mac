@@ -1,0 +1,79 @@
+From: VRChat for Mac (local patch; not for upstream submission, see ADR-0011)
+Subject: [PATCH] winemetal: log failed command buffers with per-encoder status
+
+A GPU hang makes macOS ignore the process's later submissions
+(kIOGPUCommandBufferCallbackErrorSubmissionsIgnored): VRChat's picture
+froze while the game ran on. To find what hung, command buffers are
+created from a descriptor; with VFMG_STATS set they request Metal's
+per-encoder execution status (a small GPU cost). The first 16 failed
+command buffers are logged on stderr with each encoder's label, state
+(completed / affected / pending / FAULTED) and debug signposts.
+
+License: LGPL-2.1-or-later (DXMT).
+---
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index 2776e47..501726d 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -1,4 +1,6 @@
+ #include <stdatomic.h>
++#include <stdio.h>
++#include <stdlib.h>
+ #include <dlfcn.h>
+ #import <Cocoa/Cocoa.h>
+ #import <ColorSync/ColorSync.h>
+@@ -103,10 +105,53 @@ _NSAutoreleasePool_alloc_init(void *obj) {
+   return STATUS_SUCCESS;
+ }
+ 
++/* vfm: say which encoder of a failed command buffer hung or faulted. A GPU hang makes
++ * macOS ignore the process's later submissions, so the first failures are the ones to
++ * explain; they are logged (with Metal's per-encoder status when VFMG_STATS is set,
++ * which costs a little GPU time) and later ones are counted silently. */
++static const char *
++vfm_encoder_state(MTLCommandEncoderErrorState s) {
++  switch (s) {
++  case MTLCommandEncoderErrorStateCompleted: return "completed";
++  case MTLCommandEncoderErrorStateAffected: return "affected";
++  case MTLCommandEncoderErrorStatePending: return "pending";
++  case MTLCommandEncoderErrorStateFaulted: return "FAULTED";
++  default: return "unknown";
++  }
++}
++
++static void
++vfm_log_command_buffer_error(id<MTLCommandBuffer> b) {
++  static _Atomic unsigned failures;
++  unsigned n = atomic_fetch_add(&failures, 1);
++  if (n >= 16)
++    return;
++  NSError *e = b.error;
++  fprintf(stderr, "winemetal: command buffer failed (%u): %s\n", n + 1,
++          e.localizedDescription.UTF8String ?: "?");
++  NSArray *infos = e.userInfo[MTLCommandBufferEncoderInfoErrorKey];
++  for (id<MTLCommandBufferEncoderInfo> i in infos)
++    fprintf(stderr, "winemetal:   encoder \"%s\": %s%s%s\n", i.label.UTF8String ?: "",
++            vfm_encoder_state(i.errorState), i.debugSignposts.count ? ", signposts " : "",
++            i.debugSignposts.count ? [i.debugSignposts componentsJoinedByString:@" / "].UTF8String : "");
++}
++
+ static NTSTATUS
+ _MTLCommandQueue_commandBuffer(void *obj) {
+   struct unixcall_generic_obj_obj_ret *params = obj;
+-  params->ret = (obj_handle_t)[(id<MTLCommandQueue>)params->handle commandBuffer];
++  static int detail = -1;
++  if (detail < 0)
++    detail = getenv("VFMG_STATS") != NULL;
++  MTLCommandBufferDescriptor *desc = [MTLCommandBufferDescriptor new];
++  if (detail)
++    desc.errorOptions = MTLCommandBufferErrorOptionEncoderExecutionStatus;
++  id<MTLCommandBuffer> cb = [(id<MTLCommandQueue>)params->handle commandBufferWithDescriptor:desc];
++  [desc release];
++  [cb addCompletedHandler:^(id<MTLCommandBuffer> b) {
++    if (b.status == MTLCommandBufferStatusError)
++      vfm_log_command_buffer_error(b);
++  }];
++  params->ret = (obj_handle_t)cb;
+   return STATUS_SUCCESS;
+ }
+ 
