@@ -41,10 +41,13 @@ static std::vector<char> read_file(const char *path) {
   } while (0)
 
 int main(int argc, char **argv) {
-  if (argc != 3) {
-    std::fprintf(stderr, "usage: %s vs.dxbc ps.dxbc\n", argv[0]);
+  if (argc != 3 && argc != 4) {
+    std::fprintf(stderr, "usage: %s vs.dxbc ps.dxbc [result.txt]\n", argv[0]);
     return 2;
   }
+  // Under Proton the console output is not captured: optionally write results to a file.
+  if (argc == 4 && !std::freopen(argv[3], "w", stdout))
+    return 1;
   auto vs_code = read_file(argv[1]);
   auto ps_code = read_file(argv[2]);
 

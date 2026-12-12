@@ -101,8 +101,7 @@ HOST_IMPL = {
     "_MetalLayer_getEDRValue", "_MTLCommandBuffer_presentDrawable",
     "_MTLCommandBuffer_presentDrawableAfterMinimumDuration", "_MTLSharedEvent_setWin32EventAtValue",
     "_SharedEventListener_create", "_SharedEventListener_start", "_SharedEventListener_destroy",
-    "_WMTGetOSVersion", "_WMTGetPrimaryDisplayId", "_WMTGetSecondaryDisplayId", "_WMTGetDisplayDescription",
-    "_WMTQueryDisplaySetting", "_WMTUpdateDisplaySetting", "_WMTQueryDisplaySettingForLayer",
+    "_WMTGetOSVersion", "_WMTQueryDisplaySettingForLayer",
     "_CGColorSpace_checkColorSpaceSupported", "_CacheReader_alloc_init", "_CacheWriter_alloc_init",
     "_DeveloperHUDProperties_instance", "_DeveloperHUDProperties_addLabel",
     "_DeveloperHUDProperties_updateLabel", "_DeveloperHUDProperties_remove",
@@ -159,6 +158,16 @@ _TYPED_HANDLES = {
         "scaler": ("handle_in", "SpatialScaler"), "color": ("handle_in", "Texture"),
         "output": ("handle_in", "Texture"), "fence": ("handle_in_opt", "Fence")},
 }
+
+# Display queries: values only (CGDirectDisplayIDs, colour data). UpdateDisplaySetting
+# changes DXMT's own per-process HDR state, not the host display.
+_TYPED_HANDLES.update({
+    "_WMTGetPrimaryDisplayId": {"ret": ("value_out",)},
+    "_WMTGetSecondaryDisplayId": {"ret": ("value_out",)},
+    "_WMTGetDisplayDescription": {"handle": ("value",), "arg": ("ptr_out", "WMTDisplayDescription")},
+    "_WMTQueryDisplaySetting": {"hdr_metadata": ("ptr_out", "WMTHDRMetadata")},
+    "_WMTUpdateDisplaySetting": {"hdr_metadata": ("ptr_in", "WMTHDRMetadata")},
+})
 
 # The only calls that may take a handle of any (Objective-C) type.
 ANY_HANDLE_OK = {"_NSObject_retain", "_NSObject_release", "_NSObject_description"}
