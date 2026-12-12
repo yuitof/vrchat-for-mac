@@ -580,12 +580,13 @@ index 00000000..663976d1
 +type Result<T> = std::result::Result<T, SndError>;
 diff --git a/src/devices/src/virtio/snd/worker.rs b/src/devices/src/virtio/snd/worker.rs
 new file mode 100644
-index 00000000..987eb956
+index 00000000..82276962
 --- /dev/null
 +++ b/src/devices/src/virtio/snd/worker.rs
-@@ -0,0 +1,473 @@
+@@ -0,0 +1,510 @@
 +use std::env;
 +use std::io::{Read, Write};
++use std::num::Wrapping;
 +use std::os::fd::AsRawFd;
 +use std::sync::atomic::{AtomicBool, Ordering};
 +use std::sync::{Arc, Mutex, OnceLock};
@@ -594,7 +595,7 @@ index 00000000..987eb956
 +
 +use utils::epoll::{ControlOperation, Epoll, EpollEvent, EventSet};
 +use utils::eventfd::{EFD_NONBLOCK, EventFd};
-+use vm_memory::GuestMemoryMmap;
++use vm_memory::{Address, Bytes, GuestAddress, GuestMemoryMmap};
 +
 +use super::backend::Stream;
 +use super::defs::{self, uapi};
@@ -624,10 +625,14 @@ index 00000000..987eb956
 +    stream: Option<Arc<Mutex<Stream>>>,
 +    running: bool,
 +    /// Advanced by PREPARE, STOP and RELEASE. A transfer belongs to the epoch it
-+    /// arrived in and is returned as soon as that epoch ends: the driver waits for
++    /// was queued in and is returned as soon as that epoch ends: the driver waits for
 +    /// every pending transfer after STOP and must never see a late completion count
 +    /// against the next stream.
 +    epoch: u64,
++    /// The guest's avail index of the stream's queue when `epoch` began: transfers at
++    /// earlier ring positions were queued in an ended epoch, however late they are
++    /// taken from the queue.
++    boundary: Wrapping<u16>,
 +}
 +
 +type Slots = Arc<Mutex<[Slot; defs::STREAMS as usize]>>;
@@ -672,6 +677,7 @@ index 00000000..987eb956
 +        mem: GuestMemoryMmap,
 +    ) -> Workers {
 +        let [ctl, evt, tx, rx] = queues;
++        let rings = [tx.queue.avail_ring, rx.queue.avail_ring];
 +        let slots: Slots = Arc::default();
 +        let quit = Arc::new(AtomicBool::new(false));
 +        let mut stop_fds = Vec::new();
@@ -694,6 +700,7 @@ index 00000000..987eb956
 +                stop: stop.try_clone().expect("eventfd"),
 +                transfers: 0,
 +                reported: Instant::now(),
++                rings,
 +            };
 +            stop_fds.push(stop);
 +            handles.push(
@@ -729,9 +736,17 @@ index 00000000..987eb956
 +    stop: EventFd,
 +    transfers: u32,
 +    reported: Instant,
++    /// Avail rings of the playback and capture queues (by stream id).
++    rings: [GuestAddress; 2],
 +}
 +
 +impl Worker {
++    /// How many transfers the guest has queued so far on the stream's queue.
++    fn avail_idx(&self, id: u32) -> Wrapping<u16> {
++        let addr = self.rings[id as usize].unchecked_add(2);
++        Wrapping(self.mem.load(addr, Ordering::Acquire).unwrap_or(0))
++    }
++
 +    fn run(mut self) {
 +        let mut epoll = Epoll::new().expect("epoll");
 +        for (i, q) in self.queues.iter().enumerate() {
@@ -907,6 +922,7 @@ index 00000000..987eb956
 +                        };
 +                        slot.running = false;
 +                        slot.epoch += 1;
++                        slot.boundary = self.avail_idx(id);
 +                        slot.stream = None;
 +                        let sample = defs::format_bytes(p.format).unwrap();
 +                        let opened = Stream::open(
@@ -937,6 +953,7 @@ index 00000000..987eb956
 +                    uapi::R_PCM_STOP => {
 +                        slot.running = false;
 +                        slot.epoch += 1;
++                        slot.boundary = self.avail_idx(id);
 +                        match &slot.stream {
 +                            Some(s) if s.lock().unwrap().stop() => uapi::S_OK,
 +                            Some(_) => uapi::S_IO_ERR,
@@ -946,6 +963,7 @@ index 00000000..987eb956
 +                    _ => {
 +                        slot.running = false;
 +                        slot.epoch += 1;
++                        slot.boundary = self.avail_idx(id);
 +                        slot.stream = None;
 +                        uapi::S_OK
 +                    }
@@ -955,8 +973,15 @@ index 00000000..987eb956
 +        }
 +    }
 +
-+    fn epoch(&self, id: u32) -> u64 {
-+        self.slots.lock().unwrap()[id as usize].epoch
++    /// The epoch of the transfer at ring `position`, or an ended one.
++    fn epoch_of(&self, id: u32, position: Wrapping<u16>) -> u64 {
++        let slots = self.slots.lock().unwrap();
++        let slot = &slots[id as usize];
++        if ((position - slot.boundary).0 as i16) < 0 {
++            u64::MAX
++        } else {
++            slot.epoch
++        }
 +    }
 +
 +    /// The stream's state for a transfer that arrived in `epoch`.
@@ -984,7 +1009,11 @@ index 00000000..987eb956
 +        let stream_id = if out { OUTPUT_STREAM } else { INPUT_STREAM };
 +        let mem = self.mem.clone();
 +        let mut used = false;
-+        while let Some(chain) = self.queues[0].queue.pop(&mem) {
++        loop {
++            let position = self.queues[0].queue.next_avail;
++            let Some(chain) = self.queues[0].queue.pop(&mem) else {
++                break;
++            };
 +            let index = chain.index;
 +            let (Ok(mut reader), Ok(mut writer)) =
 +                (Reader::new(&mem, chain.clone()), Writer::new(&mem, chain))
@@ -1010,7 +1039,8 @@ index 00000000..987eb956
 +            // Playback queued before START (ALSA prefills) waits for the stream to run:
 +            // completing it early would tell the guest it was played. Anything pending when
 +            // its epoch ends (STOP, RELEASE, a new PREPARE) is returned at once.
-+            let epoch = self.epoch(stream_id);
++            let epoch = self.epoch_of(stream_id, position);
++            let arrived = Instant::now();
 +            let mut done = 0;
 +            while status == uapi::S_OK && done < pcm.len() && !self.quit.load(Ordering::Acquire) {
 +                match self.state(stream_id, epoch) {
@@ -1050,6 +1080,13 @@ index 00000000..987eb956
 +                .unwrap_or(0);
 +            if let Err(e) = self.queues[0].queue.add_used(&mem, index, written as u32) {
 +                error!("snd: transfer add_used: {e:?}");
++            }
++            if debug() && !out {
++                eprintln!(
++                    "snd: capture desc {index} at {position} epoch {epoch} now {} filled {done}/{pcm_len} wrote {written} after {:?}",
++                    self.slots.lock().unwrap()[stream_id as usize].epoch,
++                    arrived.elapsed()
++                );
 +            }
 +            used = true;
 +            self.interrupt.signal_used_queue();
