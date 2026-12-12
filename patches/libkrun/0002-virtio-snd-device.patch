@@ -580,10 +580,10 @@ index 00000000..663976d1
 +type Result<T> = std::result::Result<T, SndError>;
 diff --git a/src/devices/src/virtio/snd/worker.rs b/src/devices/src/virtio/snd/worker.rs
 new file mode 100644
-index 00000000..82276962
+index 00000000..aefcb0d7
 --- /dev/null
 +++ b/src/devices/src/virtio/snd/worker.rs
-@@ -0,0 +1,510 @@
+@@ -0,0 +1,527 @@
 +use std::env;
 +use std::io::{Read, Write};
 +use std::num::Wrapping;
@@ -607,6 +607,8 @@ index 00000000..82276962
 +/// control requests (stop, release) are never held up for long.
 +const IO_SLICE_MS: u32 = 20;
 +const MAX_BUFFER_BYTES: u32 = 4 << 20;
++/// Longest a stream's last armed buffer is held back (see process_transfers).
++const LAST_BUFFER_HOLD: Duration = Duration::from_millis(200);
 +const OUTPUT_STREAM: u32 = 0;
 +const INPUT_STREAM: u32 = 1;
 +
@@ -1057,6 +1059,21 @@ index 00000000..82276962
 +                    }
 +                    StreamState::Released => break,
 +                }
++            }
++            // Linux's driver tracks the position by difference: if every armed buffer
++            // completes before its deferred work runs, the position wraps by a whole
++            // buffer, looks unchanged, nothing is re-armed and the stream deadlocks. So
++            // the last armed buffer is completed only once the guest queued another
++            // (it does as the application reads or writes). Playback gives up after
++            // LAST_BUFFER_HOLD so that draining the last sound finishes.
++            let held = Instant::now();
++            while status == uapi::S_OK
++                && self.avail_idx(stream_id) == position + Wrapping(1)
++                && (!out || held.elapsed() < LAST_BUFFER_HOLD)
++                && !self.quit.load(Ordering::Acquire)
++                && !matches!(self.state(stream_id, epoch), StreamState::Released)
++            {
++                thread::sleep(Duration::from_millis(1));
 +            }
 +            if debug() {
 +                self.transfers += 1;
