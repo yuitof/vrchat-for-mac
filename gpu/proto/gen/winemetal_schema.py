@@ -131,6 +131,38 @@ ASYNC_CREATES = {
     "_MTLDevice_newSamplerState", "_MTLDevice_newDepthStencilState",
 }
 
+# Typed handles where the params struct uses a generic field name (check() rejects
+# "any"); merged field by field into CALL_FIELDS.
+_TYPED_HANDLES = {
+    "_NSString_getCString": {"str": ("handle_in", "String")},
+    "_MTLCommandBuffer_encodeSignalEvent": {"arg0": ("handle_in", "AnyEvent")},
+    "_MTLCommandBuffer_encodeWaitForEvent": {"arg0": ("handle_in", "AnyEvent")},
+    "_MTLDevice_newLibrary": {"data": ("handle_in", "DispatchData")},
+    "_MTLCommandEncoder_setLabel": {"arg": ("handle_in", "String")},
+    "_CacheReader_get": {"cache": ("handle_in_opt", "CacheReader"), "key": ("bytes_in", "key_length")},  # nil: no cache yet
+    "_CacheWriter_set": {"cache": ("handle_in_opt", "CacheWriter"), "key": ("bytes_in", "key_length"),
+                         "value_data": ("handle_in", "DispatchData")},
+    "_MTLCounterSampleBuffer_resolveCounterRange": {"sample_buffer": ("handle_in", "CounterSampleBuffer")},
+    "_MTLResidencySet_addAllocations": {"set": ("handle_in", "ResidencySet"),
+                                        "allocations": ("handle_array_in", "Allocation", "count")},
+    "_MTLResidencySet_removeAllocations": {"set": ("handle_in", "ResidencySet"),
+                                           "allocations": ("handle_array_in", "Allocation", "count")},
+    "_MTLCommandQueue_addResidencySet": {"arg": ("handle_in", "ResidencySet")},
+    "_MTLHeap_newBuffer": {"heap": ("handle_in", "Heap")},
+    "_MTLHeap_newTexture": {"heap": ("handle_in", "Heap")},
+    "_MTLCommandBuffer_encodeTemporalScale": {
+        "scaler": ("handle_in", "TemporalScaler"), "color": ("handle_in", "Texture"),
+        "output": ("handle_in", "Texture"), "depth": ("handle_in_opt", "Texture"),
+        "motion": ("handle_in_opt", "Texture"), "exposure": ("handle_in_opt", "Texture"),
+        "fence": ("handle_in_opt", "Fence")},
+    "_MTLCommandBuffer_encodeSpatialScale": {
+        "scaler": ("handle_in", "SpatialScaler"), "color": ("handle_in", "Texture"),
+        "output": ("handle_in", "Texture"), "fence": ("handle_in_opt", "Fence")},
+}
+
+# The only calls that may take a handle of any (Objective-C) type.
+ANY_HANDLE_OK = {"_NSObject_retain", "_NSObject_release", "_NSObject_description"}
+
 # Calls with hand-written marshalling on both sides (protocol v1 "special"):
 #  - airconv (DXBC -> AIR) runs on the host; the argument chain is flattened
 #    by the client and validated per argument type; shader/bitcode/error
@@ -173,18 +205,18 @@ CALL_FIELDS = {
     "_NSString_string": {"buffer_ptr": ("string_in", 4096)},
     # pointers carried in uint64_t fields (found by check()'s unix-side cast audit)
     "_MTLLibrary_newFunction": {"arg": ("string_in", 1024)},
+    "_CacheReader_get": {"key": ("bytes_in", "key_length")},
+    "_CacheWriter_set": {"key": ("bytes_in", "key_length")},
+    "_MTLResidencySet_addAllocations": {"allocations": ("handle_array_in", "Allocation", "count")},
+    "_MTLResidencySet_removeAllocations": {"allocations": ("handle_array_in", "Allocation", "count")},
     "_MTLCommandBuffer_renderCommandEncoder": {"arg": ("ptr_in", "WMTRenderPassInfo")},
     "_NSString_alloc_init": {"buffer_ptr": ("string_in", 4096)},
     "_MTLLibrary_newFunctionWithConstants": {"name": ("string_in", 256),
                                              "constants": ("struct_array_in", "WMTFunctionConstant", "num_constants")},
     "_MTLBuffer_updateContents": {"data": ("bytes_in", "length")},
-    "_CacheReader_get": {"key": ("bytes_in", "key_length")},
-    "_CacheWriter_set": {"key": ("bytes_in", "key_length")},
     "_MTLCounterSampleBuffer_resolveCounterRange": {"data_out": ("bytes_out", "data_length")},
     "_MTLCommandBuffer_blitCommandEncoderWithSampleBuffers": {
         "attachments": ("struct_array_in", "WMTSampleBufferAttachmentInfo", "num_attachments")},
-    "_MTLResidencySet_addAllocations": {"allocations": ("handle_array_in", "Allocation", "count")},
-    "_MTLResidencySet_removeAllocations": {"allocations": ("handle_array_in", "Allocation", "count")},
     "_MTLDevice_newHeap": {"info": ("ptr_in", "WMTHeapInfo")},
     "_MTLDevice_heapTextureSizeAndAlign": {"info": ("ptr_in", "WMTTextureInfo")},
     "_MTLHeap_newBuffer": {"info": ("ptr_inout", "WMTBufferInfo")},
@@ -194,6 +226,9 @@ CALL_FIELDS = {
 }
 
 # Nested struct annotations (struct -> field -> kind); fields not listed are values.
+for _call, _fields in _TYPED_HANDLES.items():
+    CALL_FIELDS.setdefault(_call, {}).update(_fields)
+
 STRUCT_FIELDS = {
     "WMTBufferInfo": {"memory": ("arena_memory", "length"), "gpu_address": ("value_out",)},
     "WMTTextureInfo": {"mach_port": ("must_be_zero",), "gpu_resource_id": ("value_out",)},
@@ -266,9 +301,16 @@ def cmd_field_kind(kind, struct, field):
     return ("value",)
 
 
+# +1 results despite their names (DXMT's unix side creates them):
+# CacheReader_get returns dispatch_data_create(...) (unix/cache.c).
+OWNED_EXCEPTIONS = {"_CacheReader_get"}
+
+
 def returns_owned(unix_fn):
     """Cocoa naming: new*/alloc*/copy* results are +1 objects the caller owns;
     everything else is autoreleased (alive until the caller's pool drains)."""
+    if unix_fn in OWNED_EXCEPTIONS:
+        return True
     n = unix_fn.lstrip("_")
     method = n.split("_", 1)[1] if "_" in n else n
     return method.startswith(("new", "alloc", "copy")) or "Copy" in method
@@ -410,6 +452,23 @@ def check(verbose=True):
                     missing.append((call["index"], call["unix_function"], "%s is used as a pointer/object on the host" % f))
     else:
         missing.append((-3, "unix", "external/dxmt not fetched: cannot audit pointer casts"))
+
+    # A repeated key in one of the tables above silently replaces the earlier entry.
+    import ast
+    for node in ast.walk(ast.parse(Path(__file__).read_text())):
+        if isinstance(node, ast.Dict):
+            keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
+            for k in sorted({k for k in keys if keys.count(k) > 1}):
+                missing.append((-4, "schema", "duplicate table key %r" % k))
+
+    # Untyped handle inputs let a guest substitute one class for another (the host would
+    # message the wrong class): only NSObject-level calls may take any object.
+    for call in data["calls"]:
+        if not call["uses"] or call["unix_function"] in ANY_HANDLE_OK:
+            continue
+        for f, k in classify(call, call["uses"][0], S).items():
+            if k[0] in ("handle_in", "handle_in_opt") and k[1] == "any":
+                missing.append((call["index"], call["unix_function"], "%s takes a handle of any type" % f))
 
     if verbose:
         for m in missing:

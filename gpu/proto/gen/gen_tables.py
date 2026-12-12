@@ -36,7 +36,7 @@ SCHEMA_KIND = {"handle_in": "HANDLE_IN", "handle_in_opt": "HANDLE_IN_OPT", "hand
 # Special length rules (negative "length offsets").
 LEN_TEXTURE_REGION = 0xFFFF0001
 LEN_BY_DATA_TYPE = 0xFFFF0002
-TYPE_ID = {t: i + 1 for i, t in enumerate(schema.TYPES + ["Allocation", "AnyEncoder"])}
+TYPE_ID = {t: i + 1 for i, t in enumerate(schema.TYPES + ["Allocation", "AnyEncoder", "AnyEvent"])}
 TYPE_ID["any"] = 0xFF
 FLAG = {"sync": 1, "host_impl": 2, "forbidden": 4, "special": 8, "owned": 16}
 
