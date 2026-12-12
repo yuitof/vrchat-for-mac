@@ -69,7 +69,8 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
 
 ## Current state
 See `docs/roadmap.md` and `docs/measurements/2026-12-12-m10-m13.md`. M4-M10 done; VRChat runs on the
-GPU path (M11/M13 partly). Next: audio (virtio-snd), the macOS app (M15), performance (M18).
+GPU path at 60 fps in the home world, with sound (virtio-snd + CoreAudio). Next: microphone
+permission and the macOS app (M15), heavier worlds and long sessions (M13/M18).
 - The running VM holds the user's Steam login and VRChat: never rebuild `build/guest/system.img`;
   use `scripts/guest-install-dev.sh` and `scripts/vm-restart.sh` (stops Steam cleanly first).
 - After changing the protocol schema: `python3 gpu/proto/gen/winemetal_schema.py` (0 problems)

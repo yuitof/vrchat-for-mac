@@ -11,7 +11,9 @@ Windows build of VRChat on Apple Silicon Macs.
 Development builds only ([roadmap](docs/roadmap.md), [latest results](docs/measurements/2026-12-12-m10-m13.md)).
 VRChat's Windows build starts from Steam inside the VM with genuine Easy Anti-Cheat and renders
 on the Mac's GPU in a native window (Direct3D 11 through DXMT and our own remoting protocol).
-Not yet: audio, a Mac app around it (the guest desktop is reached over VNC), performance work.
+VRChat's sound plays on the Mac. Not yet: a Mac app around it (the guest desktop is reached over
+VNC); the microphone needs macOS permission for the app that starts the VM (System Settings →
+Privacy & Security → Microphone).
 Start with the [documentation index](docs/README.md).
 
 ## Trying it (development)
