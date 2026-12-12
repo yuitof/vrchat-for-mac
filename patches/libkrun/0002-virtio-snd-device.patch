@@ -580,10 +580,10 @@ index 00000000..663976d1
 +type Result<T> = std::result::Result<T, SndError>;
 diff --git a/src/devices/src/virtio/snd/worker.rs b/src/devices/src/virtio/snd/worker.rs
 new file mode 100644
-index 00000000..aefcb0d7
+index 00000000..47310c59
 --- /dev/null
 +++ b/src/devices/src/virtio/snd/worker.rs
-@@ -0,0 +1,527 @@
+@@ -0,0 +1,530 @@
 +use std::env;
 +use std::io::{Read, Write};
 +use std::num::Wrapping;
@@ -633,8 +633,9 @@ index 00000000..aefcb0d7
 +    epoch: u64,
 +    /// The guest's avail index of the stream's queue when `epoch` began: transfers at
 +    /// earlier ring positions were queued in an ended epoch, however late they are
-+    /// taken from the queue.
-+    boundary: Wrapping<u16>,
++    /// taken from the queue. Cleared once the queue reaches it: positions are 16-bit
++    /// and only comparable while they are less than half the range apart.
++    boundary: Option<Wrapping<u16>>,
 +}
 +
 +type Slots = Arc<Mutex<[Slot; defs::STREAMS as usize]>>;
@@ -924,7 +925,7 @@ index 00000000..aefcb0d7
 +                        };
 +                        slot.running = false;
 +                        slot.epoch += 1;
-+                        slot.boundary = self.avail_idx(id);
++                        slot.boundary = Some(self.avail_idx(id));
 +                        slot.stream = None;
 +                        let sample = defs::format_bytes(p.format).unwrap();
 +                        let opened = Stream::open(
@@ -955,7 +956,7 @@ index 00000000..aefcb0d7
 +                    uapi::R_PCM_STOP => {
 +                        slot.running = false;
 +                        slot.epoch += 1;
-+                        slot.boundary = self.avail_idx(id);
++                        slot.boundary = Some(self.avail_idx(id));
 +                        match &slot.stream {
 +                            Some(s) if s.lock().unwrap().stop() => uapi::S_OK,
 +                            Some(_) => uapi::S_IO_ERR,
@@ -965,7 +966,7 @@ index 00000000..aefcb0d7
 +                    _ => {
 +                        slot.running = false;
 +                        slot.epoch += 1;
-+                        slot.boundary = self.avail_idx(id);
++                        slot.boundary = Some(self.avail_idx(id));
 +                        slot.stream = None;
 +                        uapi::S_OK
 +                    }
@@ -977,12 +978,14 @@ index 00000000..aefcb0d7
 +
 +    /// The epoch of the transfer at ring `position`, or an ended one.
 +    fn epoch_of(&self, id: u32, position: Wrapping<u16>) -> u64 {
-+        let slots = self.slots.lock().unwrap();
-+        let slot = &slots[id as usize];
-+        if ((position - slot.boundary).0 as i16) < 0 {
-+            u64::MAX
-+        } else {
-+            slot.epoch
++        let mut slots = self.slots.lock().unwrap();
++        let slot = &mut slots[id as usize];
++        match slot.boundary {
++            Some(boundary) if ((position - boundary).0 as i16) < 0 => u64::MAX,
++            _ => {
++                slot.boundary = None;
++                slot.epoch
++            }
 +        }
 +    }
 +
