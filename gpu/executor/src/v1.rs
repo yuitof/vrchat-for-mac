@@ -198,8 +198,10 @@ impl V1 {
         }
         let (hty, gen_, idx) = (p::handle_type(h) as u16, p::handle_gen(h), p::handle_index(h));
         let o = self.objs[hty as u8 as usize].get(idx as usize).and_then(|o| *o).ok_or(Status::BadHandle)?;
-        let type_ok = ty == t::TY_ANY
+        // wildcard lookups (NSObject calls) only reach Objective-C objects
+        let type_ok = (ty == t::TY_ANY && !(o.foreign && o.host != 0))
             || o.ty == ty
+            || (ty == t::TY_ANYEVENT && [t::TY_EVENT, t::TY_SHAREDEVENT].contains(&o.ty))
             || (ty == t::TY_ALLOCATION && [t::TY_BUFFER, t::TY_TEXTURE, t::TY_HEAP].contains(&o.ty))
             || (ty == t::TY_ANYENCODER && [t::TY_BLITENCODER, t::TY_COMPUTEENCODER, t::TY_RENDERENCODER].contains(&o.ty));
         if o.generation != gen_ || o.ty != hty || !type_ok {

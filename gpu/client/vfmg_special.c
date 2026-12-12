@@ -408,6 +408,20 @@ static int32_t special_call(unsigned code, void *params) {
         return STATUS_SUCCESS;
     }
     if (!strcmp(n, "_MTLSharedEvent_setWin32EventAtValue")) return set_event_at_value(code, params);
+    if (!strcmp(n, "_CacheReader_alloc_init") || !strcmp(n, "_CacheWriter_alloc_init")) {
+        struct unixcall_cache_alloc_init *p = params;
+        const char *path = p->path.ptr;
+        struct buf extra = {0};
+        uint64_t w[3] = { path ? REF_INLINE | buf_add(&extra, path, strnlen(path, 1023) + 1) : 0, p->version,
+                          new_handle(n[6] == 'R' ? VFMG_TY_CACHEREADER : VFMG_TY_CACHEWRITER) };
+        if (path && strnlen(path, 1024) == 1024) { free(extra.p); return STATUS_UNSUCCESSFUL; }
+        const uint8_t *reply; uint32_t rlen;
+        int st = send_sync(code, w, sizeof w, &extra, &reply, &rlen);
+        free(extra.p);
+        if (st || rlen < sizeof w) return STATUS_UNSUCCESSFUL;
+        memcpy(&p->ret_cache, reply + 16, 8);
+        return STATUS_SUCCESS;
+    }
     if (!strcmp(n, "_WMTGetOSVersion") || !strcmp(n, "_MTLLogContainer_enumerate")) {
         size_t size = vfmg_v1_calls[code].params_size;
         const uint8_t *reply; uint32_t rlen;

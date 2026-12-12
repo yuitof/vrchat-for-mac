@@ -18,6 +18,19 @@ const MAX_ARG_NODES: u32 = 16;
 const MAX_ARGUMENTS: u32 = 1024;
 const MAX_ERROR_TEXT: u64 = 8192;
 
+/// Host file for a guest-named shader cache: $VFM_SHADER_CACHE_DIR (default
+/// ~/Library/Caches/vfm/dxmt-shader-cache)/<64-bit FNV-1a of the name>.sqlite.
+fn shader_cache_file(name: &[u8]) -> String {
+    let dir = std::env::var("VFM_SHADER_CACHE_DIR").unwrap_or_else(|_| {
+        format!("{}/Library/Caches/vfm/dxmt-shader-cache", std::env::var("HOME").unwrap_or_else(|_| "/tmp".into()))
+    });
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in name {
+        h = (h ^ *b as u64).wrapping_mul(0x100000001b3);
+    }
+    format!("{dir}/{h:016x}.sqlite")
+}
+
 /// Write the guest-visible handle `h` (or 0) at `off` in a reply copy of params.
 fn put(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
     wr(buf, off, v)
@@ -66,6 +79,33 @@ impl V1 {
                 }
                 let ctx = Box::into_raw(Box::new((self.events.clone(), slot as u32)));
                 crate::metal::event_notify_raw(event, rd(params, 24, 8)?, event_fired, ctx as *mut std::ffi::c_void);
+                Ok(())
+            }
+            // DXMT's shader cache (SQLite, DXMT's own code). The guest's path only selects a
+            // cache: it is hashed into a file name inside a host-chosen directory and is
+            // never used as a path.
+            "_CacheReader_alloc_init" | "_CacheWriter_alloc_init" => {
+                let ty = if name.starts_with("_CacheReader") { t::TY_CACHEREADER } else { t::TY_CACHEWRITER };
+                let (r, version, h) = (rd(params, 0, 8)?, rd(params, 8, 8)?, rd(params, 16, 8)?);
+                self.check_new(h, ty)?;
+                let avail = available(r, extra, arenas)?.min(1024);
+                let src = self.resolve(r, avail, extra, arenas)?;
+                // SAFETY: `avail` bytes resolved above.
+                let bytes = unsafe { std::slice::from_raw_parts(src, avail as usize) };
+                let n = bytes.iter().position(|b| *b == 0).ok_or(Status::BadValue)?;
+                let path = std::ffi::CString::new(shader_cache_file(&bytes[..n])).map_err(|_| Status::BadValue)?;
+                let mut p = [0u8; 24];
+                wr(&mut p, 0, path.as_ptr() as u64)?;
+                wr(&mut p, 8, version)?;
+                self.dxmt.call(index, p.as_mut_ptr())?;
+                let host = rd(&p, 16, 8)?;
+                if host != 0 {
+                    self.install(h, host, true);
+                }
+                let mut reply = params.to_vec();
+                put(&mut reply, 0, 0)?;
+                put(&mut reply, 16, if host != 0 { h } else { 0 })?;
+                out.extend_from_slice(&reply);
                 Ok(())
             }
             "_WMTGetOSVersion" => {
