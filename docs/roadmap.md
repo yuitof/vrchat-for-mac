@@ -121,7 +121,7 @@ as a Direct3D 11.0 [level 11.1] device and the EOS anti-cheat client initialisin
 renders in a native Mac window. The user logged in and joined the home world; after fixing a
 lost wakeup in the provider it runs at 59.9 fps there ([results](measurements/2026-12-12-m10-m13.md)).
 Audio (2026-12-12): virtio-snd device + CoreAudio backend; VRChat's sound plays on the Mac and
-its microphone stream runs (voice needs the macOS microphone permission). Remaining: other worlds
+records from the Mac's microphone (permission granted to the app that starts the VM). Remaining: other worlds
 and long sessions; audio latency; the Steam launch dialog
 is answered in the guest UI (`scripts/guest-launch-vrchat.sh` automates it for development).
 
