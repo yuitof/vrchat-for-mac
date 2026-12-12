@@ -287,8 +287,12 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
         if executor.is_none() {
             if let Some(ctrl) = ctx.blobs.resolve(0) {
                 executor = Context::new(ctrl, ctx.blobs.clone());
-                // Not polling yet: clients must ring the doorbell.
-                unsafe { &*(ctrl.ptr.add(p::OFF_RING_CTRL + 136) as *const AtomicU32) }.store(1, Ordering::SeqCst);
+                // Context::new sets host_idle; messages published before that got no
+                // doorbell, so process once now.
+                if let Some(ex) = executor.as_mut() {
+                    ex.process();
+                    complete_fences(ctx_id, &ctx);
+                }
             }
         }
         if let Some(ex) = executor.as_mut() {

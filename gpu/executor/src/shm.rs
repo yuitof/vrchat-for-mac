@@ -41,6 +41,32 @@ pub fn map(name: &str, len: usize, create: bool) -> Option<Region> {
     }
 }
 
+/// Map an existing named object at its full size (fstat).
+pub fn map_existing(name: &str) -> Option<Region> {
+    unsafe extern "C" {
+        fn fstat(fd: c_int, buf: *mut u8) -> c_int;
+    }
+    let cname = CString::new(name).ok()?;
+    unsafe {
+        let fd = shm_open(cname.as_ptr(), O_RDWR, 0o600 as c_int);
+        if fd < 0 {
+            return None;
+        }
+        let mut st = [0u8; 144]; // struct stat (arm64 macOS); st_size at offset 96
+        if fstat(fd, st.as_mut_ptr()) != 0 {
+            close(fd);
+            return None;
+        }
+        let len = i64::from_le_bytes(st[96..104].try_into().unwrap()) as usize;
+        let p = mmap(std::ptr::null_mut(), len, PROT_RW, MAP_SHARED, fd, 0);
+        close(fd);
+        if p as isize == -1 || len == 0 {
+            return None;
+        }
+        Some(Region { ptr: p as *mut u8, len })
+    }
+}
+
 /// Remove the name once both sides have mapped the object.
 pub fn unlink(name: &str) {
     if let Ok(c) = CString::new(name) {

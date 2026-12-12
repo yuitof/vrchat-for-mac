@@ -133,6 +133,8 @@ impl<B: Blobs> Context<B> {
             rejected: 0,
         };
         ctx.write_caps();
+        // Not polling: clients must ring the doorbell (a polling executor clears this).
+        ctx.ring_ctrl().2.store(1, Ordering::SeqCst);
         Some(ctx)
     }
 
@@ -302,6 +304,9 @@ impl<B: Blobs> Context<B> {
         let status = match self.execute(hdr.opcode, body, &mut out) {
             Ok(()) => p::Status::Ok,
             Err(Error(s)) => {
+                if std::env::var_os("VFMG_DEBUG").is_some() {
+                    eprintln!("executor: op {:#x} seq {} -> {:?}", hdr.opcode, hdr.seq, s);
+                }
                 self.fail(hdr.seq, hdr.opcode, s);
                 s
             }
@@ -402,6 +407,13 @@ impl<B: Blobs> Context<B> {
                 Ok(())
             }
             NOP => Ok(()),
+            0x0005 => {
+                // V1_HELLO: client and executor must be built from the same DXMT interface
+                if body.len() < 64 || &body[..64] != vfm_gpu_proto::v1_tables::DIGEST.as_bytes() {
+                    return bad(p::Status::Unsupported);
+                }
+                Ok(())
+            }
             ARENA_REGISTER => {
                 let a: p::ArenaRegister = exact(body)?;
                 if a.arena >= p::MAX_ARENAS || self.arenas[a.arena as usize].is_some() || a.size % p::PAGE as u64 != 0 {
@@ -637,6 +649,11 @@ impl<B: Blobs> Context<B> {
                 metal::texture_read(t.obj, m.x, m.y, m.width, m.height, dst, m.bytes_per_row);
                 Ok(())
             }
+            0x0006 => match self.v1.as_mut() {
+                // AUTORELEASE_DRAIN: body is the handles a drained guest pool held
+                Some(v) => v.autorelease_drain(body).map_err(Error),
+                None => bad(p::Status::Unsupported),
+            },
             op if op >= v1::OP_BASE => {
                 let index = (op - v1::OP_BASE) as usize;
                 let arenas = ArenaView(&self.arenas);

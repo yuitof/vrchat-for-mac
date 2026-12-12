@@ -27,6 +27,8 @@ use std::ffi::{CString, c_void};
 use vfm_gpu_proto::v1_tables as t;
 use vfm_gpu_proto::{self as p, Status};
 
+mod special;
+
 pub const OP_BASE: u16 = 0x1000;
 pub const REF_TAG_MASK: u64 = 0xff << 56;
 pub const REF_INLINE: u64 = 0x01 << 56;
@@ -83,6 +85,14 @@ struct Obj {
     generation: u32,
     host: u64,
     guest_refs: i64,
+    /// Pending autoreleases in guest pools: a non-owned result (a getter's) stays
+    /// valid until the guest pool that received it drains (op AUTORELEASE_DRAIN).
+    pool_refs: i64,
+    /// Not an Objective-C object (airconv shader/bitcode/error, placeholders):
+    /// never retained or released through NSObject; destroyed by its own call.
+    foreign: bool,
+    /// Per-object facts the host keeps (SM50 shader: constant buffer and argument counts).
+    aux: [u32; 2],
 }
 
 /// Arena lookup provided by the context: (host pointer, length) of an arena.
@@ -92,7 +102,8 @@ pub trait Arenas {
 
 pub struct V1 {
     dxmt: Dxmt,
-    objs: Vec<Option<Obj>>,
+    /// One table per handle type, indexed by handle index.
+    objs: Vec<Vec<Option<Obj>>>,
     /// Private copies the current call's pointers refer to (kept alive until the call returns).
     scratch: Vec<Box<[u8]>>,
 }
@@ -108,16 +119,10 @@ fn wr(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
     Ok(())
 }
 
-/// Cocoa naming: these creations return +1 objects the guest owns.
-fn returns_owned(call: &str) -> bool {
-    let n = call.trim_start_matches('_');
-    let method = n.split_once('_').map_or(n, |(_, m)| m);
-    method.starts_with("new") || method.starts_with("alloc") || method.contains("Copy") || method.starts_with("copy")
-}
 
 impl V1 {
     pub fn new(dxmt: Dxmt) -> V1 {
-        V1 { dxmt, objs: Vec::new(), scratch: Vec::new() }
+        V1 { dxmt, objs: vec![Vec::new(); 256], scratch: Vec::new() }
     }
 
     // ---- handles -------------------------------------------------------------
@@ -127,7 +132,7 @@ impl V1 {
             return if optional { Ok(0) } else { Err(Status::BadHandle) };
         }
         let (hty, gen_, idx) = (p::handle_type(h) as u16, p::handle_gen(h), p::handle_index(h));
-        let o = self.objs.get(idx as usize).and_then(|o| *o).ok_or(Status::BadHandle)?;
+        let o = self.objs[hty as u8 as usize].get(idx as usize).and_then(|o| *o).ok_or(Status::BadHandle)?;
         let type_ok = ty == t::TY_ANY
             || o.ty == ty
             || (ty == t::TY_ALLOCATION && [t::TY_BUFFER, t::TY_TEXTURE, t::TY_HEAP].contains(&o.ty))
@@ -144,7 +149,7 @@ impl V1 {
         if hty != ty || gen_ == 0 || idx >= MAX_OBJECTS {
             return Err(Status::BadHandle);
         }
-        match self.objs.get(idx as usize) {
+        match self.objs[hty as u8 as usize].get(idx as usize) {
             Some(Some(_)) => Err(Status::BadHandle),
             _ => Ok(()),
         }
@@ -152,41 +157,118 @@ impl V1 {
 
     fn install(&mut self, h: u64, host: u64, owned: bool) {
         let idx = p::handle_index(h) as usize;
-        if self.objs.len() <= idx {
-            self.objs.resize(idx + 1, None);
+        let tbl = &mut self.objs[p::handle_type(h) as usize];
+        if tbl.len() <= idx {
+            tbl.resize(idx + 1, None);
         }
         // The executor's own reference keeps the object alive while it is in the table.
         self.dxmt.retain(host);
         if owned {
             // the guest owns the +1 the creation returned
         }
-        self.objs[idx] = Some(Obj {
+        self.objs[p::handle_type(h) as usize][idx] = Some(Obj {
             ty: p::handle_type(h) as u16,
             generation: p::handle_gen(h),
             host,
             guest_refs: owned as i64,
+            pool_refs: !owned as i64,
+            foreign: false,
+            aux: [0; 2],
         });
+    }
+
+    /// Install a non-Objective-C object (or a placeholder with `host` 0).
+    fn install_foreign(&mut self, h: u64, host: u64, aux: [u32; 2]) {
+        let idx = p::handle_index(h) as usize;
+        let tbl = &mut self.objs[p::handle_type(h) as usize];
+        if tbl.len() <= idx {
+            tbl.resize(idx + 1, None);
+        }
+        tbl[idx] = Some(Obj { ty: p::handle_type(h) as u16, generation: p::handle_gen(h), host, guest_refs: 1, pool_refs: 0, foreign: true, aux });
+    }
+
+    fn obj(&self, h: u64) -> Option<Obj> {
+        self.objs[p::handle_type(h) as usize].get(p::handle_index(h) as usize).and_then(|o| *o)
+    }
+
+    /// Remove a foreign object after its destroy call; returns its host value.
+    fn take_foreign(&mut self, h: u64, ty: u16) -> Result<u64, Status> {
+        let host = self.lookup(h, ty, false)?;
+        let o = self.obj(h).ok_or(Status::BadHandle)?;
+        if !o.foreign {
+            return Err(Status::BadHandle);
+        }
+        self.objs[p::handle_type(h) as usize][p::handle_index(h) as usize] = None;
+        Ok(host)
     }
 
     fn guest_retain(&mut self, h: u64) -> Result<(), Status> {
         let host = self.lookup(h, t::TY_ANY, false)?;
+        if self.obj(h).is_some_and(|o| o.foreign && o.host != 0) {
+            return Err(Status::BadHandle);
+        }
         self.dxmt.retain(host);
-        self.objs[p::handle_index(h) as usize].as_mut().unwrap().guest_refs += 1;
+        self.objs[p::handle_type(h) as usize][p::handle_index(h) as usize].as_mut().unwrap().guest_refs += 1;
         Ok(())
     }
 
     fn guest_release(&mut self, h: u64) -> Result<(), Status> {
         let host = self.lookup(h, t::TY_ANY, false)?;
         let idx = p::handle_index(h) as usize;
-        let o = self.objs[idx].as_mut().unwrap();
-        if o.guest_refs <= 0 {
+        let ty = p::handle_type(h) as usize;
+        let o = self.objs[ty][idx].as_mut().unwrap();
+        if o.guest_refs <= 0 || (o.foreign && o.host != 0) {
             return Err(Status::BadHandle); // over-release: never forwarded
+        }
+        if o.foreign {
+            // placeholder (autorelease pool): nothing on the host to release
+            o.guest_refs -= 1;
+            if o.guest_refs == 0 {
+                self.objs[ty][idx] = None;
+            }
+            return Ok(());
         }
         o.guest_refs -= 1;
         self.dxmt.release(host);
-        if o.guest_refs == 0 {
+        if o.guest_refs == 0 && o.pool_refs == 0 {
             self.dxmt.release(host); // the executor's own reference
-            self.objs[idx] = None;
+            self.objs[ty][idx] = None;
+        }
+        Ok(())
+    }
+
+    /// A guest autorelease pool drained: drop the pool reference of each handle it held.
+    /// (The real autorelease was balanced by the executor's own per-batch pool.)
+    pub fn autorelease_drain(&mut self, body: &[u8]) -> Result<(), Status> {
+        if body.len() % 8 != 0 {
+            return Err(Status::BadMessage);
+        }
+        // ring messages are padded to 16 bytes: one trailing zero handle is padding
+        let body = match body.len() >= 8 && body[body.len() - 8..] == [0; 8] {
+            true => &body[..body.len() - 8],
+            false => body,
+        };
+        for c in body.chunks_exact(8) {
+            let h = u64::from_le_bytes(c.try_into().unwrap());
+            let dbg = std::env::var_os("VFMG_DEBUG").is_some();
+            let host = self.lookup(h, t::TY_ANY, false).inspect_err(|_| {
+                if dbg {
+                    eprintln!("v1: drain: unknown handle {h:#x}");
+                }
+            })?;
+            let (ty, idx) = (p::handle_type(h) as usize, p::handle_index(h) as usize);
+            let o = self.objs[ty][idx].as_mut().unwrap();
+            if o.pool_refs <= 0 || o.foreign {
+                if dbg {
+                    eprintln!("v1: drain: {h:#x} has no pool reference (guest_refs {})", o.guest_refs);
+                }
+                return Err(Status::BadHandle);
+            }
+            o.pool_refs -= 1;
+            if o.guest_refs == 0 && o.pool_refs == 0 {
+                self.dxmt.release(host);
+                self.objs[ty][idx] = None;
+            }
         }
         Ok(())
     }
@@ -254,20 +336,29 @@ impl V1 {
         extra: &[u8],
         arenas: &A,
         outs: &mut Vec<Out>,
-        new_handles: &mut Vec<(usize, u64)>,
+        new_handles: &mut Vec<(*mut u8, u64)>,
     ) -> Result<(), Status> {
         for d in descs {
             let off = d.offset as usize;
             let v = rd(buf, off, 8)?;
             match d.kind {
                 t::K_HANDLE_IN | t::K_HANDLE_IN_OPT => {
-                    let host = self.lookup(v, d.arg, d.kind == t::K_HANDLE_IN_OPT)?;
+                    let host = self.lookup(v, d.arg, d.kind == t::K_HANDLE_IN_OPT).inspect_err(|_| {
+                        if std::env::var_os("VFMG_DEBUG").is_some() {
+                            eprintln!("v1:   handle field @{} (type {}) = {:#x} rejected", off, d.arg, v);
+                        }
+                    })?;
                     wr(buf, off, host)?;
                 }
                 t::K_HANDLE_OUT => {
                     self.check_new(v, d.arg)?;
-                    new_handles.push((off, v));
+                    if new_handles.len() >= 64 || new_handles.iter().any(|&(_, h)| h == v) {
+                        return Err(Status::BadHandle);
+                    }
                     wr(buf, off, 0)?;
+                    // SAFETY: `off + 8 <= buf.len()` (wr succeeded); `buf` is the params copy or a
+                    // private scratch allocation, neither of which moves until the call returns.
+                    new_handles.push((unsafe { buf.as_mut_ptr().add(off) }, v));
                 }
                 t::K_PTR_IN | t::K_PTR_INOUT | t::K_PTR_OUT => {
                     let st = &t::STRUCTS[d.arg as usize];
@@ -390,6 +481,9 @@ impl V1 {
     /// Execute call `index` with `body` (params + extra); append the reply to `out`.
     pub fn call<A: Arenas>(&mut self, index: usize, body: &[u8], arenas: &A, out: &mut Vec<u8>) -> Result<(), Status> {
         let call = t::CALL_TABLE.get(index).ok_or(Status::Unsupported)?;
+        if std::env::var_os("VFMG_TRACE").is_some() {
+            eprintln!("v1: {} ({} bytes)", call.name, body.len());
+        }
         if call.flags & t::CF_FORBIDDEN != 0 {
             return Err(Status::BadValue);
         }
@@ -398,7 +492,15 @@ impl V1 {
             return Err(Status::BadMessage);
         }
         if call.flags & (t::CF_HOST_IMPL | t::CF_SPECIAL) != 0 {
-            return Err(Status::Unsupported); // host-implemented / special calls: see host_calls (M10 part E)
+            self.scratch.clear();
+            let r = self.special(index, &body[..size], &body[size..], arenas, out);
+            self.scratch.clear();
+            if let Err(e) = r {
+                if std::env::var_os("VFMG_DEBUG").is_some() {
+                    eprintln!("v1: {} rejected: {:?}", call.name, e);
+                }
+            }
+            return r;
         }
         // retain/release are mirrored, never forwarded blindly
         if index == 0 || index == 1 {
@@ -419,24 +521,24 @@ impl V1 {
             Ok(s) => s,
             Err(e) => {
                 self.scratch.clear();
+                if std::env::var_os("VFMG_DEBUG").is_some() {
+                    eprintln!("v1: {} rejected: {:?} (params {:02x?})", call.name, e, &params_in[..size.min(48)]);
+                }
                 return Err(e);
             }
         };
-        // new objects
-        for &(off, h) in &new_handles {
-            let host = rd(&params, off, 8)?;
+        // new objects; bit i of `created` reports new handle i (traversal order)
+        let mut created = 0u64;
+        for (i, &(field, h)) in new_handles.iter().enumerate() {
+            // SAFETY: see translate(): the field is still live.
+            let host = unsafe { (field as *const u64).read_unaligned() };
             if host != 0 {
-                self.install(h, host, returns_owned(call.name));
+                self.install(h, host, call.flags & t::CF_OWNED != 0);
+                created |= 1 << i;
             }
         }
         // restore the guest's values in every handle/pointer field of the params
         restore(&mut params, &original, call.desc);
-        for &(off, h) in &new_handles {
-            let host = rd(&params, off, 8).unwrap_or(0);
-            let _ = host;
-            let created = self.objs.get(p::handle_index(h) as usize).and_then(|o| *o).is_some();
-            wr(&mut params, off, if created { h } else { 0 })?;
-        }
         out.extend_from_slice(&params);
         for o in outs {
             match o {
@@ -450,6 +552,9 @@ impl V1 {
                     out.extend_from_slice(unsafe { std::slice::from_raw_parts(ptr, len) });
                 }
             }
+        }
+        if !new_handles.is_empty() {
+            out.extend_from_slice(&created.to_le_bytes());
         }
         self.scratch.clear();
         if status != 0 {
