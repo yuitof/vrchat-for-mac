@@ -54,6 +54,13 @@ static void wait_space(uint64_t tail) {
 }
 
 static void cleanup(void) {
+    if (getenv("VFMG_ARENA_STATS")) {
+        uint32_t n;
+        uint64_t mapped, free_bytes, buffers;
+        vfmg_arena_stats(&n, &mapped, &free_bytes, &buffers);
+        fprintf(stderr, "vfmg-arenas: %u arenas, %llu MiB mapped, %llu MiB free, %llu buffer ranges live\n", n,
+                (unsigned long long)(mapped >> 20), (unsigned long long)(free_bytes >> 20), (unsigned long long)buffers);
+    }
     char name[96];
     for (uint32_t b = 0; b < 256; b++) { snprintf(name, sizeof name, "%s%u", prefix, b); shm_unlink(name); }
     if (child > 0) kill(child, SIGTERM);

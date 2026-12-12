@@ -6,6 +6,7 @@
 
 #define VFMG_OP_V1_HELLO 0x0005   /* body: 64-byte hex digest of the DXMT interface */
 #define VFMG_OP_AUTORELEASE_DRAIN 0x0006 /* body: handles a drained guest pool held */
+#define VFMG_OP_ARENA_RECLAIM 0x0007     /* SYNC, body 8 zero bytes; reply: freed arena ranges */
 #define VFMG_OP_V1_BASE 0x1000    /* + unix call index */
 
 /* How the client reaches the host: shared control blob, arena blobs, doorbell, waits. */
@@ -26,4 +27,5 @@ int32_t vfmg_unix_call(unsigned code, void *params);
 int vfmg_send(uint16_t op, uint16_t flags, const void *a, size_t alen, const void *b, size_t blen);
 int vfmg_send_ex(uint16_t op, uint16_t flags, const void *a, size_t alen, const void *b, size_t blen,
                  const uint8_t **reply, uint32_t *reply_len);
+void vfmg_arena_stats(uint32_t *n, uint64_t *mapped, uint64_t *free_bytes, uint64_t *buffers);
 #endif

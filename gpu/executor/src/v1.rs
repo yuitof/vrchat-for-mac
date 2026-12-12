@@ -100,6 +100,8 @@ struct Obj {
 /// guest mapping may be gone by the time a late notification fires).
 pub struct EventQueue {
     pending: std::sync::Mutex<Vec<(u32, u64)>>,
+    /// Arena ranges (arena, offset, length) whose buffer Metal has freed, for ARENA_RECLAIM.
+    freed: std::sync::Mutex<Vec<(u32, u64, u64)>>,
     /// Deferred replies (reply slot, seq, reply bytes) of blocking waits.
     replies: std::sync::Mutex<Vec<(u32, u64, Vec<u8>)>>,
     /// Wakes the executor's thread (the provider worker) after a notification.
@@ -110,6 +112,7 @@ impl EventQueue {
     pub fn new(waker: Option<Box<dyn Fn() + Send + Sync>>) -> std::sync::Arc<EventQueue> {
         std::sync::Arc::new(EventQueue {
             pending: std::sync::Mutex::new(Vec::new()),
+            freed: std::sync::Mutex::new(Vec::new()),
             replies: std::sync::Mutex::new(Vec::new()),
             waker,
         })
@@ -134,6 +137,12 @@ extern "C" fn event_fired(ctx: *mut c_void, value: u64) {
     b.0.wake();
 }
 
+extern "C" fn arena_freed(ctx: *mut c_void, _: u64) {
+    // SAFETY: created by Box::into_raw in call(); a dealloc hook fires once.
+    let b = unsafe { Box::from_raw(ctx as *mut (std::sync::Arc<EventQueue>, u32, u64, u64)) };
+    b.0.freed.lock().unwrap().push((b.1, b.2, b.3));
+}
+
 /// A deferred reply: the context for a blocking wait running on a helper queue.
 struct Deferred {
     events: std::sync::Arc<EventQueue>,
@@ -155,6 +164,58 @@ extern "C" fn wait_done(ctx: *mut c_void, reached: u64) {
     events.wake();
 }
 
+/// Per-call counts and host time, reported every 5 s on stderr (VFMG_STATS).
+struct Stats {
+    since: std::time::Instant,
+    calls: Vec<(u64, u64)>, // (count, nanoseconds) per call index
+    sync: u64,
+    bytes: u64,
+    presents: u64,
+}
+
+impl Stats {
+    fn new() -> Stats {
+        Stats { since: std::time::Instant::now(), calls: vec![(0, 0); t::CALLS], sync: 0, bytes: 0, presents: 0 }
+    }
+
+    fn record(&mut self, index: usize, bytes: usize, sync: bool, took: std::time::Duration) {
+        if let Some(c) = self.calls.get_mut(index) {
+            c.0 += 1;
+            c.1 += took.as_nanos() as u64;
+        }
+        self.sync += sync as u64;
+        self.bytes += bytes as u64;
+        if t::CALL_TABLE.get(index).is_some_and(|c| c.name.starts_with("_MTLCommandBuffer_presentDrawable")) {
+            self.presents += 1;
+        }
+        let secs = self.since.elapsed().as_secs_f64();
+        if secs < 5.0 {
+            return;
+        }
+        let total: u64 = self.calls.iter().map(|c| c.0).sum();
+        let frames = self.presents.max(1) as f64;
+        let mut top: Vec<(usize, (u64, u64))> = self.calls.iter().copied().enumerate().filter(|(_, c)| c.0 > 0).collect();
+        top.sort_by_key(|(_, c)| std::cmp::Reverse(c.1));
+        let top: Vec<String> = top
+            .iter()
+            .take(6)
+            .map(|(i, (n, ns))| {
+                format!("{} {:.0}/s {:.1}ms/s", t::CALL_TABLE[*i].name.trim_start_matches('_'), *n as f64 / secs, *ns as f64 / secs / 1e6)
+            })
+            .collect();
+        eprintln!(
+            "vfmg-stats: {:.1} fps, {:.0} calls/s ({:.1}/frame, {:.1} sync/frame), {:.1} MB/s in; top host time: {}",
+            self.presents as f64 / secs,
+            total as f64 / secs,
+            total as f64 / frames,
+            self.sync as f64 / frames,
+            self.bytes as f64 / secs / 1e6,
+            top.join(", ")
+        );
+        *self = Stats::new();
+    }
+}
+
 /// Arena lookup provided by the context: (host pointer, length) of an arena.
 pub trait Arenas {
     fn arena(&self, id: u32) -> Option<(*mut u8, usize)>;
@@ -167,6 +228,10 @@ pub struct V1 {
     /// Private copies the current call's pointers refer to (kept alive until the call returns).
     scratch: Vec<Box<[u8]>>,
     pub events: std::sync::Arc<EventQueue>,
+    /// Call statistics (VFMG_STATS).
+    stats: Option<Stats>,
+    /// Arena range (arena, offset, length) an ARENA_MEMORY field of the current call used.
+    arena_use: Option<(u32, u64, u64)>,
     /// (reply slot, seq) of the message being executed, when it is synchronous.
     pub current: Option<(u32, u64)>,
     /// Set by a call that answers later: the context must not reply now.
@@ -187,7 +252,7 @@ fn wr(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
 
 impl V1 {
     pub fn new(dxmt: Dxmt, events: std::sync::Arc<EventQueue>) -> V1 {
-        V1 { dxmt, objs: vec![Vec::new(); 256], scratch: Vec::new(), events, current: None, deferred: false }
+        V1 { dxmt, objs: vec![Vec::new(); 256], scratch: Vec::new(), events, stats: None, arena_use: None, current: None, deferred: false }
     }
 
     // ---- handles -------------------------------------------------------------
@@ -304,6 +369,20 @@ impl V1 {
         Ok(())
     }
 
+    /// ARENA_RECLAIM: report arena ranges whose buffers Metal has freed (as many as fit
+    /// a reply: 24 bytes each, [u32 arena][u32 0][u64 offset][u64 length]).
+    pub fn arena_reclaim(&mut self, out: &mut Vec<u8>) -> Result<(), Status> {
+        let mut freed = self.events.freed.lock().unwrap();
+        let n = freed.len().min(p::REPLY_SLOT_DATA / 24);
+        for (arena, off, len) in freed.drain(..n) {
+            out.extend_from_slice(&arena.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&off.to_le_bytes());
+            out.extend_from_slice(&len.to_le_bytes());
+        }
+        Ok(())
+    }
+
     /// A guest autorelease pool drained: drop the pool reference of each handle it held.
     /// (The real autorelease was balanced by the executor's own per-batch pool.)
     pub fn autorelease_drain(&mut self, body: &[u8]) -> Result<(), Status> {
@@ -317,7 +396,7 @@ impl V1 {
         };
         for c in body.chunks_exact(8) {
             let h = u64::from_le_bytes(c.try_into().unwrap());
-            let dbg = std::env::var_os("VFMG_DEBUG").is_some();
+            let dbg = crate::diag::debug();
             let host = self.lookup(h, t::TY_ANY, false).inspect_err(|_| {
                 if dbg {
                     eprintln!("v1: drain: unknown handle {h:#x}");
@@ -438,7 +517,7 @@ impl V1 {
             match d.kind {
                 t::K_HANDLE_IN | t::K_HANDLE_IN_OPT => {
                     let host = self.lookup(v, d.arg, d.kind == t::K_HANDLE_IN_OPT).inspect_err(|_| {
-                        if std::env::var_os("VFMG_DEBUG").is_some() {
+                        if crate::diag::debug() {
                             eprintln!("v1:   handle field @{} (type {}) = {:#x} rejected", off, d.arg, v);
                         }
                     })?;
@@ -560,6 +639,8 @@ impl V1 {
                         return Err(Status::BadMemory);
                     }
                     wr(buf, off, host as u64)?;
+                    // the buffer created on this range reports when Metal frees it
+                    self.arena_use = Some((((v >> 40) & 0xffff) as u32, v & ((1 << 40) - 1), len));
                 }
                 t::K_MUST_BE_ZERO => {
                     if rd(buf, off, 4)? != 0 {
@@ -574,8 +655,19 @@ impl V1 {
 
     /// Execute call `index` with `body` (params + extra); append the reply to `out`.
     pub fn call<A: Arenas>(&mut self, index: usize, body: &[u8], arenas: &A, out: &mut Vec<u8>) -> Result<(), Status> {
+        if !crate::diag::stats() {
+            return self.call_inner(index, body, arenas, out);
+        }
+        let t0 = std::time::Instant::now();
+        let r = self.call_inner(index, body, arenas, out);
+        let sync = self.current.is_some();
+        self.stats.get_or_insert_with(Stats::new).record(index, body.len(), sync, t0.elapsed());
+        r
+    }
+
+    fn call_inner<A: Arenas>(&mut self, index: usize, body: &[u8], arenas: &A, out: &mut Vec<u8>) -> Result<(), Status> {
         let call = t::CALL_TABLE.get(index).ok_or(Status::Unsupported)?;
-        if std::env::var_os("VFMG_TRACE").is_some() {
+        if crate::diag::trace() {
             eprintln!("v1: {} ({} bytes)", call.name, body.len());
         }
         if call.flags & t::CF_FORBIDDEN != 0 {
@@ -590,7 +682,7 @@ impl V1 {
             let r = self.special(index, &body[..size], &body[size..], arenas, out);
             self.scratch.clear();
             if let Err(e) = r {
-                if std::env::var_os("VFMG_DEBUG").is_some() {
+                if crate::diag::debug() {
                     eprintln!("v1: {} rejected: {:?}", call.name, e);
                 }
             }
@@ -606,6 +698,7 @@ impl V1 {
         let original = params.clone();
         let mut outs = Vec::new();
         let mut new_handles = Vec::new();
+        self.arena_use = None;
         self.scratch.clear();
         let result = (|| {
             self.translate(&mut params, call.desc, extra, arenas, &mut outs, &mut new_handles)?;
@@ -615,7 +708,7 @@ impl V1 {
             Ok(s) => s,
             Err(e) => {
                 self.scratch.clear();
-                if std::env::var_os("VFMG_DEBUG").is_some() {
+                if crate::diag::debug() {
                     eprintln!("v1: {} rejected: {:?} (params {:02x?})", call.name, e, &params_in[..size.min(48)]);
                 }
                 return Err(e);
@@ -629,6 +722,12 @@ impl V1 {
             if host != 0 {
                 self.install(h, host, call.flags & t::CF_OWNED != 0);
                 created |= 1 << i;
+                if p::handle_type(h) as u16 == t::TY_BUFFER {
+                    if let Some((arena, off, len)) = self.arena_use.take() {
+                        let ctx = Box::into_raw(Box::new((self.events.clone(), arena, off, len)));
+                        crate::metal::on_dealloc(host, arena_freed, ctx as *mut c_void);
+                    }
+                }
             }
         }
         // restore the guest's values in every handle/pointer field of the params

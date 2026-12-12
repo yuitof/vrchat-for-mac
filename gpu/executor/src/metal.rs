@@ -47,6 +47,7 @@ unsafe extern "C" {
     fn vfmx_shared_event(d: Obj) -> Obj;
     fn vfmx_event_notify(e: Obj, value: u64, cb: EventCb, ctx: *mut c_void);
     fn vfmx_event_wait(e: Obj, value: u64, timeout_ms: u64) -> i32;
+    fn vfmx_on_dealloc(obj: *mut c_void, f: EventCb, ctx: *mut c_void);
     fn vfmx_window_create(device: *mut c_void, tag: u64, view: *mut *mut c_void, layer: *mut *mut c_void) -> i32;
     fn vfmx_window_release(view: *mut c_void, layer: *mut c_void);
     fn vfmx_cmdbuf_wait_async(cb: *mut c_void, f: EventCb, ctx: *mut c_void);
@@ -140,6 +141,11 @@ pub fn event_notify(e: Obj, value: u64, mirror: *mut AtomicU64) {
 pub fn event_notify_raw(e: u64, value: u64, cb: extern "C" fn(*mut c_void, u64), ctx: *mut c_void) {
     unsafe { vfmx_event_notify(Obj(e as *mut c_void), value, cb, ctx) }
 }
+/// `f(ctx, 0)` when the object is deallocated (any thread).
+pub fn on_dealloc(obj: u64, f: EventCb, ctx: *mut c_void) {
+    unsafe { vfmx_on_dealloc(obj as *mut c_void, f, ctx) }
+}
+
 /// A host window with a CAMetalLayer for a guest swapchain: (view, layer), each +1.
 pub fn window_create(device: u64, tag: u64) -> Option<(u64, u64)> {
     let (mut v, mut l) = (std::ptr::null_mut(), std::ptr::null_mut());

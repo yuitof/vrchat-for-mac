@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: MIT
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <objc/runtime.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -186,4 +187,23 @@ void vfmx_event_wait_async(void *event, uint64_t value, uint64_t timeout_ms, vfm
         BOOL reached = [e waitUntilSignaledValue:value timeoutMS:timeout_ms];
         cb(ctx, reached ? 1 : 0);
     });
+}
+
+// Calls cb(ctx, 0) when `obj` is deallocated (an associated object released with
+// it). Used to learn when Metal has really freed a buffer built on arena memory.
+@interface VfmxDeallocHook : NSObject {
+@public
+    vfmx_event_cb cb;
+    void *ctx;
+}
+@end
+@implementation VfmxDeallocHook
+- (void)dealloc { cb(ctx, 0); }
+@end
+
+void vfmx_on_dealloc(void *obj, vfmx_event_cb cb, void *ctx) {
+    VfmxDeallocHook *h = [VfmxDeallocHook new];
+    h->cb = cb;
+    h->ctx = ctx;
+    objc_setAssociatedObject((__bridge id)obj, (__bridge const void *)h, h, OBJC_ASSOCIATION_RETAIN);
 }

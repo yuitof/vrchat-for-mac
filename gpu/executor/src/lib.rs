@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use vfm_gpu_proto as p;
 
 mod metal;
+pub mod diag;
 pub mod shm;
 pub mod v1;
 use metal::Obj;
@@ -230,7 +231,7 @@ impl<B: Blobs> Context<B> {
 
     /// Ring corruption (impossible head/size): the context is LOST at once.
     fn corrupt(&mut self, seq: u64, opcode: u16) {
-        if std::env::var_os("VFMG_DEBUG").is_some() {
+        if crate::diag::debug() {
             eprintln!("executor: context lost (malformed ring at seq {seq}, op {opcode:#x})");
         }
         self.fail(seq, opcode, p::Status::BadMessage);
@@ -342,7 +343,7 @@ impl<B: Blobs> Context<B> {
         let status = match self.execute(hdr.opcode, body, &mut out) {
             Ok(()) => p::Status::Ok,
             Err(Error(s)) => {
-                if std::env::var_os("VFMG_DEBUG").is_some() {
+                if crate::diag::debug() {
                     eprintln!("executor: op {:#x} seq {} -> {:?}", hdr.opcode, hdr.seq, s);
                 }
                 self.fail(hdr.seq, hdr.opcode, s);
@@ -688,6 +689,11 @@ impl<B: Blobs> Context<B> {
                 metal::texture_read(t.obj, m.x, m.y, m.width, m.height, dst, m.bytes_per_row);
                 Ok(())
             }
+            0x0007 => match self.v1.as_mut() {
+                // ARENA_RECLAIM (SYNC): arena ranges whose buffers Metal has freed
+                Some(v) if body.iter().all(|b| *b == 0) => v.arena_reclaim(out).map_err(Error),
+                _ => bad(p::Status::Unsupported),
+            },
             0x0006 => match self.v1.as_mut() {
                 // AUTORELEASE_DRAIN: body is the handles a drained guest pool held
                 Some(v) => v.autorelease_drain(body).map_err(Error),

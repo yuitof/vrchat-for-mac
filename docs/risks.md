@@ -50,7 +50,7 @@ this file whenever a risk is retired or a new one appears.
 |---|---|---|---|---|---|
 | R-GPU-1 | The guest supplies shader code: DXBC (compiled by airconv on the host) and arbitrary data passed to `newLibrary` (metallib). Metal's compiler service is attack surface reachable from the guest | M | H | Validation cannot make compiler input safe. Keep the executor in its own process (as the native test loop does) with a sandbox profile; track Apple's compiler service isolation | M15 |
 | R-GPU-2 | The DXMT shader cache is shared by every guest process (one host directory, names hashed from guest-chosen strings): a guest can fill or poison it for its other processes | L | M | One cache directory per VM; size limit; clear with the image | M14 |
-| R-GPU-3 | Buffer arenas are never reclaimed (freed MTLBuffers keep their arena range) | H | M | Arena allocator with free lists, released when the host reports the buffer gone | M18 |
+| R-GPU-3 | **Retired 2026-12-12:** arena ranges come back when Metal frees the buffer (dealloc hook on the MTLBuffer, `ARENA_RECLAIM`, coalescing free list in the client); churn test: 2000 × 1 MiB buffers in one 64 MiB arena **[V]**. Was: buffer arenas were never reclaimed | — | — | — | M18 |
 | R-GPU-4 | Creations allowlisted as asynchronous (command buffers, encoders, views, fences, samplers, depth-stencil states) assume success; a nil result surfaces later as rejected handles | L | M | Errors are logged under `VFMG_DEBUG`; move a call off the allowlist if seen | M18 |
 | R-GPU-5 | The input agent listens on guest port 7002 (reachable only through the NAT forward on the Mac's 127.0.0.1) and injects any events it receives into the guest X server | L | L | Host-side only consumer; move to virtio-input with the macOS app | M15 |
 

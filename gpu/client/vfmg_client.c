@@ -50,33 +50,150 @@ static pthread_mutex_t arena_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static uint64_t round_page(uint64_t n) { return (n + VFMG_PAGE - 1) & ~(uint64_t)(VFMG_PAGE - 1); }
 
-/* Allocate page-aligned arena memory; returns the client pointer and the reference. */
-static void *arena_alloc(uint64_t len, uint64_t *ref) {
-    len = round_page(len ? len : 1);
+/* Arena memory is reused once the host reports that Metal freed the buffer built on
+ * it (ARENA_RECLAIM). Only ranges this client handed out for buffers are reused, each
+ * exactly once, whatever the host reports. */
+struct extent { uint32_t arena; uint64_t off, len; };
+struct extents { struct extent *v; size_t n, cap; };
+static struct extents free_list;   /* sorted by (arena, off), coalesced */
+static struct extents buffer_mem;  /* ranges currently backing buffers */
+static uint32_t allocs_since_reclaim;
+
+static void ext_insert(struct extents *e, size_t i, struct extent x) {
+    if (e->n == e->cap) { e->cap = e->cap ? e->cap * 2 : 64; e->v = realloc(e->v, e->cap * sizeof *e->v); }
+    memmove(e->v + i + 1, e->v + i, (e->n - i) * sizeof *e->v);
+    e->v[i] = x;
+    e->n++;
+}
+static void ext_remove(struct extents *e, size_t i) {
+    memmove(e->v + i, e->v + i + 1, (e->n - i - 1) * sizeof *e->v);
+    e->n--;
+}
+
+/* Return a range to the free list, merging with its neighbours (arena_lock held). */
+static void free_range(struct extent x) {
+    size_t i = 0;
+    while (i < free_list.n && (free_list.v[i].arena < x.arena ||
+                               (free_list.v[i].arena == x.arena && free_list.v[i].off < x.off))) i++;
+    if (i > 0 && free_list.v[i - 1].arena == x.arena && free_list.v[i - 1].off + free_list.v[i - 1].len == x.off) {
+        free_list.v[i - 1].len += x.len;
+        if (i < free_list.n && free_list.v[i].arena == x.arena && x.off + x.len == free_list.v[i].off) {
+            free_list.v[i - 1].len += free_list.v[i].len;
+            ext_remove(&free_list, i);
+        }
+        return;
+    }
+    if (i < free_list.n && free_list.v[i].arena == x.arena && x.off + x.len == free_list.v[i].off) {
+        free_list.v[i].off = x.off;
+        free_list.v[i].len += x.len;
+        return;
+    }
+    ext_insert(&free_list, i, x);
+}
+
+/* A buffer's range is no longer in use (arena_lock held): reuse it if it is ours. */
+static void release_buffer_mem(uint32_t arena, uint64_t off, uint64_t len) {
+    for (size_t i = 0; i < buffer_mem.n; i++)
+        if (buffer_mem.v[i].arena == arena && buffer_mem.v[i].off == off && buffer_mem.v[i].len == round_page(len)) {
+            struct extent x = buffer_mem.v[i];
+            ext_remove(&buffer_mem, i);
+            free_range(x);
+            return;
+        }
+}
+
+/* Pull the ranges the host has seen freed (one synchronous message). */
+static void reclaim(void) {
+    uint64_t zero = 0;
+    const uint8_t *reply;
+    uint32_t len;
+    if (vfmg_send_ex(VFMG_OP_ARENA_RECLAIM, VFMG_F_SYNC, &zero, sizeof zero, NULL, 0, &reply, &len)) return;
     pthread_mutex_lock(&arena_lock);
-    struct arena *a = NULL;
-    for (uint32_t i = 0; i < narenas; i++)
-        if (arenas[i].size - arenas[i].used >= len) { a = &arenas[i]; break; }
-    if (!a) {
+    for (uint32_t o = 0; o + 24 <= len; o += 24) {
+        uint32_t arena;
+        uint64_t off, l;
+        memcpy(&arena, reply + o, 4);
+        memcpy(&off, reply + o + 8, 8);
+        memcpy(&l, reply + o + 16, 8);
+        release_buffer_mem(arena, off, l);
+    }
+    allocs_since_reclaim = 0;
+    pthread_mutex_unlock(&arena_lock);
+}
+
+/* First fit from the free list (arena_lock held). */
+static int take_free(uint64_t len, struct extent *out) {
+    for (size_t i = 0; i < free_list.n; i++)
+        if (free_list.v[i].len >= len) {
+            *out = (struct extent){ free_list.v[i].arena, free_list.v[i].off, len };
+            free_list.v[i].off += len;
+            free_list.v[i].len -= len;
+            if (!free_list.v[i].len) ext_remove(&free_list, i);
+            return 1;
+        }
+    return 0;
+}
+
+/* Allocate page-aligned arena memory; returns the client pointer and the reference.
+ * `for_buffer`: the range backs a buffer and comes back through ARENA_RECLAIM. */
+static void *arena_alloc_ex(uint64_t len, uint64_t *ref, int for_buffer) {
+    len = round_page(len ? len : 1);
+    if (for_buffer && ++allocs_since_reclaim >= 64) reclaim();   /* keep the free list fresh */
+    pthread_mutex_lock(&arena_lock);
+    struct extent x;
+    int found = take_free(len, &x);
+    if (!found) {
+        for (uint32_t i = 0; i < narenas && !found; i++)
+            if (arenas[i].size - arenas[i].used >= len) {
+                x = (struct extent){ i, arenas[i].used, len };
+                arenas[i].used += len;
+                found = 1;
+            }
+    }
+    if (!found && for_buffer && allocs_since_reclaim) {
+        pthread_mutex_unlock(&arena_lock);
+        reclaim();                                   /* before growing: freed ranges may fit */
+        pthread_mutex_lock(&arena_lock);
+        found = take_free(len, &x);
+    }
+    if (!found) {
         if (narenas == MAX_ARENAS) { pthread_mutex_unlock(&arena_lock); return NULL; }
         uint64_t size = len > ARENA_BYTES ? len : ARENA_BYTES;
         uint32_t id = narenas;
         uint8_t *base = T->add_blob(id + 1, size);
         if (!base) { pthread_mutex_unlock(&arena_lock); return NULL; }
-        arenas[id] = (struct arena){ base, size, 0 };
+        arenas[id] = (struct arena){ base, size, len };
         narenas++;
-        a = &arenas[id];
+        x = (struct extent){ id, 0, len };
         struct vfmg_arena_register r = { id, id + 1, size };
         pthread_mutex_unlock(&arena_lock);
         vfmg_send(VFMG_OP_ARENA_REGISTER, 0, &r, sizeof r, NULL, 0);
         pthread_mutex_lock(&arena_lock);
     }
-    /* TODO(M10): reclaim ranges when the host reports the MTLBuffer deallocated. */
-    uint64_t off = a->used;
-    a->used += len;
-    *ref = REF_ARENA | ((uint64_t)(a - arenas) << 40) | off;
+    if (for_buffer) ext_insert(&buffer_mem, buffer_mem.n, x);
+    *ref = REF_ARENA | ((uint64_t)x.arena << 40) | x.off;
     pthread_mutex_unlock(&arena_lock);
-    return a->base + off;
+    return arenas[x.arena].base + x.off;
+}
+
+static void *arena_alloc(uint64_t len, uint64_t *ref) { return arena_alloc_ex(len, ref, 0); }
+
+/* Diagnostics: arenas mapped, bytes they hold, bytes free for reuse, ranges backing buffers. */
+void vfmg_arena_stats(uint32_t *n, uint64_t *mapped, uint64_t *free_bytes, uint64_t *buffers) {
+    pthread_mutex_lock(&arena_lock);
+    *n = narenas;
+    *mapped = *free_bytes = 0;
+    for (uint32_t i = 0; i < narenas; i++) { *mapped += arenas[i].size; *free_bytes += arenas[i].size - arenas[i].used; }
+    for (size_t i = 0; i < free_list.n; i++) *free_bytes += free_list.v[i].len;
+    *buffers = buffer_mem.n;
+    pthread_mutex_unlock(&arena_lock);
+}
+
+/* A buffer creation failed: its substituted memory is free again. */
+static void arena_free_buffer(uint64_t ref, uint64_t len) {
+    pthread_mutex_lock(&arena_lock);
+    release_buffer_mem((uint32_t)((ref >> 40) & 0xffff), ref & ((1ull << 40) - 1), len);
+    pthread_mutex_unlock(&arena_lock);
 }
 
 /* Reference of client memory that lies inside an arena, or 0. */
@@ -224,7 +341,7 @@ struct marshal {
     int must_sync;
     struct { uint8_t *field; uint64_t handle; } created[64];
     int ncreated;
-    struct { uint8_t *guest_field; void *value; } arena_fixups[8];
+    struct { uint8_t *guest_field; void *value; uint64_t ref, len; } arena_fixups[8];
     int nfix;
 };
 
@@ -371,9 +488,11 @@ static int marshal_field(struct marshal *m, uint8_t *copy, const struct vfmg_v1_
         if (!ref) {
             /* memory the host cannot see (or none): substitute arena memory; DXMT maps
              * through the pointer newBuffer returns (patches/dxmt/0001) */
-            void *mem = arena_alloc(len, &ref);
+            void *mem = arena_alloc_ex(len, &ref, 1);
             if (!mem) return -1;
             m->arena_fixups[m->nfix].guest_field = guest + d->offset;
+            m->arena_fixups[m->nfix].ref = ref;
+            m->arena_fixups[m->nfix].len = len;
             m->arena_fixups[m->nfix++].value = mem;
             m->must_sync = 1;
         }
@@ -456,7 +575,13 @@ static int32_t generic_call(unsigned code, void *params) {
         if (h && !(c->flags & VFMG_CF_OWNED)) pool_hold(h);
         memcpy(m.created[i].field, &h, 8);
     }
-    for (int i = 0; i < m.nfix; i++) memcpy(m.arena_fixups[i].guest_field, &m.arena_fixups[i].value, 8);
+    /* substituted buffer memory: handed to the guest, or free again if nothing was created */
+    int all_created = !(sync && st);
+    for (int i = 0; i < m.ncreated; i++) all_created &= (int)(created_mask >> i & 1);
+    for (int i = 0; i < m.nfix; i++) {
+        if (all_created) memcpy(m.arena_fixups[i].guest_field, &m.arena_fixups[i].value, 8);
+        else arena_free_buffer(m.arena_fixups[i].ref, m.arena_fixups[i].len);
+    }
     free(copy);
     free(m.extra.p);
     return st ? STATUS_UNSUCCESSFUL : STATUS_SUCCESS;

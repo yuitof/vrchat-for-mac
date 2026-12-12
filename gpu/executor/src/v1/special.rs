@@ -502,7 +502,7 @@ impl V1 {
             }
             let len = rd(extra, cur, 4)? as usize;
             if len < 8 + 16 || len % 8 != 0 || cur + len > extra.len() || rd(extra, cur + 4, 4)? != 0 {
-                if std::env::var_os("VFMG_DEBUG").is_some() {
+                if crate::diag::debug() {
                     eprintln!("v1: encode: bad record at {cur}: len {len}, extra {}", extra.len());
                 }
                 return Err(Status::BadMessage);
@@ -515,7 +515,7 @@ impl V1 {
                 continue;
             }
             if size > len - 8 {
-                if std::env::var_os("VFMG_DEBUG").is_some() {
+                if crate::diag::debug() {
                     eprintln!("v1: encode: command {ty} needs {size} bytes, record has {}", len - 8);
                 }
                 return Err(Status::BadMessage);
