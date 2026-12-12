@@ -37,12 +37,22 @@ this file whenever a risk is retired or a new one appears.
 | R-ENV-1 | Native ARM64 Linux Steam client is officially unsupported outside Steam Frame **[R]**. The x86-64 client under FEX costs CPU | M | M | Evaluate both in M12. Keep the choice switchable | M12 |
 | R-ENV-2 | ARM64 Steam installs VRChat's Android build by default **[R]** | H | M | Force the Proton compatibility tool for app 438100 via Steam's config (`CompatToolMapping`) and verify the depot | M13 |
 | R-ENV-3 | Guest display stack: Steam's UI (CEF) and Wine need a compositor and X11/Wayland without Venus/Vulkan, so software rendering only for the UI | M | M | Choose a small wlroots kiosk compositor (pixman) + Xwayland in M12. Measure CPU | M12 |
-| R-ENV-4 | Audio: no virtio-snd in upstream libkrun **[V]**. VRChat requires voice (microphone) | H | H | Implement virtio-snd + CoreAudio backend (separate work item). Test latency | M13/M15 |
+| R-ENV-4 | Audio: no virtio-snd in upstream libkrun **[V]**. VRChat requires voice (microphone). Still open 2026-12-12: VRChat runs without sound | H | H | Implement virtio-snd + CoreAudio backend (separate work item). Test latency | M13/M15 |
 | R-ENV-5 | Networking: VRChat (Photon) uses UDP. TSI and virtio-net options differ in UDP and NAT behaviour | M | M | Test both in M12 | M12 |
 | R-ENV-6 | Video players in VRChat worlds (AVPro/Unity video through Proton's media stack) are reported broken or fragile **[R]** | H | M | Out of scope until M13 passes. Then investigate GStreamer and Media Foundation in Proton | after M13 |
 | R-ENV-7 | **Retired 2026-12-11** (M4: per-thread TSO via libkrun's kernel fork, litmus 332 → 0). Was: TSO availability: per-thread needs out-of-tree kernel patches (Asahi). Whole-VM EnTSO (macOS 15+) slows native ARM64 guest code | L | M | Evaluate both in M4 | M4 |
 | R-ENV-8 | Memory on 8 GB Macs: guest RAM + Steam + VRChat + executor + Metal resources | M | H | Dynamic sizing from `hwprobe`, balloon/free page reporting (`krun` balloon device **[V]**), measurement on an 8 GB Mac | M17 |
 | R-ENV-9 | Only one test machine (M1 Max, macOS 26.6). Other generations are untested | H | M | Community test matrix (M17). Avoid generation-specific assumptions (families come from the capability block) | M17 |
+
+## GPU path (added 2026-12-12)
+
+| ID | Risk | L | I | Mitigation / next step | Retire by |
+|---|---|---|---|---|---|
+| R-GPU-1 | The guest supplies shader code: DXBC (compiled by airconv on the host) and arbitrary data passed to `newLibrary` (metallib). Metal's compiler service is attack surface reachable from the guest | M | H | Validation cannot make compiler input safe. Keep the executor in its own process (as the native test loop does) with a sandbox profile; track Apple's compiler service isolation | M15 |
+| R-GPU-2 | The DXMT shader cache is shared by every guest process (one host directory, names hashed from guest-chosen strings): a guest can fill or poison it for its other processes | L | M | One cache directory per VM; size limit; clear with the image | M14 |
+| R-GPU-3 | Buffer arenas are never reclaimed (freed MTLBuffers keep their arena range) | H | M | Arena allocator with free lists, released when the host reports the buffer gone | M18 |
+| R-GPU-4 | Creations allowlisted as asynchronous (command buffers, encoders, views, fences, samplers, depth-stencil states) assume success; a nil result surfaces later as rejected handles | L | M | Errors are logged under `VFMG_DEBUG`; move a call off the allowlist if seen | M18 |
+| R-GPU-5 | The input agent listens on guest port 7002 (reachable only through the NAT forward on the Mac's 127.0.0.1) and injects any events it receives into the guest X server | L | L | Host-side only consumer; move to virtio-input with the macOS app | M15 |
 
 ## Legal and process
 

@@ -15,10 +15,10 @@ link them here when a milestone closes.
 | M7 | Protocol over loopback transports (T0, T1) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
 | M8 | virtio-gpu transport (libkrun external context, T2) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
 | M9 | Apple-GPU rendering from an ARM64 Linux guest | ✅ G1, G2 pass |
-| M10 | DXMT integration (full winemetal call table) | 🔜 [plan](m10-dxmt-integration.md) |
-| M11 | Standalone D3D11 programs through Proton (ARM64EC, then x86-64 + FEX) | ⏳ |
-| M12 | Steam installation and updates in the guest | 🔜 spike: client installs, updates, reaches sign-in ([notes](research/steam-arm64.md)) |
-| M13 | VRChat with genuine EAC | 🔜 EAC `301` loaded; VRChat starts (software rendering) — needs the GPU layer (M8–M10) to be usable |
+| M10 | DXMT integration (full winemetal call table) | ✅ protocol v1; D1, G3 pass ([plan](m10-dxmt-integration.md), [results](measurements/2026-12-12-m10-m13.md)) |
+| M11 | Standalone D3D11 programs through Proton (ARM64EC, then x86-64 + FEX) | 🔜 x86-64 + FEX: D2 (offscreen) and P2 (swapchain, input) pass; more samples, ARM64EC to do |
+| M12 | Steam installation and updates in the guest | 🔜 signs in, installs and updates VRChat, survives reboots; Steam UI only through VNC |
+| M13 | VRChat with genuine EAC | 🔜 VRChat runs on the GPU path (Apple M1 Max, D3D11 level 11_1) in a Mac window with EAC; login/world join by the user, audio, performance to do |
 | M14 | Hybrid storage | ⏳ |
 | M15 | Native macOS application | ⏳ |
 | M16 | Minimal guest (Buildroot) | ⏳ |
@@ -84,10 +84,20 @@ fetching. Research documents in `docs/research/`. Tests: see the commit messages
   2. No validator rejections in normal operation.
   3. Fuzzed winemetal-level sequences cannot crash the executor.
 
+**Status (2026-12-12):** done for the host and x86-64 guests. Protocol v1 forwards all 146
+winemetal calls (schema-driven, special and host-implemented; 8 forbidden); D1 (host loop) and G3
+(guest, aarch64 and x86-64 under FEX) pass; executor tests including W1 (ring wrap) pass. Not done:
+ARM64EC; DXMT's own test programs; a fuzzer at the winemetal level (the PoC's G2/F1 cover the ring).
+
 ### M11: D3D11 programs through Proton
 - **Success:** a set of D3D11 samples (triangle, textured cube, compute, MSAA, a Unity-built test
   scene) render correctly under ARM64EC Proton and under x86-64 Proton + FEX. CPU time per frame is
   recorded for both.
+
+**Status (2026-12-12):** D2 (offscreen triangle, pixel-exact) and P2 (swapchain in a Mac window,
+60 s at 83–88 fps, Win32 input messages from the host window) pass under x86-64 Proton + FEX with
+the `proton-dxmt` compatibility tool. Presentation and input (native windows, the input agent)
+were committed with the label "M12" in commit messages; they belong here and to M13.
 
 ### M12: Steam
 - **Decide:** native ARM64 Steam client vs x86-64 under FEX; display stack for Steam's UI;
@@ -104,6 +114,12 @@ fetching. Research documents in `docs/research/`. Tests: see the commit messages
   3. The user can log in and join a world, rendering through DXMT and vfm-gpu with audio.
 - **Constraints:** no modification of VRChat or EAC, and no environment masking (ADR-0010). If EAC
   rejects the genuine environment, stop and report.
+
+**Status (2026-12-12):** VRChat launches from Steam in desktop mode through
+FEX → SLR4 → `proton-dxmt` and EAC's `start_protected_game`; VRChat's log reports the Apple M1 Max
+as a Direct3D 11.0 [level 11.1] device and the EOS anti-cheat client initialising; the login scene
+renders in a native Mac window. Remaining: the user logs in and joins a world; audio (libkrun has
+no virtio-snd); performance measurement; the Steam launch dialog is answered in the guest UI.
 
 ### M14: Hybrid storage
 - **Success:** a test suite in the guest on virtio-fs vs virtio-blk covering case sensitivity,

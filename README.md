@@ -8,9 +8,32 @@ Windows build of VRChat on Apple Silicon Macs.
 
 ## Status
 
-Research and design phase (milestones M1-M3 of [the roadmap](docs/roadmap.md) done).
-No runnable components yet apart from a host capability probe (`tools/hwprobe`).
+Development builds only ([roadmap](docs/roadmap.md), [latest results](docs/measurements/2026-12-12-m10-m13.md)).
+VRChat's Windows build starts from Steam inside the VM with genuine Easy Anti-Cheat and renders
+on the Mac's GPU in a native window (Direct3D 11 through DXMT and our own remoting protocol).
+Not yet: audio, a Mac app around it (the guest desktop is reached over VNC), performance work.
 Start with the [documentation index](docs/README.md).
+
+## Trying it (development)
+
+Needs Xcode (with its Metal toolchain), Docker Desktop and Homebrew (`libslirp`, `mingw-w64`,
+`meson`, `ninja`). The scripts fetch pinned sources into `external/` and build into `build/`.
+
+```sh
+scripts/build-kernel.sh && scripts/build-fex-rootfs.sh && scripts/build-fex-eac.sh
+scripts/build-dxmt-host.sh && scripts/build-wine-pieces.sh && scripts/build-dxmt-pe.sh
+gpu/client/guest/build.sh && guest/input-agent/build.sh
+scripts/build-rootfs.sh            # once: creates build/guest/system.img (your Steam data lives there)
+scripts/build-vmm.sh
+scripts/vm-restart.sh              # starts the VM; the VNC address and password are in build/logs/vm-desktop.log
+```
+
+Open the guest desktop with Screen Sharing (`vnc://127.0.0.1:5905`), sign in to Steam, install
+VRChat, and pin it to the `proton-dxmt` compatibility tool (Steam stopped):
+`/usr/libexec/vfm/steam-set-compat-tool 438100 proton-dxmt`. Start VRChat from Steam in desktop
+mode; it opens in its own Mac window. Click the window to capture the mouse, Command-Escape to
+release it. After rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into
+the running VM without rebuilding the image.
 
 ## Approach (summary)
 

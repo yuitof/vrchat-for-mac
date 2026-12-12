@@ -58,8 +58,8 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
 - Dev machine: M1 Max, macOS 26.6, Xcode 26.2 at `/Applications/Xcode.app`. `xcode-select` points to
   the Command Line Tools, which have no `metal` compiler, so use
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun metal`.
-- Rust 1.100 (Homebrew). Swift 6.3. Docker Desktop available for Linux builds. meson and ninja are not
-  installed yet.
+- Rust 1.100 (Homebrew). Swift 6.3. Docker Desktop available for Linux builds. Homebrew: meson,
+  ninja, mingw-w64, libslirp.
 - Host page size 16 KiB. Guest must use 4 KiB pages (FEX). Blobs mapped into the guest are 16 KiB
   aligned.
 
@@ -68,5 +68,9 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
 - `swift tools/hwprobe/hwprobe.swift`: print host capabilities as JSON.
 
 ## Current state
-See `docs/roadmap.md`. M1-M3 (setup and research) are done. Next: M4 (libkrun VM baseline) and M5
-(native Metal triangle).
+See `docs/roadmap.md` and `docs/measurements/2026-12-12-m10-m13.md`. M4-M10 done; VRChat runs on the
+GPU path (M11/M13 partly). Next: audio (virtio-snd), the macOS app (M15), performance (M18).
+- The running VM holds the user's Steam login and VRChat: never rebuild `build/guest/system.img`;
+  use `scripts/guest-install-dev.sh` and `scripts/vm-restart.sh` (stops Steam cleanly first).
+- After changing the protocol schema: `python3 gpu/proto/gen/winemetal_schema.py` (0 problems)
+  and `gen_tables.py`; rebuild client and executor together (the digest must match).
