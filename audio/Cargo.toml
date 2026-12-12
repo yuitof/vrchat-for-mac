@@ -1,0 +1,11 @@
+[package]
+name = "vfm-audio"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "VRChat for Mac: CoreAudio backend for libkrun's virtio-snd device (krun_snd_backend_v1)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"

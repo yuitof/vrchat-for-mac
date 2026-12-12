@@ -22,6 +22,7 @@ struct Args {
     selftest: bool,
     net: bool,
     gpu: bool,
+    snd: bool,
     forwards: Vec<String>,
     vnc: bool,
     dev_ssh: bool,
@@ -30,14 +31,16 @@ struct Args {
 }
 
 const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] [--ram-mib N]
-               [--selftest] [--no-net] [--no-gpu] [--cmdline 'extra kernel args']
+               [--selftest] [--no-net] [--no-gpu] [--no-snd] [--cmdline 'extra kernel args']
                [--forward GUEST_PORT:HOST_PORT]... [--vnc] [--geometry WxH] [--dev-ssh]
 
   --vnc  start the development desktop; VNC on the Mac at 127.0.0.1:5905 with a
          random per-boot password (printed below)
   --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
-                      next to vfm-vmm, if present)";
+                      next to vfm-vmm, if present)
+  --no-snd  no sound device (default: virtio-snd playing and recording through
+            CoreAudio with libvfm_audio.dylib next to vfm-vmm, silent without it)";
 
 /// VNC port on the Mac for the development desktop (guest 5900).
 const INPUT_PORT: u16 = 7002;
@@ -53,6 +56,7 @@ fn parse_args() -> Args {
         selftest: false,
         net: true,
         gpu: true,
+        snd: true,
         forwards: Vec::new(),
         vnc: false,
         dev_ssh: false,
@@ -76,6 +80,7 @@ fn parse_args() -> Args {
             "--selftest" => a.selftest = true,
             "--no-net" => a.net = false,
             "--no-gpu" => a.gpu = false,
+            "--no-snd" => a.snd = false,
             "--forward" => a.forwards.push(value("--forward")),
             "--vnc" => a.vnc = true,
             "--dev-ssh" => a.dev_ssh = true,
@@ -261,6 +266,20 @@ fn main() {
         let mut gpu = krun::GpuDevice::new(krun::GpuCapset::empty()).unwrap_or_else(|e| fail("gpu", e));
         gpu.set_display_backend(krun::DisplayBackend::new_noop());
         devices.add(gpu);
+    }
+
+    if args.snd {
+        // libkrun's virtio-snd device (patches/libkrun/0002) loads its audio backend from
+        // this variable; without one it keeps real-time pace with silence.
+        if std::env::var_os("KRUN_SND_BACKEND").is_none() {
+            let lib = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("libvfm_audio.dylib")));
+            if let Some(lib) = lib.filter(|l| l.exists()) {
+                // SAFETY: single-threaded at this point (before libkrun starts its threads).
+                unsafe { std::env::set_var("KRUN_SND_BACKEND", &lib) };
+                eprintln!("vfm-vmm: audio backend {}", lib.display());
+            }
+        }
+        devices.add(krun::SndDevice::new().unwrap_or_else(|e| fail("snd", e)));
     }
 
     if let Some(pass) = &vnc_password {

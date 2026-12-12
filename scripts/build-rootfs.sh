@@ -48,7 +48,7 @@ docker run --rm --platform linux/arm64 \
       mesa-dri-drivers mesa-libGL mesa-libEGL libglvnd-glx \
       gtk2 gtk3 libvpx SDL2 openal-soft alsa-lib pulseaudio-libs nss nspr libXScrnSaver \
       libXtst libXrandr libXcomposite libXdamage libXi libxkbcommon libdrm \
-      dejavu-sans-fonts liberation-sans-fonts xdg-utils zenity openssh-server ImageMagick xdotool pipewire-libs ibus-libs NetworkManager-libnm libvdpau bzip2-libs \
+      dejavu-sans-fonts liberation-sans-fonts xdg-utils zenity openssh-server ImageMagick xdotool alsa-utils pipewire-libs ibus-libs NetworkManager-libnm libvdpau bzip2-libs \
       >/dev/null
     cp -a /in/overlay/. $R/
     # Steam FEX tool support (docs/research/steam-arm64.md): the x86-64 sysroot at the
@@ -75,7 +75,7 @@ docker run --rm --platform linux/arm64 \
     ln -sf ../usr/share/zoneinfo/UTC $R/etc/localtime
     # The bundled libavformat of Steam asks for the Debian soname of libbz2
     ln -sf libbz2.so.1 $R/usr/lib64/libbz2.so.1.0
-    chroot $R useradd -m -u 1000 -G wheel -s /bin/bash vfm
+    chroot $R useradd -m -u 1000 -G wheel,audio -s /bin/bash vfm
     chroot $R passwd -l vfm >/dev/null
     echo "vfm ALL=(ALL) NOPASSWD: ALL" > $R/etc/sudoers.d/vfm
     if [ -n "$DEV_KEY" ]; then   # development key generated under build/ (never committed)

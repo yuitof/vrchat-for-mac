@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["vmm", "gpu/proto", "gpu/executor", "gpu/provider"]
+members = ["vmm", "gpu/proto", "gpu/executor", "gpu/provider", "audio"]
 
 [workspace.package]
 edition = "2024"
