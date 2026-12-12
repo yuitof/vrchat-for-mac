@@ -1,0 +1,66 @@
+#!/bin/sh
+# Create the Steam compatibility tool "proton-dxmt": Proton Experimental with
+# DXMT (Direct3D 10/11 -> Metal over vfm-gpu) in place of DXVK.
+#
+# The copy is made of hard links, so Steam's own Proton install is never
+# modified: every file we change is unlinked and written anew. Re-run after
+# Proton Experimental updates (the steam launcher does this automatically).
+#
+#   install-proton-dxmt [DXMT_DIR]   DXMT_DIR holds d3d11.dll dxgi.dll
+#                                    d3d10core.dll winemetal.dll winemetal.so
+#                                    (default /usr/share/vfm/dxmt)
+# SPDX-License-Identifier: MIT
+set -eu
+dxmt=${1:-/usr/share/vfm/dxmt}
+steam="$HOME/.local/share/Steam"
+src="$steam/steamapps/common/Proton - Experimental"
+dst="$steam/compatibilitytools.d/proton-dxmt"
+[ -f "$src/proton" ] || { echo "install-proton-dxmt: Proton Experimental is not installed" >&2; exit 1; }
+for f in d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so; do
+  [ -f "$dxmt/$f" ] || { echo "install-proton-dxmt: $dxmt/$f missing" >&2; exit 1; }
+done
+ver=$(cat "$src/version")
+if [ "$(cat "$dst/.vfm-source-version" 2>/dev/null || true)" != "$ver" ]; then
+  mkdir -p "$steam/compatibilitytools.d"
+  rm -rf "$dst.new"
+  cp -al "$src" "$dst.new"
+  rm -rf "$dst"
+  mv "$dst.new" "$dst"
+else
+  # an earlier version replaced Wine's builtin d3d11/dxgi/d3d10core: restore the links
+  for f in d3d11 dxgi d3d10core; do
+    if ! cmp -s "$src/files/lib/wine/x86_64-windows/$f.dll" "$dst/files/lib/wine/x86_64-windows/$f.dll"; then
+      rm -f "$dst/files/lib/wine/x86_64-windows/$f.dll"
+      ln "$src/files/lib/wine/x86_64-windows/$f.dll" "$dst/files/lib/wine/x86_64-windows/$f.dll"
+    fi
+  done
+  echo "$ver" > "$dst/.vfm-source-version"
+fi
+put() { rm -f "$2"; cp "$1" "$2"; }
+lib="$dst/files/lib/wine"
+# Proton copies these into each prefix and loads them as native DLLs (n override)
+for f in d3d11 dxgi d3d10core; do
+  put "$dxmt/$f.dll" "$lib/dxvk/x86_64-windows/$f.dll"
+done
+# Wine's own builtin d3d11/dxgi/d3d10core stay as they are (hard links to Proton's)
+put "$dxmt/winemetal.dll" "$lib/x86_64-windows/winemetal.dll"
+# Proton links builtins into prefixes from default_pfx (update_builtin_libs); a
+# prefix moved to this tool resyncs because its lib/default_pfx paths differ.
+put "$dxmt/winemetal.dll" "$dst/files/share/default_pfx/drive_c/windows/system32/winemetal.dll"
+put "$dxmt/winemetal.so" "$lib/x86_64-unix/winemetal.so"
+cat > "$dst/compatibilitytool.vdf" <<VDF
+"compatibilitytools"
+{
+  "compat_tools"
+  {
+    "proton-dxmt"
+    {
+      "install_path" "."
+      "display_name" "Proton Experimental + DXMT (vfm-gpu, $ver)"
+      "from_oslist" "windows"
+      "to_oslist" "linux"
+    }
+  }
+}
+VDF
+echo "install-proton-dxmt: $dst ($ver)"

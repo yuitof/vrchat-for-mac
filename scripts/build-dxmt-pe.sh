@@ -1,6 +1,8 @@
 #!/bin/sh
 # Build DXMT's x86-64 Windows side for the guest (Proton x86-64 under FEX):
-# d3d11.dll, dxgi.dll, d3d10core.dll and winemetal.dll as Wine builtin PE DLLs.
+# d3d11.dll, dxgi.dll and d3d10core.dll as native PE DLLs (Proton loads them in
+# place of DXVK's, with native-only overrides) and winemetal.dll as a Wine
+# builtin (it owns the unix library).
 # The unix side DXMT builds alongside (a macOS winemetal.so) is not used: in
 # the guest, winemetal.dll's unix calls go to our client (gpu/client/guest).
 #
@@ -28,13 +30,12 @@ fi
 out="$root/build/dxmt-pe"
 if [ ! -f "$out/build.ninja" ]; then
   meson setup "$out" "$root/external/dxmt" --cross-file "$root/external/dxmt/build-win64.txt" \
-    -Dwine_build_path="$wine/tree" -Dnative_llvm_path="$root/build/llvm15/install" \
+    -Dwine_build_path="$wine/tree" -Dnative_llvm_path="$root/build/llvm15/install" -Dwine_builtin_dll=false \
     --buildtype release >/dev/null
 fi
-# Only the PE DLLs (each marked builtin by winebuild); DXMT's own unix side
-# (a macOS winemetal.so linked against Wine's Mac driver) is not built.
-ninja -C "$out" src/winemetal/winemetal.dll.postproc src/d3d11/d3d11.dll.postproc \
-  src/dxgi/dxgi.dll.postproc src/d3d10/d3d10core.dll.postproc
+# Only the PE DLLs; DXMT's own unix side (a macOS winemetal.so linked against
+# Wine's Mac driver) is not built.
+ninja -C "$out" src/winemetal/winemetal.dll.postproc src/d3d11/d3d11.dll src/dxgi/dxgi.dll src/d3d10/d3d10core.dll
 mkdir -p "$out/x86_64-windows"
 for f in winemetal/winemetal d3d11/d3d11 dxgi/dxgi d3d10/d3d10core; do
   x86_64-w64-mingw32-strip -o "$out/x86_64-windows/${f#*/}.dll" "$out/src/$f.dll"
