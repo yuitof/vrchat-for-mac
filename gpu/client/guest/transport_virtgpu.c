@@ -108,19 +108,44 @@ static int fence_wait(uint32_t type, uint32_t index, uint64_t value, int timeout
     return r > 0 ? 0 : -1;
 }
 
+/* A wait longer than this is reported once on stderr (Proton's log). */
+#define SLOW_WAIT 2.0
+
+static void report(const char *what, uint32_t slot, uint64_t want, uint64_t have) {
+    uint64_t head = atomic_load((_Atomic uint64_t *)(t.ctrl + VFMG_OFF_RING_CTRL));
+    uint64_t tail = atomic_load((_Atomic uint64_t *)(t.ctrl + VFMG_OFF_RING_CTRL + 128));
+    uint32_t idle = atomic_load((_Atomic uint32_t *)(t.ctrl + VFMG_OFF_RING_CTRL + 136));
+    fprintf(stderr, "vfmg: still waiting for %s (slot %u: want %llu, have %llu; ring head %llu tail %llu, host_idle %u)\n",
+            what, slot, (unsigned long long)want, (unsigned long long)have, (unsigned long long)head,
+            (unsigned long long)tail, idle);
+}
+
 static void wait_reply(uint32_t slot, uint64_t seq) {
     _Atomic uint64_t *done = (_Atomic uint64_t *)(t.ctrl + VFMG_OFF_SLOTS + slot * sizeof(struct vfmg_reply_slot));
-    double deadline = now() + 200e-6;            /* short spin: most replies are fast */
+    double start = now(), deadline = start + 200e-6;   /* short spin: most replies are fast */
     while (now() < deadline)
         if (atomic_load_explicit(done, memory_order_acquire) >= seq) return;
-    while (atomic_load_explicit(done, memory_order_acquire) < seq)
+    int reported = 0;
+    while (atomic_load_explicit(done, memory_order_acquire) < seq) {
         fence_wait(VFMG_VGPU_WAIT_REPLY, slot, seq, 10000);
+        if (!reported && now() - start > SLOW_WAIT) {
+            report("a reply", slot, seq, atomic_load(done));
+            reported = 1;
+        }
+    }
 }
 
 static void wait_space(uint64_t tail) {
     _Atomic uint64_t *tl = (_Atomic uint64_t *)(t.ctrl + VFMG_OFF_RING_CTRL + 128);
-    while (atomic_load_explicit(tl, memory_order_acquire) < tail)
+    double start = now();
+    int reported = 0;
+    while (atomic_load_explicit(tl, memory_order_acquire) < tail) {
         fence_wait(VFMG_VGPU_WAIT_SPACE, 0, tail, 10000);
+        if (!reported && now() - start > SLOW_WAIT) {
+            report("ring space", 0, tail, atomic_load(tl));
+            reported = 1;
+        }
+    }
 }
 
 static int wait_event(uint32_t slot, uint64_t value, int timeout_ms) {

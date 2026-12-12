@@ -109,10 +109,13 @@ static void ring_write(uint16_t op, uint16_t flags, uint32_t slot, const void *a
         T->wait_space(head + need - VFMG_RING_BYTES);
     }
     size_t off = head % VFMG_RING_BYTES;
-    if (off + size > VFMG_RING_BYTES) {            /* pad to the ring end */
-        struct vfmg_msg pad = { (uint32_t)(VFMG_RING_BYTES - off), 0, VFMG_F_PAD, 0, 0, 0 };
-        memcpy(ring + off, &pad, sizeof pad);
-        head += VFMG_RING_BYTES - off;
+    if (off + size > VFMG_RING_BYTES) {            /* continue at the ring start */
+        size_t rest = VFMG_RING_BYTES - off;
+        if (rest >= sizeof(struct vfmg_msg)) {     /* a pad message; a smaller rest is skipped implicitly */
+            struct vfmg_msg pad = { (uint32_t)rest, 0, VFMG_F_PAD, 0, 0, 0 };
+            memcpy(ring + off, &pad, sizeof pad);
+        }
+        head += rest;
         off = 0;
     }
     struct vfmg_msg m = { (uint32_t)size, op, flags, ++seq, slot, 0 };

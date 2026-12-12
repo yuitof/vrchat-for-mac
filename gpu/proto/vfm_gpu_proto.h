@@ -105,7 +105,9 @@ enum vfmg_status {
 
 enum vfmg_msg_flags {
     VFMG_F_SYNC = 1u << 0,      /* reply expected in reply_slot */
-    VFMG_F_PAD = 1u << 1,       /* filler up to the ring end; skip to offset 0 */
+    VFMG_F_PAD = 1u << 1,       /* filler up to the ring end; skip to offset 0. Fewer than
+                                   sizeof(struct vfmg_msg) bytes before the end hold no
+                                   message at all: both sides skip them implicitly. */
 };
 #define VFMG_F_KNOWN (VFMG_F_SYNC | VFMG_F_PAD)
 

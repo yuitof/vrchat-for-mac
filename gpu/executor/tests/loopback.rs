@@ -62,8 +62,11 @@ impl Client {
         let off = self.head % ring;
         if off + size as u64 > ring {
             let pad = (ring - off) as u32;
-            let h = p::Msg { size: pad, opcode: 0, flags: p::F_PAD, seq: 0, reply_slot: 0, reserved: 0 };
-            unsafe { ptr::write_unaligned(self.at(p::OFF_RING_DATA + off as usize) as *mut p::Msg, h) };
+            // a remainder smaller than a header holds no pad message: skipped implicitly
+            if pad as usize >= size_of::<p::Msg>() {
+                let h = p::Msg { size: pad, opcode: 0, flags: p::F_PAD, seq: 0, reply_slot: 0, reserved: 0 };
+                unsafe { ptr::write_unaligned(self.at(p::OFF_RING_DATA + off as usize) as *mut p::Msg, h) };
+            }
             self.head += pad as u64;
         }
         let off = (self.head % ring) as usize;
@@ -389,4 +392,37 @@ fn f1_random_garbage_never_crashes() {
     total_rejected += ctx.rejected;
     println!("F1: sent={sent} processed={total_processed} rejected={total_rejected} contexts={contexts}");
     assert!(total_processed > 5000, "too few messages reached the executor");
+}
+
+/// W1: a ring remainder too small for a header (16 bytes) is skipped by both sides,
+/// and messages continue across the wrap (found in M12: the context was lost).
+#[test]
+fn w1_wrap_with_a_remainder_smaller_than_a_header() {
+    let (mut ctx, mut c, _ctrl) = setup();
+    let ring = p::RING_BYTES as u64;
+    // 32-byte NOPs up to 48 bytes before the end, one 48-byte NOP: 16 bytes remain
+    let mut n = 0u32;
+    while c.head % ring != ring - 48 - 16 {
+        c.raw(p::op::NOP, 0, 0, &[]);
+        n += 1;
+        if n % 128 == 0 {
+            ctx.process();
+        }
+    }
+    ctx.process();
+    assert_eq!(c.error().context_lost, 0, "lost while filling");
+    c.raw(p::op::NOP, 0, 0, &[0u8; 24 - 8]);
+    ctx.process();
+    assert_eq!(c.error().context_lost, 0, "lost at the 48-byte message");
+    assert_eq!(c.head % ring, ring - 16);
+    for i in 0..4 {
+        let seq = c.raw(p::op::NOP, p::F_SYNC, 0, &[]);
+        ctx.process();
+        let e = c.error();
+        assert_eq!(e.context_lost, 0, "context lost at {i}: status {} op {:#x}", { e.sticky_status }, { e.failing_opcode });
+        let (st, _) = c.reply(0, seq);
+        assert_eq!(st, p::Status::Ok);
+    }
+    assert_eq!(c.error().context_lost, 0);
+    assert!(c.head > ring);
 }

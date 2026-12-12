@@ -81,7 +81,8 @@ All integers are little-endian. All structs are naturally aligned with no implic
 struct vfmg_msg {            /* 24 bytes */
     uint32_t size;           /* total bytes incl. header, multiple of 16, <= ring_size/2 */
     uint16_t opcode;         /* enum vfmg_op */
-    uint16_t flags;          /* VFMG_F_SYNC = 1 (reply expected), VFMG_F_PAD = 2 (wrap filler) */
+    uint16_t flags;          /* VFMG_F_SYNC = 1 (reply expected), VFMG_F_PAD = 2 (wrap filler;
+                                a remainder smaller than this header is skipped without one) */
     uint64_t seq;            /* client sequence, strictly increasing */
     uint32_t reply_slot;     /* valid if SYNC */
     uint32_t reserved;       /* 0 */

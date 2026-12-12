@@ -230,6 +230,9 @@ impl<B: Blobs> Context<B> {
 
     /// Ring corruption (impossible head/size): the context is LOST at once.
     fn corrupt(&mut self, seq: u64, opcode: u16) {
+        if std::env::var_os("VFMG_DEBUG").is_some() {
+            eprintln!("executor: context lost (malformed ring at seq {seq}, op {opcode:#x})");
+        }
         self.fail(seq, opcode, p::Status::BadMessage);
         self.lost = true;
         // SAFETY: the error record lies within the control blob.
@@ -259,7 +262,17 @@ impl<B: Blobs> Context<B> {
             let off = (tail % ring_bytes) as usize;
             let avail = (head - tail) as usize;
             let room = p::RING_BYTES as usize - off;
-            if avail < size_of::<p::Msg>() || room < size_of::<p::Msg>() {
+            if room < size_of::<p::Msg>() {
+                // Too little room before the ring end for a header (or a pad message):
+                // the writer leaves it unused and continues at offset 0.
+                if avail < room {
+                    self.corrupt(0, 0);
+                    return count;
+                }
+                self.ring_ctrl().1.store(tail + room as u64, Ordering::Release);
+                continue;
+            }
+            if avail < size_of::<p::Msg>() {
                 self.corrupt(0, 0);
                 return count;
             }
