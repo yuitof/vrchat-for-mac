@@ -312,6 +312,17 @@ int vfmg_send_ex(uint16_t op, uint16_t flags, const void *a, size_t alen, const 
     ring_write(op, flags, slot, a, alen, b, blen, &s);
     pthread_mutex_unlock(&ring_lock);
     _Atomic uint32_t *idle = (_Atomic uint32_t *)(T->ctrl + VFMG_OFF_RING_CTRL + 136);
+    /* Dekker handshake with the host (it stores host_idle, fences, then reads head): the
+     * head store above must be visible before host_idle is read, or both sides wait and
+     * the doorbell is never rung. An explicit full fence: under FEX, x86 code's seq_cst
+     * store (xchg) did not keep the following load from passing it (VRChat froze with
+     * unprocessed messages and host_idle 1). GCC's seq_cst fence on x86-64 is a locked
+     * RMW like that xchg, so x86-64 uses mfence, which FEX maps to a full barrier. */
+#if defined(__x86_64__)
+    __asm__ volatile("mfence" ::: "memory");
+#else
+    atomic_thread_fence(memory_order_seq_cst);
+#endif
     if (atomic_load_explicit(idle, memory_order_seq_cst)) T->kick();
     if (!(flags & VFMG_F_SYNC)) return 0;
     uint64_t t0 = stats_on ? now_ns() : 0;

@@ -307,7 +307,7 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
     // mirrors events from Metal's queues directly, so pending waits are re-checked often.
     let mut v1 = false;
     loop {
-        let (kicked, have_pending) = {
+        let (kicked, new_waits, have_pending) = {
             let mut sh = ctx.shared.lock().unwrap();
             let poc_pending = !v1 && !sh.pending.is_empty();
             if !sh.kicked && !sh.fences_new && !sh.shutdown {
@@ -324,8 +324,8 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
                 return;
             }
             let k = std::mem::take(&mut sh.kicked);
-            sh.fences_new = false;
-            (k, !sh.pending.is_empty())
+            let n = std::mem::take(&mut sh.fences_new);
+            (k, n, !sh.pending.is_empty())
         };
         if executor.is_none() {
             if let Some(ctrl) = ctx.blobs.resolve(0) {
@@ -352,7 +352,9 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
             }
         }
         if let Some(ex) = executor.as_mut() {
-            if kicked || (have_pending && !v1) {
+            // A client that starts waiting also gets its messages processed: should a
+            // doorbell ever be lost, the wait it is in costs a round trip, not a hang.
+            if kicked || new_waits || (have_pending && !v1) {
                 // Process, then keep polling the ring for a short while: back-to-back
                 // messages then need no doorbell (clients skip it while host_idle == 0).
                 let ctrl = ctx.blobs.resolve(0).unwrap();
