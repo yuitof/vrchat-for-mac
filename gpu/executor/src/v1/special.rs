@@ -44,16 +44,29 @@ impl V1 {
 
             // Guest autorelease pools: placeholders (the executor drains its own pool per batch).
             "_NSAutoreleasePool_alloc_init" => self.placeholder(params, t::TY_AUTORELEASEPOOL),
-            // Event listeners: placeholders; notifications go through the event mirror (guest
-            // transport). The native host loop matches DXMT's non-Wine build, where
-            // setWin32EventAtValue is a no-op.
+            // Event listeners: placeholders. A notification request names a mirror slot
+            // (chosen by the client, in the event_handle field); when the shared event
+            // reaches the value, the executor raises the slot and bumps slot 0 (the
+            // generation the guest's listener thread waits on), which then sets the
+            // guest's Win32 event itself.
             "_SharedEventListener_create" => self.placeholder(params, t::TY_EVENTLISTENER),
-            "_SharedEventListener_destroy" => self.take_foreign(rd(params, 0, 8)?, t::TY_EVENTLISTENER).map(|_| ()),
+            "_SharedEventListener_destroy" => {
+                self.take_foreign(rd(params, 0, 8)?, t::TY_EVENTLISTENER)?;
+                // bump the generation so the guest's listener thread wakes up and exits
+                self.events.pending.lock().unwrap().push((0, 0));
+                Ok(())
+            }
             "_SharedEventListener_start" => Ok(()),
             "_MTLSharedEvent_setWin32EventAtValue" => {
-                self.lookup(rd(params, 0, 8)?, t::TY_SHAREDEVENT, false)?;
+                let event = self.lookup(rd(params, 0, 8)?, t::TY_SHAREDEVENT, false)?;
                 self.lookup(rd(params, 16, 8)?, t::TY_EVENTLISTENER, false)?;
-                Ok(()) // TODO(M11): post rd(params, 8) as an event token when the value is reached
+                let slot = rd(params, 8, 8)?;
+                if slot == 0 || slot >= p::EVENT_SLOTS as u64 {
+                    return Err(Status::BadValue);
+                }
+                let ctx = Box::into_raw(Box::new((self.events.clone(), slot as u32)));
+                crate::metal::event_notify_raw(event, rd(params, 24, 8)?, event_fired, ctx as *mut std::ffi::c_void);
+                Ok(())
             }
             "_WMTGetOSVersion" => {
                 let mut p = params.to_vec();
@@ -87,6 +100,21 @@ impl V1 {
                 Ok(())
             }
 
+            // Blocking waits: a helper queue waits, the reply is written later by the
+            // executor thread (EventQueue::replies); other guest threads keep running.
+            "_MTLCommandBuffer_waitUntilCompleted" => {
+                let cb = self.lookup(rd(params, 0, 8)?, t::TY_COMMANDBUFFER, false)?;
+                let ctx = self.defer(params, None)?;
+                crate::metal::cmdbuf_wait_async(cb, wait_done, ctx);
+                Ok(())
+            }
+            "_MTLSharedEvent_waitUntilSignaledValue" => {
+                let ev = self.lookup(rd(params, 0, 8)?, t::TY_SHAREDEVENT, false)?;
+                let (value, timeout) = (rd(params, 8, 8)?, rd(params, 16, 8)?);
+                let ctx = self.defer(params, Some(24))?;
+                crate::metal::event_wait_async(ev, value, timeout, wait_done, ctx);
+                Ok(())
+            }
             "thunk_SM50Initialize" => self.sm50_initialize(index, params, extra, arenas, out),
             "thunk_SM50Compile" => self.sm50_compile(index, params, extra, arenas, out, 1),
             "thunk_SM50CompileGeometryPipelineVertex"
@@ -157,6 +185,14 @@ impl V1 {
             }
             _ => Err(Status::Unsupported),
         }
+    }
+
+    /// Prepare a deferred reply for the current (synchronous) message.
+    fn defer(&mut self, params: &[u8], timeout_flag: Option<usize>) -> Result<*mut std::ffi::c_void, Status> {
+        let (slot, seq) = self.current.ok_or(Status::BadMessage)?; // waits must be SYNC
+        self.deferred = true;
+        let d = Box::new(Deferred { events: self.events.clone(), slot, seq, reply: params.to_vec(), timeout_flag });
+        Ok(Box::into_raw(d) as *mut std::ffi::c_void)
     }
 
     /// Client-chosen handle for a host-side placeholder object.

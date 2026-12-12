@@ -30,7 +30,7 @@ impl Default for Color {
     }
 }
 
-type EventCb = extern "C" fn(*mut c_void, u64);
+pub type EventCb = extern "C" fn(*mut c_void, u64);
 
 unsafe extern "C" {
     fn vfmx_release(o: Obj);
@@ -47,6 +47,8 @@ unsafe extern "C" {
     fn vfmx_shared_event(d: Obj) -> Obj;
     fn vfmx_event_notify(e: Obj, value: u64, cb: EventCb, ctx: *mut c_void);
     fn vfmx_event_wait(e: Obj, value: u64, timeout_ms: u64) -> i32;
+    fn vfmx_cmdbuf_wait_async(cb: *mut c_void, f: EventCb, ctx: *mut c_void);
+    fn vfmx_event_wait_async(e: *mut c_void, value: u64, timeout_ms: u64, f: EventCb, ctx: *mut c_void);
     fn vfmx_command_buffer(q: Obj) -> Obj;
     fn vfmx_render_encoder(cb: Obj, colors: *const Color, n: i32) -> Obj;
     fn vfmx_enc_pipeline(e: Obj, p: Obj);
@@ -130,6 +132,19 @@ extern "C" fn mirror_update(ctx: *mut c_void, value: u64) {
 /// Mirror the event's value into the shared event table once it reaches `value`.
 pub fn event_notify(e: Obj, value: u64, mirror: *mut AtomicU64) {
     unsafe { vfmx_event_notify(e, value, mirror_update, mirror as *mut c_void) }
+}
+/// Call `cb(ctx, value)` once, from a Metal queue, when the event reaches `value`.
+/// `e` is a host MTLSharedEvent (protocol v1 object table).
+pub fn event_notify_raw(e: u64, value: u64, cb: extern "C" fn(*mut c_void, u64), ctx: *mut c_void) {
+    unsafe { vfmx_event_notify(Obj(e as *mut c_void), value, cb, ctx) }
+}
+/// `f(ctx, 0)` on a helper queue once the command buffer has completed.
+pub fn cmdbuf_wait_async(cmdbuf: u64, f: EventCb, ctx: *mut c_void) {
+    unsafe { vfmx_cmdbuf_wait_async(cmdbuf as *mut c_void, f, ctx) }
+}
+/// `f(ctx, reached)` on a helper queue after waiting for the event value.
+pub fn event_wait_async(e: u64, value: u64, timeout_ms: u64, f: EventCb, ctx: *mut c_void) {
+    unsafe { vfmx_event_wait_async(e as *mut c_void, value, timeout_ms, f, ctx) }
 }
 pub fn event_wait(e: Obj, value: u64, timeout_ms: u64) -> bool { unsafe { vfmx_event_wait(e, value, timeout_ms) == 0 } }
 pub fn command_buffer(q: Obj) -> Obj { unsafe { vfmx_command_buffer(q) } }

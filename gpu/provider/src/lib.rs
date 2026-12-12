@@ -21,6 +21,25 @@ use std::time::{Duration, Instant};
 const POLL_WINDOW: Duration = Duration::from_micros(500);
 
 use vfm_gpu_executor::{Blobs, Context, Region};
+
+unsafe extern "C" {
+    fn objc_autoreleasePoolPush() -> *mut c_void;
+    fn objc_autoreleasePoolPop(pool: *mut c_void);
+}
+
+/// Process the ring inside an autorelease pool: DXMT's unix functions return
+/// autoreleased objects; the executor keeps what it needs retained in its tables.
+fn process<B: Blobs>(ex: &mut Context<B>) -> usize {
+    let pool = unsafe { objc_autoreleasePoolPush() };
+    let n = ex.process();
+    unsafe { objc_autoreleasePoolPop(pool) };
+    n
+}
+
+/// DXMT's unix side for protocol v1 (VFM_DXMT_LIB, set by vfm-vmm), loaded once.
+fn dxmt_path() -> Option<String> {
+    std::env::var("VFM_DXMT_LIB").ok().filter(|p| std::path::Path::new(p).exists())
+}
 use vfm_gpu_proto as p;
 
 type FenceSignalFn = unsafe extern "C" fn(sink: *mut c_void, ctx_id: u32, ring_idx: u32, fence_id: u64);
@@ -272,11 +291,16 @@ fn satisfied(ctrl: Option<Region>, wait: Option<Wait>) -> bool {
 
 fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
     let mut executor: Option<Context<BlobMap>> = None;
+    // With protocol v1 every event/reply change arrives through the waker; the PoC
+    // mirrors events from Metal's queues directly, so pending waits are re-checked often.
+    let mut v1 = false;
     loop {
         let (kicked, have_pending) = {
             let mut sh = ctx.shared.lock().unwrap();
-            if !sh.kicked && sh.pending.is_empty() && !sh.shutdown {
-                sh = ctx.cond.wait_timeout(sh, Duration::from_millis(100)).unwrap().0;
+            let poc_pending = !v1 && !sh.pending.is_empty();
+            if !sh.kicked && !sh.shutdown {
+                let t = if poc_pending { Duration::from_micros(50) } else { Duration::from_millis(100) };
+                sh = ctx.cond.wait_timeout(sh, t).unwrap().0;
             }
             if sh.shutdown {
                 return;
@@ -287,16 +311,29 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
         if executor.is_none() {
             if let Some(ctrl) = ctx.blobs.resolve(0) {
                 executor = Context::new(ctrl, ctx.blobs.clone());
+                if let (Some(ex), Some(path)) = (executor.as_mut(), dxmt_path()) {
+                    match vfm_gpu_executor::v1::Dxmt::load(&path) {
+                        Some(dxmt) => {
+                            let wake = ctx.clone();
+                            ex.enable_v1(dxmt, Some(Box::new(move || {
+                                wake.shared.lock().unwrap().kicked = true;
+                                wake.cond.notify_one();
+                            })));
+                            v1 = true;
+                        }
+                        None => eprintln!("vfm-gpu: cannot load {path}; protocol v1 disabled"),
+                    }
+                }
                 // Context::new sets host_idle; messages published before that got no
                 // doorbell, so process once now.
                 if let Some(ex) = executor.as_mut() {
-                    ex.process();
+                    process(ex);
                     complete_fences(ctx_id, &ctx);
                 }
             }
         }
         if let Some(ex) = executor.as_mut() {
-            if kicked || have_pending {
+            if kicked || (have_pending && !v1) {
                 // Process, then keep polling the ring for a short while: back-to-back
                 // messages then need no doorbell (clients skip it while host_idle == 0).
                 let ctrl = ctx.blobs.resolve(0).unwrap();
@@ -304,7 +341,7 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
                 idle.store(0, Ordering::SeqCst);
                 let until = Instant::now() + POLL_WINDOW;
                 loop {
-                    if ex.process() > 0 {
+                    if process(ex) > 0 {
                         complete_fences(ctx_id, &ctx);
                         continue;
                     }
@@ -317,17 +354,12 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
                 // Dekker handshake with the client (head store, then host_idle load):
                 // a message published before host_idle became visible is processed now.
                 std::sync::atomic::fence(Ordering::SeqCst);
-                if ex.process() > 0 {
+                if process(ex) > 0 {
                     complete_fences(ctx_id, &ctx);
                 }
             }
         }
-        let still_pending = complete_fences(ctx_id, &ctx);
-        // Event waits complete asynchronously (Metal listener): re-check soon.
-        if still_pending {
-            let sh = ctx.shared.lock().unwrap();
-            let _unused = ctx.cond.wait_timeout(sh, Duration::from_micros(50)).unwrap();
-        }
+        complete_fences(ctx_id, &ctx);
     }
 }
 

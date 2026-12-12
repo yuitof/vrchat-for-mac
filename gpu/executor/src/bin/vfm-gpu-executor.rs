@@ -45,7 +45,15 @@ impl Blobs for PrefixBlobs {
     }
 }
 
+#[repr(C)]
+struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
 unsafe extern "C" {
+    fn poll(fds: *mut PollFd, n: u32, timeout_ms: i32) -> i32;
     fn objc_autoreleasePoolPush() -> *mut std::ffi::c_void;
     fn objc_autoreleasePoolPop(pool: *mut std::ffi::c_void);
 }
@@ -58,16 +66,21 @@ fn serve<B: Blobs>(mut ctx: Context<B>) {
     ctx.process();
     unsafe { objc_autoreleasePoolPop(pool) };
     loop {
-        match stdin.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
-                // Objects the executor keeps are retained in its tables; everything
-                // autoreleased while processing a batch is drained here.
-                let pool = unsafe { objc_autoreleasePoolPush() };
-                ctx.process();
-                unsafe { objc_autoreleasePoolPop(pool) };
+        // Doorbell bytes on stdin; a 1 ms timeout also picks up deferred replies and
+        // event notifications (this test executor has no waker).
+        let mut pfd = PollFd { fd: 0, events: 1, revents: 0 }; // POLLIN
+        let ready = unsafe { poll(&mut pfd, 1, 1) };
+        if ready > 0 {
+            match stdin.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
             }
         }
+        // Objects the executor keeps are retained in its tables; everything
+        // autoreleased while processing a batch is drained here.
+        let pool = unsafe { objc_autoreleasePoolPush() };
+        ctx.process();
+        unsafe { objc_autoreleasePoolPop(pool) };
     }
     eprintln!("vfm-gpu-executor: client gone; processed {} messages, rejected {}", ctx.processed, ctx.rejected);
 }
@@ -79,7 +92,7 @@ fn main() {
         let blobs = PrefixBlobs { prefix: args[2].clone(), ctrl, mapped: RefCell::new(HashMap::new()) };
         let mut ctx = Context::new(ctrl, blobs).expect("Metal device");
         let dxmt = vfm_gpu_executor::v1::Dxmt::load(&args[4]).expect("load DXMT winemetal.dylib");
-        ctx.enable_v1(dxmt);
+        ctx.enable_v1(dxmt, None);
         serve(ctx);
         return;
     }

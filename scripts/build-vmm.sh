@@ -32,6 +32,11 @@ install_name_tool -change libkrun.2.dylib @rpath/libkrun.2.dylib "$bin/vfm-vmm"
 install_name_tool -add_rpath @executable_path "$bin/vfm-vmm" 2>/dev/null || true
 cp "$root/target/release/libvfm_gpu_provider.dylib" "$bin/libvfm_gpu_provider.dylib"
 codesign -f -s - "$bin/libvfm_gpu_provider.dylib"
+# DXMT's unix side for protocol v1 (optional: without it the provider serves the PoC only)
+if [ -f "$root/build/dxmt-host/src/nativemetal/winemetal.dylib" ]; then
+  cp "$root/build/dxmt-host/src/nativemetal/winemetal.dylib" "$bin/winemetal.dylib"
+  codesign -f -s - "$bin/winemetal.dylib"
+fi
 codesign -f -s - "$bin/libkrun.2.dylib"
 codesign -f -s - --entitlements "$root/vmm/vfm-vmm.entitlements" "$bin/vfm-vmm"
 echo "vmm: $bin/vfm-vmm"

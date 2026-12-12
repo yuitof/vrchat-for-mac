@@ -139,8 +139,28 @@ impl<B: Blobs> Context<B> {
     }
 
     /// Serve protocol v1 messages with DXMT's unix side (`winemetal.dylib`).
-    pub fn enable_v1(&mut self, dxmt: v1::Dxmt) {
-        self.v1 = Some(v1::V1::new(dxmt));
+    /// `waker` is called from Metal's queues when an event notification is ready
+    /// to be mirrored; it must make the owner call `process()` soon.
+    pub fn enable_v1(&mut self, dxmt: v1::Dxmt, waker: Option<Box<dyn Fn() + Send + Sync>>) {
+        self.v1 = Some(v1::V1::new(dxmt, v1::EventQueue::new(waker)));
+    }
+
+    /// Mirror fired event notifications: raise each slot, then bump the generation
+    /// in slot 0 that guest listener threads wait on.
+    fn flush_events(&self) {
+        let Some(v) = &self.v1 else { return };
+        for (slot, seq, out) in v.events.take_replies() {
+            self.reply(slot, seq, p::Status::Ok, &out);
+        }
+        let fired = v.events.take();
+        if fired.is_empty() {
+            return;
+        }
+        for (slot, value) in fired {
+            // SAFETY: slot < EVENT_SLOTS (validated when registered); inside the control blob.
+            unsafe { &*self.at::<AtomicU64>(p::OFF_EVENTS + 8 * slot as usize) }.fetch_max(value, Ordering::AcqRel);
+        }
+        unsafe { &*self.at::<AtomicU64>(p::OFF_EVENTS) }.fetch_add(1, Ordering::AcqRel);
     }
 
     pub fn is_lost(&self) -> bool {
@@ -219,6 +239,7 @@ impl<B: Blobs> Context<B> {
     /// Process every complete message currently in the ring. Returns how many
     /// were consumed. Never blocks on the client.
     pub fn process(&mut self) -> usize {
+        self.flush_events();
         let mut count = 0;
         let ring_bytes = p::RING_BYTES as u64;
         loop {
@@ -301,6 +322,10 @@ impl<B: Blobs> Context<B> {
         }
         self.last_seq = hdr.seq;
         let mut out = Vec::new();
+        if let Some(v) = self.v1.as_mut() {
+            v.current = sync.then_some((hdr.reply_slot, hdr.seq));
+            v.deferred = false;
+        }
         let status = match self.execute(hdr.opcode, body, &mut out) {
             Ok(()) => p::Status::Ok,
             Err(Error(s)) => {
@@ -311,7 +336,8 @@ impl<B: Blobs> Context<B> {
                 s
             }
         };
-        if sync {
+        let deferred = self.v1.as_ref().is_some_and(|v| v.deferred) && status == p::Status::Ok;
+        if sync && !deferred {
             self.reply(hdr.reply_slot, hdr.seq, status, &out);
         }
     }

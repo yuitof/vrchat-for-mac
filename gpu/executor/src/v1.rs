@@ -95,6 +95,66 @@ struct Obj {
     aux: [u32; 2],
 }
 
+/// Event notifications fired on Metal's queues, waiting to be mirrored into the
+/// control blob by the executor thread (never written from the callback: the
+/// guest mapping may be gone by the time a late notification fires).
+pub struct EventQueue {
+    pending: std::sync::Mutex<Vec<(u32, u64)>>,
+    /// Deferred replies (reply slot, seq, reply bytes) of blocking waits.
+    replies: std::sync::Mutex<Vec<(u32, u64, Vec<u8>)>>,
+    /// Wakes the executor's thread (the provider worker) after a notification.
+    waker: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl EventQueue {
+    pub fn new(waker: Option<Box<dyn Fn() + Send + Sync>>) -> std::sync::Arc<EventQueue> {
+        std::sync::Arc::new(EventQueue {
+            pending: std::sync::Mutex::new(Vec::new()),
+            replies: std::sync::Mutex::new(Vec::new()),
+            waker,
+        })
+    }
+    pub fn take(&self) -> Vec<(u32, u64)> {
+        std::mem::take(&mut *self.pending.lock().unwrap())
+    }
+    pub fn take_replies(&self) -> Vec<(u32, u64, Vec<u8>)> {
+        std::mem::take(&mut *self.replies.lock().unwrap())
+    }
+    fn wake(&self) {
+        if let Some(w) = &self.waker {
+            w();
+        }
+    }
+}
+
+extern "C" fn event_fired(ctx: *mut c_void, value: u64) {
+    // SAFETY: created by Box::into_raw in special.rs; Metal calls each block once.
+    let b = unsafe { Box::from_raw(ctx as *mut (std::sync::Arc<EventQueue>, u32)) };
+    b.0.pending.lock().unwrap().push((b.1, value));
+    b.0.wake();
+}
+
+/// A deferred reply: the context for a blocking wait running on a helper queue.
+struct Deferred {
+    events: std::sync::Arc<EventQueue>,
+    slot: u32,
+    seq: u64,
+    reply: Vec<u8>,
+    /// offset of a bool in `reply` that receives "timed out" (waitUntilSignaledValue)
+    timeout_flag: Option<usize>,
+}
+
+extern "C" fn wait_done(ctx: *mut c_void, reached: u64) {
+    // SAFETY: created by Box::into_raw in special.rs; each wait calls back once.
+    let mut d = unsafe { Box::from_raw(ctx as *mut Deferred) };
+    if let Some(off) = d.timeout_flag {
+        d.reply[off] = (reached == 0) as u8;
+    }
+    let Deferred { events, slot, seq, reply, .. } = *d;
+    events.replies.lock().unwrap().push((slot, seq, reply));
+    events.wake();
+}
+
 /// Arena lookup provided by the context: (host pointer, length) of an arena.
 pub trait Arenas {
     fn arena(&self, id: u32) -> Option<(*mut u8, usize)>;
@@ -106,6 +166,11 @@ pub struct V1 {
     objs: Vec<Vec<Option<Obj>>>,
     /// Private copies the current call's pointers refer to (kept alive until the call returns).
     scratch: Vec<Box<[u8]>>,
+    pub events: std::sync::Arc<EventQueue>,
+    /// (reply slot, seq) of the message being executed, when it is synchronous.
+    pub current: Option<(u32, u64)>,
+    /// Set by a call that answers later: the context must not reply now.
+    pub deferred: bool,
 }
 
 fn rd(buf: &[u8], off: usize, width: usize) -> Result<u64, Status> {
@@ -121,8 +186,8 @@ fn wr(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
 
 
 impl V1 {
-    pub fn new(dxmt: Dxmt) -> V1 {
-        V1 { dxmt, objs: vec![Vec::new(); 256], scratch: Vec::new() }
+    pub fn new(dxmt: Dxmt, events: std::sync::Arc<EventQueue>) -> V1 {
+        V1 { dxmt, objs: vec![Vec::new(); 256], scratch: Vec::new(), events, current: None, deferred: false }
     }
 
     // ---- handles -------------------------------------------------------------

@@ -169,3 +169,21 @@ void vfmx_commit(obj cmdbuf) { [(__bridge id<MTLCommandBuffer>)cmdbuf commit]; }
 void vfmx_texture_read(obj tex, uint32_t x, uint32_t y, uint32_t w, uint32_t h, void *dst, uint32_t bytes_per_row) {
     [(__bridge id<MTLTexture>)tex getBytes:dst bytesPerRow:bytes_per_row fromRegion:MTLRegionMake2D(x, y, w, h) mipmapLevel:0];
 }
+
+// Blocking waits on a helper queue, so the executor thread never blocks
+// (protocol v1 deferred replies). The callback runs on that queue.
+void vfmx_cmdbuf_wait_async(void *cmdbuf, vfmx_event_cb cb, void *ctx) {
+    id<MTLCommandBuffer> b = (__bridge id<MTLCommandBuffer>)cmdbuf;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        [b waitUntilCompleted];
+        cb(ctx, 0);
+    });
+}
+
+void vfmx_event_wait_async(void *event, uint64_t value, uint64_t timeout_ms, vfmx_event_cb cb, void *ctx) {
+    id<MTLSharedEvent> e = (__bridge id<MTLSharedEvent>)event;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        BOOL reached = [e waitUntilSignaledValue:value timeoutMS:timeout_ms];
+        cb(ctx, reached ? 1 : 0);
+    });
+}
