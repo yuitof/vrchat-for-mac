@@ -177,7 +177,7 @@ void vfmx_cmdbuf_wait_async(void *cmdbuf, vfmx_event_cb cb, void *ctx) {
     id<MTLCommandBuffer> b = (__bridge id<MTLCommandBuffer>)cmdbuf;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
         [b waitUntilCompleted];
-        cb(ctx, 0);
+        cb(ctx, (uint64_t)b.status);   // the reply carries the final status
     });
 }
 

@@ -133,6 +133,10 @@ const WAIT_FENCE_MAX: Duration = Duration::from_millis(50);
 #[derive(Default)]
 struct Shared {
     kicked: bool,
+    /// A fence arrived since the worker last checked: never sleep over it (a condvar
+    /// notification while the worker is busy would otherwise be lost, and the fence
+    /// would wait for the next timeout: 4-8 ms mean waits measured in VRChat).
+    fences_new: bool,
     shutdown: bool,
     /// The wait condition of the last WAIT command per ring, consumed by the next fence.
     last_wait: [Option<Wait>; 2],
@@ -245,6 +249,7 @@ unsafe extern "C" fn create_fence(_: *mut c_void, ctx_id: u32, ring: u32, fence_
     let mut sh = ctx.shared.lock().unwrap();
     let wait = sh.last_wait[ring as usize].take();
     sh.pending.push(Pending { ring, fence_id, wait, deadline: Instant::now() + WAIT_FENCE_MAX });
+    sh.fences_new = true;
     drop(sh);
     ctx.cond.notify_all();
     0
@@ -305,7 +310,7 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
         let (kicked, have_pending) = {
             let mut sh = ctx.shared.lock().unwrap();
             let poc_pending = !v1 && !sh.pending.is_empty();
-            if !sh.kicked && !sh.shutdown {
+            if !sh.kicked && !sh.fences_new && !sh.shutdown {
                 let t = if poc_pending {
                     Duration::from_micros(50)
                 } else if !sh.pending.is_empty() {
@@ -319,6 +324,7 @@ fn worker(ctx_id: u32, ctx: Arc<Ctx>) {
                 return;
             }
             let k = std::mem::take(&mut sh.kicked);
+            sh.fences_new = false;
             (k, !sh.pending.is_empty())
         };
         if executor.is_none() {

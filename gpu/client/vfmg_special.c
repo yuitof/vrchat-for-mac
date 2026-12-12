@@ -382,6 +382,29 @@ static void listener_stop(uint64_t listener) {
     pthread_mutex_unlock(&ev_lock);
 }
 
+/* ---- completed command buffers ----------------------------------------------------
+ * The final status of a command buffer the guest waited for (it cannot change). */
+static struct { uint64_t handle, status; } cmdbuf_done[64];
+static unsigned cmdbuf_next;
+static pthread_mutex_t cmdbuf_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void cmdbuf_status_remember(uint64_t h, uint64_t st) {
+    pthread_mutex_lock(&cmdbuf_lock);
+    cmdbuf_done[cmdbuf_next++ % 64].handle = h;
+    cmdbuf_done[(cmdbuf_next - 1) % 64].status = st;
+    pthread_mutex_unlock(&cmdbuf_lock);
+}
+
+/* MTLCommandBuffer_status answered locally if the buffer is known complete. */
+static int cmdbuf_status_cached(uint64_t h, uint64_t *st) {
+    int found = 0;
+    pthread_mutex_lock(&cmdbuf_lock);
+    for (unsigned i = 0; i < 64; i++)
+        if (cmdbuf_done[i].handle == h && h) { *st = cmdbuf_done[i].status; found = 1; break; }
+    pthread_mutex_unlock(&cmdbuf_lock);
+    return found;
+}
+
 /* ---- dispatch ------------------------------------------------------------------ */
 
 static int32_t special_call(unsigned code, void *params) {
@@ -469,8 +492,18 @@ static int32_t special_call(unsigned code, void *params) {
     /* blocking waits: the host answers when done (deferred reply) */
     if (!strcmp(n, "_MTLCommandBuffer_waitUntilCompleted")) {
         const uint8_t *reply; uint32_t rlen;
-        return send_sync(code, params, sizeof(struct unixcall_generic_obj_noret), NULL, &reply, &rlen)
-                   ? STATUS_UNSUCCESSFUL : STATUS_SUCCESS;
+        if (send_sync(code, params, sizeof(struct unixcall_generic_obj_noret), NULL, &reply, &rlen))
+            return STATUS_UNSUCCESSFUL;
+        if (rlen >= 16) {   /* the final status: later status() calls need no round trip */
+            uint64_t st;
+            memcpy(&st, reply + 8, 8);
+            cmdbuf_status_remember(((struct unixcall_generic_obj_noret *)params)->handle, st);
+        }
+        return STATUS_SUCCESS;
+    }
+    if (!strcmp(n, "_MTLCommandBuffer_logs")) {   /* no shader logs are offered */
+        ((struct unixcall_generic_obj_obj_ret *)params)->ret = 0;
+        return STATUS_SUCCESS;
     }
     if (!strcmp(n, "_MTLSharedEvent_waitUntilSignaledValue")) {
         struct unixcall_mtlsharedevent_waituntilsignaledvalue *p = params;

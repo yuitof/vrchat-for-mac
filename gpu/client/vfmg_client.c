@@ -250,6 +250,60 @@ int vfmg_send(uint16_t op, uint16_t flags, const void *a, size_t alen, const voi
     return vfmg_send_ex(op, flags, a, alen, b, blen, NULL, NULL);
 }
 
+/* ---- client statistics ---------------------------------------------------------
+ * Enabled when $HOME/.local/state/vfm/client-stats exists (games' environments are hard
+ * to reach through Steam): every 5 s, the synchronous waits per message type (count,
+ * mean and worst wait) are appended to $HOME/.local/state/vfm/client-stats.log. */
+#include <time.h>
+#include <unistd.h>
+static int stats_on = -1;
+static pthread_mutex_t stats_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint64_t n, ns, max; } stats_wait[0x1000 + 256];
+static uint64_t stats_since;
+static uint64_t now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + ts.tv_nsec;
+}
+static void stats_record(uint16_t op, uint64_t ns) {
+    if (stats_on < 0) {
+        char path[512];
+        const char *home = getenv("HOME");
+        snprintf(path, sizeof path, "%s/.local/state/vfm/client-stats", home ? home : "/tmp");
+        FILE *f = fopen(path, "r");
+        stats_on = f != NULL;
+        if (f) fclose(f);
+        stats_since = now_ns();
+    }
+    if (!stats_on) return;
+    unsigned i = op >= 0x1000 ? 0x1000 + (op - 0x1000) % 256 : op % 0x1000;
+    pthread_mutex_lock(&stats_lock);
+    stats_wait[i].n++;
+    stats_wait[i].ns += ns;
+    if (ns > stats_wait[i].max) stats_wait[i].max = ns;
+    uint64_t t = now_ns();
+    if (t - stats_since >= 5000000000ull) {
+        char path[512];
+        const char *home = getenv("HOME");
+        snprintf(path, sizeof path, "%s/.local/state/vfm/client-stats.log", home ? home : "/tmp");
+        FILE *f = fopen(path, "a");
+        if (f) {
+            double secs = (t - stats_since) / 1e9;
+            fprintf(f, "--- %.1f s, pid %d\n", secs, (int)getpid());
+            for (unsigned k = 0; k < sizeof stats_wait / sizeof *stats_wait; k++) {
+                if (!stats_wait[k].n) continue;
+                const char *name = k >= 0x1000 && k - 0x1000 < VFMG_V1_CALLS ? vfmg_v1_calls[k - 0x1000].name : "control";
+                fprintf(f, "%-48s %8.1f/s  mean %7.1f us  max %8.1f us\n", name ? name : "?", stats_wait[k].n / secs,
+                        stats_wait[k].ns / 1e3 / stats_wait[k].n, stats_wait[k].max / 1e3);
+            }
+            fclose(f);
+        }
+        memset(stats_wait, 0, sizeof stats_wait);
+        stats_since = t;
+    }
+    pthread_mutex_unlock(&stats_lock);
+}
+
 int vfmg_send_ex(uint16_t op, uint16_t flags, const void *a, size_t alen, const void *b, size_t blen,
                  const uint8_t **reply, uint32_t *reply_len) {
     uint32_t slot = (flags & VFMG_F_SYNC) ? (uint32_t)slot_of_thread() : 0;
@@ -260,7 +314,10 @@ int vfmg_send_ex(uint16_t op, uint16_t flags, const void *a, size_t alen, const 
     _Atomic uint32_t *idle = (_Atomic uint32_t *)(T->ctrl + VFMG_OFF_RING_CTRL + 136);
     if (atomic_load_explicit(idle, memory_order_seq_cst)) T->kick();
     if (!(flags & VFMG_F_SYNC)) return 0;
+    uint64_t t0 = stats_on ? now_ns() : 0;
     T->wait_reply(slot, s);
+    if (stats_on) stats_record(op, now_ns() - t0);
+    else if (stats_on < 0) stats_record(op, 0);
     uint8_t *sl = T->ctrl + VFMG_OFF_SLOTS + slot * sizeof(struct vfmg_reply_slot);
     if (reply) *reply = sl + 64;
     if (reply_len) *reply_len = *(volatile uint32_t *)(sl + 12);
@@ -587,8 +644,20 @@ static int32_t generic_call(unsigned code, void *params) {
     return st ? STATUS_UNSUCCESSFUL : STATUS_SUCCESS;
 }
 
+static int cmdbuf_status_cached(uint64_t h, uint64_t *st);   /* vfmg_special.c */
+
 int32_t vfmg_unix_call(unsigned code, void *params) {
     if (code >= VFMG_V1_CALLS) return STATUS_NOT_SUPPORTED;
+    static int status_call = -2;
+    if (status_call == -2) {
+        status_call = -1;
+        for (unsigned i = 0; i < VFMG_V1_CALLS; i++)
+            if (vfmg_v1_calls[i].name && !strcmp(vfmg_v1_calls[i].name, "_MTLCommandBuffer_status")) status_call = (int)i;
+    }
+    if ((int)code == status_call) {   /* {handle, ret}: known final status needs no round trip */
+        uint64_t st;
+        if (cmdbuf_status_cached(((uint64_t *)params)[0], &st)) { ((uint64_t *)params)[1] = st; return STATUS_SUCCESS; }
+    }
     const struct vfmg_v1_call *c = &vfmg_v1_calls[code];
     if (c->flags & VFMG_CF_FORBIDDEN) return STATUS_NOT_SUPPORTED;
     if (c->flags & VFMG_CF_SPECIAL) return special_call(code, params);

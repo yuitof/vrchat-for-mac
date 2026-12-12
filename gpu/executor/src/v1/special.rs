@@ -146,6 +146,7 @@ impl V1 {
                 crate::metal::window_release(view, layer); // the creation references
                 Ok(())
             }
+            "_MTLCommandBuffer_logs" => Err(Status::Unsupported), // answered by the client (no logs)
             "_DeveloperHUDProperties_instance" | "_DeveloperHUDProperties_addLabel"
             | "_DeveloperHUDProperties_updateLabel" | "_DeveloperHUDProperties_remove" => Err(Status::Unsupported),
             "_WMTGetOSVersion" => {
@@ -184,14 +185,14 @@ impl V1 {
             // executor thread (EventQueue::replies); other guest threads keep running.
             "_MTLCommandBuffer_waitUntilCompleted" => {
                 let cb = self.lookup(rd(params, 0, 8)?, t::TY_COMMANDBUFFER, false)?;
-                let ctx = self.defer(params, None)?;
+                let ctx = self.defer(params, None, true)?;
                 crate::metal::cmdbuf_wait_async(cb, wait_done, ctx);
                 Ok(())
             }
             "_MTLSharedEvent_waitUntilSignaledValue" => {
                 let ev = self.lookup(rd(params, 0, 8)?, t::TY_SHAREDEVENT, false)?;
                 let (value, timeout) = (rd(params, 8, 8)?, rd(params, 16, 8)?);
-                let ctx = self.defer(params, Some(24))?;
+                let ctx = self.defer(params, Some(24), false)?;
                 crate::metal::event_wait_async(ev, value, timeout, wait_done, ctx);
                 Ok(())
             }
@@ -268,10 +269,10 @@ impl V1 {
     }
 
     /// Prepare a deferred reply for the current (synchronous) message.
-    fn defer(&mut self, params: &[u8], timeout_flag: Option<usize>) -> Result<*mut std::ffi::c_void, Status> {
+    fn defer(&mut self, params: &[u8], timeout_flag: Option<usize>, append_value: bool) -> Result<*mut std::ffi::c_void, Status> {
         let (slot, seq) = self.current.ok_or(Status::BadMessage)?; // waits must be SYNC
         self.deferred = true;
-        let d = Box::new(Deferred { events: self.events.clone(), slot, seq, reply: params.to_vec(), timeout_flag });
+        let d = Box::new(Deferred { events: self.events.clone(), slot, seq, reply: params.to_vec(), timeout_flag, append_value });
         Ok(Box::into_raw(d) as *mut std::ffi::c_void)
     }
 

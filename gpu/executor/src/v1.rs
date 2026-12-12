@@ -151,6 +151,8 @@ struct Deferred {
     reply: Vec<u8>,
     /// offset of a bool in `reply` that receives "timed out" (waitUntilSignaledValue)
     timeout_flag: Option<usize>,
+    /// append the callback's value to the reply (waitUntilCompleted: the final status)
+    append_value: bool,
 }
 
 extern "C" fn wait_done(ctx: *mut c_void, reached: u64) {
@@ -158,6 +160,9 @@ extern "C" fn wait_done(ctx: *mut c_void, reached: u64) {
     let mut d = unsafe { Box::from_raw(ctx as *mut Deferred) };
     if let Some(off) = d.timeout_flag {
         d.reply[off] = (reached == 0) as u8;
+    }
+    if d.append_value {
+        d.reply.extend_from_slice(&reached.to_le_bytes());
     }
     let Deferred { events, slot, seq, reply, .. } = *d;
     events.replies.lock().unwrap().push((slot, seq, reply));
@@ -167,7 +172,7 @@ extern "C" fn wait_done(ctx: *mut c_void, reached: u64) {
 /// Per-call counts and host time, reported every 5 s on stderr (VFMG_STATS).
 struct Stats {
     since: std::time::Instant,
-    calls: Vec<(u64, u64)>, // (count, nanoseconds) per call index
+    calls: Vec<(u64, u64, u64)>, // (count, nanoseconds, synchronous count) per call index
     sync: u64,
     bytes: u64,
     presents: u64,
@@ -175,13 +180,14 @@ struct Stats {
 
 impl Stats {
     fn new() -> Stats {
-        Stats { since: std::time::Instant::now(), calls: vec![(0, 0); t::CALLS], sync: 0, bytes: 0, presents: 0 }
+        Stats { since: std::time::Instant::now(), calls: vec![(0, 0, 0); t::CALLS], sync: 0, bytes: 0, presents: 0 }
     }
 
     fn record(&mut self, index: usize, bytes: usize, sync: bool, took: std::time::Duration) {
         if let Some(c) = self.calls.get_mut(index) {
             c.0 += 1;
             c.1 += took.as_nanos() as u64;
+            c.2 += sync as u64;
         }
         self.sync += sync as u64;
         self.bytes += bytes as u64;
@@ -194,12 +200,19 @@ impl Stats {
         }
         let total: u64 = self.calls.iter().map(|c| c.0).sum();
         let frames = self.presents.max(1) as f64;
-        let mut top: Vec<(usize, (u64, u64))> = self.calls.iter().copied().enumerate().filter(|(_, c)| c.0 > 0).collect();
+        let mut syncs: Vec<(usize, u64)> = self.calls.iter().enumerate().filter(|(_, c)| c.2 > 0).map(|(i, c)| (i, c.2)).collect();
+        syncs.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        let syncs: Vec<String> = syncs
+            .iter()
+            .take(8)
+            .map(|(i, n)| format!("{} {:.1}", t::CALL_TABLE[*i].name.trim_start_matches('_'), *n as f64 / frames))
+            .collect();
+        let mut top: Vec<(usize, (u64, u64, u64))> = self.calls.iter().copied().enumerate().filter(|(_, c)| c.0 > 0).collect();
         top.sort_by_key(|(_, c)| std::cmp::Reverse(c.1));
         let top: Vec<String> = top
             .iter()
             .take(6)
-            .map(|(i, (n, ns))| {
+            .map(|(i, (n, ns, _))| {
                 format!("{} {:.0}/s {:.1}ms/s", t::CALL_TABLE[*i].name.trim_start_matches('_'), *n as f64 / secs, *ns as f64 / secs / 1e6)
             })
             .collect();
@@ -212,6 +225,7 @@ impl Stats {
             self.bytes as f64 / secs / 1e6,
             top.join(", ")
         );
+        eprintln!("vfmg-stats: sync calls per frame: {}", syncs.join(", "));
         *self = Stats::new();
     }
 }

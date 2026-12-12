@@ -3,7 +3,7 @@
 #define VFM_GPU_V1_TABLES_H
 #include <stdint.h>
 
-#define VFMG_V1_DIGEST "38ca2ee13e3cf8b7eb994c3d4c51c477f7b7854cde40b4bfcc47e4a4c7a6ca41"
+#define VFMG_V1_DIGEST "89edf3010cce6f987e1ce783ccc29577d982fa8cfaaf3e493bcd02ac930fe556"
 #define VFMG_V1_CALLS 146
 #define VFMG_LEN_TEXTURE_REGION 0xFFFF0001u
 #define VFMG_LEN_BY_DATA_TYPE 0xFFFF0002u
@@ -185,7 +185,6 @@ static const struct vfmg_v1_desc vfmg_v1_cdesc_71[] = {{0, 1, 0, 33, 0u}, {8, 6,
 static const struct vfmg_v1_desc vfmg_v1_cdesc_86[] = {{0, 1, 0, 43, 0u}, {8, 1, 0, 3, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_87[] = {{0, 1, 0, 1, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_89[] = {{0, 1, 0, 5, 0u}, {8, 3, 0, 26, 0u}};
-static const struct vfmg_v1_desc vfmg_v1_cdesc_90[] = {{0, 1, 0, 5, 0u}, {8, 3, 0, 27, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_93[] = {{0, 1, 0, 33, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_96[] = {{8, 6, 0, 12, 0u}};
 static const struct vfmg_v1_desc vfmg_v1_cdesc_97[] = {{0, 1, 0, 33, 0u}, {8, 6, 0, 13, 0u}};
@@ -311,7 +310,7 @@ static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {
   {"_MTLDevice_setShouldMaximizeConcurrentCompilation", 16, 0, 1, vfmg_v1_cdesc_87},
   {"thunk_SM50GetArgumentsInfo", 24, 9, 0, 0},
   {"_MTLCommandBuffer_error", 16, 1, 2, vfmg_v1_cdesc_89},
-  {"_MTLCommandBuffer_logs", 16, 1, 2, vfmg_v1_cdesc_90},
+  {"_MTLCommandBuffer_logs", 16, 2, 0, 0},
   {"_MTLLogContainer_enumerate", 40, 2, 0, 0},
   {"_CGColorSpace_checkColorSpaceSupported", 16, 1, 0, 0},
   {"_MetalLayer_setColorSpace", 24, 1, 1, vfmg_v1_cdesc_93},

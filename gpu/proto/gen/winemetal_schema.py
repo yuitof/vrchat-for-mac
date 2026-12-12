@@ -101,6 +101,8 @@ HOST_IMPL = {
     "_SharedEventListener_create", "_SharedEventListener_start", "_SharedEventListener_destroy",
     "_WMTGetOSVersion",
     "_CacheReader_alloc_init", "_CacheWriter_alloc_init",
+    # shader debug logs are not offered (no MTLLogState): the client answers nil itself
+    "_MTLCommandBuffer_logs",
     "_DeveloperHUDProperties_instance", "_DeveloperHUDProperties_addLabel",
     "_DeveloperHUDProperties_updateLabel", "_DeveloperHUDProperties_remove",
     # guest autorelease pools would interleave out of order on the executor thread;

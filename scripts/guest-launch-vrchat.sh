@@ -1,0 +1,37 @@
+#!/bin/sh
+# Development: launch VRChat in desktop mode in the running VM, as pressing Play in
+# Steam and choosing "Play in Desktop (Non-VR) Mode" would; waits until VRChat has
+# entered a world. The dialog is answered with xdotool at the positions it has on the
+# default 1920x1080 guest desktop ("Always use this option" is left unticked).
+#
+#   scripts/guest-launch-vrchat.sh
+# SPDX-License-Identifier: MIT
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ssh="$root/scripts/guest-ssh.sh"
+for i in $(seq 60); do
+  [ "$("$ssh" 'tail -5 ~/.local/share/Steam/logs/connection_log.txt 2>/dev/null | grep -c "Logged On"')" -gt 0 ] && break
+  sleep 5
+done
+"$ssh" 'pgrep -x VRChat.exe >/dev/null' && { echo "guest-launch-vrchat: VRChat is already running"; exit 0; }
+"$ssh" 'grep -c "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt > /tmp/vfm-dlg.n || true
+  R=$HOME/.local/share/Steam
+  DISPLAY=:0 LD_LIBRARY_PATH=$R/steamrtarm64 setsid -f $R/steamrtarm64/steam steam://rungameid/438100 >/dev/null 2>&1 < /dev/null'
+shown=
+for i in $(seq 40); do
+  shown=$("$ssh" '[ $(grep -c "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt) -gt $(cat /tmp/vfm-dlg.n) ] && echo yes || true')
+  [ "$shown" = yes ] && break
+  sleep 3
+done
+if [ "$shown" = yes ]; then
+  sleep 3
+  "$ssh" 'export DISPLAY=:0; xdotool mousemove 782 502 click 1; sleep 1; xdotool mousemove 1018 730 click 1'
+fi
+logs='~/.local/share/Steam/steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat'
+for i in $(seq 120); do
+  n=$("$ssh" "pgrep -x VRChat.exe >/dev/null || exit 0; f=\$(ls -t $logs/output_log_*.txt 2>/dev/null | head -1); [ -n \"\$f\" ] && [ \$(stat -c %Y \$f) -gt \$(( \$(date +%s) - 300 )) ] && grep -c 'Entering Room' \$f || true")
+  [ "${n:-0}" -gt 0 ] && { echo "guest-launch-vrchat: in a world"; exit 0; }
+  sleep 5
+done
+echo "guest-launch-vrchat: VRChat did not reach a world (is the launch dialog or a login screen waiting?)" >&2
+exit 1

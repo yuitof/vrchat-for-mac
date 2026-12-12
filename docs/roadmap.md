@@ -118,8 +118,10 @@ were committed with the label "M12" in commit messages; they belong here and to 
 **Status (2026-12-12):** VRChat launches from Steam in desktop mode through
 FEX → SLR4 → `proton-dxmt` and EAC's `start_protected_game`; VRChat's log reports the Apple M1 Max
 as a Direct3D 11.0 [level 11.1] device and the EOS anti-cheat client initialising; the login scene
-renders in a native Mac window. Remaining: the user logs in and joins a world; audio (libkrun has
-no virtio-snd); performance measurement; the Steam launch dialog is answered in the guest UI.
+renders in a native Mac window. The user logged in and joined the home world; after fixing a
+lost wakeup in the provider it runs at 59.9 fps there ([results](measurements/2026-12-12-m10-m13.md)).
+Remaining: audio (libkrun has no virtio-snd); other worlds and long sessions; the Steam launch dialog
+is answered in the guest UI (`scripts/guest-launch-vrchat.sh` automates it for development).
 
 ### M14: Hybrid storage
 - **Success:** a test suite in the guest on virtio-fs vs virtio-blk covering case sensitivity,
