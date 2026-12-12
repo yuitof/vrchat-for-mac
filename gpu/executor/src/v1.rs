@@ -176,11 +176,18 @@ struct Stats {
     sync: u64,
     bytes: u64,
     presents: u64,
+    drawables: u64,
+}
+
+/// UTC wall-clock time of day, to line the statistics up with what the user saw.
+fn clock() -> String {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    format!("{:02}:{:02}:{:02}", t / 3600 % 24, t / 60 % 60, t % 60)
 }
 
 impl Stats {
     fn new() -> Stats {
-        Stats { since: std::time::Instant::now(), calls: vec![(0, 0, 0); t::CALLS], sync: 0, bytes: 0, presents: 0 }
+        Stats { since: std::time::Instant::now(), calls: vec![(0, 0, 0); t::CALLS], sync: 0, bytes: 0, presents: 0, drawables: 0 }
     }
 
     fn record(&mut self, index: usize, bytes: usize, sync: bool, took: std::time::Duration) {
@@ -193,6 +200,9 @@ impl Stats {
         self.bytes += bytes as u64;
         if t::CALL_TABLE.get(index).is_some_and(|c| c.name.starts_with("_MTLCommandBuffer_presentDrawable")) {
             self.presents += 1;
+        }
+        if t::CALL_TABLE.get(index).is_some_and(|c| c.name == "_MetalLayer_nextDrawable") {
+            self.drawables += 1;
         }
         let secs = self.since.elapsed().as_secs_f64();
         if secs < 5.0 {
@@ -217,8 +227,10 @@ impl Stats {
             })
             .collect();
         eprintln!(
-            "vfmg-stats: {:.1} fps, {:.0} calls/s ({:.1}/frame, {:.1} sync/frame), {:.1} MB/s in; top host time: {}",
+            "vfmg-stats: [{}] {:.1} fps ({:.1} drawables/s), {:.0} calls/s ({:.1}/frame, {:.1} sync/frame), {:.1} MB/s in; top host time: {}",
+            clock(),
             self.presents as f64 / secs,
+            self.drawables as f64 / secs,
             total as f64 / secs,
             total as f64 / frames,
             self.sync as f64 / frames,
