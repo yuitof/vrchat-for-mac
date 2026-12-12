@@ -580,16 +580,17 @@ index 00000000..663976d1
 +type Result<T> = std::result::Result<T, SndError>;
 diff --git a/src/devices/src/virtio/snd/worker.rs b/src/devices/src/virtio/snd/worker.rs
 new file mode 100644
-index 00000000..6b421932
+index 00000000..b89a5e0c
 --- /dev/null
 +++ b/src/devices/src/virtio/snd/worker.rs
-@@ -0,0 +1,422 @@
+@@ -0,0 +1,458 @@
++use std::env;
 +use std::io::{Read, Write};
 +use std::os::fd::AsRawFd;
 +use std::sync::atomic::{AtomicBool, Ordering};
-+use std::sync::{Arc, Mutex};
++use std::sync::{Arc, Mutex, OnceLock};
 +use std::thread::{self, JoinHandle};
-+use std::time::Duration;
++use std::time::{Duration, Instant};
 +
 +use utils::epoll::{ControlOperation, Epoll, EpollEvent, EventSet};
 +use utils::eventfd::{EFD_NONBLOCK, EventFd};
@@ -634,6 +635,18 @@ index 00000000..6b421932
 +    }
 +}
 +
++enum StreamState {
++    Running(Arc<Mutex<Stream>>),
++    Prepared,
++    Released,
++}
++
++/// KRUN_SND_DEBUG: control requests and transfer rates on stderr.
++fn debug() -> bool {
++    static DEBUG: OnceLock<bool> = OnceLock::new();
++    *DEBUG.get_or_init(|| env::var_os("KRUN_SND_DEBUG").is_some())
++}
++
 +#[derive(Clone, Copy, PartialEq)]
 +enum Kind {
 +    Control,
@@ -674,6 +687,8 @@ index 00000000..6b421932
 +                slots: slots.clone(),
 +                quit: quit.clone(),
 +                stop: stop.try_clone().expect("eventfd"),
++                transfers: 0,
++                reported: Instant::now(),
 +            };
 +            stop_fds.push(stop);
 +            handles.push(
@@ -707,6 +722,8 @@ index 00000000..6b421932
 +    slots: Slots,
 +    quit: Arc<AtomicBool>,
 +    stop: EventFd,
++    transfers: u32,
++    reported: Instant,
 +}
 +
 +impl Worker {
@@ -769,6 +786,18 @@ index 00000000..6b421932
 +                Err(_) => uapi::S_BAD_MSG,
 +            };
 +            response[..4].copy_from_slice(&status.to_le_bytes());
++            if debug() {
++                let word = |o: usize| {
++                    request
++                        .get(o..o + 4)
++                        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
++                };
++                eprintln!(
++                    "snd: control {:#x?} stream {:?} -> {status:#x}",
++                    word(0),
++                    word(4)
++                );
++            }
 +            let written = match Writer::new(&mem, chain) {
 +                Ok(mut w) => {
 +                    let n = response.len().min(w.available_bytes());
@@ -918,20 +947,19 @@ index 00000000..6b421932
 +        }
 +    }
 +
-+    fn running_stream(&self, id: u32) -> Option<Arc<Mutex<Stream>>> {
++    fn state(&self, id: u32) -> StreamState {
 +        let slots = self.slots.lock().unwrap();
-+        let slot = slots.get(id as usize)?;
-+        if slot.running {
-+            slot.stream.clone()
-+        } else {
-+            None
++        match &slots[id as usize] {
++            Slot {
++                stream: Some(s),
++                running: true,
++                ..
++            } => StreamState::Running(s.clone()),
++            Slot {
++                stream: Some(_), ..
++            } => StreamState::Prepared,
++            _ => StreamState::Released,
 +        }
-+    }
-+
-+    fn still_running(&self, id: u32, stream: &Arc<Mutex<Stream>>) -> bool {
-+        let slots = self.slots.lock().unwrap();
-+        let slot = &slots[id as usize];
-+        slot.running && slot.stream.as_ref().is_some_and(|s| Arc::ptr_eq(s, stream))
 +    }
 +
 +    /// Transfers are [le32 stream_id] PCM [le32 status, le32 latency_bytes]. Each
@@ -965,25 +993,33 @@ index 00000000..6b421932
 +            if out && status == uapi::S_OK && reader.read_exact(&mut pcm).is_err() {
 +                status = uapi::S_BAD_MSG;
 +            }
-+            if status == uapi::S_OK {
-+                match self.running_stream(stream_id) {
-+                    Some(stream) => {
-+                        let mut done = 0;
-+                        while done < pcm.len()
-+                            && !self.quit.load(Ordering::Acquire)
-+                            && self.still_running(stream_id, &stream)
-+                        {
-+                            let mut s = stream.lock().unwrap();
-+                            done += if out {
-+                                s.write(&pcm[done..], IO_SLICE_MS)
-+                            } else {
-+                                s.read(&mut pcm[done..], IO_SLICE_MS)
-+                            };
-+                        }
++            // Buffers queued before START (ALSA prefills playback) or during a pause wait for
++            // the stream to run; only a released stream hands them back unplayed. Completing
++            // them early tells the guest the audio was played and stalls its position.
++            let mut done = 0;
++            while status == uapi::S_OK && done < pcm.len() && !self.quit.load(Ordering::Acquire) {
++                match self.state(stream_id) {
++                    StreamState::Running(stream) => {
++                        let mut s = stream.lock().unwrap();
++                        done += if out {
++                            s.write(&pcm[done..], IO_SLICE_MS)
++                        } else {
++                            s.read(&mut pcm[done..], IO_SLICE_MS)
++                        };
 +                    }
-+                    // A stopped stream hands buffers back, paced so that a driver resubmitting
-+                    // them at once cannot spin.
-+                    None => thread::sleep(Duration::from_millis(IO_SLICE_MS as u64)),
++                    StreamState::Prepared => {
++                        thread::sleep(Duration::from_millis(IO_SLICE_MS as u64))
++                    }
++                    StreamState::Released => break,
++                }
++            }
++            if debug() {
++                self.transfers += 1;
++                if self.reported.elapsed() >= Duration::from_secs(1) {
++                    let dir = if out { "playback" } else { "capture" };
++                    eprintln!("snd: {dir} {} transfers/s", self.transfers);
++                    self.transfers = 0;
++                    self.reported = Instant::now();
 +                }
 +            }
 +            let mut tail = Vec::with_capacity(pcm_len + 8);
