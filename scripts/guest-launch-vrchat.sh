@@ -14,6 +14,9 @@ for i in $(seq 60); do
   sleep 5
 done
 "$ssh" 'pgrep -x VRChat.exe >/dev/null' && { echo "guest-launch-vrchat: VRChat is already running"; exit 0; }
+logs='~/.local/share/Steam/steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat'
+# the newest log before this launch: only a newer one can report this session
+before=$("$ssh" "ls -t $logs/output_log_*.txt 2>/dev/null | head -1")
 "$ssh" 'grep -c "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt > /tmp/vfm-dlg.n || true
   R=$HOME/.local/share/Steam
   DISPLAY=:0 LD_LIBRARY_PATH=$R/steamrtarm64 setsid -f $R/steamrtarm64/steam steam://rungameid/438100 >/dev/null 2>&1 < /dev/null'
@@ -27,9 +30,8 @@ if [ "$shown" = yes ]; then
   sleep 3
   "$ssh" 'export DISPLAY=:0; xdotool mousemove 782 502 click 1; sleep 1; xdotool mousemove 1018 730 click 1'
 fi
-logs='~/.local/share/Steam/steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat'
 for i in $(seq 120); do
-  n=$("$ssh" "pgrep -x VRChat.exe >/dev/null || exit 0; f=\$(ls -t $logs/output_log_*.txt 2>/dev/null | head -1); [ -n \"\$f\" ] && [ \$(stat -c %Y \$f) -gt \$(( \$(date +%s) - 300 )) ] && grep -c 'Entering Room' \$f || true")
+  n=$("$ssh" "pgrep -x VRChat.exe >/dev/null || exit 0; f=\$(ls -t $logs/output_log_*.txt 2>/dev/null | head -1); [ -n \"\$f\" ] && [ \"\$f\" != '$before' ] && grep -c 'Entering Room' \$f || true")
   [ "${n:-0}" -gt 0 ] && { echo "guest-launch-vrchat: in a world"; exit 0; }
   sleep 5
 done

@@ -68,10 +68,13 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
 - `swift tools/hwprobe/hwprobe.swift`: print host capabilities as JSON.
 
 ## Current state
-See `docs/roadmap.md` and `docs/measurements/2026-12-12-m10-m13.md`. M4-M10 done; VRChat runs on the
-GPU path at 60 fps in the home world, with sound (virtio-snd + CoreAudio). Next: microphone
+See `docs/roadmap.md`, `docs/measurements/2026-12-12-m10-m13.md` and `2026-12-13-f2-airconv.md`.
+M4-M10 done; VRChat runs on the GPU path at 60 fps in the home world, with sound (virtio-snd +
+CoreAudio); shaders are translated in the guest (`vfm-airconv`, ADR-0014). Next: microphone
 permission and the macOS app (M15), heavier worlds and long sessions (M13/M18).
 - The running VM holds the user's Steam login and VRChat: never rebuild `build/guest/system.img`;
   use `scripts/guest-install-dev.sh` and `scripts/vm-restart.sh` (stops Steam cleanly first).
+- Fuzz the executor after validation changes: `target/release/vfm-gpu-fuzz
+  build/dxmt-host/src/nativemetal/winemetal.dylib [sessions] [calls] [seed]` (F2).
 - After changing the protocol schema: `python3 gpu/proto/gen/winemetal_schema.py` (0 problems)
   and `gen_tables.py`; rebuild client and executor together (the digest must match).
