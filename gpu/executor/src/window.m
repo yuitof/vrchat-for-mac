@@ -8,7 +8,7 @@
 // injects it into the guest X server: absolute pointer positions normalized to
 // the guest's focused window, or relative motion while the mouse is captured
 // (click to capture, Command-Escape to release). The agent also acknowledges
-// requests to reserve space on the guest desktop with its resulting dimensions.
+// requests to match the guest desktop to the host display.
 //
 // Requires the host process to run AppKit on its main thread (vfm-vmm does; it
 // sets VFM_APP_LOOP=1). Elsewhere windows are refused.
@@ -35,7 +35,7 @@
 //   2 button   down, a = X button (1 left, 2 middle, 3 right, 4/5 wheel up/down, 6/7 wheel left/right)
 //   3 motion   relative: a = (int16) dx, b = (int16) dy
 //   4 position absolute in the guest's focused window: a = x, b = y (0..65535 each)
-//   5 desktop  reserve at least a by b pixels, with width and height in the reply
+//   5 desktop  set the guest display to a by b pixels, with width and height in the reply
 enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5 };
 
 static int input_fd = -1;
@@ -131,11 +131,11 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 @property(atomic) CFTimeInterval hiddenFrameInterval;
 @property(atomic) double displayRefreshRate; // main thread writes, executor reads
 @property(atomic) uint64_t windowPixels;     // width in low 32 bits, height in high 32 bits
-@property(atomic) uint32_t fullscreenState; // 1 windowed, 2 fullscreen
+@property(nonatomic) uint32_t fullscreenState; // 1 windowed, 2 fullscreen
+@property(atomic) uint32_t reportedFullscreenState;
 @property(nonatomic) BOOL changingFullscreen;
-@property(nonatomic) BOOL reservingDesktop;
+@property(nonatomic) BOOL settingDesktop;
 @property(atomic) uint64_t guestDesktop;
-@property(nonatomic) uint64_t desktopCheckPixels;
 @property(nonatomic) double desktopRetry;
 @property(nonatomic) uint64_t deferredGuestSize;
 @property(nonatomic) uint32_t deferredGuestFullscreen;
@@ -226,34 +226,41 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     if (!(size.width >= 1 && size.width <= 16384 && size.height >= 1 && size.height <= 16384)) return;
     uint32_t width = (uint32_t)lround(size.width), height = (uint32_t)lround(size.height);
     uint64_t pixels = width | ((uint64_t)height << 32);
-    uint64_t desktop = self.guestDesktop;
-    if (pixels != self.desktopCheckPixels || width + 64 > (uint32_t)desktop || height + 64 > (uint32_t)(desktop >> 32)) {
-        if (!self.reservingDesktop && CACurrentMediaTime() >= self.desktopRetry) {
-            self.reservingDesktop = YES;
-            NSScreen *screen = self.window.screen;
-            NSSize displaySize = [screen convertRectToBacking:screen.frame].size;
-            uint32_t reserveWidth = MAX(width, (uint32_t)fmin(16384, ceil(displaySize.width)));
-            uint32_t reserveHeight = MAX(height, (uint32_t)fmin(16384, ceil(displaySize.height)));
+    NSScreen *screen = self.window.screen;
+    NSRect display = screen.frame;
+    NSEdgeInsets insets = screen.safeAreaInsets;
+    display.size.width -= insets.left + insets.right;
+    display.size.height -= insets.top + insets.bottom;
+    NSSize displaySize = [screen convertRectToBacking:display].size;
+    uint32_t displayWidth = (uint32_t)fmin(16384, lround(displaySize.width));
+    uint32_t displayHeight = (uint32_t)fmin(16384, lround(displaySize.height));
+    // Keep the monitor mode stable through fullscreen transitions. AppKit
+    // can give the fullscreen window slightly different content bounds.
+    uint64_t mode = displayWidth | ((uint64_t)displayHeight << 32);
+    if (mode != self.guestDesktop) {
+        if (self.window.isKeyWindow && !self.settingDesktop && CACurrentMediaTime() >= self.desktopRetry) {
+            self.settingDesktop = YES;
             __weak VfmView *weak = self;
-            input_request(EV_DESKTOP, 0, (uint16_t)(reserveWidth + 64), reserveHeight + 64, ^(uint64_t desktop) {
+            input_request(EV_DESKTOP, 0, (uint16_t)displayWidth, displayHeight, ^(uint64_t desktop) {
                 VfmView *v = weak;
                 if (!v) return;
-                v.reservingDesktop = NO;
-                uint32_t w = (uint32_t)desktop, h = (uint32_t)(desktop >> 32);
-                if (w >= reserveWidth + 64 && h >= reserveHeight + 64 && w <= 16448 && h <= 16448) {
+                v.settingDesktop = NO;
+                if (desktop == mode) {
                     if (desktop != v.guestDesktop)
-                        fprintf(stderr, "vfm-window: guest desktop %ux%u\n", w, h);
+                        fprintf(stderr, "vfm-window: guest desktop %ux%u\n", displayWidth, displayHeight);
                     v.guestDesktop = desktop;
-                    v.desktopCheckPixels = pixels;
                     [v updateWindowPixels];
                 } else {
                     v.desktopRetry = CACurrentMediaTime() + 2;
                 }
             });
         }
-    } else if (pixels != self.windowPixels) {
-        self.windowPixels = pixels;
-        fprintf(stderr, "vfm-window: requested %ux%u backing pixels\n", width, height);
+    } else {
+        if (pixels != self.windowPixels) {
+            self.windowPixels = pixels;
+            fprintf(stderr, "vfm-window: requested %ux%u backing pixels\n", width, height);
+        }
+        self.reportedFullscreenState = self.fullscreenState;
     }
     CGSize drawable = ((CAMetalLayer *)self.layer).drawableSize;
     if (!CGSizeEqualToSize(drawable, _lastDrawable)) {
@@ -440,6 +447,7 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         w.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
         VfmView *v = [[VfmView alloc] initWithFrame:w.contentLayoutRect];
         v.fullscreenState = 1;
+        v.reportedFullscreenState = 1;
         v.wantsLayer = YES;
         CAMetalLayer *l = (CAMetalLayer *)v.layer;
         l.device = (__bridge id<MTLDevice>)device;
@@ -494,7 +502,7 @@ uint32_t vfmx_layer_window_state(void *layer, uint64_t guest_pixels, uint32_t gu
     VfmView *v = d;
     if (guest_pixels || guest_fullscreen)
         dispatch_async(dispatch_get_main_queue(), ^{ [v applyGuestSize:guest_pixels fullscreen:guest_fullscreen]; });
-    return v.fullscreenState;
+    return v.reportedFullscreenState;
 }
 
 // Before a drawable for `layer`: while its window is hidden (covered, minimized, on another

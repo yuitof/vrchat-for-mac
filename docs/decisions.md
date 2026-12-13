@@ -254,8 +254,7 @@ X11 window, which in turn triggered further guest desktop growth in the pointer 
 Keeping the desktop mode stable lets the game window and its render surface resize together.
 [Apple's Metal window guidance](https://developer.apple.com/documentation/metal/managing-your-game-window-for-metal-in-macos) · [Implementation](m10-dxmt-integration.md) · [Measurements](measurements/2026-12-13-f2-airconv.md#vrchat-render-resolution-follows-the-mac-window)
 
-**Follow-up.** AppKit now handles requests from both the Mac and game window controls. A larger
-host backing size can reserve space once on the guest desktop through the input agent before
-resizing the Windows client. The agent uses the dimensions requested by the Mac window and
-never uses the X11 client rectangle to decide whether to grow. DXMT synchronizes Wine to the
-acknowledged desktop size before issuing the Win32 window resize.
+**Follow-up.** AppKit handles requests from both the Mac and game window controls. The guest
+monitor mode follows the focused Mac window's display, in both directions between smaller and
+larger displays. Only AppKit display geometry drives those changes. DXMT synchronizes Wine
+to the acknowledged desktop size before issuing the Win32 window resize.

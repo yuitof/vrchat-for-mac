@@ -8,7 +8,8 @@
  *   2 button    X button a, pressed if down
  *   3 motion    relative: dx = (int16) a, dy = (int16) b
  *   4 position  absolute in the focused toplevel window: x = a / 65535, y = b / 65535
- *   5 desktop   ensure the desktop is at least a pixels wide and b pixels tall; reply with width and height as two little-endian u32s, or zero on failure
+ *   5 desktop   set the output and desktop to a by b pixels; reply with the
+ *               actual width and height as two little-endian u32s, or zero on failure
  *
  * Every key or button pressed through a connection is released when it closes.
  * SPDX-License-Identifier: MIT
@@ -29,7 +30,7 @@
 static Display *dpy;
 static unsigned char held_keys[256], held_buttons[16];
 static int randr_event = -1;
-static RRMode grown_mode;
+static RRMode managed_mode;
 static int randr_error;
 
 static int record_randr_error(Display *display, XErrorEvent *event) {
@@ -38,10 +39,10 @@ static int record_randr_error(Display *display, XErrorEvent *event) {
     return 0;
 }
 
-/* Only the host can request a larger desktop. X11 window or pointer changes
- * do not request a mode change. */
-static uint64_t ensure_desktop(uint32_t width, uint32_t height) {
-    if (!width || !height || width > 16448 || height > 16448) return 0;
+/* Use the host display mode for the whole guest desktop. X11 window and
+ * pointer changes never request a mode change. */
+static uint64_t set_desktop(uint32_t width, uint32_t height) {
+    if (!width || !height || width > 16384 || height > 16384) return 0;
     Window root = DefaultRootWindow(dpy);
     XEvent event;
     while (randr_event >= 0 && XCheckTypedWindowEvent(dpy, root, randr_event + RRScreenChangeNotify, &event))
@@ -49,13 +50,12 @@ static uint64_t ensure_desktop(uint32_t width, uint32_t height) {
 
     Screen *screen = DefaultScreenOfDisplay(dpy);
     int old_w = WidthOfScreen(screen), old_h = HeightOfScreen(screen);
-    if (width <= (uint32_t)old_w && height <= (uint32_t)old_h)
-        return (uint32_t)old_w | ((uint64_t)old_h << 32);
     if (randr_event < 0 || old_w <= 0 || old_h <= 0) return 0;
     int min_w, min_h, max_w, max_h;
-    if (!XRRGetScreenSizeRange(dpy, root, &min_w, &min_h, &max_w, &max_h) || (int)width > max_w || (int)height > max_h)
+    if (!XRRGetScreenSizeRange(dpy, root, &min_w, &min_h, &max_w, &max_h) ||
+        (int)width < min_w || (int)width > max_w || (int)height < min_h || (int)height > max_h)
         return 0;
-    int w = (int)width > old_w ? (int)width : old_w, h = (int)height > old_h ? (int)height : old_h;
+    int w = (int)width, h = (int)height;
     uint64_t dot_clock = (uint64_t)w * h * 60;
     if (dot_clock > UINT32_MAX) return 0;
 
@@ -67,6 +67,11 @@ static uint64_t ensure_desktop(uint32_t width, uint32_t height) {
         if (info) XRRFreeCrtcInfo(info);
         XRRFreeScreenResources(resources);
         return 0;
+    }
+    if (w == old_w && h == old_h && width == info->width && height == info->height) {
+        XRRFreeCrtcInfo(info);
+        XRRFreeScreenResources(resources);
+        return width | ((uint64_t)height << 32);
     }
 
     char name[32];
@@ -90,25 +95,43 @@ static uint64_t ensure_desktop(uint32_t width, uint32_t height) {
     XSync(dpy, False);
     XErrorHandler previous = XSetErrorHandler(record_randr_error);
     randr_error = 0;
-    int grown = 0;
+    int success = 0;
     int created = id == None;
     if (created) id = XRRCreateMode(dpy, root, &mode);
     if (id != None) {
         if (created) XRRAddOutputMode(dpy, info->outputs[0], id);
-        XRRSetScreenSize(dpy, root, w, h, mm_w, mm_h);
+        // Grow the framebuffer first if the new CRTC needs the space. Shrink
+        // it only after the new output fits, including mixed size changes.
+        int stage_w = w > old_w ? w : old_w, stage_h = h > old_h ? h : old_h;
+        if (stage_w != old_w || stage_h != old_h)
+            XRRSetScreenSize(dpy, root, stage_w, stage_h, w > old_w ? mm_w : old_mm_w,
+                             h > old_h ? mm_h : old_mm_h);
         resources = XRRGetScreenResourcesCurrent(dpy, root);
         int status = resources && !randr_error
             ? XRRSetCrtcConfig(dpy, resources, crtc, CurrentTime, 0, 0, id, info->rotation, info->outputs, 1)
             : RRSetConfigFailed;
         if (resources) XRRFreeScreenResources(resources);
         if (status == RRSetConfigSuccess) {
-            if (grown_mode != None && grown_mode != id) {
-                XRRDeleteOutputMode(dpy, info->outputs[0], grown_mode);
-                XRRDestroyMode(dpy, grown_mode);
+            if (stage_w != w || stage_h != h)
+                XRRSetScreenSize(dpy, root, w, h, mm_w, mm_h);
+            XSync(dpy, False);
+            success = !randr_error;
+        }
+        if (success) {
+            if (managed_mode != None && managed_mode != id) {
+                XRRDeleteOutputMode(dpy, info->outputs[0], managed_mode);
+                XRRDestroyMode(dpy, managed_mode);
             }
-            if (grown_mode != id) grown_mode = created ? id : None;
-            grown = 1;
+            if (managed_mode != id) managed_mode = created ? id : None;
         } else {
+            if (status == RRSetConfigSuccess) {
+                resources = XRRGetScreenResourcesCurrent(dpy, root);
+                if (resources) {
+                    XRRSetCrtcConfig(dpy, resources, crtc, CurrentTime, 0, 0,
+                                     info->mode, info->rotation, info->outputs, 1);
+                    XRRFreeScreenResources(resources);
+                }
+            }
             XRRSetScreenSize(dpy, root, old_w, old_h, old_mm_w, old_mm_h);
             if (created) {
                 XRRDeleteOutputMode(dpy, info->outputs[0], id);
@@ -119,7 +142,7 @@ static uint64_t ensure_desktop(uint32_t width, uint32_t height) {
     XSync(dpy, False);
     XSetErrorHandler(previous);
     XRRFreeCrtcInfo(info);
-    return grown ? (uint32_t)w | ((uint64_t)h << 32) : 0;
+    return success ? width | ((uint64_t)height << 32) : 0;
 }
 
 /* The focused window's toplevel (child of the root) and its rectangle on the root. */
@@ -180,7 +203,7 @@ static void handle(int connection, const uint8_t m[8]) {
         break;
     }
     case 5: {
-        uint64_t desktop = ensure_desktop(a, b);
+        uint64_t desktop = set_desktop(a, b);
         uint8_t reply[8];
         for (unsigned i = 0; i < sizeof reply; i++) reply[i] = desktop >> (8 * i);
         (void)write(connection, reply, sizeof reply);

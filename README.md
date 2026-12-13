@@ -47,8 +47,8 @@ fullscreen. The in-game toggle follows Mac fullscreen changes while VRChat is fo
 guest. In windowed mode, drag a Mac window edge to change the render size or use
 **Graphics → Screen Resolution** in VRChat to change the window size. The window fits within
 the usable area of its current display. Moving between Retina and standard displays updates
-the backing pixel size. The guest desktop grows when the Mac window needs more space, for
-example after opening the built-in display in clamshell mode.
+the backing pixel size and switches the guest monitor to the current display's usable
+fullscreen resolution. The same switch applies when you open the built-in display in clamshell mode.
 
 ## Approach (summary)
 

@@ -112,10 +112,11 @@ render resolution, which is scaled to fit the window.
 [AppKit window maximum size](https://developer.apple.com/documentation/appkit/nswindow/maxsize)
 
 At boot, `vfm-vmm --vnc` sizes the Xvnc desktop from the active displays. `--geometry` overrides
-the startup size. If a larger window needs room after a display change, the executor requests the
-required space from the guest agent. The agent only grows the Xvnc output and returns its actual
-dimensions. DXMT synchronizes Wine's display mode and then requests the Win32 client resize.
-Pointer motion and guest window geometry do not trigger desktop growth.
+the startup size. The focused Mac window then sets the single Xvnc output to its display's usable
+fullscreen resolution. The guest agent adjusts both the output mode and framebuffer and reports
+the applied dimensions. DXMT synchronizes Wine's display mode before requesting the Win32
+client resize. Native fullscreen reports its completed state once the guest mode has been
+acknowledged. Dragging a window edge on the same display keeps the guest monitor mode steady.
 [AppKit backing coordinates](https://developer.apple.com/documentation/appkit/nsview/converttobacking%28_%3A%29-4ra9y?language=objc)
 
 **Round trips.** Calls returning only handles are asynchronous (client-assigned handles); calls
