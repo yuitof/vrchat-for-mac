@@ -8,7 +8,7 @@ Windows build of VRChat on Apple Silicon Macs.
 
 ## Status
 
-Development builds only ([roadmap](docs/roadmap.md), [latest results](docs/measurements/2026-12-12-m10-m13.md)).
+Development builds only ([roadmap](docs/roadmap.md), [latest results](docs/measurements/2026-12-13-m11-m18.md)).
 VRChat's Windows build starts from Steam inside the VM with genuine Easy Anti-Cheat and renders
 on the Mac's GPU in a native window (Direct3D 11 through DXMT and our own remoting protocol).
 VRChat's sound plays on the Mac. The development launcher manages the VM, and Steam sign-in
@@ -49,7 +49,9 @@ when it moves to another display. Use **Capped** and **FPS Limit** for a manual 
 
 Use the Mac window's green button or **Graphics → Full Screen** in VRChat to enter or leave
 fullscreen. The in-game toggle follows Mac fullscreen changes while VRChat is focused in the
-guest. In windowed mode, drag a Mac window edge to change the render size or use
+guest. Fullscreen preserves the game's render aspect ratio. A matching aspect ratio fills the
+display, and a different ratio leaves black bars along the unused edges. In windowed mode,
+drag a Mac window edge to change the render size or use
 **Graphics → Screen Resolution** in VRChat to change the window size. The window fits within
 the usable area of its current display. Moving between Retina and standard displays updates
 the backing pixel size and switches the guest monitor to the current display's usable
