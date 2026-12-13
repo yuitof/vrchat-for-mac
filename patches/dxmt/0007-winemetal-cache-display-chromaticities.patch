@@ -1,0 +1,66 @@
+From: VRChat for Mac (local patch, ADR-0011)
+Subject: [PATCH] winemetal: reuse display ICC chromaticities
+
+License: LGPL-2.1-or-later (DXMT).
+---
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index 501726d..2a5dcb9 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -1,6 +1,7 @@
+ #include <stdatomic.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <time.h>
+ #include <dlfcn.h>
+ #import <Cocoa/Cocoa.h>
+ #import <ColorSync/ColorSync.h>
+@@ -2424,13 +2425,31 @@ _WMTGetDisplayDescription(void *obj) {
+   struct unixcall_generic_obj_ptr_noret *params = obj;
+   CGDirectDisplayID display_id = params->handle;
+   struct WMTDisplayDescription *desc_out = params->arg.ptr;
+-  ColorSyncProfileRef profile = ColorSyncProfileCreateWithDisplayID(display_id);
+-  ColorSyncProfileRef fallback = NULL;
+-  if (!profile || !GetDisplayColorGamut(profile, desc_out)) {
+-    fallback = ColorSyncProfileCreateWithName(kColorSyncGenericRGBProfile);
+-    if (fallback)
+-      GetDisplayColorGamut(fallback, desc_out);
++  // DXGI may create a new output object every frame. Reuse the ICC
++  // chromaticities for this display while reading the live EDR limits below.
++  static _Thread_local struct {
++    CGDirectDisplayID display_id;
++    uint64_t refreshed_at;
++    struct WMTDisplayDescription gamut;
++  } cache;
++  uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++  if (!cache.refreshed_at || display_id != cache.display_id || now - cache.refreshed_at >= 1000000000) {
++    struct WMTDisplayDescription gamut = {0};
++    ColorSyncProfileRef profile = ColorSyncProfileCreateWithDisplayID(display_id);
++    if (!profile || !GetDisplayColorGamut(profile, &gamut)) {
++      ColorSyncProfileRef fallback = ColorSyncProfileCreateWithName(kColorSyncGenericRGBProfile);
++      if (fallback) {
++        GetDisplayColorGamut(fallback, &gamut);
++        CFRelease(fallback);
++      }
++    }
++    if (profile)
++      CFRelease(profile);
++    cache.display_id = display_id;
++    cache.refreshed_at = now;
++    cache.gamut = gamut;
+   }
++  *desc_out = cache.gamut;
+   @autoreleasepool {
+   NSScreen *screen = GetNSScreenForDisplayID(display_id);
+   if (screen) {
+@@ -2445,10 +2464,6 @@ _WMTGetDisplayDescription(void *obj) {
+     desc_out->maximum_potential_edr_color_component_value = 1.0;
+   }
+   }
+-  if (profile)
+-    CFRelease(profile);
+-  if (fallback)
+-    CFRelease(fallback);
+   return STATUS_SUCCESS;
+ }
+ 
