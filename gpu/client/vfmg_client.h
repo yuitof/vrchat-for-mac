@@ -13,6 +13,8 @@
 struct vfmg_transport {
     uint8_t *ctrl;                                          /* control blob (blob 0), mapped */
     void *(*add_blob)(uint32_t blob, uint64_t size);         /* create + map an arena blob */
+    /* Optional: unmap and destroy a blob made by add_blob (after ARENA_UNREGISTER). */
+    void (*remove_blob)(uint32_t blob, void *base, uint64_t size);
     void (*kick)(void);                                     /* doorbell */
     void (*wait_reply)(uint32_t slot, uint64_t seq);         /* until slot done_seq >= seq */
     void (*wait_space)(uint64_t tail);                      /* until ring tail >= tail */
@@ -28,4 +30,5 @@ int vfmg_send(uint16_t op, uint16_t flags, const void *a, size_t alen, const voi
 int vfmg_send_ex(uint16_t op, uint16_t flags, const void *a, size_t alen, const void *b, size_t blen,
                  const uint8_t **reply, uint32_t *reply_len);
 void vfmg_arena_stats(uint32_t *n, uint64_t *mapped, uint64_t *free_bytes, uint64_t *buffers);
+void vfmg_arena_released(uint64_t *n, uint64_t *bytes);
 #endif

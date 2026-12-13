@@ -35,6 +35,12 @@ static void *add_blob(uint32_t blob, uint64_t size) {
     snprintf(name, sizeof name, "%s%u", prefix, blob);
     return map_named(name, size);
 }
+static void remove_blob(uint32_t blob, void *base, uint64_t size) {
+    char name[96];
+    snprintf(name, sizeof name, "%s%u", prefix, blob);
+    munmap(base, size);
+    shm_unlink(name);
+}
 static void kick(void) { char c = 1; (void)!write(doorbell, &c, 1); }
 static void backoff(int *n) {
     if (++*n < 2000) return;
@@ -58,8 +64,12 @@ static void cleanup(void) {
         uint32_t n;
         uint64_t mapped, free_bytes, buffers;
         vfmg_arena_stats(&n, &mapped, &free_bytes, &buffers);
-        fprintf(stderr, "vfmg-arenas: %u arenas, %llu MiB mapped, %llu MiB free, %llu buffer ranges live\n", n,
-                (unsigned long long)(mapped >> 20), (unsigned long long)(free_bytes >> 20), (unsigned long long)buffers);
+        uint64_t rel, rel_bytes;
+        vfmg_arena_released(&rel, &rel_bytes);
+        fprintf(stderr, "vfmg-arenas: %u arenas, %llu MiB mapped, %llu MiB free, %llu buffer ranges live; "
+                "%llu arenas (%llu MiB) given back\n", n, (unsigned long long)(mapped >> 20),
+                (unsigned long long)(free_bytes >> 20), (unsigned long long)buffers, (unsigned long long)rel,
+                (unsigned long long)(rel_bytes >> 20));
     }
     char name[96];
     for (uint32_t b = 0; b < 256; b++) { snprintf(name, sizeof name, "%s%u", prefix, b); shm_unlink(name); }
@@ -86,6 +96,7 @@ __attribute__((constructor)) static void vfmg_native_start(void) {
     doorbell = p[1];
     atexit(cleanup);
     t.add_blob = add_blob;
+    t.remove_blob = remove_blob;
     t.kick = kick;
     t.wait_reply = wait_reply;
     t.wait_space = wait_space;

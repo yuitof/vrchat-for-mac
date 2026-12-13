@@ -44,9 +44,11 @@ static __thread int my_slot = -1;
 
 /* ---- arenas ------------------------------------------------------------------ */
 
-struct arena { uint8_t *base; uint64_t size, used; };
+/* A slot is free when base is NULL; size 0 with a base: being released. */
+struct arena { uint8_t *base; uint64_t size, used; uint32_t blob; };
 static struct arena arenas[MAX_ARENAS];
-static uint32_t narenas;
+static uint32_t narenas;            /* slots in use or used before (high-water mark) */
+static uint32_t next_blob = 1;
 static pthread_mutex_t arena_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static uint64_t round_page(uint64_t n) { return (n + VFMG_PAGE - 1) & ~(uint64_t)(VFMG_PAGE - 1); }
@@ -59,6 +61,7 @@ struct extents { struct extent *v; size_t n, cap; };
 static struct extents free_list;   /* sorted by (arena, off), coalesced */
 static struct extents buffer_mem;  /* ranges currently backing buffers */
 static uint32_t allocs_since_reclaim;
+static uint64_t released_arenas, released_bytes;   /* statistics */
 
 static void ext_insert(struct extents *e, size_t i, struct extent x) {
     if (e->n == e->cap) { e->cap = e->cap ? e->cap * 2 : 64; e->v = realloc(e->v, e->cap * sizeof *e->v); }
@@ -103,6 +106,8 @@ static void release_buffer_mem(uint32_t arena, uint64_t off, uint64_t len) {
         }
 }
 
+static void release_idle_arenas(void);
+
 /* Pull the ranges the host has seen freed (one synchronous message). */
 static void reclaim(void) {
     uint64_t zero = 0;
@@ -120,6 +125,60 @@ static void reclaim(void) {
     }
     allocs_since_reclaim = 0;
     pthread_mutex_unlock(&arena_lock);
+    release_idle_arenas();
+}
+
+/* Whether everything handed out from arena i is back on the free list (lock held). */
+static int arena_idle(uint32_t i) {
+    if (!arenas[i].used) return 1;
+    for (size_t k = 0; k < free_list.n; k++)
+        if (free_list.v[k].arena == i)   /* the first extent of the arena (sorted, coalesced) */
+            return free_list.v[k].off == 0 && free_list.v[k].len >= arenas[i].used;
+    return 0;
+}
+
+/* Give idle arenas back, keeping one as a spare: the host drops its reference
+ * (ARENA_UNREGISTER), then the blob is unmapped and destroyed, and the host frees
+ * the memory once no Metal buffer uses it either. */
+static void release_idle_arenas(void) {
+    if (!T->remove_blob) return;
+    struct arena dead[8];
+    uint32_t ids[8], n = 0;
+    int spare = 0;
+    pthread_mutex_lock(&arena_lock);
+    for (uint32_t i = 0; i < narenas && n < 8; i++) {
+        if (!arenas[i].base || !arenas[i].size || !arena_idle(i)) continue;
+        if (!spare && arenas[i].size == ARENA_BYTES) { spare = 1; continue; }   /* never a big one */
+        for (size_t k = free_list.n; k-- > 0;)
+            if (free_list.v[k].arena == i) ext_remove(&free_list, k);
+        dead[n] = arenas[i];
+        ids[n++] = i;
+        arenas[i].size = arenas[i].used = 0;            /* being released: skipped by allocation */
+    }
+    pthread_mutex_unlock(&arena_lock);
+    for (uint32_t k = 0; k < n; k++) {
+        struct vfmg_arena_unregister u = { ids[k], 0 };
+        vfmg_send(VFMG_OP_ARENA_UNREGISTER, VFMG_F_SYNC, &u, sizeof u, NULL, 0);
+        T->remove_blob(dead[k].blob, dead[k].base, dead[k].size);
+        pthread_mutex_lock(&arena_lock);
+        arenas[ids[k]] = (struct arena){ 0 };
+        released_arenas++;
+        released_bytes += dead[k].size;
+        pthread_mutex_unlock(&arena_lock);
+    }
+}
+
+/* A blob id no live or releasing arena uses, cycling (the host may still be
+ * destroying a recently released blob of the same id); 0 if none (lock held). */
+static uint32_t pick_blob(void) {
+    for (uint32_t tries = 0; tries < MAX_ARENAS; tries++) {
+        uint32_t b = next_blob;
+        next_blob = next_blob % (MAX_ARENAS - 1) + 1;     /* 1..254 */
+        int used = 0;
+        for (uint32_t i = 0; i < narenas && !used; i++) used = arenas[i].base && arenas[i].blob == b;
+        if (!used) return b;
+    }
+    return 0;
 }
 
 /* First fit from the free list (arena_lock held). */
@@ -145,7 +204,7 @@ static void *arena_alloc_ex(uint64_t len, uint64_t *ref, int for_buffer) {
     int found = take_free(len, &x);
     if (!found) {
         for (uint32_t i = 0; i < narenas && !found; i++)
-            if (arenas[i].size - arenas[i].used >= len) {
+            if (arenas[i].base && arenas[i].size - arenas[i].used >= len) {
                 x = (struct extent){ i, arenas[i].used, len };
                 arenas[i].used += len;
                 found = 1;
@@ -158,15 +217,17 @@ static void *arena_alloc_ex(uint64_t len, uint64_t *ref, int for_buffer) {
         found = take_free(len, &x);
     }
     if (!found) {
-        if (narenas == MAX_ARENAS) { pthread_mutex_unlock(&arena_lock); return NULL; }
+        uint32_t id = 0;
+        while (id < narenas && arenas[id].base) id++;     /* a released slot, or a new one */
+        uint32_t blob = pick_blob();
+        if (id == MAX_ARENAS || !blob) { pthread_mutex_unlock(&arena_lock); return NULL; }
         uint64_t size = len > ARENA_BYTES ? len : ARENA_BYTES;
-        uint32_t id = narenas;
-        uint8_t *base = T->add_blob(id + 1, size);
+        uint8_t *base = T->add_blob(blob, size);
         if (!base) { pthread_mutex_unlock(&arena_lock); return NULL; }
-        arenas[id] = (struct arena){ base, size, len };
-        narenas++;
+        arenas[id] = (struct arena){ base, size, len, blob };
+        if (id == narenas) narenas++;
         x = (struct extent){ id, 0, len };
-        struct vfmg_arena_register r = { id, id + 1, size };
+        struct vfmg_arena_register r = { id, blob, size };
         pthread_mutex_unlock(&arena_lock);
         vfmg_send(VFMG_OP_ARENA_REGISTER, 0, &r, sizeof r, NULL, 0);
         pthread_mutex_lock(&arena_lock);
@@ -182,9 +243,14 @@ static void *arena_alloc(uint64_t len, uint64_t *ref) { return arena_alloc_ex(le
 /* Diagnostics: arenas mapped, bytes they hold, bytes free for reuse, ranges backing buffers. */
 void vfmg_arena_stats(uint32_t *n, uint64_t *mapped, uint64_t *free_bytes, uint64_t *buffers) {
     pthread_mutex_lock(&arena_lock);
-    *n = narenas;
+    *n = 0;
     *mapped = *free_bytes = 0;
-    for (uint32_t i = 0; i < narenas; i++) { *mapped += arenas[i].size; *free_bytes += arenas[i].size - arenas[i].used; }
+    for (uint32_t i = 0; i < narenas; i++) {
+        if (!arenas[i].base) continue;
+        ++*n;
+        *mapped += arenas[i].size;
+        *free_bytes += arenas[i].size - arenas[i].used;
+    }
     for (size_t i = 0; i < free_list.n; i++) *free_bytes += free_list.v[i].len;
     *buffers = buffer_mem.n;
     pthread_mutex_unlock(&arena_lock);
@@ -197,10 +263,26 @@ static void arena_free_buffer(uint64_t ref, uint64_t len) {
     pthread_mutex_unlock(&arena_lock);
 }
 
+/* Return memory from arena_alloc() (not a buffer's) to the free list. */
+static void arena_free(uint64_t ref, uint64_t len) {
+    pthread_mutex_lock(&arena_lock);
+    free_range((struct extent){ (uint32_t)((ref >> 40) & 0xffff), ref & ((1ull << 40) - 1), round_page(len ? len : 1) });
+    pthread_mutex_unlock(&arena_lock);
+}
+
+/* Arenas given back to the host so far (count, bytes). */
+void vfmg_arena_released(uint64_t *n, uint64_t *bytes) {
+    pthread_mutex_lock(&arena_lock);
+    *n = released_arenas;
+    *bytes = released_bytes;
+    pthread_mutex_unlock(&arena_lock);
+}
+
 /* Reference of client memory that lies inside an arena, or 0. */
 static uint64_t arena_ref_of(const void *p, uint64_t len) {
     for (uint32_t i = 0; i < narenas; i++) {
         const uint8_t *b = arenas[i].base;
+        if (!b || !arenas[i].size) continue;
         if ((const uint8_t *)p >= b && (const uint8_t *)p + len <= b + arenas[i].size)
             return REF_ARENA | ((uint64_t)i << 40) | (uint64_t)((const uint8_t *)p - b);
     }

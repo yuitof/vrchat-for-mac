@@ -45,6 +45,8 @@ struct drm_virtgpu_resource_create_blob {
 };
 struct drm_virtgpu_context_set_param { uint64_t param, value; };
 struct drm_virtgpu_context_init { uint32_t num_params, pad; uint64_t ctx_set_params; };
+struct drm_gem_close { uint32_t handle, pad; };
+#define DRM_IOCTL_GEM_CLOSE _IOW(DRM_IOCTL_BASE, 0x09, struct drm_gem_close)
 #define DRM_IOCTL_VIRTGPU_MAP _IOWR(DRM_IOCTL_BASE, DRM_COMMAND_BASE + 0x01, struct drm_virtgpu_map)
 #define DRM_IOCTL_VIRTGPU_EXECBUFFER _IOWR(DRM_IOCTL_BASE, DRM_COMMAND_BASE + 0x02, struct drm_virtgpu_execbuffer)
 #define DRM_IOCTL_VIRTGPU_GETPARAM _IOWR(DRM_IOCTL_BASE, DRM_COMMAND_BASE + 0x03, struct drm_virtgpu_getparam)
@@ -68,15 +70,35 @@ static int xioctl(unsigned long req, void *arg) {
     return r;
 }
 
+static uint32_t bo_of_blob[256];   /* GEM handle of each blob id (blob ids < 256) */
+
+static void close_bo(uint32_t handle) {
+    struct drm_gem_close c = { .handle = handle };
+    xioctl(DRM_IOCTL_GEM_CLOSE, &c);
+}
+
 static void *add_blob(uint32_t blob_id, uint64_t size) {
+    if (blob_id >= 256) return NULL;
     struct drm_virtgpu_resource_create_blob c = {
         .blob_mem = VIRTGPU_BLOB_MEM_HOST3D, .blob_flags = VIRTGPU_BLOB_FLAG_USE_MAPPABLE,
         .size = size, .blob_id = blob_id };
     if (xioctl(DRM_IOCTL_VIRTGPU_RESOURCE_CREATE_BLOB, &c)) return NULL;
     struct drm_virtgpu_map m = { .handle = c.bo_handle };
-    if (xioctl(DRM_IOCTL_VIRTGPU_MAP, &m)) return NULL;
-    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)m.offset);
-    return p == MAP_FAILED ? NULL : p;
+    void *p = MAP_FAILED;
+    if (!xioctl(DRM_IOCTL_VIRTGPU_MAP, &m))
+        p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)m.offset);
+    if (p == MAP_FAILED) { close_bo(c.bo_handle); return NULL; }
+    bo_of_blob[blob_id] = c.bo_handle;
+    return p;
+}
+
+/* The host has dropped the arena: unmap it and destroy the blob (the kernel unmaps
+ * it from the device and unrefs it; the host frees the memory). */
+static void remove_blob(uint32_t blob_id, void *base, uint64_t size) {
+    if (blob_id >= 256 || !bo_of_blob[blob_id]) return;
+    munmap(base, size);
+    close_bo(bo_of_blob[blob_id]);
+    bo_of_blob[blob_id] = 0;
 }
 
 /* Doorbell (ring 0, no fence) or a wait (ring 1, returns a sync-file fd). */
@@ -178,6 +200,7 @@ struct vfmg_transport *vfmg_virtgpu_open(void (*set_event)(void *)) {
     t.ctrl = add_blob(0, VFMG_CONTROL_BLOB_BYTES);
     if (!t.ctrl) { perror("vfmg: control blob"); return NULL; }
     t.add_blob = add_blob;
+    t.remove_blob = remove_blob;
     t.kick = kick;
     t.wait_reply = wait_reply;
     t.wait_space = wait_space;

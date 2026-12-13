@@ -23,28 +23,69 @@
 
 /* ---- per-thread bounce memory for large synchronous transfers -------------- */
 
-static __thread uint8_t *bounce_base;
-static __thread uint64_t bounce_ref0, bounce_cap, bounce_off;
+/* Per-thread bounce memory: arena memory for large transfers of one call. */
+struct bounce {
+    uint8_t *base;
+    uint64_t ref0, cap, off;
+    uint64_t retired_ref[32], retired_len[32];   /* outgrown regions of the current call */
+    int nretired;
+};
+static __thread struct bounce *bounce;
+static pthread_key_t bounce_key;
+static pthread_once_t bounce_once = PTHREAD_ONCE_INIT;
 
-static void bounce_begin(void) { bounce_off = 0; }
+static void bounce_retire_all(struct bounce *b) {
+    for (int i = 0; i < b->nretired; i++) arena_free(b->retired_ref[i], b->retired_len[i]);
+    b->nretired = 0;
+}
 
-/* Arena memory valid until the next bounce_begin() on this thread. Growing
- * abandons the old region (it stays mapped, so earlier pointers of this call
- * remain valid); growth is geometric, so the abandoned total stays bounded. */
+/* Thread exit: its bounce memory goes back to the free list (the key value carries
+ * the state: thread-local storage may already be gone here on macOS). */
+static void bounce_thread_exit(void *v) {
+    struct bounce *b = v;
+    bounce_retire_all(b);
+    if (b->cap) arena_free(b->ref0, b->cap);
+    free(b);
+}
+static void bounce_key_init(void) { pthread_key_create(&bounce_key, bounce_thread_exit); }
+
+/* A new call: memory outgrown by the previous one is free again (its transfers are
+ * complete: calls using bounce memory are synchronous). */
+static void bounce_begin(void) {
+    if (!bounce) return;
+    bounce_retire_all(bounce);
+    bounce->off = 0;
+}
+
+/* Arena memory valid until the next bounce_begin() on this thread. Growing retires
+ * the old region (it stays valid for earlier pointers of this call); growth is
+ * geometric, so a call retires few regions. */
 static void *bounce_alloc(uint64_t len, uint64_t *ref) {
+    if (!bounce) {
+        pthread_once(&bounce_once, bounce_key_init);
+        bounce = calloc(1, sizeof *bounce);
+        if (!bounce) return NULL;
+        pthread_setspecific(bounce_key, bounce);
+    }
+    struct bounce *b = bounce;
     len = (len + 63) & ~(uint64_t)63;
-    if (bounce_off + len > bounce_cap) {
-        uint64_t cap = bounce_cap * 2;
+    if (b->off + len > b->cap) {
+        uint64_t cap = b->cap * 2;
         if (cap < (1u << 20)) cap = 1u << 20;
         while (cap < len) cap *= 2;
         uint64_t r;
         uint8_t *p = arena_alloc(cap, &r);
         if (!p) return NULL;
-        bounce_base = p; bounce_ref0 = r; bounce_cap = cap; bounce_off = 0;
+        if (b->cap) {
+            if (b->nretired == 32) return NULL;          /* cannot happen with doubling */
+            b->retired_ref[b->nretired] = b->ref0;
+            b->retired_len[b->nretired++] = b->cap;
+        }
+        b->base = p; b->ref0 = r; b->cap = cap; b->off = 0;
     }
-    void *p = bounce_base + bounce_off;
-    *ref = bounce_ref0 + bounce_off;
-    bounce_off += len;
+    void *p = b->base + b->off;
+    *ref = b->ref0 + b->off;
+    b->off += len;
     return p;
 }
 
