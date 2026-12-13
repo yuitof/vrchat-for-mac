@@ -19,6 +19,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #include <arpa/inet.h>
+#include <float.h>
 #include <math.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -138,11 +139,10 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 @property(nonatomic) double desktopRetry;
 @property(nonatomic) uint64_t deferredGuestSize;
 @property(nonatomic) uint32_t deferredGuestFullscreen;
-@property(nonatomic) uint64_t guestLayoutPixels;
-@property(nonatomic) BOOL applyingGuestSize;
 @property(nonatomic) CGDirectDisplayID lastDisplay; // main thread only
 @property(nonatomic) double lastFrame;    // executor thread only
 - (void)updateDisplayPacing;
+- (void)updateWindowLimit;
 - (void)updateWindowPixels;
 - (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen;
 @end
@@ -181,10 +181,39 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     self.hiddenFrameInterval = interval;
 }
 
+// AppKit applies maxSize to user resizes. Dragging an existing window to a
+// smaller screen can leave its frame oversized, so fit it to the new screen.
+- (void)fitWindowContent:(NSSize)requested {
+    NSWindow *window = self.window;
+    NSRect visible = window.screen.visibleFrame;
+    NSRect frame = window.frame;
+    NSSize decorations = NSMakeSize(frame.size.width - self.bounds.size.width, frame.size.height - self.bounds.size.height);
+    CGFloat scale = MIN(1.0, MIN((visible.size.width - decorations.width) / requested.width,
+                                 (visible.size.height - decorations.height) / requested.height));
+    if (scale <= 0) return;
+    NSSize size = NSMakeSize(floor(requested.width * scale), floor(requested.height * scale));
+    if (size.width < 1 || size.height < 1 || NSEqualSizes(size, self.bounds.size)) return;
+    frame.origin.y = NSMaxY(frame) - size.height - decorations.height;
+    frame.size = NSMakeSize(size.width + decorations.width, size.height + decorations.height);
+    frame.origin.x = MAX(NSMinX(visible), MIN(frame.origin.x, NSMaxX(visible) - frame.size.width));
+    frame.origin.y = MAX(NSMinY(visible), MIN(frame.origin.y, NSMaxY(visible) - frame.size.height));
+    [window setFrame:frame display:YES];
+}
+
+- (void)updateWindowLimit {
+    NSWindow *window = self.window;
+    if (!window.screen || self.changingFullscreen || (window.styleMask & NSWindowStyleMaskFullScreen)) return;
+    NSSize limit = window.screen.visibleFrame.size;
+    if (!NSEqualSizes(window.maxSize, limit)) window.maxSize = limit;
+    if (!self.inLiveResize && (window.frame.size.width > limit.width || window.frame.size.height > limit.height))
+        [self fitWindowContent:self.bounds.size];
+}
+
 // The Mac window controls its backing size. Sample on AppKit's main thread so
 // intermediate drag sizes do not force the game to rebuild its swapchain.
 - (void)updateWindowPixels {
     if (!self.window.screen || self.inLiveResize || self.window.miniaturized || self.changingFullscreen) return;
+    [self updateWindowLimit];
     if (self.deferredGuestSize || self.deferredGuestFullscreen) {
         uint64_t pixels = self.deferredGuestSize;
         uint32_t fullscreen = self.deferredGuestFullscreen;
@@ -194,8 +223,6 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
         return;
     }
     NSSize size = [self convertSizeToBacking:self.bounds.size];
-    if (self.guestLayoutPixels)
-        size = NSMakeSize((uint32_t)self.guestLayoutPixels, (uint32_t)(self.guestLayoutPixels >> 32));
     if (!(size.width >= 1 && size.width <= 16384 && size.height >= 1 && size.height <= 16384)) return;
     uint32_t width = (uint32_t)lround(size.width), height = (uint32_t)lround(size.height);
     uint64_t pixels = width | ((uint64_t)height << 32);
@@ -253,24 +280,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     if (!pixels || isFullscreen) return;
 
     NSSize requested = [self convertSizeFromBacking:NSMakeSize((uint32_t)pixels, (uint32_t)(pixels >> 32))];
-    NSRect visible = window.screen.visibleFrame;
-    NSRect frame = window.frame;
-    NSSize decorations = NSMakeSize(frame.size.width - self.bounds.size.width, frame.size.height - self.bounds.size.height);
-    CGFloat scale = MIN(1.0, MIN((visible.size.width - decorations.width) / requested.width,
-                                 (visible.size.height - decorations.height) / requested.height));
-    if (scale <= 0) return;
-    NSSize size = NSMakeSize(floor(requested.width * scale), floor(requested.height * scale));
-    if (size.width < 1 || size.height < 1) return;
-    self.guestLayoutPixels = pixels;
-    if (!NSEqualSizes(size, self.bounds.size)) {
-        frame.origin.y = NSMaxY(frame) - size.height - decorations.height;
-        frame.size = NSMakeSize(size.width + decorations.width, size.height + decorations.height);
-        frame.origin.x = MAX(NSMinX(visible), MIN(frame.origin.x, NSMaxX(visible) - frame.size.width));
-        frame.origin.y = MAX(NSMinY(visible), MIN(frame.origin.y, NSMaxY(visible) - frame.size.height));
-        self.applyingGuestSize = YES;
-        [window setFrame:frame display:YES];
-        self.applyingGuestSize = NO;
-    }
+    [self fitWindowContent:requested];
     [self updateWindowPixels];
 }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
@@ -354,17 +364,18 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 - (BOOL)windowShouldClose:(NSWindow *)w { [w miniaturize:nil]; return NO; }   // the guest owns the window's life
 - (void)windowDidChangeScreen:(NSNotification *)n {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
-    if (!v.applyingGuestSize) v.guestLayoutPixels = 0;
     [v updateDisplayPacing];
+    [v updateWindowLimit];
 }
-- (void)windowDidResize:(NSNotification *)n {
+- (void)windowDidEndLiveResize:(NSNotification *)n {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
-    if (!v.applyingGuestSize) v.guestLayoutPixels = 0;
+    [v updateWindowLimit];
 }
 - (void)windowWillEnterFullScreen:(NSNotification *)n {
-    VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
-    v.guestLayoutPixels = 0;
+    NSWindow *window = n.object;
+    VfmView *v = (VfmView *)window.contentView;
     v.changingFullscreen = YES;
+    window.maxSize = NSMakeSize(FLT_MAX, FLT_MAX);
 }
 - (void)windowWillExitFullScreen:(NSNotification *)n { [self windowWillEnterFullScreen:n]; }
 - (void)finishFullscreenChange:(NSWindow *)window {
@@ -372,6 +383,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     v.changingFullscreen = NO;
     v.fullscreenState = (window.styleMask & NSWindowStyleMaskFullScreen) ? 2 : 1;
     fprintf(stderr, "vfm-window: now %s\n", v.fullscreenState == 2 ? "fullscreen" : "windowed");
+    [v updateWindowLimit];
     [v updateWindowPixels];
 }
 - (void)windowDidEnterFullScreen:(NSNotification *)n { [self finishFullscreenChange:n.object]; }
@@ -381,8 +393,11 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 - (void)displayParametersChanged:(NSNotification *)n {
     (void)n;
     for (NSWindow *window in NSApp.windows) {
-        if ([window.contentView isKindOfClass:[VfmView class]])
-            [(VfmView *)window.contentView updateDisplayPacing];
+        if ([window.contentView isKindOfClass:[VfmView class]]) {
+            VfmView *v = (VfmView *)window.contentView;
+            [v updateDisplayPacing];
+            [v updateWindowLimit];
+        }
     }
 }
 // Presentation is paced by the display only while the window is visible; while it is
@@ -444,6 +459,7 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         [w makeFirstResponder:v];
         [NSApp activateIgnoringOtherApps:YES];
         [v updateDisplayPacing];
+        [v updateWindowLimit];
         [v updateWindowPixels];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
             fprintf(stderr, "vfm-window: created; in front %d, visible %d\n", NSApp.isActive && w.isKeyWindow,

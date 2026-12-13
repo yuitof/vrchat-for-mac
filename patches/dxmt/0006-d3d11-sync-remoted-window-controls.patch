@@ -8,7 +8,7 @@ Win32 resize notifications out of the guest resize request path.
 License: LGPL-2.1-or-later (DXMT).
 ---
 diff --git a/src/d3d11/d3d11_swapchain.cpp b/src/d3d11/d3d11_swapchain.cpp
-index 3683c60..b7d1aae 100644
+index 3683c60..4f15a3f 100644
 --- a/src/d3d11/d3d11_swapchain.cpp
 +++ b/src/d3d11/d3d11_swapchain.cpp
 @@ -25,6 +25,7 @@
@@ -94,7 +94,7 @@ index 3683c60..b7d1aae 100644
                            && !fullscreen_desc_.Windowed && !window_minimized && !wsi::isForeground(hWnd);
      if (hr == S_OK && should_exit_fs)
        hr = DXGI_STATUS_OCCLUDED;
-@@ -782,10 +798,53 @@ public:
+@@ -782,10 +798,73 @@ public:
        auto output = static_cast<MTLDXGIOutput *>(target_.ptr());
        presenter->changeGammaRamp(output->GetGammaRamp());
      }
@@ -104,6 +104,9 @@ index 3683c60..b7d1aae 100644
 -    host_window_pixels_ = window_pixels;
 +    uint32_t fullscreen_request = fullscreen_request_.exchange(0);
 +    uint64_t size_request = size_request_.exchange(0);
++    if (pending_shortcut_mode_)
++      size_request = 0;
++    bool shortcut_acknowledged = false;
 +    // A borderless Win32 window can use SetWindowPos instead of DXGI to change
 +    // its geometry. Observe the client rectangle and style at a bounded cadence.
 +    const auto now = std::chrono::steady_clock::now();
@@ -113,6 +116,15 @@ index 3683c60..b7d1aae 100644
 +      wsi::getWindowSize(hWnd, &width, &height);
 +      const auto client_size = packWindowSize(width, height);
 +      const bool borderless = wsi::isBorderless(hWnd);
++      if (pending_shortcut_mode_) {
++        const bool desired_style = borderless == (pending_shortcut_mode_ == 2);
++        if (now >= suppress_fullscreen_until_) {
++          shortcut_acknowledged = fullscreen_shortcut_sent_ && desired_style;
++          pending_shortcut_mode_ = 0;
++        } else if (!desired_style && !fullscreen_shortcut_sent_) {
++          fullscreen_shortcut_sent_ = wsi::sendFullscreenShortcut(hWnd);
++        }
++      }
 +      if (!fullscreen_request) {
 +        if (observed_window_pixels_ && borderless != was_borderless_ && now >= suppress_fullscreen_until_) {
 +          fullscreen_request = borderless ? 2 : 1;
@@ -126,7 +138,7 @@ index 3683c60..b7d1aae 100644
 +      if (client_size == host_window_pixels_ || now >= suppress_size_until_)
 +        suppress_size_until_ = {};
 +      if (observed_window_pixels_ && client_size != observed_window_pixels_ && now >= suppress_size_until_ &&
-+          !fullscreen_request && !size_request && isWindowed())
++          !pending_shortcut_mode_ && !shortcut_acknowledged && !fullscreen_request && !size_request && isWindowed())
 +        size_request = client_size;
 +      if (client_size)
 +        observed_window_pixels_ = client_size;
@@ -135,8 +147,15 @@ index 3683c60..b7d1aae 100644
 +
 +    auto state = presenter->synchronizeLayerProperties(size_request, fullscreen_request);
 +    const auto previous_fullscreen = host_fullscreen_.exchange(state.host_fullscreen);
-+    if (previous_fullscreen && previous_fullscreen != state.host_fullscreen)
++    const bool mode_changed = previous_fullscreen && previous_fullscreen != state.host_fullscreen;
++    if (mode_changed) {
 +      suppress_fullscreen_until_ = now + std::chrono::seconds(2);
++      // Unity's fullscreen setting changes through its own input handler.
++      // Guest-originated transitions already have the requested Win32 style.
++      pending_shortcut_mode_ = vrchat_fullscreen_shortcut_ &&
++          wsi::isBorderless(hWnd) != (state.host_fullscreen == 2) ? state.host_fullscreen : 0;
++      fullscreen_shortcut_sent_ = false;
++    }
 +    if (previous_fullscreen == 2 && state.host_fullscreen == 1 && fullscreen_request_.load() != 2)
 +      dxgi_fullscreen_.store(false);
 +    const uint64_t guest_desktop = state.guest_desktop;
@@ -144,7 +163,8 @@ index 3683c60..b7d1aae 100644
 +    if (desktop_changed)
 +      guest_desktop_ = guest_desktop;
 +    const uint64_t window_pixels = state.window_pixels;
-+    const bool resize_window = window_pixels && (desktop_changed || window_pixels != host_window_pixels_);
++    const bool resize_window = window_pixels &&
++        (desktop_changed || window_pixels != host_window_pixels_ || shortcut_acknowledged || mode_changed);
 +    if (resize_window) {
 +      host_window_pixels_ = window_pixels;
 +      suppress_size_until_ = now + std::chrono::seconds(1);
@@ -152,7 +172,7 @@ index 3683c60..b7d1aae 100644
      const double refresh_rate = state.refresh_rate > 0 ? state.refresh_rate : init_refresh_rate_;
      const double vsync_duration = preferred_max_frame_rate
          ? std::max(SyncInterval, 1u) * 1.0 / preferred_max_frame_rate
-@@ -825,6 +884,9 @@ public:
+@@ -825,6 +904,9 @@ public:
  
      cmd_queue.PresentBoundary();
  
@@ -162,7 +182,7 @@ index 3683c60..b7d1aae 100644
      // Allow the application to resize its own backbuffer through its WM_SIZE handler.
      if (resize_window)
        wsi::resizeWindow(hWnd, &window_state_, uint32_t(window_pixels), uint32_t(window_pixels >> 32), true);
-@@ -1070,6 +1132,21 @@ public:
+@@ -1070,6 +1152,21 @@ public:
    }
  
  private:
@@ -184,7 +204,7 @@ index 3683c60..b7d1aae 100644
    bool LayerSupportEDR() {
      WMTEDRValue edr_value;
      MetalLayer_getEDRValue(layer_weak_, &edr_value);
-@@ -1096,6 +1173,16 @@ private:
+@@ -1096,6 +1193,19 @@ private:
    DXGI_COLOR_SPACE_TYPE colorspace_ = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
    double init_refresh_rate_ = DBL_MAX;
    uint64_t host_window_pixels_ = 0;
@@ -194,6 +214,9 @@ index 3683c60..b7d1aae 100644
 +  std::chrono::steady_clock::time_point suppress_size_until_{};
 +  std::chrono::steady_clock::time_point suppress_fullscreen_until_{};
 +  bool was_borderless_ = false;
++  const bool vrchat_fullscreen_shortcut_ = env::getExeName() == "VRChat.exe";
++  uint32_t pending_shortcut_mode_ = 0;
++  bool fullscreen_shortcut_sent_ = false;
 +  std::atomic<uint64_t> size_request_{0};
 +  std::atomic<uint32_t> fullscreen_request_{0};
 +  std::atomic<uint32_t> host_fullscreen_{0};
@@ -275,34 +298,36 @@ index 8eef23e..5583531 100644
    WMT::MetalDrawable encodeCommands(
        WMT::CommandBuffer cmdbuf, WMT::Texture backbuffer, DXMTPresentMetadata metadata,
 diff --git a/src/util/wsi_window.hpp b/src/util/wsi_window.hpp
-index 00bdd53..7274256 100644
+index 00bdd53..9872b05 100644
 --- a/src/util/wsi_window.hpp
 +++ b/src/util/wsi_window.hpp
-@@ -25,6 +25,8 @@ namespace dxmt::wsi {
+@@ -25,6 +25,9 @@ namespace dxmt::wsi {
   * \param [out] pHeight The height (optional)
   */
  void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pWeight);
 +bool isBorderless(HWND window);
++bool sendFullscreenShortcut(HWND window);
 +void synchronizeDesktop(uint32_t width, uint32_t height);
  
  /**
   * \brief Resize a window
 diff --git a/src/util/wsi_window_headless.cpp b/src/util/wsi_window_headless.cpp
-index d9b824b..3c021dd 100644
+index d9b824b..426aaf2 100644
 --- a/src/util/wsi_window_headless.cpp
 +++ b/src/util/wsi_window_headless.cpp
-@@ -24,6 +24,9 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pHeight) {
+@@ -24,6 +24,10 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pHeight) {
      *pHeight = 1024;
  }
  
 +bool isBorderless(HWND window) { return false; }
++bool sendFullscreenShortcut(HWND window) { return false; }
 +void synchronizeDesktop(uint32_t width, uint32_t height) {}
 +
  void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
                    uint32_t height, bool async) {
  }
 diff --git a/src/util/wsi_window_win32.cpp b/src/util/wsi_window_win32.cpp
-index eee036e..31fae7b 100644
+index eee036e..01a7f06 100644
 --- a/src/util/wsi_window_win32.cpp
 +++ b/src/util/wsi_window_win32.cpp
 @@ -14,6 +14,7 @@
@@ -313,13 +338,28 @@ index eee036e..31fae7b 100644
  
  namespace dxmt::wsi {
  
-@@ -82,6 +83,24 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pHeight) {
+@@ -82,6 +83,39 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pHeight) {
      *pHeight = rect.bottom - rect.top;
  }
  
 +bool isBorderless(HWND window) {
 +  const auto style = ::GetWindowLongW(window, GWL_STYLE);
 +  return (style & WS_POPUP) && !(style & (WS_CAPTION | WS_THICKFRAME));
++}
++
++bool sendFullscreenShortcut(HWND window) {
++  if (::GetForegroundWindow() != window ||
++      ((::GetAsyncKeyState(VK_MENU) | ::GetAsyncKeyState(VK_CONTROL) |
++        ::GetAsyncKeyState(VK_SHIFT) | ::GetAsyncKeyState(VK_RETURN)) & 0x8000))
++    return false;
++
++  INPUT input[4] = {};
++  for (auto &key : input)
++    key.type = INPUT_KEYBOARD;
++  input[0].ki.wVk = input[3].ki.wVk = VK_MENU;
++  input[1].ki.wVk = input[2].ki.wVk = VK_RETURN;
++  input[2].ki.dwFlags = input[3].ki.dwFlags = KEYEVENTF_KEYUP;
++  return ::SendInput(4, input, sizeof(INPUT)) == 4;
 +}
 +
 +void synchronizeDesktop(uint32_t width, uint32_t height) {
@@ -338,7 +378,7 @@ index eee036e..31fae7b 100644
  void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
                    uint32_t height, bool async) {
    // Adjust window position and size
-@@ -93,8 +112,19 @@ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+@@ -93,8 +127,19 @@ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
    ::AdjustWindowRectEx(&newRect, ::GetWindowLongW(hWindow, GWL_STYLE), FALSE,
                         ::GetWindowLongW(hWindow, GWL_EXSTYLE));
    if (async) {

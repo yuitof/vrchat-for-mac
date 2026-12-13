@@ -43,10 +43,12 @@ when it moves to another display. Use **Capped** and **FPS Limit** for a manual 
 [VRChat graphics settings](https://wiki.vrchat.com/wiki/Settings#Graphics)
 
 Use the Mac window's green button or **Graphics → Full Screen** in VRChat to enter or leave
-fullscreen. In windowed mode, drag a Mac window edge to change the render size or use
-**Graphics → Screen Resolution** in VRChat to change the window size. Moving between Retina and
-standard displays updates the backing pixel size. The guest desktop grows when the Mac window
-needs more space, for example after opening the built-in display in clamshell mode.
+fullscreen. The in-game toggle follows Mac fullscreen changes while VRChat is focused in the
+guest. In windowed mode, drag a Mac window edge to change the render size or use
+**Graphics → Screen Resolution** in VRChat to change the window size. The window fits within
+the usable area of its current display. Moving between Retina and standard displays updates
+the backing pixel size. The guest desktop grows when the Mac window needs more space, for
+example after opening the built-in display in clamshell mode.
 
 ## Approach (summary)
 

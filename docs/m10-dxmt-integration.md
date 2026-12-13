@@ -99,6 +99,17 @@ Win32 client rectangle and borderless style. Host-requested Win32 sizes are supp
 that observation. AppKit handles fullscreen transitions and reports their completion to DXMT.
 DXGI tracks the mode requested by the application separately. A game that uses a windowed
 swapchain in a borderless window can reaffirm windowed mode without exiting macOS fullscreen.
+When the focused VRChat window's borderless style differs from the completed Mac fullscreen
+mode, DXMT uses Alt+Enter once so VRChat can update its own setting. The resulting Win32
+size change is suppressed until the shortcut settles, then DXMT reapplies the Mac window size.
+[Unity Screen API](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Screen.html)
+
+In windowed mode, AppKit caps the frame to the window's current screen's visible area. If a
+move or display reconfiguration leaves an existing frame oversized, it fits the frame to the
+new area while preserving the window's proportions. VRChat receives the fitted backing size.
+Native fullscreen uses the display's fullscreen area. VRChat can choose its own fullscreen
+render resolution, which is scaled to fit the window.
+[AppKit window maximum size](https://developer.apple.com/documentation/appkit/nswindow/maxsize)
 
 At boot, `vfm-vmm --vnc` sizes the Xvnc desktop from the active displays. `--geometry` overrides
 the startup size. If a larger window needs room after a display change, the executor requests the
