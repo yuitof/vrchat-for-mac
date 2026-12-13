@@ -37,6 +37,11 @@ mode; it opens in its own Mac window. Click the window to capture the mouse, Com
 release it. After rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into
 the running VM without rebuilding the image.
 
+For high-refresh desktop play, move the Mac window to the high-refresh display. In VRChat's
+**Main Menu → Settings → Graphics**, set **FPS** to **Capped**, then set **FPS Limit** to 120
+or the rate you want, up to 240. In **VSync** mode, DXMT currently times frames using the
+guest's 60 Hz virtual display. [VRChat graphics settings](https://wiki.vrchat.com/wiki/Settings#Graphics)
+
 ## Approach (summary)
 
 ```

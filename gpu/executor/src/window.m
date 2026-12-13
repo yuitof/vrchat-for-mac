@@ -97,17 +97,52 @@ static uint32_t keysym_of(unsigned short kc) {
     }
 }
 
+static CGDirectDisplayID screen_id(NSScreen *screen) {
+    return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+}
+
 @interface VfmView : NSView
 @property(nonatomic) BOOL captured;
 @property(nonatomic) CGSize lastDrawable;
 @property(nonatomic, strong) NSTimer *follow;
-// Frame pacing while the window is hidden (set on the main thread, read by the executor).
-@property(atomic) BOOL hiddenWindow;
+// Zero while visible. Set on the main thread and read by the executor.
+@property(atomic) CFTimeInterval hiddenFrameInterval;
+@property(nonatomic) CGDirectDisplayID lastDisplay; // main thread only
 @property(nonatomic) double lastFrame;    // executor thread only
+- (void)updateDisplayPacing;
 @end
 
 @implementation VfmView
 - (BOOL)acceptsFirstResponder { return YES; }
+
+- (void)updateDisplayPacing {
+    NSWindow *window = self.window;
+    NSScreen *screen = window.screen;
+    if (!screen && _lastDisplay != kCGNullDirectDisplay) {
+        // AppKit can report no screen for a hidden window. Keep its last display if connected.
+        for (NSScreen *candidate in NSScreen.screens) {
+            if (screen_id(candidate) == _lastDisplay) {
+                screen = candidate;
+                break;
+            }
+        }
+    }
+    screen = screen ?: NSScreen.screens.firstObject;
+    if (screen) _lastDisplay = screen_id(screen);
+
+    CFTimeInterval interval = 0;
+    if (screen && !(window.occlusionState & NSWindowOcclusionStateVisible)) {
+        CGDisplayModeRef mode = _lastDisplay != kCGNullDirectDisplay ? CGDisplayCopyDisplayMode(_lastDisplay) : NULL;
+        double rate = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+        if (mode) CGDisplayModeRelease(mode);
+        // Some modes, including variable-refresh modes, may report no fixed rate.
+        if (rate <= 0) rate = screen.maximumFramesPerSecond;
+        if (rate > 0) interval = 1.0 / rate;
+        if (interval > 0 && interval != self.hiddenFrameInterval)
+            fprintf(stderr, "vfm-window: hidden pacing at %.2f Hz on %s\n", rate, screen.localizedName.UTF8String);
+    }
+    self.hiddenFrameInterval = interval;
+}
 
 // The window follows the guest swapchain: DXMT sets the layer's drawableSize (on
 // the main thread); the content size becomes that many points, capped to the
@@ -208,14 +243,24 @@ static uint32_t keysym_of(unsigned short kc) {
 @implementation VfmWindowDelegate
 - (void)windowDidResignKey:(NSNotification *)n { ((VfmView *)((NSWindow *)n.object).contentView).captured = NO; }
 - (BOOL)windowShouldClose:(NSWindow *)w { [w miniaturize:nil]; return NO; }   // the guest owns the window's life
+- (void)windowDidChangeScreen:(NSNotification *)n {
+    [(VfmView *)((NSWindow *)n.object).contentView updateDisplayPacing];
+}
+- (void)displayParametersChanged:(NSNotification *)n {
+    (void)n;
+    for (NSWindow *window in NSApp.windows) {
+        if ([window.contentView isKindOfClass:[VfmView class]])
+            [(VfmView *)window.contentView updateDisplayPacing];
+    }
+}
 // Presentation is paced by the display only while the window is visible; while it is
 // hidden, vfmx_layer_pace() paces it.
 - (void)windowDidChangeOcclusionState:(NSNotification *)n {
     NSWindow *w = n.object;
     VfmView *v = (VfmView *)w.contentView;
-    v.hiddenWindow = !(w.occlusionState & NSWindowOcclusionStateVisible);
+    [v updateDisplayPacing];
     fprintf(stderr, "vfm-window: %s (app active %d, key %d)\n",
-            (w.occlusionState & NSWindowOcclusionStateVisible) ? "visible" : "hidden (paced by the executor)",
+            (w.occlusionState & NSWindowOcclusionStateVisible) ? "visible" : "hidden",
             NSApp.isActive, w.isKeyWindow);
 }
 @end
@@ -234,6 +279,8 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         if (!input_queue) {
             input_queue = dispatch_queue_create("vfm.input", DISPATCH_QUEUE_SERIAL);
             delegate = [VfmWindowDelegate new];
+            [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(displayParametersChanged:)
+                                                       name:NSApplicationDidChangeScreenParametersNotification object:NSApp];
         }
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 720)
@@ -242,7 +289,6 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
                                                     backing:NSBackingStoreBuffered
                                                       defer:NO];
         w.releasedWhenClosed = NO;
-        w.delegate = delegate;
         w.acceptsMouseMovedEvents = YES;
         w.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
         VfmView *v = [[VfmView alloc] initWithFrame:w.contentLayoutRect];
@@ -252,6 +298,7 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         l.contentsGravity = kCAGravityResizeAspect;   // the guest sets drawableSize; scale to the window
         l.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
         w.contentView = v;
+        w.delegate = delegate;
         w.title = @"vfm (click to capture the mouse)";
         (void)tag;   // Wine reuses HWND values: no per-HWND frame memory
         __weak VfmView *weak = v;
@@ -263,6 +310,7 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         [w makeKeyAndOrderFront:nil];
         [w makeFirstResponder:v];
         [NSApp activateIgnoringOtherApps:YES];
+        [v updateDisplayPacing];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
             fprintf(stderr, "vfm-window: created; in front %d, visible %d\n", NSApp.isActive && w.isKeyWindow,
                     !!(w.occlusionState & NSWindowOcclusionStateVisible));
@@ -277,15 +325,15 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
 
 // Before a drawable for `layer`: while its window is hidden (covered, minimized, on another
 // Space) the display no longer paces presentation and a game would render as fast as it
-// can (over 2000 frames a second seen); hold it to 60 frames a second (nobody sees them).
-#define HIDDEN_FRAME_INTERVAL (1.0 / 60)
+// can (over 2000 frames a second seen). Limit it to its display's refresh rate.
 void vfmx_layer_pace(void *layer) {
     id d = ((__bridge CALayer *)layer).delegate;
     if (![d isKindOfClass:[VfmView class]]) return;
     VfmView *v = d;
     double now = CACurrentMediaTime();
-    if (v.hiddenWindow) {
-        double due = v.lastFrame + HIDDEN_FRAME_INTERVAL;
+    CFTimeInterval interval = v.hiddenFrameInterval;
+    if (interval > 0) {
+        double due = v.lastFrame + interval;
         if (due > now && due - now < 1.0) {
             usleep((useconds_t)((due - now) * 1e6));
             now = due;
