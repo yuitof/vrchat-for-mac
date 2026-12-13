@@ -59,6 +59,9 @@ int main(void) {
   printf("%zu %zu %zu\n", offsetof(struct WMTFXSpatialScalerInfo, output_height) - offsetof(struct WMTFXSpatialScalerInfo, input_width),
          offsetof(struct WMTFXTemporalScalerInfo, output_height) - offsetof(struct WMTFXTemporalScalerInfo, input_width),
          offsetof(struct WMTFXTemporalScalerInfo, input_content_max_scale) - offsetof(struct WMTFXTemporalScalerInfo, input_content_min_scale));
+  printf("%zu %zu %zu %zu %zu %zu\n", offsetof(struct WMTDepthStencilInfo, front_stencil), offsetof(struct WMTDepthStencilInfo, back_stencil),
+         offsetof(struct WMTStencilInfo, depth_stencil_pass_op), offsetof(struct WMTStencilInfo, stencil_fail_op),
+         offsetof(struct WMTStencilInfo, depth_fail_op), offsetof(struct WMTStencilInfo, stencil_compare_function));
   printf("%08x %zu %zu %zu %zu %zu\n", bits, offsetof(struct WMTTextureInfo, pixel_format), offsetof(struct WMTTextureInfo, width),
          offsetof(struct WMTTextureInfo, height), offsetof(struct WMTTextureInfo, depth), offsetof(struct WMTTextureInfo, array_length));
   return 0; }"#).unwrap();
@@ -72,6 +75,9 @@ int main(void) {
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[0], format!("{SPATIAL_SIZES} {TEMPORAL_SIZES} {TEMPORAL_SCALES}"));
     assert_eq!(lines[1], "12 12 4");
-    assert_eq!(lines[2], format!("78563412 {PIXEL_FORMAT} {WIDTH} {HEIGHT} {DEPTH} {ARRAY_LENGTH}"));
+    use vfm_gpu_proto::formats::depth_stencil_info::*;
+    let ops: Vec<String> = OPS.map(|o| o.to_string()).collect();
+    assert_eq!(lines[2], format!("{} {} {}", FACES[0], FACES[1], ops.join(" ")));
+    assert_eq!(lines[3], format!("78563412 {PIXEL_FORMAT} {WIDTH} {HEIGHT} {DEPTH} {ARRAY_LENGTH}"));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -66,6 +66,7 @@ type UnixFn = unsafe extern "C" fn(*mut c_void) -> i32;
 unsafe extern "C" {
     fn vfmx_guarded_call(f: UnixFn, params: *mut c_void, what: *mut i8, what_len: usize) -> i32;
     fn vfmx_buffer_cpu_length(buffer: *mut c_void) -> u64;
+    fn vfmx_cstring_slack(string: *mut c_void, encoding: u64) -> u64;
     fn dlopen(path: *const i8, mode: i32) -> *mut c_void;
     fn dlsym(handle: *mut c_void, sym: *const i8) -> *mut c_void;
 }
@@ -573,6 +574,26 @@ impl V1 {
 
     /// Process the descriptors of one struct in place (`buf` is a private copy).
     /// Pointer fields get host addresses; outputs are queued in `outs`.
+    /// `NSString getCString` writes past `maxLength` in Foundation (UTF-8, length 1,
+    /// non-ASCII: found by testing it, as this executor lets a guest choose both). Give
+    /// it a private buffer with room for the whole string and copy `maxLength` bytes to
+    /// the real destination afterwards.
+    fn widen_cstring_out(&mut self, call: &str, params: &mut [u8], outs: &mut Vec<Out>) -> Result<(), Status> {
+        if call != "_NSString_getCString" {
+            return Ok(());
+        }
+        let (string, dst, max, enc) = (rd(params, 0, 8)?, rd(params, 8, 8)?, rd(params, 16, 8)?, rd(params, 24, 8)?);
+        // SAFETY: `string` came from the handle table (translated, type-checked).
+        let slack = unsafe { vfmx_cstring_slack(string as *mut c_void, enc) };
+        if slack == 0 || slack > 1 << 24 {
+            return Err(Status::BadValue);
+        }
+        let room = self.private_zeroed((max + slack) as usize);
+        wr(params, 8, room as u64)?;
+        outs.insert(0, Out::Copy { from: room, to: dst as *mut u8, len: max as usize });
+        Ok(())
+    }
+
     fn translate<A: Arenas>(
         &mut self,
         buf: &mut [u8],
@@ -647,6 +668,7 @@ impl V1 {
                     let sub = unsafe { std::slice::from_raw_parts_mut(ptr, st.size as usize) };
                     let original = sub.to_vec();
                     if d.kind != t::K_PTR_OUT {
+                        vfm_gpu_proto::formats::normalize(st.name, sub);
                         self.translate(sub, st.desc, extra, arenas, outs, new_handles)?;
                         // Metal aborts the process on an invalid texture descriptor (F2)
                         if !descriptor_ok(st.name, sub) {
@@ -834,6 +856,8 @@ impl V1 {
         let result = (|| {
             self.translate(&mut params, call.desc, extra, arenas, &mut outs, &mut new_handles)?;
             check_cpu_range(call.name, &params)?;
+            check_new_buffer(call.name, &params)?;
+            self.widen_cstring_out(call.name, &mut params, &mut outs)?;
             self.dxmt.call(index, params.as_mut_ptr())
         })();
         let status = match result {
@@ -880,6 +904,11 @@ impl V1 {
                 Out::Bytes { ptr, len } => {
                     out.extend_from_slice(unsafe { std::slice::from_raw_parts(ptr, len) });
                 }
+                Out::Copy { from, to, len } => {
+                    // SAFETY: `from` is a private allocation of at least `len` bytes; `to`
+                    // is the destination translate() resolved for `len` bytes.
+                    unsafe { std::ptr::copy_nonoverlapping(from, to, len) };
+                }
             }
         }
         if !new_handles.is_empty() {
@@ -896,6 +925,8 @@ impl V1 {
 enum Out {
     Struct { ptr: *mut u8, len: usize, original: Vec<u8>, desc: &'static [t::Desc] },
     Bytes { ptr: *mut u8, len: usize },
+    /// copy `len` bytes from a private buffer to the call's real destination (first)
+    Copy { from: *const u8, to: *mut u8, len: usize },
 }
 
 /// Put back the guest's original bytes in every descriptor field (handles,
@@ -927,6 +958,23 @@ fn check_cpu_range(call: &str, params: &[u8]) -> Result<(), Status> {
     // SAFETY: `buf` came from the handle table (translated and type-checked).
     let have = unsafe { vfmx_buffer_cpu_length(buf as *mut c_void) };
     if off.checked_add(len).is_none_or(|end| end > have) {
+        return Err(Status::BadValue);
+    }
+    Ok(())
+}
+
+/// `MTLDevice newBuffer` over guest memory (`newBufferWithBytesNoCopy`): Metal asserts
+/// on private or memoryless storage there (F2). `params.info` is the private copy.
+fn check_new_buffer(call: &str, params: &[u8]) -> Result<(), Status> {
+    if call != "_MTLDevice_newBuffer" {
+        return Ok(());
+    }
+    let info = rd(params, 8, 8)? as *const u8;
+    // SAFETY: translate() replaced the field with a private WMTBufferInfo (32 bytes).
+    let info = unsafe { std::slice::from_raw_parts(info, 32) };
+    let (options, memory) = (rd(info, 8, 8)?, rd(info, 16, 8)?);
+    let storage = (options >> 4) & 0xf; // MTLResourceStorageModeShift
+    if memory != 0 && storage >= 2 {
         return Err(Status::BadValue);
     }
     Ok(())

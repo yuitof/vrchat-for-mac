@@ -9,6 +9,7 @@
 //!
 //! SPDX-License-Identifier: MIT
 
+use super::state::Pipeline;
 use super::*;
 
 
@@ -218,8 +219,11 @@ impl V1 {
     /// each 8-aligned. Pointer fields inside commands carry inline references
     /// relative to the start of the extra bytes.
     fn encode<A: Arenas>(&mut self, index: usize, params: &[u8], extra: &[u8], arenas: &A, enc_ty: u16, table: &[t::Cmd]) -> Result<(), Status> {
-        let encoder = self.lookup(rd(params, 0, 8)?, enc_ty, false)?;
-        self.enc.check("_MTLRenderCommandEncoder_encodeCommands", rd(params, 0, 8)?)?;
+        let guest_encoder = rd(params, 0, 8)?;
+        let encoder = self.lookup(guest_encoder, enc_ty, false)?;
+        self.enc.check("_MTLRenderCommandEncoder_encodeCommands", guest_encoder)?;
+        // the pipeline bound at each point of the stream (state.rs)
+        let mut pipeline = self.enc.encoder_pipeline(guest_encoder);
         let mut head: *mut u8 = std::ptr::null_mut();
         let mut prev: *mut u8 = std::ptr::null_mut();
         let mut cur = 0usize;
@@ -253,7 +257,14 @@ impl V1 {
             // SAFETY: private command of `size` bytes.
             let ns = unsafe { std::slice::from_raw_parts_mut(node, size) };
             wr(ns, t::CMD_NEXT_OFFSET, 0)?;
+            match needs_pipeline(cmd.name) {
+                Need::Sets => pipeline = self.enc.pipeline_kind(rd(ns, PSO_OFFSET, 8)?),
+                Need::Regular if pipeline != Pipeline::Regular => return Err(refuse(cmd.name, pipeline)),
+                Need::Tile if pipeline != Pipeline::Tile => return Err(refuse(cmd.name, pipeline)),
+                _ => {}
+            }
             self.translate(ns, cmd.desc, extra, arenas, &mut outs, &mut created)?;
+            check_buffer_copy(cmd.name, ns)?;
             if !outs.is_empty() || !created.is_empty() {
                 return Err(Status::BadValue);
             }
@@ -273,6 +284,91 @@ impl V1 {
         wr(&mut p, 0, encoder)?;
         wr(&mut p, 8, head as u64)?;
         self.dxmt.call(index, p.as_mut_ptr())?;
+        self.enc.set_encoder_pipeline(guest_encoder, pipeline);
         Ok(())
+    }
+}
+
+unsafe extern "C" {
+    fn vfmx_buffer_length(buffer: *mut std::ffi::c_void) -> u64;
+}
+
+/// wmtcmd_blit_copy_from_buffer_to_buffer: src, src_offset, dst, dst_offset, copy_length
+/// (pinned by the test below). Copies longer than either buffer abort in IOGPU
+/// (`_ioGPUResourceListAddResourceEntry`), taking the VMM down.
+const COPY_B2B: [usize; 5] = [16, 24, 32, 40, 48];
+
+/// Refuse a buffer-to-buffer copy outside either buffer (after handle translation).
+fn check_buffer_copy(cmd: &str, ns: &[u8]) -> Result<(), Status> {
+    if cmd != "wmtcmd_blit_copy_from_buffer_to_buffer" {
+        return Ok(());
+    }
+    let [s, so, d, dof, len] = COPY_B2B.map(|o| rd(ns, o, 8));
+    let (s, so, d, dof, len) = (s?, so?, d?, dof?, len?);
+    // SAFETY: `s` and `d` came from the handle table (Buffer handles).
+    let (sl, dl) = unsafe { (vfmx_buffer_length(s as *mut _), vfmx_buffer_length(d as *mut _)) };
+    let within = |off: u64, total: u64| off.checked_add(len).is_some_and(|end| end <= total);
+    if within(so, sl) && within(dof, dl) { Ok(()) } else { Err(Status::BadValue) }
+}
+
+/// Offset of `pso` in wmtcmd_compute_setpso and wmtcmd_render_setpso (after the
+/// 16-byte command header; checked by the test below against the tables).
+const PSO_OFFSET: usize = 16;
+
+enum Need {
+    None,
+    /// binds the pipeline in its `pso` field
+    Sets,
+    /// a draw, dispatch or indirect execution: a compute or (vertex/mesh) render pipeline
+    Regular,
+    /// a tile dispatch: a tile pipeline
+    Tile,
+}
+
+fn needs_pipeline(cmd: &str) -> Need {
+    match cmd {
+        "wmtcmd_compute_setpso" | "wmtcmd_render_setpso" => Need::Sets,
+        "wmtcmd_render_dispatch_threads_per_tile" => Need::Tile,
+        c if c.starts_with("wmtcmd_compute_dispatch")
+            || c.starts_with("wmtcmd_render_draw")
+            || c.starts_with("wmtcmd_render_dxmt_")
+            || c.ends_with("_executecommands") =>
+        {
+            Need::Regular
+        }
+        _ => Need::None,
+    }
+}
+
+fn refuse(cmd: &str, bound: Pipeline) -> Status {
+    if crate::diag::debug() {
+        eprintln!("v1: encode: {cmd} refused: pipeline bound: {bound:?}");
+    }
+    Status::BadValue
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pipeline_commands() {
+        let mut sets = 0;
+        for c in t::COMPUTE_CMDS.iter().chain(t::RENDER_CMDS.iter()) {
+            if let Need::Sets = needs_pipeline(c.name) {
+                sets += 1;
+                assert!(c.desc.iter().any(|d| d.offset as usize == PSO_OFFSET && d.kind == t::K_HANDLE_IN), "{}", c.name);
+            }
+        }
+        assert_eq!(sets, 2);
+        let copy = t::BLIT_CMDS.iter().find(|c| c.name == "wmtcmd_blit_copy_from_buffer_to_buffer").unwrap();
+        let handles: Vec<usize> = copy.desc.iter().filter(|d| d.kind == t::K_HANDLE_IN).map(|d| d.offset as usize).collect();
+        assert_eq!(handles, [COPY_B2B[0], COPY_B2B[2]]);
+        assert_eq!(copy.size as usize, COPY_B2B[4] + 8);
+        for name in ["wmtcmd_compute_dispatch", "wmtcmd_compute_dispatch_indirect", "wmtcmd_render_draw_indexed",
+                     "wmtcmd_render_dxmt_geometry_draw", "wmtcmd_render_executecommands"] {
+            assert!(t::COMPUTE_CMDS.iter().chain(t::RENDER_CMDS.iter()).any(|c| c.name == name), "{name}");
+            assert!(matches!(needs_pipeline(name), Need::Regular), "{name}");
+        }
     }
 }

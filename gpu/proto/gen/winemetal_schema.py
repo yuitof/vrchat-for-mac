@@ -207,14 +207,19 @@ def enum_of(field):
 # Plain integer fields that DXMT's unix side uses as Metal enums (check(): enum-cast
 # audit). Synthetic enums are value sets defined here, for fields whose valid range
 # is narrower than any DXMT enum (found by the F2 fuzzer):
-#  - CStringEncoding: initWithCString/getCString trap in CoreFoundation on 16/32-bit
-#    encodings; only 8-bit encodings are meaningful for C strings.
+#  - CStringEncoding: initWithCString traps in CoreFoundation on 16/32-bit encodings
+#    (it scans for a single NUL byte); only 8-bit encodings are meaningful there.
+#  - CStringOutEncoding: getCString also takes UTF-16/32 (DXGI asks for UTF-16
+#    adapter names); tested not to trap. Its overrun bug is handled by the executor
+#    (widen_cstring_out).
 #  - LinearPixelFormat: minimumLinearTextureAlignmentForPixelFormat asserts on
 #    Invalid and on formats without a linear layout (compressed, depth/stencil).
 _LINEAR = [1, 10, 11, 12, 13, 14, 20, 22, 23, 24, 25, 30, 31, 32, 33, 34, 40, 41, 42, 43, 53, 54, 55, 60, 62, 63, 64,
            65, 70, 71, 72, 73, 74, 80, 81, 90, 91, 92, 93, 94, 103, 104, 105, 110, 112, 113, 114, 115, 123, 124, 125]
 SYNTHETIC_ENUMS = {
     "CStringEncoding": {"size": 8, "values": [1, 4, 5, 9, 11, 12, 13, 14, 15, 30]},
+    "CStringOutEncoding": {"size": 8, "values": [1, 4, 5, 9, 10, 11, 12, 13, 14, 15, 30, 0x8c000100, 0x90000100,
+                                                 0x94000100, 0x98000100, 0x9c000100]},
     "LinearPixelFormat": {"size": 8, "values": _LINEAR},
 }
 # casts that are safe without validation (the callee checks the value itself)
@@ -227,7 +232,7 @@ for _call, _fields in {
                                             "max_count": ("range", 1, 16384)},
     "_NSString_string": {"encoding": ("enum", "CStringEncoding")},
     "_NSString_alloc_init": {"encoding": ("enum", "CStringEncoding")},
-    "_NSString_getCString": {"encoding": ("enum", "CStringEncoding")},
+    "_NSString_getCString": {"encoding": ("enum", "CStringOutEncoding")},
     # numeric bounds Metal asserts on, or that make it allocate without limit (F2)
     "_MTLDevice_newCommandQueue": {"arg": ("range", 1, 64)},
     "_MTLDevice_newResidencySet": {"init_capacity": ("range", 0, 1 << 20)},
@@ -358,10 +363,25 @@ CMD_POINTERS = {
 }
 
 
+# Command record values Metal indexes fixed tables with, or copies by, on the CPU
+# (out of range: SIGSEGV/SIGBUS or an abort in the executor, tested on macOS 26):
+# binding indices (31 buffers, 128 textures per stage), inline bytes (4 KiB),
+# viewport and scissor counts (16).
+CMD_RANGES = {
+    "index": lambda struct: (0, 127) if struct.endswith("settexture") else (0, 30),
+    "length": lambda struct: (0, 4096) if struct.endswith("setbytes") else None,
+    "viewport_count": lambda struct: (1, 16),
+    "rect_count": lambda struct: (1, 16),
+}
+
+
 def cmd_field_kind(kind, struct, field):
     """Classification of one field of a wmtcmd record."""
     if field["name"] == "next":
         return ("next",)
+    r = CMD_RANGES.get(field["name"])
+    if r and r(struct):
+        return ("range",) + r(struct)
     if "obj_handle_t" in field["type"]:
         n = field["name"]
         if n == "pso":

@@ -240,3 +240,20 @@ uint64_t vfmx_buffer_cpu_length(obj b) {
         return 0;
     return buf.length;
 }
+
+/* Room -getCString:maxLength:encoding: may write: Foundation writes past maxLength
+ * (UTF-8, maxLength 1, non-ASCII: a NUL at the string's UTF-8 length). The caller
+ * gives it maxLength + this, then copies only maxLength bytes out. 0: unusable. */
+uint64_t vfmx_cstring_slack(obj s, uint64_t enc) {
+    NSString *str = (__bridge NSString *)s;
+    if (![str isKindOfClass:[NSString class]]) return 0;
+    NSUInteger n = [str maximumLengthOfBytesUsingEncoding:(NSStringEncoding)enc];
+    if (n == 0 && str.length) return 0;
+    return (uint64_t)n + 16;
+}
+
+/* A buffer's length (0 if the object is not a buffer). */
+uint64_t vfmx_buffer_length(obj b) {
+    id<MTLBuffer> buf = (__bridge id<MTLBuffer>)b;
+    return [buf conformsToProtocol:@protocol(MTLBuffer)] ? buf.length : 0;
+}

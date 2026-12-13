@@ -215,7 +215,7 @@ def main():
                 elif k[0] == "struct_array_in":
                     descs.append((layout[st]["offsets"][f["name"]], KIND_ID["STRUCT_ARRAY_IN"], nested(k[1]),
                                   layout[st]["offsets"][k[2]], width(field_type(st, k[2]))))
-                elif k[0] == "enum":
+                elif k[0] in ("enum", "range"):
                     descs.append(desc(st, f["name"], k))
             table[case["value"]] = (st, layout[st]["size"], descs)
         commands[kind] = table

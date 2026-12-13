@@ -9,11 +9,15 @@
 //! - an encoder accepts commands and `endEncoding` only while it is active;
 //! - a queue hands out a command buffer only while fewer than its
 //!   `maxCommandBufferCount` are uncommitted (Metal would block forever: an
-//!   uncommitted buffer never completes).
+//!   uncommitted buffer never completes);
+//! - draws and dispatches in an encoder's command stream need a pipeline of the
+//!   right kind bound before them (`encodeCommands` streams are checked by
+//!   special.rs with `pipeline_kind`/`encoder_pipeline`): Metal dereferences the
+//!   missing pipeline (SIGSEGV), and tile dispatch with a render pipeline crashes.
 //!
 //! SPDX-License-Identifier: MIT
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use vfm_gpu_proto::Status;
 
@@ -34,6 +38,18 @@ struct Queue {
 struct Encoder {
     command_buffer: u64,
     active: bool,
+    pipeline: Pipeline,
+}
+
+/// What an encoder has bound.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Pipeline {
+    #[default]
+    None,
+    /// compute, or render (vertex or mesh)
+    Regular,
+    /// render pipeline with a tile function only
+    Tile,
 }
 
 /// What a call requires of its receiver (the handle in its first field).
@@ -78,6 +94,7 @@ pub struct Encoding {
     command_buffers: HashMap<u64, CommandBuffer>,
     encoders: HashMap<u64, Encoder>,
     queues: HashMap<u64, Queue>,
+    tile_pipelines: HashSet<u64>,
 }
 
 impl Encoding {
@@ -100,6 +117,11 @@ impl Encoding {
     /// and `arg` the call's second field (a queue's command buffer count).
     pub fn after(&mut self, call: &str, receiver: u64, created: Option<u64>, arg: u64) {
         match call {
+            "_MTLDevice_newTileRenderPipelineState" => {
+                if let Some(p) = created {
+                    self.tile_pipelines.insert(p);
+                }
+            }
             "_MTLDevice_newCommandQueue" => {
                 if let Some(q) = created {
                     self.queues.insert(q, Queue { max: arg, uncommitted: 0 });
@@ -126,7 +148,7 @@ impl Encoding {
             | "_MTLCommandBuffer_blitCommandEncoderWithSampleBuffers" => {
                 if let Some(e) = created {
                     self.command_buffers.entry(receiver).or_default().active_encoder = Some(e);
-                    self.encoders.insert(e, Encoder { command_buffer: receiver, active: true });
+                    self.encoders.insert(e, Encoder { command_buffer: receiver, active: true, pipeline: Pipeline::None });
                 }
             }
             "_MTLCommandEncoder_endEncoding" => {
@@ -154,6 +176,24 @@ impl Encoding {
         }
         self.encoders.remove(&h);
         self.queues.remove(&h);
+        self.tile_pipelines.remove(&h);
+    }
+
+    /// The kind of a pipeline handle (as the guest names it).
+    pub fn pipeline_kind(&self, h: u64) -> Pipeline {
+        if self.tile_pipelines.contains(&h) { Pipeline::Tile } else { Pipeline::Regular }
+    }
+
+    /// What `encoder` has bound so far (from earlier `encodeCommands` streams).
+    pub fn encoder_pipeline(&self, encoder: u64) -> Pipeline {
+        self.encoders.get(&encoder).map_or(Pipeline::None, |e| e.pipeline)
+    }
+
+    /// Record what a stream left bound, once DXMT has encoded it.
+    pub fn set_encoder_pipeline(&mut self, encoder: u64, p: Pipeline) {
+        if let Some(e) = self.encoders.get_mut(&encoder) {
+            e.pipeline = p;
+        }
     }
 }
 
@@ -180,6 +220,21 @@ mod tests {
         e.after(get, 10, Some(23), 0);
         assert!(e.check(get, 10).is_err());
         assert!(e.check(get, 99).is_ok(), "unknown queues are not limited");
+    }
+
+    #[test]
+    fn pipelines() {
+        let mut e = Encoding::default();
+        e.after("_MTLCommandQueue_commandBuffer", 10, Some(20), 0);
+        e.after("_MTLCommandBuffer_renderCommandEncoder", 20, Some(30), 0);
+        e.after("_MTLDevice_newTileRenderPipelineState", 1, Some(40), 0);
+        assert_eq!(e.encoder_pipeline(30), Pipeline::None);
+        assert_eq!(e.pipeline_kind(40), Pipeline::Tile);
+        assert_eq!(e.pipeline_kind(41), Pipeline::Regular);
+        e.set_encoder_pipeline(30, Pipeline::Tile);
+        assert_eq!(e.encoder_pipeline(30), Pipeline::Tile);
+        e.forget(40);
+        assert_eq!(e.pipeline_kind(40), Pipeline::Regular);
     }
 
     #[test]

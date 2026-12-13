@@ -126,3 +126,27 @@ pub fn fx_scaler_info_ok(info: &[u8], temporal: bool) -> bool {
     }
     true
 }
+
+/// `struct WMTDepthStencilInfo`: the two `WMTStencilInfo` faces (offsets pinned by
+/// tests/formats.rs). Each face: `enabled` (u8), then three u8 stencil operations
+/// and the u8 compare function, read by DXMT only when `enabled`.
+pub mod depth_stencil_info {
+    pub const FACES: [usize; 2] = [2, 9];
+    pub const OPS: core::ops::Range<usize> = 1..5;
+}
+
+/// Zero the fields DXMT ignores, before validation: DXMT's D3D11 front end leaves a
+/// disabled stencil face uninitialised (`d3d11_state_object.cpp`), so its enums
+/// hold stack garbage that would otherwise be refused.
+pub fn normalize(name: &str, s: &mut [u8]) {
+    if name == "WMTDepthStencilInfo" {
+        use depth_stencil_info::*;
+        for f in FACES {
+            if s.get(f) == Some(&0) {
+                if let Some(ops) = s.get_mut(f + OPS.start..f + OPS.end) {
+                    ops.fill(0);
+                }
+            }
+        }
+    }
+}
