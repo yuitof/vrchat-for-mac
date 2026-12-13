@@ -17,6 +17,7 @@ use std::process::{Command, exit};
 struct Args {
     kernel: String,
     disk: String,
+    shared_directory: Option<String>,
     cpus: u8,
     ram_mib: u32,
     cmdline_extra: Vec<String>,
@@ -34,11 +35,13 @@ struct Args {
 const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] [--ram-mib N]
                [--selftest] [--no-net] [--no-gpu] [--no-snd] [--cmdline 'extra kernel args']
                [--forward GUEST_PORT:HOST_PORT]... [--vnc] [--geometry WxH] [--dev-ssh]
+               [--share DIRECTORY]
 
   --vnc  start the development desktop; VNC on the Mac at 127.0.0.1:5905 with a
          random per-boot password (printed below)
   --geometry WxH  guest desktop size (default: fit the connected displays)
   --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
+  --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
   --no-snd  no sound device (default: virtio-snd playing and recording through
@@ -52,6 +55,7 @@ fn parse_args() -> Args {
     let mut a = Args {
         kernel: String::new(),
         disk: String::new(),
+        shared_directory: None,
         cpus: default_cpus(),
         ram_mib: default_ram_mib(),
         cmdline_extra: Vec::new(),
@@ -76,6 +80,7 @@ fn parse_args() -> Args {
         match arg.as_str() {
             "--kernel" => a.kernel = value("--kernel"),
             "--disk" => a.disk = value("--disk"),
+            "--share" => a.shared_directory = Some(value("--share")),
             "--cpus" => a.cpus = value("--cpus").parse().unwrap_or_else(|_| bad("--cpus")),
             "--ram-mib" => a.ram_mib = value("--ram-mib").parse().unwrap_or_else(|_| bad("--ram-mib")),
             "--cmdline" => a.cmdline_extra.push(value("--cmdline")),
@@ -212,6 +217,12 @@ fn fail(what: &str, e: impl std::fmt::Display) -> ! {
 fn main() {
     let args = parse_args();
 
+    // Keep the lock until libkrun exits so a second launcher cannot open the
+    // same writable guest image concurrently.
+    let disk_lock = std::fs::OpenOptions::new().read(true).write(true).open(&args.disk)
+        .unwrap_or_else(|e| fail("open root disk", e));
+    disk_lock.try_lock().unwrap_or_else(|e| fail("lock root disk", e));
+
     let mut cmdline = vec![
         "console=hvc0".to_string(),
         "root=/dev/vda".into(),
@@ -251,6 +262,15 @@ fn main() {
     let disk = krun::BlockDevice::new("root", &args.disk, krun::DiskFormat::Raw)
         .unwrap_or_else(|e| fail("root disk", e));
     devices.add(disk);
+
+    if let Some(path) = &args.shared_directory {
+        if !std::path::Path::new(path).is_dir() {
+            bad("--share");
+        }
+        let share = krun::FsDevice::new("vfm-share", path)
+            .unwrap_or_else(|e| fail("shared directory", e));
+        devices.add(share);
+    }
 
     // 'static: the VM (holding these) may run on its own thread for the process' life
     let stdin: &'static io::Stdin = Box::leak(Box::new(io::stdin()));

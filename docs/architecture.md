@@ -163,6 +163,11 @@ The image is created sparse and grows on demand. Nothing is preallocated. TRIM i
 discard on the host (`krun_block_device_*` handles discards **[V]**). Reclaim and compaction policy
 is defined in M14.
 
+`vfm-vmm --share DIRECTORY` exposes the selected folder through the `vfm-share` tag.
+The launcher mounts it with `nodev,nosuid`. **[V]** A default case-insensitive APFS
+folder does not preserve Linux filename case distinctions, so Steam, prefixes, and world data
+stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volume.
+
 ## 6. Input, audio, networking
 
 - **Input:** AppKit and GameController events in the app become virtio-input devices (keyboard,
