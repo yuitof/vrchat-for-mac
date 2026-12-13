@@ -75,6 +75,6 @@ permission and the macOS app (M15), heavier worlds and long sessions (M13/M18).
 - The running VM holds the user's Steam login and VRChat: never rebuild `build/guest/system.img`;
   use `scripts/guest-install-dev.sh` and `scripts/vm-restart.sh` (stops Steam cleanly first).
 - Fuzz the executor after validation changes: `target/release/vfm-gpu-fuzz
-  build/dxmt-host/src/nativemetal/winemetal.dylib [sessions] [calls] [seed]` (F2).
+  build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib [sessions] [calls] [seed]` (F2).
 - After changing the protocol schema: `python3 gpu/proto/gen/winemetal_schema.py` (0 problems)
   and `gen_tables.py`; rebuild client and executor together (the digest must match).

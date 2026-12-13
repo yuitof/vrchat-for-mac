@@ -253,9 +253,10 @@ fn main() {
             // SAFETY: single-threaded at this point (before libkrun starts its threads).
             unsafe { std::env::set_var("KRUN_GPU_CONTEXT_PROVIDER", lib) };
             eprintln!("vfm-vmm: vfm-gpu provider {lib}");
-            // DXMT's unix side for protocol v1 (scripts/build-dxmt-host.sh), next to the provider.
+            // DXMT's unix side for protocol v1, without the shader compiler (that runs in
+            // the guest): scripts/build-dxmt-host.sh, next to the provider.
             if std::env::var_os("VFM_DXMT_LIB").is_none() {
-                let dxmt = std::path::Path::new(lib).with_file_name("winemetal.dylib");
+                let dxmt = std::path::Path::new(lib).with_file_name("winemetal_noairconv.dylib");
                 if dxmt.exists() {
                     // SAFETY: as above.
                     unsafe { std::env::set_var("VFM_DXMT_LIB", &dxmt) };

@@ -1,7 +1,8 @@
 #!/bin/sh
-# Build DXMT natively for macOS arm64 (no Wine): winemetal.dylib (DXMT's
-# unix-side Metal functions + airconv, LLVM 15) for the vfm-gpu executor, and
-# the native d3d11/dxgi/d3d10core dylibs used as a host-side test vehicle.
+# Build DXMT natively for macOS arm64 (no Wine): winemetal_noairconv.dylib (DXMT's
+# unix-side Metal functions without the shader compiler, patches/dxmt/0003) for the
+# vfm-gpu executor; winemetal.dylib (with airconv, LLVM 15) and the native
+# d3d11/dxgi/d3d10core dylibs for host-side reference runs and the macOS helper.
 #
 #   scripts/build-dxmt-host.sh     -> build/dxmt-host/src/{nativemetal,d3d11,dxgi,d3d10}/*.dylib
 #

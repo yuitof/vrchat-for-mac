@@ -19,6 +19,6 @@ clang++ -std=c++20 -O1 -DNOMINMAX -Wno-extern-c-compat -I "$X/native/windows" -I
   -o "$root/build/bin/d3d11-triangle-remote" "$root/gpu/tests/d3d11-triangle/d3d11_triangle.cpp" \
   "$R/d3d11/d3d11.dylib" -Wl,-rpath,"$R/d3d11" -Wl,-rpath,"$R/dxgi" -Wl,-rpath,"$R/nativemetal"
 VFMG_EXECUTOR="$root/target/release/vfm-gpu-executor" \
-VFMG_DXMT_LIB="$root/build/dxmt-host/src/nativemetal/winemetal.dylib" \
+VFMG_DXMT_LIB="$root/build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib" \
 DXMT_SHADER_CACHE=0 \
   "$root/build/bin/d3d11-triangle-remote" "$root/build/d3d11-triangle/vs.dxbc" "$root/build/d3d11-triangle/ps.dxbc"

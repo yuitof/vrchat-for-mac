@@ -1,0 +1,105 @@
+From: VRChat for Mac
+Subject: [PATCH] nativemetal: winemetal_noairconv, the library without the shader compiler
+
+For hosts that translate DXBC elsewhere (vfm-gpu runs airconv in the guest,
+ADR-0014): the same unix-side library without airconv and LLVM. The SM50
+entry points are stubs that fail; the unix call table keeps its layout.
+
+Local patch (DXMT does not accept AI-generated contributions; ADR-0011).
+SPDX-License-Identifier: LGPL-2.1-or-later
+---
+diff --git a/src/nativemetal/airconv_stubs.c b/src/nativemetal/airconv_stubs.c
+new file mode 100644
+index 0000000..a4601f6
+--- /dev/null
++++ b/src/nativemetal/airconv_stubs.c
+@@ -0,0 +1,70 @@
++/*
++ * Shader compiler entry points for a winemetal library built without airconv
++ * (winemetal_noairconv). Used where DXBC is translated elsewhere: vfm-gpu runs
++ * airconv in the guest, and its host executor refuses the SM50 calls. Every
++ * entry fails cleanly should it be called anyway.
++ */
++#include <stddef.h>
++#include <stdint.h>
++#include "airconv_public.h"
++
++AIRCONV_API int SM50Initialize(const void *pBytecode, size_t BytecodeSize, sm50_shader_t *ppShader,
++                               struct MTL_SHADER_REFLECTION *pRefl, sm50_error_t *ppError) {
++  (void)pBytecode; (void)BytecodeSize; (void)pRefl;
++  *ppShader = 0;
++  *ppError = 0;
++  return 1;
++}
++AIRCONV_API void SM50Destroy(sm50_shader_t pShader) { (void)pShader; }
++AIRCONV_API int SM50Compile(sm50_shader_t pShader, struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs,
++                            const char *FunctionName, sm50_bitcode_t *ppBitcode, sm50_error_t *ppError) {
++  (void)pShader; (void)pArgs; (void)FunctionName;
++  *ppBitcode = 0;
++  *ppError = 0;
++  return 1;
++}
++AIRCONV_API void SM50GetCompiledBitcode(sm50_bitcode_t pBitcode, struct SM50_COMPILED_BITCODE *pData) {
++  (void)pBitcode;
++  pData->Data = 0;
++  pData->Size = 0;
++}
++AIRCONV_API void SM50DestroyBitcode(sm50_bitcode_t pBitcode) { (void)pBitcode; }
++AIRCONV_API size_t SM50GetErrorMessage(sm50_error_t pError, char *pBuffer, size_t BufferSize) {
++  (void)pError;
++  if (BufferSize) pBuffer[0] = 0;
++  return 0;
++}
++AIRCONV_API void SM50FreeError(sm50_error_t pError) { (void)pError; }
++static int no_pipeline(sm50_bitcode_t *ppBitcode, sm50_error_t *ppError) {
++  *ppBitcode = 0;
++  *ppError = 0;
++  return 1;
++}
++AIRCONV_API int SM50CompileTessellationPipelineHull(sm50_shader_t a, sm50_shader_t b,
++                                                    struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *c, const char *d,
++                                                    sm50_bitcode_t *ppBitcode, sm50_error_t *ppError) {
++  (void)a; (void)b; (void)c; (void)d;
++  return no_pipeline(ppBitcode, ppError);
++}
++AIRCONV_API int SM50CompileTessellationPipelineDomain(sm50_shader_t a, sm50_shader_t b,
++                                                      struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *c, const char *d,
++                                                      sm50_bitcode_t *ppBitcode, sm50_error_t *ppError) {
++  (void)a; (void)b; (void)c; (void)d;
++  return no_pipeline(ppBitcode, ppError);
++}
++AIRCONV_API int SM50CompileGeometryPipelineVertex(sm50_shader_t a, sm50_shader_t b,
++                                                  struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *c, const char *d,
++                                                  sm50_bitcode_t *ppBitcode, sm50_error_t *ppError) {
++  (void)a; (void)b; (void)c; (void)d;
++  return no_pipeline(ppBitcode, ppError);
++}
++AIRCONV_API int SM50CompileGeometryPipelineGeometry(sm50_shader_t a, sm50_shader_t b,
++                                                    struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *c, const char *d,
++                                                    sm50_bitcode_t *ppBitcode, sm50_error_t *ppError) {
++  (void)a; (void)b; (void)c; (void)d;
++  return no_pipeline(ppBitcode, ppError);
++}
++AIRCONV_API void SM50GetArgumentsInfo(sm50_shader_t pShader, struct MTL_SM50_SHADER_ARGUMENT *pConstantBuffers,
++                                      struct MTL_SM50_SHADER_ARGUMENT *pArguments) {
++  (void)pShader; (void)pConstantBuffers; (void)pArguments;
++}
+diff --git a/src/nativemetal/meson.build b/src/nativemetal/meson.build
+index 2c037f8..3c59a97 100644
+--- a/src/nativemetal/meson.build
++++ b/src/nativemetal/meson.build
+@@ -26,3 +26,14 @@ winemetal_dep = declare_dependency(
+   link_with           : [ winemetal_dll ],
+   include_directories : [ include_directories('../winemetal') ],
+ )
++
++# The same library without the shader compiler (airconv, LLVM): for hosts that
++# translate DXBC elsewhere (vfm-gpu translates in the guest). The SM50 entry
++# points are stubs that fail; the unix call table keeps its layout.
++winemetal_noairconv_dll = shared_library('winemetal_noairconv', winemetal_src + ['airconv_stubs.c'],
++  name_prefix         : '',
++  include_directories : [ dxmt_include_path, include_directories('.'), include_directories('../airconv') ],
++  c_args              : ['-ObjC', '-DDXMT_NATIVE=1'],
++  link_args           : winemetal_ld_args,
++  build_rpath         : '@loader_path/:@loader_path/../../',
++)

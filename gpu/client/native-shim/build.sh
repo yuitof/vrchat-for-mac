@@ -6,7 +6,7 @@
 #
 # Run a native D3D11 program linked against build/dxmt-remote/d3d11/d3d11.dylib
 # with VFMG_EXECUTOR=target/release/vfm-gpu-executor and
-# VFMG_DXMT_LIB=build/dxmt-host/src/nativemetal/winemetal.dylib.
+# VFMG_DXMT_LIB=build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib.
 #
 # SPDX-License-Identifier: MIT
 set -eu

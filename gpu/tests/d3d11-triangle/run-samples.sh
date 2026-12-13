@@ -32,7 +32,7 @@ native|remote)
     -o "$root/build/bin/d3d11-samples-$mode" "$here/d3d11_samples.cpp" \
     "$D/d3d11/d3d11.dylib" -Wl,-rpath,"$D/d3d11" -Wl,-rpath,"$D/dxgi" -Wl,-rpath,"$D/nativemetal"
   VFMG_EXECUTOR="$root/target/release/vfm-gpu-executor" \
-  VFMG_DXMT_LIB="$root/build/dxmt-host/src/nativemetal/winemetal.dylib" \
+  VFMG_DXMT_LIB="$root/build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib" \
   DXMT_SHADER_CACHE=0 \
     "$root/build/bin/d3d11-samples-$mode" "$out"
   ;;

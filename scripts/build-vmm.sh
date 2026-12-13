@@ -41,10 +41,12 @@ cp "$root/target/release/vfm-gpu-executor" "$stage/vfm-gpu-executor"
 codesign -f -s - "$stage/vfm-gpu-executor"
 cp "$root/target/release/libvfm_audio.dylib" "$stage/libvfm_audio.dylib"
 codesign -f -s - "$stage/libvfm_audio.dylib"
-# DXMT's unix side for protocol v1 (optional: without it the provider serves the PoC only)
-if [ -f "$root/build/dxmt-host/src/nativemetal/winemetal.dylib" ]; then
-  cp "$root/build/dxmt-host/src/nativemetal/winemetal.dylib" "$stage/winemetal.dylib"
-  codesign -f -s - "$stage/winemetal.dylib"
+# DXMT's unix side for protocol v1, without the shader compiler (it runs in the guest,
+# ADR-0014; patches/dxmt/0003). Optional: without it the executor serves the PoC only.
+rm -f "$bin/winemetal.dylib"   # the earlier build, with airconv and LLVM
+if [ -f "$root/build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib" ]; then
+  cp "$root/build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib" "$stage/winemetal_noairconv.dylib"
+  codesign -f -s - "$stage/winemetal_noairconv.dylib"
 fi
 codesign -f -s - "$stage/libkrun.2.dylib"
 codesign -f -s - --entitlements "$root/vmm/vfm-vmm.entitlements" "$stage/vfm-vmm"
