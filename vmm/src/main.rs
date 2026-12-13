@@ -3,8 +3,9 @@
 //! Devices: external kernel, root disk (virtio-blk), virtio console on the
 //! launching terminal, virtio-net on user-mode NAT (libslirp; TSI is not used
 //! because Steam inspects its loopback TCP connections with lsof, which cannot
-//! see TSI sockets), and a virtio-gpu device with no 3D capsets (2D scanout
-//! only; the vfm-gpu context arrives in M8).
+//! see TSI sockets), a virtio-gpu device (2D scanout, plus the vfm-gpu context
+//! through the provider), virtio-snd, and a virtio-balloon that only does free
+//! page reporting (freed guest memory goes back to macOS).
 //!
 //! SPDX-License-Identifier: MIT
 
@@ -282,6 +283,15 @@ fn main() {
         }
         devices.add(krun::SndDevice::new().unwrap_or_else(|e| fail("snd", e)));
     }
+
+    // Free page reporting (virtio-balloon): memory the guest frees goes back to macOS.
+    // Without it, every page the guest ever touched stayed allocated in this process
+    // until the VM stopped (a VRChat session grew it to the whole of guest RAM). In the
+    // Replace mode, libkrun maps guest RAM in 2 MiB blocks and swaps a reported block
+    // for fresh memory, which releases it; madvise() would not on macOS.
+    let mut balloon = krun::BalloonDevice::new().unwrap_or_else(|e| fail("balloon", e));
+    balloon.set_free_page_reporting_mode(krun::FreePageReportingMode::Replace);
+    devices.add(balloon);
 
     if let Some(pass) = &vnc_password {
         eprintln!("vfm-vmm: desktop: open vnc://127.0.0.1:{VNC_HOST_PORT} (Screen Sharing), password {pass}");
