@@ -1,0 +1,26 @@
+#!/bin/sh
+# Keep the guest's file cache from holding the Mac's memory. Linux fills free RAM with
+# cached files (world downloads, assets), and every page the guest has touched is real
+# memory in vfm-vmm on the Mac; free page reporting (virtio-balloon) returns only pages
+# that are free. Every 30 s, when the file cache is above the limit, ask the kernel to
+# reclaim the excess: least recently used pages first, file cache only (swappiness=0:
+# nothing is pushed to swap), at most 1 GiB per pass so no pass stalls the game. The
+# freed pages are then reported to the host.
+#
+#   cache-trim [limit MiB]      (default 4096)
+# SPDX-License-Identifier: MIT
+set -u
+limit_kib=$(( ${1:-4096} * 1024 ))
+step_kib=$(( 1024 * 1024 ))
+ctl=/sys/fs/cgroup/memory.reclaim
+[ -w $ctl ] || { echo "cache-trim: $ctl is not available" >&2; exit 0; }
+while :; do
+  file_kib=$(awk '/^(Active|Inactive)\(file\):/ { s += $2 } END { print s + 0 }' /proc/meminfo)
+  excess=$(( file_kib - limit_kib ))
+  if [ $excess -gt 0 ]; then
+    [ $excess -gt $step_kib ] && excess=$step_kib
+    # EAGAIN when less could be reclaimed (the cache is in use): fine, try again later
+    echo "${excess}K swappiness=0" > $ctl 2>/dev/null || true
+  fi
+  sleep 30
+done

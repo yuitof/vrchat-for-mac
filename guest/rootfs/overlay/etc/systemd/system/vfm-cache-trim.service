@@ -1,0 +1,12 @@
+# Trims the guest's file cache above 4 GiB, so the memory goes back to the Mac
+# (free page reporting returns only free pages).
+[Unit]
+Description=VRChat for Mac: file cache trim
+
+[Service]
+ExecStart=/usr/libexec/vfm/cache-trim 4096
+Restart=on-failure
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

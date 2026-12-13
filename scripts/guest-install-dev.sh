@@ -24,6 +24,8 @@ for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" 
          "$root/guest/rootfs/overlay/usr/libexec/vfm/steam" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/zram-swap" \
          "$root/guest/rootfs/overlay/etc/systemd/system/vfm-zram.service" \
+         "$root/guest/rootfs/overlay/usr/libexec/vfm/cache-trim" \
+         "$root/guest/rootfs/overlay/etc/systemd/system/vfm-cache-trim.service" \
          "$root/guest/rootfs/overlay/etc/xdg/openbox/autostart"; do
   "$ssh" "cat > /tmp/vfm-dev/$(basename "$f")" < "$f"
 done
@@ -31,10 +33,12 @@ done
   sudo -n mkdir -p /usr/share/vfm/dxmt
   sudo -n install -m 644 d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so /usr/share/vfm/dxmt/
   sudo -n install -m 755 vfm-airconv /usr/share/vfm/dxmt/
-  sudo -n install -m 755 install-proton-dxmt steam vfm-input-agent zram-swap /usr/libexec/vfm/
-  sudo -n install -m 644 vfm-zram.service /etc/systemd/system/
+  sudo -n install -m 755 install-proton-dxmt steam vfm-input-agent zram-swap cache-trim /usr/libexec/vfm/
+  sudo -n install -m 644 vfm-zram.service vfm-cache-trim.service /etc/systemd/system/
   sudo -n systemctl daemon-reload
   sudo -n systemctl enable --now vfm-zram.service
+  sudo -n systemctl enable vfm-cache-trim.service
+  sudo -n systemctl restart vfm-cache-trim.service
   sudo -n install -m 644 autostart /etc/xdg/openbox/autostart
   /usr/libexec/vfm/install-proton-dxmt
   # start the input agent in the running desktop
