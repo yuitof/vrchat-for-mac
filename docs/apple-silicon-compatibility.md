@@ -1,14 +1,14 @@
 # Apple silicon and macOS compatibility
 
-Status: requirements analysis. One machine tested (below); everything else is theoretical until
-roadmap M17. Labels: **[V]** verified (SDK header, source, or measured), **[R]** reported, **[I]**
+Status: runtime tested on Apple M1 Max. Other configurations await M17 hardware testing.
+Labels: **[V]** verified (SDK header, source, or measured), **[R]** reported, **[I]**
 inference.
 
 ## 1. Tested configurations
 
 | Mac | Chip | RAM | macOS | What was tested |
 |---|---|---|---|---|
-| development machine | Apple M1 Max (8P + 2E) | 64 GB | 26.6 (25G5028f) | `tools/hwprobe` only (2026-12-11) |
+| development machine | Apple M1 Max (8P + 2E) | 64 GiB | 26.6 (25G5028f) | M9 guest GPU, M11 x86-64 Proton D3D11 samples and P2, and M13 VRChat desktop home world. [Runtime measurements](measurements/2026-12-13-m11-m18.md) |
 
 `tools/hwprobe` output on that machine (abridged) **[V]**:
 
@@ -68,6 +68,6 @@ The app runs the probe logic of `tools/hwprobe` at launch (ported into the app) 
 ## 5. Limitations to document for users (initial)
 
 - Desktop mode only. Headsets are a separate future objective.
-- Tested on one machine. Other configurations are theoretical until M17 results are published.
+- Runtime coverage currently includes one M1 Max on macOS 26.6.
 - Some VRChat avatar shaders may render incorrectly because of DXMT gaps (stream output, for example).
 - First-time shader compilation causes stutter.

@@ -16,14 +16,14 @@ link them here when a milestone closes.
 | M8 | virtio-gpu transport (libkrun external context, T2) | ✅ ([results](measurements/2026-12-11-m4-m5.md)) |
 | M9 | Apple-GPU rendering from an ARM64 Linux guest | ✅ G1, G2 pass |
 | M10 | DXMT integration (full winemetal call table) | ✅ protocol v1; D1, G3 pass; F2 fuzzer; airconv in the guest; sandboxed executor per guest context ([plan](m10-dxmt-integration.md), [results](measurements/2026-12-12-m10-m13.md), [follow-up results](measurements/2026-12-13-f2-airconv.md)) |
-| M11 | Standalone D3D11 programs through Proton (ARM64EC, then x86-64 + FEX) | 🔜 x86-64 + FEX: D2 (offscreen), P2 (swapchain, input) and S1-S4 (texture, depth, compute, MSAA) pass; a Unity-built scene, CPU time per frame, ARM64EC to do |
+| M11 | Standalone D3D11 programs through Proton (ARM64EC, then x86-64 + FEX) | 🔜 x86-64 + FEX: D2, P2 and S1–S4 pass, with a [P2 CPU baseline](measurements/2026-12-13-m11-m18.md#m11-and-m12). Unity sample and ARM64EC pending |
 | M12 | Steam installation and updates in the guest | 🔜 signs in, installs and updates VRChat, survives reboots; Steam UI only through VNC |
-| M13 | VRChat with genuine EAC | 🔜 VRChat runs on the GPU path (Apple M1 Max, D3D11 level 11_1) in a Mac window with EAC: logged in, home world at 60 fps, sound; heavier worlds, long sessions, microphone to do |
-| M14 | Hybrid storage | ⏳ |
-| M15 | Native macOS application | ⏳ |
+| M13 | VRChat with genuine EAC | 🔜 Desktop home-world [five-minute run](measurements/2026-12-13-m11-m18.md#m13-and-m18) passes with sound and a guest microphone device. Heavier worlds and audio latency pending |
+| M14 | Hybrid storage | 🔜 Opt-in virtio-fs, [semantics and throughput test](measurements/2026-12-13-m11-m18.md#m14), and TRIM verified. Steam data stays on ext4 |
+| M15 | Native macOS application | 🔜 SwiftUI development launcher builds and opens. It uses the existing guest disk and Screen Sharing for Steam. Full app lifecycle and app-specific microphone checks pending |
 | M16 | Minimal guest (Buildroot) | ⏳ |
-| M17 | Compatibility across Apple silicon generations | ⏳ |
-| M18 | Whole-pipeline profiling and optimisation | ⏳ |
+| M17 | Compatibility across Apple silicon generations | 🔜 [M1 Max measured](measurements/2026-12-13-m11-m18.md#m15-and-m17). Additional hardware pending |
+| M18 | Whole-pipeline profiling and optimisation | 🔜 [P2 CPU, home-world pacing and host stack baselines](measurements/2026-12-13-m11-m18.md). Controlled GPU traces and optimization comparisons pending |
 
 ---
 

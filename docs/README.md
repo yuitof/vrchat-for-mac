@@ -18,6 +18,7 @@
 | [research/arm64ec-proton-and-eac.md](research/arm64ec-proton-and-eac.md) | ARM64EC vs x86-64 Proton, FEX, Easy Anti-Cheat |
 | [research/steam-arm64.md](research/steam-arm64.md) | Native ARM64 Steam client in the guest: install, requirements, findings |
 | [research/steamac-study.md](research/steamac-study.md) | What we learned from SteamAC / SteamAC Lite and where we differ |
+| [measurements/2026-12-13-m11-m18.md](measurements/2026-12-13-m11-m18.md) | D3D11 and VRChat baselines, storage tests, launcher checks, hardware coverage and profiling |
 
 Conventions: **[V]** verified against pinned source, SDK headers or our own measurement;
 **[R]** reported by a third party, not reproduced; **[I]** inference. Source citations use
