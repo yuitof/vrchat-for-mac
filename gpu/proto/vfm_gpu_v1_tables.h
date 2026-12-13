@@ -3,7 +3,7 @@
 #define VFM_GPU_V1_TABLES_H
 #include <stdint.h>
 
-#define VFMG_V1_DIGEST "36e2e4a45d7e47d5c052612bc70f1b1291cf71bb2615a6a9bea17ed4b3f1d6d7"
+#define VFMG_V1_DIGEST "9d7bd8be610591b402c0e70d1c346a9f58d9ff136918734ee4843f491705f8d1"
 #define VFMG_V1_CALLS 146
 #define VFMG_LEN_TEXTURE_REGION 0xFFFF0001u
 #define VFMG_LEN_BY_DATA_TYPE 0xFFFF0002u
@@ -325,7 +325,7 @@ static const struct vfmg_v1_call vfmg_v1_calls[VFMG_V1_CALLS] = {
   {"_MTLLibrary_newFunctionWithConstants", 48, 17, 5, vfmg_v1_cdesc_98},
   {"_WMTQueryDisplaySetting", 32, 1, 1, vfmg_v1_cdesc_99},
   {"_WMTUpdateDisplaySetting", 24, 0, 2, vfmg_v1_cdesc_100},
-  {"_WMTQueryDisplaySettingForLayer", 48, 1, 2, vfmg_v1_cdesc_101},
+  {"_WMTQueryDisplaySettingForLayer", 56, 1, 2, vfmg_v1_cdesc_101},
   {"_MTLCommandBuffer_encodeWaitForEvent", 24, 0, 2, vfmg_v1_cdesc_102},
   {"_MTLSharedEvent_signalValue", 16, 0, 1, vfmg_v1_cdesc_103},
   {"_MTLSharedEvent_setWin32EventAtValue", 32, 2, 0, 0},

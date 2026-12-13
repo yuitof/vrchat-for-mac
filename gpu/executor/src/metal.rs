@@ -56,6 +56,7 @@ unsafe extern "C" {
     fn vfmx_window_create(device: *mut c_void, tag: u64, view: *mut *mut c_void, layer: *mut *mut c_void) -> i32;
     fn vfmx_window_release(view: *mut c_void, layer: *mut c_void);
     fn vfmx_layer_refresh_rate(layer: *mut c_void) -> f64;
+    fn vfmx_layer_window_pixels(layer: *mut c_void) -> u64;
     fn vfmx_layer_pace(layer: *mut c_void);
     fn vfmx_cmdbuf_wait_async(cb: *mut c_void, f: EventCb, ctx: *mut c_void);
     fn vfmx_event_wait_async(e: *mut c_void, value: u64, timeout_ms: u64, f: EventCb, ctx: *mut c_void);
@@ -166,6 +167,10 @@ pub fn window_create(device: u64, tag: u64) -> Option<(u64, u64)> {
 /// Refresh rate in Hz for a host window's Metal layer, or zero for layers without a window.
 pub fn layer_refresh_rate(layer: u64) -> f64 {
     unsafe { vfmx_layer_refresh_rate(layer as *mut c_void) }
+}
+/// Width and height in backing pixels, packed in the low and high 32 bits.
+pub fn layer_window_pixels(layer: u64) -> u64 {
+    unsafe { vfmx_layer_window_pixels(layer as *mut c_void) }
 }
 /// Before a drawable for a layer: pace it while its window is hidden (window.m).
 pub fn layer_pace(layer: u64) {

@@ -15,11 +15,24 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 "$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx >/dev/null
 [ -x "$root/build/llvm15/install/bin/llvm-tblgen" ] || "$root/scripts/build-llvm15.sh"
-# Local DXMT patch set (patches/dxmt, ADR-0011), applied once.
+# Find the applied patches by undoing them newest first in a temporary index.
+# This also recognizes earlier patches when a later patch changes the same hunk.
+dxmt="$root/external/dxmt"
+patch_state=$(mktemp -d)
+trap 'rm -r "$patch_state"' EXIT
+dxmt_index() { GIT_INDEX_FILE="$patch_state/index" git -C "$dxmt" "$@"; }
+dxmt_index read-tree HEAD
+dxmt_index add -A -- src
+set --
+for patch in "$root"/patches/dxmt/*.patch; do set -- "$patch" "$@"; done
+for patch do
+  if dxmt_index apply --cached --reverse "$patch" 2>/dev/null; then
+    touch "$patch_state/$(basename "$patch")"
+  fi
+done
 for patch in "$root"/patches/dxmt/*.patch; do
-  if git -C "$root/external/dxmt" apply --check "$patch" 2>/dev/null; then
-    git -C "$root/external/dxmt" apply "$patch"
-  elif ! git -C "$root/external/dxmt" apply --reverse --check "$patch" 2>/dev/null; then
+  [ ! -e "$patch_state/$(basename "$patch")" ] || continue
+  if ! git -C "$dxmt" apply "$patch"; then
     echo "dxmt: $(basename "$patch") neither applies nor is applied" >&2
     exit 1
   fi

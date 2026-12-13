@@ -1,8 +1,8 @@
 #!/bin/sh
 # Development: launch VRChat in desktop mode in the running VM, as pressing Play in
 # Steam and choosing "Play in Desktop (Non-VR) Mode" would; waits until VRChat has
-# entered a world. The dialog is answered with xdotool at the positions it has on the
-# default 1920x1080 guest desktop ("Always use this option" is left unticked).
+# entered a world. The dialog is answered with xdotool relative to its window
+# ("Always use this option" is left unticked).
 #
 #   scripts/guest-launch-vrchat.sh
 # SPDX-License-Identifier: MIT
@@ -28,7 +28,17 @@ for i in $(seq 40); do
 done
 if [ "$shown" = yes ]; then
   sleep 3
-  "$ssh" 'export DISPLAY=:0; xdotool mousemove 782 502 click 1; sleep 1; xdotool mousemove 1018 730 click 1'
+  "$ssh" 'export DISPLAY=:0
+    dialog=
+    for window in $(xdotool search --onlyvisible --class steam); do
+      [ "$(xdotool getwindowname "$window")" = VRChat ] || continue
+      dialog=$window; break
+    done
+    [ -n "$dialog" ] || exit 1
+    xdotool windowactivate --sync "$dialog"
+    xdotool mousemove --window "$dialog" 50 167 click 1
+    sleep 1
+    xdotool mousemove --window "$dialog" 286 395 click 1'
 fi
 for i in $(seq 120); do
   n=$("$ssh" "pgrep -x VRChat.exe >/dev/null || exit 0; f=\$(ls -t $logs/output_log_*.txt 2>/dev/null | head -1); [ -n \"\$f\" ] && [ \"\$f\" != '$before' ] && grep -c 'Entering Room' \$f || true")

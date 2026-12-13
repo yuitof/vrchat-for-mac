@@ -27,7 +27,7 @@ struct Args {
     forwards: Vec<String>,
     vnc: bool,
     dev_ssh: bool,
-    geometry: String,
+    geometry: Option<String>,
     gpu_provider: Option<String>,
 }
 
@@ -37,6 +37,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
 
   --vnc  start the development desktop; VNC on the Mac at 127.0.0.1:5905 with a
          random per-boot password (printed below)
+  --geometry WxH  guest desktop size (default: fit the connected displays)
   --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
@@ -62,7 +63,7 @@ fn parse_args() -> Args {
         vnc: false,
         dev_ssh: false,
         gpu_provider: None,
-        geometry: "1920x1080".into(),
+        geometry: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -86,7 +87,7 @@ fn parse_args() -> Args {
             "--vnc" => a.vnc = true,
             "--dev-ssh" => a.dev_ssh = true,
             "--gpu-provider" => a.gpu_provider = Some(value("--gpu-provider")),
-            "--geometry" => a.geometry = value("--geometry"),
+            "--geometry" => a.geometry = Some(value("--geometry")),
             "-h" | "--help" => {
                 println!("{USAGE}");
                 exit(0)
@@ -107,6 +108,37 @@ fn parse_args() -> Args {
 fn bad(name: &str) -> ! {
     eprintln!("invalid value for {name}\n{USAGE}");
     exit(2)
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
+    fn CGDisplayCopyDisplayMode(display: u32) -> *mut std::ffi::c_void;
+    fn CGDisplayModeGetPixelWidth(mode: *mut std::ffi::c_void) -> usize;
+    fn CGDisplayModeGetPixelHeight(mode: *mut std::ffi::c_void) -> usize;
+    fn CGDisplayModeRelease(mode: *mut std::ffi::c_void);
+}
+
+fn desktop_geometry() -> String {
+    let (mut width, mut height) = (1920, 1080);
+    let mut displays = [0u32; 32];
+    let mut count = 0;
+    // SAFETY: Core Graphics writes at most displays.len() IDs. Each non-null mode
+    // is owned by this call and released after reading its dimensions.
+    unsafe {
+        if CGGetActiveDisplayList(displays.len() as u32, displays.as_mut_ptr(), &mut count) == 0 {
+            for display in displays.into_iter().take(count as usize) {
+                let mode = CGDisplayCopyDisplayMode(display);
+                if !mode.is_null() {
+                    // Leave room for Wine and X11 window decorations.
+                    width = width.max(CGDisplayModeGetPixelWidth(mode) + 64);
+                    height = height.max(CGDisplayModeGetPixelHeight(mode) + 64);
+                    CGDisplayModeRelease(mode);
+                }
+            }
+        }
+    }
+    format!("{width}x{height}")
 }
 
 fn sysctl_u64(name: &str) -> Option<u64> {
@@ -198,11 +230,12 @@ fn main() {
     }
     let vnc_password = args.vnc.then(random_password);
     if let Some(pass) = &vnc_password {
-        if !args.geometry.chars().all(|c| c.is_ascii_digit() || c == 'x') {
+        let geometry = args.geometry.as_deref().map(str::to_owned).unwrap_or_else(desktop_geometry);
+        if !geometry.chars().all(|c| c.is_ascii_digit() || c == 'x') {
             bad("--geometry");
         }
         cmdline.push(format!("vfm.vncpass={pass}"));
-        cmdline.push(format!("vfm.geometry={}", args.geometry));
+        cmdline.push(format!("vfm.geometry={geometry}"));
     }
     cmdline.extend(args.cmdline_extra.iter().cloned());
     let cmdline = cmdline.join(" ");

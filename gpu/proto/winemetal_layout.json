@@ -2349,9 +2349,10 @@
    "hdr_metadata": 24,
    "layer": 0,
    "refresh_rate": 40,
-   "version": 8
+   "version": 8,
+   "window_pixels": 48
   },
-  "size": 48
+  "size": 56
  },
  "unixcall_setmetalcachepath": {
   "offsets": {

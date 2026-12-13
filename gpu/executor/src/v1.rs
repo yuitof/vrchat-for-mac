@@ -918,6 +918,8 @@ impl V1 {
                 let layer = rd(&params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__LAYER, 8)?;
                 let rate = crate::metal::layer_refresh_rate(layer);
                 wr(&mut params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__REFRESH_RATE, rate.to_bits())?;
+                let pixels = crate::metal::layer_window_pixels(layer);
+                wr(&mut params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__WINDOW_PIXELS, pixels)?;
             }
             Ok(status)
         })();

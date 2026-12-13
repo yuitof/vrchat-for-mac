@@ -240,3 +240,16 @@ and submitted shaders run on the host GPU. Per-process GPU memory isolation is u
 (R-SEC-1). Synchronous round trips gain one local hop (VRChat measured at 60 fps in the home
 world). Game windows appear under the executor's name in the Dock. An allow-list of Mach services
 and IOKit classes is future work.
+
+## ADR-0016: Window backing pixels drive desktop render resolution
+
+**Decision.** The macOS executor supplies the content view's backing dimensions in the
+existing layer query. The local DXMT patch requests a Win32 resize when those dimensions
+change, and the game resizes its own swapchain. The VM sizes the Xvnc desktop at startup
+using the connected displays' backing dimensions, with an explicit `--geometry` override.
+
+**Reason.** Moving a window or entering macOS fullscreen changes the number of pixels the
+game needs to render. Changing the Xvnc display mode during play caused Wine to rescale its
+X11 window, which in turn triggered further guest desktop growth in the pointer path **[V]**.
+Keeping the desktop mode stable lets the game window and its render surface resize together.
+[Apple's Metal window guidance](https://developer.apple.com/documentation/metal/managing-your-game-window-for-metal-in-macos) · [Implementation](m10-dxmt-integration.md) · [Measurements](measurements/2026-12-13-f2-airconv.md#vrchat-render-resolution-follows-the-mac-window)

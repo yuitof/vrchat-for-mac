@@ -1,0 +1,195 @@
+From: VRChat for Mac (local patch, ADR-0011)
+Subject: [PATCH] d3d11: request the host window's backing size
+
+Carry the size in DXMT's existing layer display query. Request a normal
+Win32 window resize when the host backing size changes, leaving the
+application responsible for resizing its own swapchain.
+
+License: LGPL-2.1-or-later (DXMT).
+---
+diff --git a/src/d3d11/d3d11_swapchain.cpp b/src/d3d11/d3d11_swapchain.cpp
+index 0b263e2..3683c60 100644
+--- a/src/d3d11/d3d11_swapchain.cpp
++++ b/src/d3d11/d3d11_swapchain.cpp
+@@ -783,6 +783,9 @@ public:
+       presenter->changeGammaRamp(output->GetGammaRamp());
+     }
+     auto state = presenter->synchronizeLayerProperties();
++    const uint64_t window_pixels = fullscreen_desc_.Windowed ? state.window_pixels : 0;
++    const bool resize_window = window_pixels && window_pixels != host_window_pixels_;
++    host_window_pixels_ = window_pixels;
+     const double refresh_rate = state.refresh_rate > 0 ? state.refresh_rate : init_refresh_rate_;
+     const double vsync_duration = preferred_max_frame_rate
+         ? std::max(SyncInterval, 1u) * 1.0 / preferred_max_frame_rate
+@@ -822,6 +825,10 @@ public:
+ 
+     cmd_queue.PresentBoundary();
+ 
++    // Allow the application to resize its own backbuffer through its WM_SIZE handler.
++    if (resize_window)
++      wsi::resizeWindow(hWnd, &window_state_, uint32_t(window_pixels), uint32_t(window_pixels >> 32), true);
++
+     return hr;
+   };
+ 
+@@ -1088,6 +1095,7 @@ private:
+   uint32_t frame_latency;
+   DXGI_COLOR_SPACE_TYPE colorspace_ = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+   double init_refresh_rate_ = DBL_MAX;
++  uint64_t host_window_pixels_ = 0;
+   int preferred_max_frame_rate = 0;
+   HUDState hud;
+   Rc<Presenter> presenter;
+diff --git a/src/dxmt/dxmt_presenter.cpp b/src/dxmt/dxmt_presenter.cpp
+index f595e70..57bf287 100644
+--- a/src/dxmt/dxmt_presenter.cpp
++++ b/src/dxmt/dxmt_presenter.cpp
+@@ -105,10 +105,11 @@ Presenter::PresentState
+ Presenter::synchronizeLayerProperties() {
+   uint64_t display_setting_version = 0;
+   double refresh_rate = 0;
++  uint64_t window_pixels = 0;
+ 
+   WMTQueryDisplaySettingForLayer(
+       layer_.handle, &display_setting_version, &display_colorspace_, &display_hdr_metadata_, &display_edr_value_,
+-      &refresh_rate
++      &refresh_rate, &window_pixels
+   );
+ 
+   if (display_setting_version != display_setting_version_) {
+@@ -149,7 +150,7 @@ Presenter::synchronizeLayerProperties() {
+   if (final_colorspace == WMTColorSpaceHDR_scRGB)
+     metadata.edr_scale *= 0.8;
+ 
+-  return {metadata, refresh_rate, ++frame_requested_, this};
++  return {metadata, refresh_rate, window_pixels, ++frame_requested_, this};
+ }
+ 
+ WMT::MetalDrawable
+diff --git a/src/dxmt/dxmt_presenter.hpp b/src/dxmt/dxmt_presenter.hpp
+index f90765a..8eef23e 100644
+--- a/src/dxmt/dxmt_presenter.hpp
++++ b/src/dxmt/dxmt_presenter.hpp
+@@ -43,17 +43,21 @@ public:
+   public:
+     DXMTPresentMetadata metadata;
+     double refresh_rate;
++    uint64_t window_pixels;
+     uint64_t frame_id;
+     Presenter *presenter;
+-    PresentState(DXMTPresentMetadata metadata, double refresh_rate, uint64_t frame_id, Presenter *presenter) :
++    PresentState(DXMTPresentMetadata metadata, double refresh_rate, uint64_t window_pixels,
++                 uint64_t frame_id, Presenter *presenter) :
+         metadata(metadata),
+         refresh_rate(refresh_rate),
++        window_pixels(window_pixels),
+         frame_id(frame_id),
+         presenter(presenter) {}
+     PresentState(const PresentState &copy) = delete;
+     PresentState(PresentState &&move)  {
+       metadata = move.metadata;
+       refresh_rate = move.refresh_rate;
++      window_pixels = move.window_pixels;
+       frame_id = move.frame_id;
+       presenter = move.presenter;
+       move.presenter = nullptr;
+diff --git a/src/util/wsi_window.hpp b/src/util/wsi_window.hpp
+index 30d9bc8..00bdd53 100644
+--- a/src/util/wsi_window.hpp
++++ b/src/util/wsi_window.hpp
+@@ -33,9 +33,10 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pWeight);
+  * \param [in] pState The swapchain's window state
+  * \param [in] width The new width
+  * \param [in] height The new height
++ * \param [in] async Queue a resize if the HWND belongs to another input thread
+  */
+ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+-                  uint32_t weight);
++                  uint32_t height, bool async = false);
+ 
+ /**
+  * \brief Sets the display mode for a window/monitor
+diff --git a/src/util/wsi_window_headless.cpp b/src/util/wsi_window_headless.cpp
+index 382e150..d9b824b 100644
+--- a/src/util/wsi_window_headless.cpp
++++ b/src/util/wsi_window_headless.cpp
+@@ -25,7 +25,7 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pHeight) {
+ }
+ 
+ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+-                  uint32_t height) {
++                  uint32_t height, bool async) {
+ }
+ 
+ bool setWindowMode(HMONITOR hMonitor, HWND hWindow, const WsiMode &mode) {
+diff --git a/src/util/wsi_window_win32.cpp b/src/util/wsi_window_win32.cpp
+index 295a99b..eee036e 100644
+--- a/src/util/wsi_window_win32.cpp
++++ b/src/util/wsi_window_win32.cpp
+@@ -83,7 +83,7 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pHeight) {
+ }
+ 
+ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+-                  uint32_t height) {
++                  uint32_t height, bool async) {
+   // Adjust window position and size
+   RECT newRect = {0, 0, 0, 0};
+   RECT oldRect = {0, 0, 0, 0};
+@@ -92,6 +92,11 @@ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+   ::SetRect(&newRect, 0, 0, width, height);
+   ::AdjustWindowRectEx(&newRect, ::GetWindowLongW(hWindow, GWL_STYLE), FALSE,
+                        ::GetWindowLongW(hWindow, GWL_EXSTYLE));
++  if (async) {
++    ::SetWindowPos(hWindow, nullptr, 0, 0, newRect.right - newRect.left, newRect.bottom - newRect.top,
++                   SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
++    return;
++  }
+   ::SetRect(&newRect, 0, 0, newRect.right - newRect.left,
+             newRect.bottom - newRect.top);
+   ::OffsetRect(&newRect, oldRect.left, oldRect.top);
+diff --git a/src/winemetal/winemetal.h b/src/winemetal/winemetal.h
+index 89ad7cf..a9896cf 100644
+--- a/src/winemetal/winemetal.h
++++ b/src/winemetal/winemetal.h
+@@ -1942,7 +1942,7 @@ WMTUpdateDisplaySetting(uint32_t display_id, enum WMTColorSpace colorspace, cons
+ 
+ WINEMETAL_API void WMTQueryDisplaySettingForLayer(
+     obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata,
+-    struct WMTEDRValue *edr_value, double *refresh_rate
++    struct WMTEDRValue *edr_value, double *refresh_rate, uint64_t *window_pixels
+ );
+ 
+ WINEMETAL_API void MTLCommandBuffer_encodeWaitForEvent(obj_handle_t cmdbuf, obj_handle_t event, uint64_t value);
+diff --git a/src/winemetal/winemetal_thunks.c b/src/winemetal/winemetal_thunks.c
+index 4eafc45..eefc552 100644
+--- a/src/winemetal/winemetal_thunks.c
++++ b/src/winemetal/winemetal_thunks.c
+@@ -867,7 +867,7 @@ WMTUpdateDisplaySetting(uint32_t display_id, enum WMTColorSpace colorspace, cons
+ WINEMETAL_API void
+ WMTQueryDisplaySettingForLayer(
+     obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata,
+-    struct WMTEDRValue *edr_value, double *refresh_rate
++    struct WMTEDRValue *edr_value, double *refresh_rate, uint64_t *window_pixels
+ ) {
+   struct unixcall_query_display_setting_for_layer params = {0};
+   params.layer = layer;
+@@ -877,6 +877,7 @@ WMTQueryDisplaySettingForLayer(
+   *colorspace = params.colorspace;
+   *edr_value = params.edr_value;
+   *refresh_rate = params.refresh_rate;
++  *window_pixels = params.window_pixels;
+ }
+ 
+ WINEMETAL_API void
+diff --git a/src/winemetal/winemetal_thunks.h b/src/winemetal/winemetal_thunks.h
+index e3e418f..cc7c3db 100644
+--- a/src/winemetal/winemetal_thunks.h
++++ b/src/winemetal/winemetal_thunks.h
+@@ -274,6 +274,7 @@ struct unixcall_query_display_setting_for_layer {
+   struct WMTMemoryPointer hdr_metadata;
+   struct WMTEDRValue edr_value;
+   double refresh_rate; /* vfm-gpu supplies the host layer's refresh rate, or zero if unavailable. */
++  uint64_t window_pixels; /* width in low 32 bits, height in high 32 bits, or zero. */
+ };
+ 
+ struct unixcall_mtlbuffer_updatecontents {

@@ -90,6 +90,15 @@ to a Metal presentation duration every frame. DXMT uses its Windows display mode
 has no host rate and still honors an explicit `d3d11.preferredMaxFrameRate` override.
 [Apple Metal presentation timing](https://developer.apple.com/documentation/metal/mtlcommandbuffer/present%28_%3Aafterminimumduration%3A%29?language=objc)
 
+**Window resolution.** The same display query carries the Mac content view's backing pixel
+dimensions. When the size changes, windowed D3D11 requests a normal Win32 window resize and
+lets the app resize its swapchain. AppKit samples after a live resize to avoid reallocating
+the swapchain for every intermediate size. At boot, `vfm-vmm --vnc` sizes the Xvnc desktop
+to fit the largest backing width and height reported by the active Mac displays, with room
+for window decorations. A stable desktop keeps absolute pointer coordinates accessible
+without a desktop mode change while Wine is running. `--geometry` overrides the startup size.
+[AppKit backing coordinates](https://developer.apple.com/documentation/appkit/nsview/converttobacking%28_%3A%29-4ra9y?language=objc)
+
 **Round trips.** Calls returning only handles are asynchronous (client-assigned handles); calls
 returning GPU addresses / resource ids / compile results / queries are synchronous (measured cost:
 0.2–0.6 µs warm, M9). `MTLSharedEvent_signaledValue` reads the event mirror.

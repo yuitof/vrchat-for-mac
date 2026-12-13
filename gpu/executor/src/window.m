@@ -105,10 +105,11 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 @interface VfmView : NSView
 @property(nonatomic) BOOL captured;
 @property(nonatomic) CGSize lastDrawable;
-@property(nonatomic, strong) NSTimer *follow;
+@property(nonatomic, strong) NSTimer *sizeTimer;
 // Zero while visible. Set on the main thread and read by the executor.
 @property(atomic) CFTimeInterval hiddenFrameInterval;
 @property(atomic) double displayRefreshRate; // main thread writes, executor reads
+@property(atomic) uint64_t windowPixels;     // width in low 32 bits, height in high 32 bits
 @property(nonatomic) CGDirectDisplayID lastDisplay; // main thread only
 @property(nonatomic) double lastFrame;    // executor thread only
 - (void)updateDisplayPacing;
@@ -148,33 +149,24 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     self.hiddenFrameInterval = interval;
 }
 
-// The window follows the guest swapchain: DXMT sets the layer's drawableSize (on
-// the main thread); the content size becomes that many points, capped to the
-// screen, and the window stays fully on screen.
-// Checked twice a second on the main thread (CAMetalLayer does not reliably post
-// KVO notifications for drawableSize).
-- (void)followDrawable {
-    CGSize px = ((CAMetalLayer *)self.layer).drawableSize;
-    if (CGSizeEqualToSize(px, _lastDrawable)) return;
-    _lastDrawable = px;
-    NSWindow *w = self.window;
-    if (!w || px.width < 1 || px.height < 1) return;
-    // one point per guest pixel (games pick resolutions in pixels; on Retina screens
-    // the layer is scaled up, aspect preserved); capped to the visible screen
-    CGFloat scale = 1;
-    NSSize want = NSMakeSize(px.width, px.height);
-    NSRect vis = (w.screen ?: NSScreen.mainScreen).visibleFrame;
-    NSRect frame = [w frameRectForContentRect:NSMakeRect(0, 0, want.width, want.height)];
-    CGFloat k = MIN(1.0, MIN(vis.size.width / frame.size.width, vis.size.height / frame.size.height));
-    want = NSMakeSize(floor(want.width * k), floor(want.height * k));
-    NSLog(@"vfm-window: drawable %.0fx%.0f px -> content %.0fx%.0f pt (scale %.1f)", px.width, px.height, want.width,
-          want.height, scale);
-    if (NSEqualSizes(self.bounds.size, want)) return;
-    [w setContentSize:want];
-    NSRect f = w.frame;
-    f.origin.x = MIN(MAX(f.origin.x, vis.origin.x), NSMaxX(vis) - f.size.width);
-    f.origin.y = MIN(MAX(f.origin.y, vis.origin.y), NSMaxY(vis) - f.size.height);
-    [w setFrame:f display:YES];
+// The Mac window controls its backing size. Sample on AppKit's main thread so
+// intermediate drag sizes do not force the game to rebuild its swapchain.
+- (void)updateWindowPixels {
+    if (!self.window.screen || self.inLiveResize || self.window.miniaturized) return;
+    NSSize size = [self convertSizeToBacking:self.bounds.size];
+    if (!(size.width >= 1 && size.width <= 16384 && size.height >= 1 && size.height <= 16384)) return;
+    uint32_t width = (uint32_t)lround(size.width), height = (uint32_t)lround(size.height);
+    uint64_t pixels = width | ((uint64_t)height << 32);
+    if (pixels != self.windowPixels) {
+        self.windowPixels = pixels;
+        fprintf(stderr, "vfm-window: requested %ux%u backing pixels\n", width, height);
+    }
+    CGSize drawable = ((CAMetalLayer *)self.layer).drawableSize;
+    if (!CGSizeEqualToSize(drawable, _lastDrawable)) {
+        _lastDrawable = drawable;
+        if (drawable.width > 0 && drawable.height > 0)
+            fprintf(stderr, "vfm-window: drawable %.0fx%.0f pixels\n", drawable.width, drawable.height);
+    }
 }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 - (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
@@ -190,7 +182,15 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 - (void)position:(NSEvent *)e {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     NSRect b = self.bounds;
-    double x = p.x / b.size.width, y = 1.0 - p.y / b.size.height;
+    // The layer preserves the game's aspect ratio if it keeps a different size.
+    CGSize drawable = ((CAMetalLayer *)self.layer).drawableSize;
+    if (drawable.width > 0 && drawable.height > 0) {
+        CGFloat scale = MIN(b.size.width / drawable.width, b.size.height / drawable.height);
+        b = NSInsetRect(b, (b.size.width - drawable.width * scale) / 2,
+                        (b.size.height - drawable.height * scale) / 2);
+    }
+    if (NSIsEmptyRect(b)) return;
+    double x = (p.x - b.origin.x) / b.size.width, y = 1.0 - (p.y - b.origin.y) / b.size.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
     input_send(EV_ABS, 0, (uint16_t)(x * 65535), (uint32_t)(y * 65535));
 }
@@ -306,15 +306,16 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         w.title = @"vfm (click to capture the mouse)";
         (void)tag;   // Wine reuses HWND values: no per-HWND frame memory
         __weak VfmView *weak = v;
-        v.follow = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+        v.sizeTimer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) {
             if (!weak) { [t invalidate]; return; }
-            [weak followDrawable];
+            [weak updateWindowPixels];
         }];
         [w center];
         [w makeKeyAndOrderFront:nil];
         [w makeFirstResponder:v];
         [NSApp activateIgnoringOtherApps:YES];
         [v updateDisplayPacing];
+        [v updateWindowPixels];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
             fprintf(stderr, "vfm-window: created; in front %d, visible %d\n", NSApp.isActive && w.isKeyWindow,
                     !!(w.occlusionState & NSWindowOcclusionStateVisible));
@@ -330,6 +331,11 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
 double vfmx_layer_refresh_rate(void *layer) {
     id d = ((__bridge CALayer *)layer).delegate;
     return [d isKindOfClass:[VfmView class]] ? ((VfmView *)d).displayRefreshRate : 0;
+}
+
+uint64_t vfmx_layer_window_pixels(void *layer) {
+    id d = ((__bridge CALayer *)layer).delegate;
+    return [d isKindOfClass:[VfmView class]] ? ((VfmView *)d).windowPixels : 0;
 }
 
 // Before a drawable for `layer`: while its window is hidden (covered, minimized, on another
@@ -357,7 +363,7 @@ void vfmx_window_release(void *view, void *layer) {
         NSView *v = (__bridge_transfer NSView *)view;
         CALayer *l = (__bridge_transfer CALayer *)layer;
         (void)l;
-        [((VfmView *)v).follow invalidate];
+        [((VfmView *)v).sizeTimer invalidate];
         [v.window orderOut:nil];
         ((VfmView *)v).captured = NO;
     });
