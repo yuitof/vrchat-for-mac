@@ -14,6 +14,10 @@ impl Obj {
     pub fn is_null(self) -> bool {
         self.0.is_null()
     }
+    /// The object's address, as `on_dealloc` takes it.
+    pub fn addr(self) -> u64 {
+        self.0 as u64
+    }
 }
 
 #[repr(C)]

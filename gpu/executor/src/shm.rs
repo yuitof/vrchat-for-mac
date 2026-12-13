@@ -73,3 +73,16 @@ pub fn unlink(name: &str) {
         unsafe { shm_unlink(c.as_ptr()) };
     }
 }
+
+/// A mapping unmapped when the last reference is dropped (`crate::Keep`).
+pub struct Mapping(pub Region);
+unsafe impl Sync for Mapping {}
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        unsafe extern "C" {
+            fn munmap(addr: *mut c_void, len: usize) -> c_int;
+        }
+        // SAFETY: mapped by map()/map_existing(); no reference to it is left.
+        unsafe { munmap(self.0.ptr as *mut c_void, self.0.len) };
+    }
+}

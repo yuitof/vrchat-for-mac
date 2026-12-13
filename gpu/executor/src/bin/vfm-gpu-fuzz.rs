@@ -302,6 +302,24 @@ impl Fuzz {
 
     /// One random call; returns false if the executor crashed or hung.
     fn step(&mut self) -> bool {
+        // Now and then the arena goes and comes back (a client releasing an idle
+        // arena): buffers built on it must keep their memory, references to it must
+        // fail while it is gone. Also an unregister of an arena that does not exist.
+        if self.rng.chance(1) {
+            let u = p::ArenaUnregister { arena: if self.rng.chance(80) { 0 } else { self.rng.below(300) as u32 }, reserved: 0 };
+            let ub = unsafe { std::slice::from_raw_parts(&u as *const _ as *const u8, size_of::<p::ArenaUnregister>()) }.to_vec();
+            if self.send(p::op::ARENA_UNREGISTER, &ub).is_none() {
+                return false;
+            }
+            if self.rng.chance(70) {
+                let ar = p::ArenaRegister { arena: 0, blob: 1, size: ARENA as u64 };
+                let ab = unsafe { std::slice::from_raw_parts(&ar as *const _ as *const u8, size_of::<p::ArenaRegister>()) }.to_vec();
+                if self.send(p::op::ARENA_REGISTER, &ab).is_none() {
+                    return false;
+                }
+            }
+            return true;
+        }
         // retain/release (0, 1) are frequent in real traffic; everything else by table
         let index = if self.rng.chance(10) { self.rng.below(2) as usize } else { self.rng.below(t::CALL_TABLE.len() as u64) as usize };
         let call = &t::CALL_TABLE[index];
@@ -452,6 +470,30 @@ fn session(dylib: &str, iterations: u64, seed: u64, n: u64, last: &mut Vec<Strin
         }
     }
     *last = f.log.clone();
+    if matches!(outcome, Outcome::Pass) {
+        // a clean end: closing stdin makes the executor tear the context down
+        // (releasing everything the session created), which must not crash either
+        drop(f.child.stdin.take());
+        let t0 = Instant::now();
+        loop {
+            match f.child.try_wait() {
+                Ok(Some(st)) => {
+                    use std::os::unix::process::ExitStatusExt;
+                    if let Some(sig) = st.signal() {
+                        let text = std::fs::read_to_string(&log).unwrap_or_default();
+                        let why = text.lines().rev().find(|l| l.contains("assertion") || l.contains("fatal")).unwrap_or("");
+                        outcome = Outcome::Fault(format!("signal {sig} at teardown: {why}"));
+                    }
+                    break;
+                }
+                Ok(None) if t0.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(20)),
+                _ => {
+                    outcome = Outcome::Hang; // teardown did not finish
+                    break;
+                }
+            }
+        }
+    }
     let _ = f.child.kill();
     let _ = f.child.wait();
     shm::unlink(&ctrl_name);

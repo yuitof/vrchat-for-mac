@@ -172,10 +172,20 @@ extern "C" fn event_fired(ctx: *mut c_void, value: u64) {
     b.0.wake();
 }
 
+/// Dealloc hook of a buffer built on arena memory: reports the range to the client
+/// (ARENA_RECLAIM) and drops the buffer's reference to the memory.
 extern "C" fn arena_freed(ctx: *mut c_void, _: u64) {
     // SAFETY: created by Box::into_raw in call(); a dealloc hook fires once.
-    let b = unsafe { Box::from_raw(ctx as *mut (std::sync::Arc<EventQueue>, u32, u64, u64)) };
-    b.0.freed.lock().unwrap().push((b.1, b.2, b.3));
+    let b = unsafe { Box::from_raw(ctx as *mut ArenaUse) };
+    b.events.freed.lock().unwrap().push((b.arena, b.off, b.len));
+}
+
+struct ArenaUse {
+    events: std::sync::Arc<EventQueue>,
+    arena: u32,
+    off: u64,
+    len: u64,
+    _keep: Option<crate::Keep>,
 }
 
 /// A deferred reply: the context for a blocking wait running on a helper queue.
@@ -281,6 +291,10 @@ impl Stats {
 /// Arena lookup provided by the context: (host pointer, length) of an arena.
 pub trait Arenas {
     fn arena(&self, id: u32) -> Option<(*mut u8, usize)>;
+    /// A reference keeping the arena's memory mapped (transports that free memory).
+    fn keep(&self, _id: u32) -> Option<crate::Keep> {
+        None
+    }
 }
 
 pub struct V1 {
@@ -300,6 +314,44 @@ pub struct V1 {
     pub deferred: bool,
     /// Command buffer and encoder state (Metal's usage rules: state.rs).
     enc: state::Encoding,
+}
+
+/// The guest process is gone (its context ends): drop every reference it and the
+/// executor held, so its Metal objects, and the arena memory under its buffers, are
+/// freed (they used to live until the VMM exited).
+impl Drop for V1 {
+    fn drop(&mut self) {
+        unsafe extern "C" {
+            fn objc_autoreleasePoolPush() -> *mut c_void;
+            fn objc_autoreleasePoolPop(pool: *mut c_void);
+        }
+        // SAFETY: balanced below; deallocation may autorelease.
+        let pool = unsafe { objc_autoreleasePoolPush() };
+        // Metal asserts when an encoder that was not ended is deallocated.
+        let mut encoders = Vec::new();
+        for ty in [t::TY_RENDERENCODER, t::TY_COMPUTEENCODER, t::TY_BLITENCODER] {
+            for (&idx, o) in &self.objs[ty as usize] {
+                if !o.foreign && o.host != 0 {
+                    encoders.push((p::handle_make(ty as u8, o.generation, idx), o.host));
+                }
+            }
+        }
+        for (h, host) in encoders {
+            self.end_if_active(h, host);
+        }
+        for table in std::mem::take(&mut self.objs) {
+            for o in table.into_values() {
+                if o.foreign || o.host == 0 {
+                    continue; // placeholders: nothing on the host
+                }
+                for _ in 0..o.guest_refs.max(0) {
+                    self.dxmt.release(o.host);
+                }
+                self.dxmt.release(o.host); // the executor's own reference
+            }
+        }
+        unsafe { objc_autoreleasePoolPop(pool) };
+    }
 }
 
 fn rd(buf: &[u8], off: usize, width: usize) -> Result<u64, Status> {
@@ -880,7 +932,8 @@ impl V1 {
                 created |= 1 << i;
                 if p::handle_type(h) as u16 == t::TY_BUFFER {
                     if let Some((arena, off, len)) = self.arena_use.take() {
-                        let ctx = Box::into_raw(Box::new((self.events.clone(), arena, off, len)));
+                        let u = ArenaUse { events: self.events.clone(), arena, off, len, _keep: arenas.keep(arena) };
+                        let ctx = Box::into_raw(Box::new(u));
                         crate::metal::on_dealloc(host, arena_freed, ctx as *mut c_void);
                     }
                 }

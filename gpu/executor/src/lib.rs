@@ -32,9 +32,28 @@ pub struct Region {
 }
 unsafe impl Send for Region {}
 
+/// Keeps a blob's memory mapped while held (dropping the last one may unmap it).
+pub type Keep = std::sync::Arc<dyn std::any::Any + Send + Sync>;
+
 /// Resolves transport blob ids to host mappings (16 KiB aligned).
 pub trait Blobs {
     fn resolve(&self, blob: u32) -> Option<Region>;
+    /// The mapping and, for transports that free blob memory, a reference that keeps
+    /// it mapped: the executor holds one per registered arena and per Metal buffer
+    /// built on arena memory, so memory is never unmapped while anything can reach it.
+    fn resolve_kept(&self, blob: u32) -> Option<(Region, Option<Keep>)> {
+        self.resolve(blob).map(|r| (r, None))
+    }
+    /// The client unregistered the arena on `blob` (ARENA_UNREGISTER). Transports
+    /// whose blobs have no destroy notification of their own drop them here.
+    fn unregistered(&self, _blob: u32) {}
+}
+
+/// A registered arena.
+struct Arena {
+    region: Region,
+    blob: u32,
+    keep: Option<Keep>,
 }
 
 /// Per-type handle limits (quotas).
@@ -76,8 +95,10 @@ fn bad<T>(s: p::Status) -> Result<T> {
 /// Executes one client's message stream.
 pub struct Context<B: Blobs> {
     ctrl: Region,
+    /// keeps the control blob mapped (blob 0)
+    _ctrl_keep: Option<Keep>,
     blobs: B,
-    arenas: Vec<Option<Region>>,
+    arenas: Vec<Option<Arena>>,
     tables: Vec<Vec<Slot>>,
     device: Obj,
     last_seq: u64,
@@ -121,10 +142,12 @@ impl<B: Blobs> Context<B> {
         let device = metal::device()?;
         let mut tables = Vec::with_capacity(p::TYPE_COUNT);
         tables.resize_with(p::TYPE_COUNT, Vec::new);
+        let _ctrl_keep = blobs.resolve_kept(0).filter(|(r, _)| r.ptr == ctrl.ptr).and_then(|(_, k)| k);
         let ctx = Context {
             ctrl,
+            _ctrl_keep,
             blobs,
-            arenas: vec![None; p::MAX_ARENAS as usize],
+            arenas: (0..p::MAX_ARENAS).map(|_| None).collect(),
             tables,
             device,
             last_seq: 0,
@@ -431,7 +454,7 @@ impl<B: Blobs> Context<B> {
         if m.reserved != 0 || m.arena >= p::MAX_ARENAS || m.length == 0 || m.offset % align != 0 {
             return bad(p::Status::BadMemory);
         }
-        let region = self.arenas[m.arena as usize].ok_or(Error(p::Status::BadMemory))?;
+        let region = self.arenas[m.arena as usize].as_ref().ok_or(Error(p::Status::BadMemory))?.region;
         let end = m.offset.checked_add(m.length).ok_or(Error(p::Status::BadMemory))?;
         if end > region.len as u64 {
             return bad(p::Status::BadMemory);
@@ -472,11 +495,11 @@ impl<B: Blobs> Context<B> {
                 if a.arena >= p::MAX_ARENAS || self.arenas[a.arena as usize].is_some() || a.size % p::PAGE as u64 != 0 {
                     return bad(p::Status::BadValue);
                 }
-                let region = self.blobs.resolve(a.blob).ok_or(Error(p::Status::BadMemory))?;
+                let (region, keep) = self.blobs.resolve_kept(a.blob).ok_or(Error(p::Status::BadMemory))?;
                 if (region.len as u64) < a.size || region.ptr as usize % p::PAGE as usize != 0 {
                     return bad(p::Status::BadMemory);
                 }
-                self.arenas[a.arena as usize] = Some(Region { ptr: region.ptr, len: a.size as usize });
+                self.arenas[a.arena as usize] = Some(Arena { region: Region { ptr: region.ptr, len: a.size as usize }, blob: a.blob, keep });
                 Ok(())
             }
             ARENA_UNREGISTER => {
@@ -484,9 +507,11 @@ impl<B: Blobs> Context<B> {
                 if a.arena >= p::MAX_ARENAS || a.reserved != 0 || self.arenas[a.arena as usize].is_none() {
                     return bad(p::Status::BadValue);
                 }
-                // Buffers created over the arena keep their own Metal references; the
-                // transport must keep the mapping alive until they are released.
-                self.arenas[a.arena as usize] = None;
+                // Buffers created over the arena hold their own reference to the memory
+                // (dropped when Metal frees them): it stays mapped until the last one goes.
+                if let Some(old) = self.arenas[a.arena as usize].take() {
+                    self.blobs.unregistered(old.blob);
+                }
                 Ok(())
             }
             RETAIN => bad(p::Status::Unsupported), // reference counting is client-side in the PoC
@@ -516,6 +541,11 @@ impl<B: Blobs> Context<B> {
                         let ptr = self.memory(&m.memory, p::PAGE as u64)?;
                         let i = self.claim(m.handle, p::Type::Buffer)?;
                         let (o, g) = metal::buffer_nocopy(self.device, ptr, m.length);
+                        if !o.is_null() {
+                            if let Some(k) = self.arenas[m.memory.arena as usize].as_ref().and_then(|a| a.keep.clone()) {
+                                metal::on_dealloc(o.addr(), drop_keep, Box::into_raw(Box::new(k)) as *mut std::ffi::c_void);
+                            }
+                        }
                         self.install(p::Type::Buffer, i, o, g)?;
                         g
                     }
@@ -783,11 +813,20 @@ impl<B: Blobs> Context<B> {
     }
 }
 
-struct ArenaView<'a>(&'a [Option<Region>]);
+struct ArenaView<'a>(&'a [Option<Arena>]);
 impl v1::Arenas for ArenaView<'_> {
     fn arena(&self, id: u32) -> Option<(*mut u8, usize)> {
-        self.0.get(id as usize).copied().flatten().map(|r| (r.ptr, r.len))
+        self.0.get(id as usize)?.as_ref().map(|a| (a.region.ptr, a.region.len))
     }
+    fn keep(&self, id: u32) -> Option<Keep> {
+        self.0.get(id as usize)?.as_ref()?.keep.clone()
+    }
+}
+
+/// Dealloc hook of a Metal buffer built on arena memory: drops its reference.
+extern "C" fn drop_keep(ctx: *mut std::ffi::c_void, _: u64) {
+    // SAFETY: created by Box::into_raw where the hook was installed; fires once.
+    drop(unsafe { Box::from_raw(ctx as *mut Keep) });
 }
 
 fn handle_type_of(h: p::Handle) -> Result<p::Type> {

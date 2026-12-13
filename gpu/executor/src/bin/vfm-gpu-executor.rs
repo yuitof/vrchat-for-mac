@@ -15,7 +15,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Read;
 
-use vfm_gpu_executor::{Blobs, Context, Region, shm};
+use std::sync::Arc;
+
+use vfm_gpu_executor::{Blobs, Context, Keep, Region, shm};
 use vfm_gpu_proto as p;
 
 struct NamedBlobs(Vec<Region>);
@@ -25,23 +27,31 @@ impl Blobs for NamedBlobs {
     }
 }
 
-/// Blobs mapped by name on first use (protocol v1 mode).
+/// Blobs mapped by name on first use (protocol v1 mode). An unregistered arena's
+/// mapping goes when the last reference does (buffers built on it hold one), as
+/// the provider does with destroyed blobs: a use after that faults here, in tests.
 struct PrefixBlobs {
     prefix: String,
     ctrl: Region,
-    mapped: RefCell<HashMap<u32, Region>>,
+    mapped: RefCell<HashMap<u32, Arc<shm::Mapping>>>,
 }
 impl Blobs for PrefixBlobs {
     fn resolve(&self, blob: u32) -> Option<Region> {
+        self.resolve_kept(blob).map(|(r, _)| r)
+    }
+    fn resolve_kept(&self, blob: u32) -> Option<(Region, Option<Keep>)> {
         if blob == 0 {
-            return Some(self.ctrl);
+            return Some((self.ctrl, None));
         }
-        if let Some(r) = self.mapped.borrow().get(&blob) {
-            return Some(*r);
+        if let Some(m) = self.mapped.borrow().get(&blob) {
+            return Some((m.0, Some(m.clone() as Keep)));
         }
-        let r = shm::map_existing(&format!("{}{}", self.prefix, blob))?;
-        self.mapped.borrow_mut().insert(blob, r);
-        Some(r)
+        let m = Arc::new(shm::Mapping(shm::map_existing(&format!("{}{}", self.prefix, blob))?));
+        self.mapped.borrow_mut().insert(blob, m.clone());
+        Some((m.0, Some(m as Keep)))
+    }
+    fn unregistered(&self, blob: u32) {
+        self.mapped.borrow_mut().remove(&blob);
     }
 }
 
