@@ -23,8 +23,8 @@ vrchat-for-mac/
 │   ├── kernel/                  kernel config fragment (+ patches/linux)
 │   ├── rootfs/                  baseline rootfs build (container) → later buildroot/
 │   ├── agent/                   guest agent (lifecycle, launch, focus/cursor info)
-│   └── buildroot/               BR2_EXTERNAL tree for the minimal image             [M16]
-├── app/                         VRChatForMac.app (Swift)                             [M15]
+│   └── buildroot/               configuration and boot probe for the minimal guest [M16]
+├── app/                         SwiftUI development launcher                        [M15]
 ├── external/                    fetched upstream sources (ignored)
 └── build/                       build outputs (ignored)
 ```

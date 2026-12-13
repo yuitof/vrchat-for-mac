@@ -9,12 +9,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 ssh="$root/scripts/guest-ssh.sh"
 if pgrep -f "build/bin/vfm-vmm" >/dev/null; then
-  "$ssh" 'R=$HOME/.local/share/Steam
-    if pgrep -f "[s]teamrtarm64/steam" >/dev/null; then
-      LD_LIBRARY_PATH=$R/steamrtarm64 timeout 20 $R/steamrtarm64/steam -shutdown >/dev/null 2>&1 || true
-      for i in $(seq 40); do pgrep -f "[s]teamrtarm64/steam" >/dev/null || break; sleep 1; done
-    fi
-    sync; sudo -n systemctl poweroff' >/dev/null 2>&1 || true
+  "$root/scripts/guest-poweroff.sh" >/dev/null 2>&1 || true
   for i in $(seq 120); do pgrep -f "build/bin/vfm-vmm" >/dev/null || break; sleep 1; done
   if pgrep -f "build/bin/vfm-vmm" >/dev/null; then echo "vm-restart: the VM did not stop" >&2; exit 1; fi
 fi
