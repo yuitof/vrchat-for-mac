@@ -132,6 +132,7 @@ static pthread_mutex_t ac_lock = PTHREAD_MUTEX_INITIALIZER;
  * descriptors of other threads on macOS). */
 static int ac_idle[64];
 static int ac_nidle;
+static pid_t ac_pid;                     /* process the helper state belongs to */
 
 static void ac_cloexec_nosigpipe(int fd) {
     fcntl(fd, F_SETFD, FD_CLOEXEC);
@@ -183,6 +184,17 @@ static int ac_start(void) {
 /* A connection to the helper: an idle one, or a new one. -1 if unavailable. */
 static int ac_get(void) {
     pthread_mutex_lock(&ac_lock);
+    if (ac_pid != getpid()) {
+        /* a forked child: the inherited connections are the parent's streams; drop our
+         * copies (the parent keeps its own) and start a helper of our own */
+        if (ac_pid) {
+            for (int i = 0; i < ac_nidle; i++) close(ac_idle[i]);
+            if (ac_ctl >= 0) close(ac_ctl);
+        }
+        ac_nidle = 0;
+        ac_ctl = -1;
+        ac_pid = getpid();
+    }
     if (ac_nidle) {
         int fd = ac_idle[--ac_nidle];
         pthread_mutex_unlock(&ac_lock);
