@@ -31,7 +31,8 @@ vrchat-for-mac/
 
 Rationale:
 
-- A **Cargo workspace** at the root, created in M4, covers `gpu/proto`, `gpu/executor` and `vmm`.
+- The root **Cargo workspace** covers `vmm`, `audio`, and the GPU protocol, provider, executor,
+  and host IPC crates in `gpu/`.
   The C client is built with a small Makefile or Meson file per target triple: `x86_64-linux-gnu`
   for Path X and `aarch64-linux-gnu` for Path E.
 - `gpu/` is separate from `vmm/` because the remoting protocol and executor must be testable without

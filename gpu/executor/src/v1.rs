@@ -71,7 +71,7 @@ unsafe extern "C" {
     fn dlsym(handle: *mut c_void, sym: *const i8) -> *mut c_void;
 }
 
-/// DXMT's unix side (winemetal.dylib from scripts/build-dxmt-host.sh).
+/// DXMT's Unix-side Metal functions, built by scripts/build-dxmt-host.sh.
 pub struct Dxmt {
     funcs: *const Option<UnixFn>,
 }

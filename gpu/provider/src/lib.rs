@@ -3,12 +3,11 @@
 //! libkrun (patches/libkrun/0001) loads this library from
 //! `KRUN_GPU_CONTEXT_PROVIDER` and routes contexts of capset 29 here. Each guest
 //! context gets its own executor process (`vfm-gpu-executor --link`, ADR-0015),
-//! so a crash, a macOS GPU ban or the guest's GPU work stays inside that process
-//! and never reaches the VMM. The provider:
+//! with a separate host address space for DXMT and Metal. The provider:
 //!
 //! - allocates the context's blobs (shared memory with no name, 16 KiB aligned),
 //!   which libkrun maps into the guest, and passes each to the executor by
-//!   descriptor (`vfm_gpu_executor::link`);
+//!   descriptor (`vfm_gpu_link`);
 //! - forwards doorbells (a pipe written without blocking);
 //! - completes fences whose wait condition holds (it reads the control blob), when
 //!   the executor reports progress and at each fence's deadline;
@@ -29,8 +28,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use vfm_gpu_executor::{Region, link};
-
+use vfm_gpu_link::{self as link, Region};
 use vfm_gpu_proto as p;
 
 type FenceSignalFn = unsafe extern "C" fn(sink: *mut c_void, ctx_id: u32, ring_idx: u32, fence_id: u64);
@@ -317,7 +315,10 @@ fn link_reader(ctx_id: u32, ctx: Arc<Ctx>) {
                 std::ptr::write_volatile(rec, r);
             }
         }
-        ctx.shared.lock().unwrap().lost = true;
+        let mut sh = ctx.shared.lock().unwrap();
+        sh.lost = true;
+        sh.woken = true;
+        drop(sh);
         ctx.cond.notify_all();
     }
     // Reap the process (it exits once it has released everything).
@@ -445,7 +446,7 @@ fn fence_worker(ctx_id: u32, ctx: Arc<Ctx>) {
     loop {
         {
             let mut sh = ctx.shared.lock().unwrap();
-            if !sh.woken && !sh.fences_new && !sh.shutdown && !sh.lost {
+            if !sh.woken && !sh.fences_new && !sh.shutdown {
                 let t = if sh.pending.is_empty() { Duration::from_millis(100) } else { WAIT_FENCE_MAX / 2 };
                 sh = ctx.cond.wait_timeout(sh, t).unwrap().0;
             }

@@ -10,5 +10,5 @@ description = "libkrun virtio-gpu context provider serving vfm-gpu contexts (tra
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+vfm-gpu-link = { path = "../link" }
 vfm-gpu-proto = { path = "../proto" }
-vfm-gpu-executor = { path = "../executor" }

@@ -20,18 +20,11 @@ use vfm_gpu_proto::v1_tables as t;
 
 mod metal;
 pub mod diag;
-pub mod link;
 pub mod shm;
 pub mod v1;
 use metal::Obj;
 
-/// Shared memory the transport mapped for this context.
-#[derive(Clone, Copy)]
-pub struct Region {
-    pub ptr: *mut u8,
-    pub len: usize,
-}
-unsafe impl Send for Region {}
+pub use vfm_gpu_link::Region;
 
 /// Keeps a blob's memory mapped while held (dropping the last one may unmap it).
 pub type Keep = std::sync::Arc<dyn std::any::Any + Send + Sync>;
@@ -164,7 +157,7 @@ impl<B: Blobs> Context<B> {
         Some(ctx)
     }
 
-    /// Serve protocol v1 messages with DXMT's unix side (`winemetal.dylib`).
+    /// Serve protocol v1 messages with DXMT's Unix-side Metal functions.
     /// `waker` is called from Metal's queues when an event notification is ready
     /// to be mirrored; it must make the owner call `process()` soon.
     pub fn enable_v1(&mut self, dxmt: v1::Dxmt, waker: Option<Box<dyn Fn() + Send + Sync>>) {

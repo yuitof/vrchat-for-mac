@@ -4,6 +4,10 @@ Status: analysis and decision (ADR-0002 in [decisions](../decisions.md)). It bui
 [DXMT internals](dxmt-internals.md). Labels: **[V]** verified in source, **[R]** reported by a
 third party, **[I]** inference or estimate to be measured.
 
+This records the original boundary comparison. The running implementation places airconv in the
+guest (ADR-0014) and runs the Metal executor in a separate host process for each guest GPU context
+(ADR-0015). See [architecture](../architecture.md) for the deployed path.
+
 ## Candidates
 
 ### A1: DXMT unixlib boundary (winemetal unix-call table) (**chosen**)

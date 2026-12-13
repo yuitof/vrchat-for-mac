@@ -214,7 +214,9 @@ picture until it was restarted, and guest-controlled GPU work and executor bugs 
 with the VM, its disk images and the network.
 
 **Decision.** The vfm-gpu provider stays in `vfm-vmm` (libkrun calls it), but each guest context
-gets its own `vfm-gpu-executor --link` process (`gpu/executor/src/link.rs`):
+gets its own `vfm-gpu-executor --link` process. `gpu/link/` provides shared-memory and IPC
+support to both processes without linking the VMM provider to Metal or AppKit.
+
 - The provider allocates blobs as shared memory with no name, maps them for libkrun, and passes each
   to the executor as a descriptor over a Unix socket (the executor's fd 3). Doorbells use a pipe
   written without blocking; the executor reports progress (`WAKE`) so the provider completes
@@ -231,10 +233,10 @@ gets its own `vfm-gpu-executor --link` process (`gpu/executor/src/link.rs`):
   fence; the guest client then ends the program (DXMT cannot recover a lost device). A new program
   gets a new executor.
 
-**Consequences.** A crash, a GPU ban or a compromised executor is confined to one guest program's
-process; the VM keeps running. Guest GPU work can only reach that process's GPU memory (R-SEC-1;
-per-process GPU address spaces are Apple's design, not tested here). Synchronous round trips gain
-one local hop (VRChat: most calls 3-87 µs, `nextDrawable` 0.75 ms; frames stay paced at 60 fps).
-Windows of a game appear under the executor's name in the Dock. The sandbox is coarser than the
-App Sandbox profile ADR-0004 imagined; tightening it (an allow-list of Mach services and IOKit
-classes) is future work.
+**Consequences.** An executor failure has a separate process lifecycle. In a forced-exit test, the
+VM kept running and the next test launch rendered with new executors. The sandbox limits what
+an executor can access on the CPU. Guest-controlled AIR still reaches Apple's compiler service,
+and submitted shaders run on the host GPU. Per-process GPU memory isolation is unverified
+(R-SEC-1). Synchronous round trips gain one local hop (VRChat measured at 60 fps in the home
+world). Game windows appear under the executor's name in the Dock. An allow-list of Mach services
+and IOKit classes is future work.

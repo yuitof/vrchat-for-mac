@@ -7,4 +7,5 @@ publish.workspace = true
 description = "vfm-gpu host executor: validates guest messages and executes them on Metal"
 
 [dependencies]
+vfm-gpu-link = { path = "../link" }
 vfm-gpu-proto = { path = "../proto" }

@@ -1,8 +1,8 @@
 # System architecture
 
-Status: **design**. Nothing here is implemented yet. Statements of fact about upstream components
-cite the research documents, where they are labelled verified **[V]**, reported **[R]** or inferred
-**[I]**. Design choices are recorded as ADRs in [decisions.md](decisions.md).
+This document covers the running VM and GPU path as well as the planned macOS app. The overview
+diagram shows the M15 presentation design. The current executor owns the game windows (§3.2).
+See the [roadmap](roadmap.md) for implementation status and [decisions.md](decisions.md) for ADRs.
 
 ## 1. Overview
 
@@ -37,7 +37,7 @@ Processes on the host:
 |---|---|---|---|
 | `VRChatForMac.app` | Swift | UI, settings, hardware detection, window, compositing, input capture, audio I/O, storage management, starting and stopping the other processes | The user-facing process must survive VM and GPU failures |
 | `vfm-vmm` | Rust | libkrun VM: vCPUs (HVF), guest RAM, virtio devices, the vfm-gpu **context proxy** (rings, blobs, doorbells, fences) | libkrun takes over its process (`krun_start_enter`-style lifecycle). Needs the hypervisor entitlement; crash containment |
-| `vfm-gpu-executor` | Rust core; C/ObjC for DXMT glue | Protocol decoding and validation, handle tables, Metal execution via DXMT's Unix-side functions, shader caching (translation runs in the guest, ADR-0014), swapchain | One process per guest GPU context, started by the provider in `vfm-vmm` and sandboxed: guest-controlled data and GPU addresses, crashes and GPU bans stay in it (ADR-0015) |
+| `vfm-gpu-executor` | Rust core; C/ObjC for DXMT glue | Protocol decoding and validation, handle tables, Metal execution via DXMT's Unix-side functions, shader caching (translation runs in the guest, ADR-0014), swapchain | One sandboxed process per guest GPU context, with its own host address space. The provider in `vfm-vmm` handles IPC and fences (ADR-0015) |
 
 ## 2. CPU execution
 
@@ -77,7 +77,9 @@ HVF: guest runs at EL1/EL0 directly on the Apple CPU; no instruction emulation o
    - It appends messages to a **shared-memory ring** and rings a **doorbell** (`EXECBUFFER`) only
      when the executor is idle.
    - It waits for replies only for calls whose results the caller needs immediately.
-3. The vmm's context proxy forwards doorbells and fences. Bulk data never passes through it.
+3. The provider in the VMM passes blob descriptors over a Unix socket, forwards doorbells over a
+   nonblocking pipe, and completes virtio fences. The executor reads the command data from the
+   shared blobs.
 4. The executor copies each message out of shared memory (no double fetch), validates sizes, opcodes,
    handle types and generations, arena ranges and enum values, translates handles to Metal objects,
    then calls DXMT's own Unix-side function for the operation, or our replacement for OS-integration
@@ -86,6 +88,9 @@ HVF: guest runs at EL1/EL0 directly on the Apple CPU; no instruction emulation o
    `signaledValue()` is a local read. Blocking waits use virtio-gpu fences.
 
 ### 3.2 Presentation (no copy back to the guest)
+
+The running executor creates and owns the AppKit window and presents the game's swapchain through
+its Metal layer. The following design applies to the standalone app (M15).
 
 - `CreateMetalViewFromHWND(hwnd)` becomes "create surface for window W". Wine's window geometry comes
   from the guest compositor and the guest agent.
@@ -105,8 +110,8 @@ HVF: guest runs at EL1/EL0 directly on the Apple CPU; no instruction emulation o
 | Memory | Backing | Visible to |
 |---|---|---|
 | Guest RAM | host anonymous memory, `hv_vm_map` | guest; vmm |
-| Rings, reply slots, event mirror, data arenas | host shared memory (16 KiB aligned), host-visible virtio-gpu blobs | guest process (mmap of blob), vmm (`hv_vm_map`), executor (MTLBuffer no-copy over the same pages). Cross-process sharing still needs to be verified (risk R-TECH-3) |
-| Private GPU resources (render targets, private textures and buffers) | Metal private storage | executor and GPU only |
+| Rings, reply slots, event mirror, data arenas | host shared memory (16 KiB aligned), host-visible virtio-gpu blobs | guest process (mmap of blob), vmm (`hv_vm_map`), executor (MTLBuffer no-copy over the same pages) |
+| Private GPU resources (render targets, private textures and buffers) | Metal private storage | allocated by each executor for GPU use. Per-process GPU memory isolation is unverified (R-SEC-1) |
 | Shader caches | files under `Cache/` | executor only |
 
 ### 3.4 Shaders
@@ -163,8 +168,8 @@ is defined in M14.
 |---|---|---|
 | Guest → vmm (virtio) | guest kernel and userland | libkrun device emulation, our context proxy bounds checks |
 | Guest → executor (protocol) | any guest process that can open the render node | copy-then-validate, typed generation-checked handles, arena bounds, opcode and enum whitelists, quotas, sticky error state, no guest paths or Mach ports, executor sandbox |
-| Guest-controlled GPU addresses | DXMT argument buffers | not CPU-validatable. Contained by the executor's dedicated process and GPU address space (R-SEC-1) |
-| Guest AIR → Metal's compiler | shader code (DXBC is translated in the guest, ADR-0014) | Apple's compiler service; executor sandbox |
+| Guest-controlled GPU addresses | DXMT argument buffers | CPU-side protocol checks do not establish what memory GPU work can reach. Per-process GPU memory isolation is unverified (R-SEC-1) |
+| Guest AIR → Metal's compiler | shader code (DXBC is translated in the guest, ADR-0014) | AIR reaches Apple's compiler service. The executor sandbox limits CPU-side access and leaves Mach services and IOKit unrestricted (R-GPU-1, ADR-0015) |
 | App ↔ vmm ↔ executor | n/a (same user) | narrow IPC, explicit message schemas |
 
 EAC and VRChat binaries are never modified. No hypervisor-identity masking is done (CLAUDE.md

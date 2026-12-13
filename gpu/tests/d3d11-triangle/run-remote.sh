@@ -3,7 +3,7 @@
 #
 #   d3d11_triangle -> DXMT native d3d11/dxgi -> DXMT winemetal thunks
 #     -> vfm-gpu client (gpu/client) -> shared-memory ring -> vfm-gpu-executor
-#     -> DXMT's real unix functions (winemetal.dylib) -> Metal
+#     -> DXMT's Unix functions (winemetal_noairconv.dylib) -> Metal
 #
 # Must print the same pixels as build-native.sh. VFMG_DEBUG=1 reports every
 # rejected message; VFMG_TRACE=1 lists every forwarded call.

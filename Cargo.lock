@@ -213,8 +213,13 @@ version = "0.1.0"
 name = "vfm-gpu-executor"
 version = "0.1.0"
 dependencies = [
+ "vfm-gpu-link",
  "vfm-gpu-proto",
 ]
+
+[[package]]
+name = "vfm-gpu-link"
+version = "0.1.0"
 
 [[package]]
 name = "vfm-gpu-proto"
@@ -224,7 +229,7 @@ version = "0.1.0"
 name = "vfm-gpu-provider"
 version = "0.1.0"
 dependencies = [
- "vfm-gpu-executor",
+ "vfm-gpu-link",
  "vfm-gpu-proto",
 ]
 

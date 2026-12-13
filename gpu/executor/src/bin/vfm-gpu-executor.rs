@@ -2,7 +2,7 @@
 //!
 //!   vfm-gpu-executor --link 3
 //!       One guest context of the VM (ADR-0015): started by the vfm-gpu provider in
-//!       vfm-vmm with the link socket as fd 3 (gpu/executor/src/link.rs). Blobs arrive
+//!       vfm-vmm with the link socket as fd 3 (gpu/link/). Blobs arrive
 //!       as descriptors; DXMT's unix side is VFM_DXMT_LIB. Host windows for the
 //!       guest's swapchains are this process's (AppKit on the main thread).
 //!   vfm-gpu-executor CONTROL_SHM ARENA_SHM ARENA_BYTES
@@ -23,7 +23,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use vfm_gpu_executor::{Blobs, Context, Keep, Region, link, shm};
+use vfm_gpu_executor::{Blobs, Context, Keep, Region, shm};
+use vfm_gpu_link as link;
 use vfm_gpu_proto as p;
 
 struct NamedBlobs(Vec<Region>);
@@ -355,7 +356,7 @@ fn main() {
         let ctrl = shm::map_existing(&args[1]).expect("map control blob");
         let blobs = PrefixBlobs { prefix: args[2].clone(), ctrl, mapped: RefCell::new(HashMap::new()) };
         let mut ctx = Context::new(ctrl, blobs).expect("Metal device");
-        let dxmt = vfm_gpu_executor::v1::Dxmt::load(&args[4]).expect("load DXMT winemetal.dylib");
+        let dxmt = vfm_gpu_executor::v1::Dxmt::load(&args[4]).expect("load DXMT's Unix-side Metal library");
         ctx.enable_v1(dxmt, None);
         serve(ctx);
         return;
