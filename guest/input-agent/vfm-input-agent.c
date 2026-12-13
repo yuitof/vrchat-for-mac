@@ -8,11 +8,13 @@
  *   2 button    X button a, pressed if down
  *   3 motion    relative: dx = (int16) a, dy = (int16) b
  *   4 position  absolute in the focused toplevel window: x = a / 65535, y = b / 65535
+ *   5 desktop   ensure the desktop is at least a pixels wide and b pixels tall; reply with width and height as two little-endian u32s, or zero on failure
  *
  * Every key or button pressed through a connection is released when it closes.
  * SPDX-License-Identifier: MIT
  */
 #include <X11/Xlib.h>
+#include <X11/extensions/Xrandr.h>
 #include <X11/extensions/XTest.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -26,6 +28,99 @@
 
 static Display *dpy;
 static unsigned char held_keys[256], held_buttons[16];
+static int randr_event = -1;
+static RRMode grown_mode;
+static int randr_error;
+
+static int record_randr_error(Display *display, XErrorEvent *event) {
+    (void)display;
+    randr_error = event->error_code;
+    return 0;
+}
+
+/* Only the host can request a larger desktop. X11 window or pointer changes
+ * do not request a mode change. */
+static uint64_t ensure_desktop(uint32_t width, uint32_t height) {
+    if (!width || !height || width > 16448 || height > 16448) return 0;
+    Window root = DefaultRootWindow(dpy);
+    XEvent event;
+    while (randr_event >= 0 && XCheckTypedWindowEvent(dpy, root, randr_event + RRScreenChangeNotify, &event))
+        XRRUpdateConfiguration(&event);
+
+    Screen *screen = DefaultScreenOfDisplay(dpy);
+    int old_w = WidthOfScreen(screen), old_h = HeightOfScreen(screen);
+    if (width <= (uint32_t)old_w && height <= (uint32_t)old_h)
+        return (uint32_t)old_w | ((uint64_t)old_h << 32);
+    if (randr_event < 0 || old_w <= 0 || old_h <= 0) return 0;
+    int min_w, min_h, max_w, max_h;
+    if (!XRRGetScreenSizeRange(dpy, root, &min_w, &min_h, &max_w, &max_h) || (int)width > max_w || (int)height > max_h)
+        return 0;
+    int w = (int)width > old_w ? (int)width : old_w, h = (int)height > old_h ? (int)height : old_h;
+    uint64_t dot_clock = (uint64_t)w * h * 60;
+    if (dot_clock > UINT32_MAX) return 0;
+
+    XRRScreenResources *resources = XRRGetScreenResourcesCurrent(dpy, root);
+    if (!resources) return 0;
+    RRCrtc crtc = resources->ncrtc == 1 ? resources->crtcs[0] : None;
+    XRRCrtcInfo *info = crtc != None ? XRRGetCrtcInfo(dpy, resources, crtc) : NULL;
+    if (!info || info->noutput != 1 || info->x != 0 || info->y != 0 || info->rotation != RR_Rotate_0) {
+        if (info) XRRFreeCrtcInfo(info);
+        XRRFreeScreenResources(resources);
+        return 0;
+    }
+
+    char name[32];
+    int name_len = snprintf(name, sizeof name, "vfm-%dx%d", w, h);
+    XRRModeInfo mode = { .width = w, .height = h, .dotClock = dot_clock,
+                        .hTotal = w, .vTotal = h, .name = name, .nameLength = name_len };
+    RRMode id = None;
+    XRROutputInfo *output = XRRGetOutputInfo(dpy, resources, info->outputs[0]);
+    for (int i = 0; output && i < resources->nmode; i++) {
+        const XRRModeInfo *candidate = &resources->modes[i];
+        if (candidate->width != (unsigned)w || candidate->height != (unsigned)h) continue;
+        for (int j = 0; j < output->nmode; j++) {
+            if (output->modes[j] == candidate->id) id = candidate->id;
+        }
+        if (id != None) break;
+    }
+    if (output) XRRFreeOutputInfo(output);
+    XRRFreeScreenResources(resources);
+    int old_mm_w = WidthMMOfScreen(screen), old_mm_h = HeightMMOfScreen(screen);
+    int mm_w = (int)((int64_t)old_mm_w * w / old_w), mm_h = (int)((int64_t)old_mm_h * h / old_h);
+    XSync(dpy, False);
+    XErrorHandler previous = XSetErrorHandler(record_randr_error);
+    randr_error = 0;
+    int grown = 0;
+    int created = id == None;
+    if (created) id = XRRCreateMode(dpy, root, &mode);
+    if (id != None) {
+        if (created) XRRAddOutputMode(dpy, info->outputs[0], id);
+        XRRSetScreenSize(dpy, root, w, h, mm_w, mm_h);
+        resources = XRRGetScreenResourcesCurrent(dpy, root);
+        int status = resources && !randr_error
+            ? XRRSetCrtcConfig(dpy, resources, crtc, CurrentTime, 0, 0, id, info->rotation, info->outputs, 1)
+            : RRSetConfigFailed;
+        if (resources) XRRFreeScreenResources(resources);
+        if (status == RRSetConfigSuccess) {
+            if (grown_mode != None && grown_mode != id) {
+                XRRDeleteOutputMode(dpy, info->outputs[0], grown_mode);
+                XRRDestroyMode(dpy, grown_mode);
+            }
+            if (grown_mode != id) grown_mode = created ? id : None;
+            grown = 1;
+        } else {
+            XRRSetScreenSize(dpy, root, old_w, old_h, old_mm_w, old_mm_h);
+            if (created) {
+                XRRDeleteOutputMode(dpy, info->outputs[0], id);
+                XRRDestroyMode(dpy, id);
+            }
+        }
+    }
+    XSync(dpy, False);
+    XSetErrorHandler(previous);
+    XRRFreeCrtcInfo(info);
+    return grown ? (uint32_t)w | ((uint64_t)h << 32) : 0;
+}
 
 /* The focused window's toplevel (child of the root) and its rectangle on the root. */
 static int focus_rect(int *x, int *y, unsigned *w, unsigned *h) {
@@ -55,7 +150,7 @@ static void release_all(void) {
     XFlush(dpy);
 }
 
-static void handle(const uint8_t m[8]) {
+static void handle(int connection, const uint8_t m[8]) {
     uint16_t a = m[2] | m[3] << 8;
     uint32_t b = m[4] | m[5] << 8 | m[6] << 16 | (uint32_t)m[7] << 24;
     switch (m[0]) {
@@ -84,6 +179,13 @@ static void handle(const uint8_t m[8]) {
         XTestFakeMotionEvent(dpy, -1, x + (int)((uint64_t)a * w / 65536), y + (int)((uint64_t)b * h / 65536), 0);
         break;
     }
+    case 5: {
+        uint64_t desktop = ensure_desktop(a, b);
+        uint8_t reply[8];
+        for (unsigned i = 0; i < sizeof reply; i++) reply[i] = desktop >> (8 * i);
+        (void)write(connection, reply, sizeof reply);
+        break;
+    }
     default:
         return;
     }
@@ -96,6 +198,10 @@ int main(int argc, char **argv) {
     if (!(dpy = XOpenDisplay(NULL))) { fprintf(stderr, "vfm-input-agent: cannot open display\n"); return 1; }
     int ev, er, maj, min;
     if (!XTestQueryExtension(dpy, &ev, &er, &maj, &min)) { fprintf(stderr, "vfm-input-agent: no XTest\n"); return 1; }
+    if (XRRQueryExtension(dpy, &ev, &er) && XRRQueryVersion(dpy, &maj, &min) && (maj > 1 || (maj == 1 && min >= 2))) {
+        randr_event = ev;
+        XRRSelectInput(dpy, DefaultRootWindow(dpy), RRScreenChangeNotifyMask);
+    }
     int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
     setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_ANY) };
@@ -110,7 +216,7 @@ int main(int argc, char **argv) {
             ssize_t r = read(c, m + have, sizeof m - have);
             if (r <= 0) break;
             have += r;
-            if (have == sizeof m) { handle(m); have = 0; }
+            if (have == sizeof m) { handle(c, m); have = 0; }
         }
         close(c);
         release_all();

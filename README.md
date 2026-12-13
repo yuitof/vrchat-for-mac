@@ -42,11 +42,11 @@ the refresh rate of the Mac display showing the game window. The limit follows t
 when it moves to another display. Use **Capped** and **FPS Limit** for a manual limit.
 [VRChat graphics settings](https://wiki.vrchat.com/wiki/Settings#Graphics)
 
-The game resolution follows the Mac window's pixel size. Moving the window between Retina
-and standard displays updates its render resolution. Use the Mac window's green fullscreen
-button to render at the pixel size of that display's fullscreen area. The guest desktop is
-sized at VM startup. If you later connect a larger display, restart the VM so the guest
-desktop can fit the larger game window and its pointer range.
+Use the Mac window's green button or **Graphics → Full Screen** in VRChat to enter or leave
+fullscreen. In windowed mode, drag a Mac window edge to change the render size or use
+**Graphics → Screen Resolution** in VRChat to change the window size. Moving between Retina and
+standard displays updates the backing pixel size. The guest desktop grows when the Mac window
+needs more space, for example after opening the built-in display in clamshell mode.
 
 ## Approach (summary)
 

@@ -7,8 +7,8 @@
 // Input in the window goes to the guest's input agent (guest/input-agent), which
 // injects it into the guest X server: absolute pointer positions normalized to
 // the guest's focused window, or relative motion while the mouse is captured
-// (click to capture, Command-Escape to release). Events flow host -> guest only;
-// nothing the guest sends back on that socket is read.
+// (click to capture, Command-Escape to release). The agent also acknowledges
+// requests to reserve space on the guest desktop with its resulting dimensions.
 //
 // Requires the host process to run AppKit on its main thread (vfm-vmm does; it
 // sets VFM_APP_LOOP=1). Elsewhere windows are refused.
@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 // ---- input channel ------------------------------------------------------------------------
@@ -33,12 +34,13 @@
 //   2 button   down, a = X button (1 left, 2 middle, 3 right, 4/5 wheel up/down, 6/7 wheel left/right)
 //   3 motion   relative: a = (int16) dx, b = (int16) dy
 //   4 position absolute in the guest's focused window: a = x, b = y (0..65535 each)
-enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4 };
+//   5 desktop  reserve at least a by b pixels, with width and height in the reply
+enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5 };
 
 static int input_fd = -1;
 static dispatch_queue_t input_queue;
 
-static void input_send(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
+static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, void (^complete)(uint64_t)) {
     uint8_t m[8] = { type, down, (uint8_t)a, (uint8_t)(a >> 8), (uint8_t)b, (uint8_t)(b >> 8), (uint8_t)(b >> 16),
                      (uint8_t)(b >> 24) };
     NSData *msg = [NSData dataWithBytes:m length:8];
@@ -52,11 +54,29 @@ static void input_send(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
             int one = 1;
             setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-            if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) { close(fd); return; }
-            input_fd = fd;
+            struct timeval timeout = { .tv_sec = 1 };
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+            if (connect(fd, (struct sockaddr *)&sa, sizeof sa) == 0) input_fd = fd;
+            else close(fd);
         }
-        if (write(input_fd, msg.bytes, 8) != 8) { close(input_fd); input_fd = -1; }
+        uint64_t desktop = 0;
+        if (input_fd >= 0) {
+            uint8_t reply[8];
+            if (write(input_fd, msg.bytes, 8) != 8 ||
+                (complete && recv(input_fd, reply, sizeof reply, MSG_WAITALL) != sizeof reply)) {
+                close(input_fd);
+                input_fd = -1;
+            } else if (complete) {
+                for (unsigned i = 0; i < sizeof reply; i++) desktop |= (uint64_t)reply[i] << (8 * i);
+            }
+        }
+        if (complete) dispatch_async(dispatch_get_main_queue(), ^{ complete(desktop); });
     });
+}
+
+static void input_send(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
+    input_request(type, down, a, b, nil);
 }
 
 // macOS virtual key code -> X11 keysym (US layout positions)
@@ -110,9 +130,21 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 @property(atomic) CFTimeInterval hiddenFrameInterval;
 @property(atomic) double displayRefreshRate; // main thread writes, executor reads
 @property(atomic) uint64_t windowPixels;     // width in low 32 bits, height in high 32 bits
+@property(atomic) uint32_t fullscreenState; // 1 windowed, 2 fullscreen
+@property(nonatomic) BOOL changingFullscreen;
+@property(nonatomic) BOOL reservingDesktop;
+@property(atomic) uint64_t guestDesktop;
+@property(nonatomic) uint64_t desktopCheckPixels;
+@property(nonatomic) double desktopRetry;
+@property(nonatomic) uint64_t deferredGuestSize;
+@property(nonatomic) uint32_t deferredGuestFullscreen;
+@property(nonatomic) uint64_t guestLayoutPixels;
+@property(nonatomic) BOOL applyingGuestSize;
 @property(nonatomic) CGDirectDisplayID lastDisplay; // main thread only
 @property(nonatomic) double lastFrame;    // executor thread only
 - (void)updateDisplayPacing;
+- (void)updateWindowPixels;
+- (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen;
 @end
 
 @implementation VfmView
@@ -152,12 +184,47 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 // The Mac window controls its backing size. Sample on AppKit's main thread so
 // intermediate drag sizes do not force the game to rebuild its swapchain.
 - (void)updateWindowPixels {
-    if (!self.window.screen || self.inLiveResize || self.window.miniaturized) return;
+    if (!self.window.screen || self.inLiveResize || self.window.miniaturized || self.changingFullscreen) return;
+    if (self.deferredGuestSize || self.deferredGuestFullscreen) {
+        uint64_t pixels = self.deferredGuestSize;
+        uint32_t fullscreen = self.deferredGuestFullscreen;
+        self.deferredGuestSize = 0;
+        self.deferredGuestFullscreen = 0;
+        [self applyGuestSize:pixels fullscreen:fullscreen];
+        return;
+    }
     NSSize size = [self convertSizeToBacking:self.bounds.size];
+    if (self.guestLayoutPixels)
+        size = NSMakeSize((uint32_t)self.guestLayoutPixels, (uint32_t)(self.guestLayoutPixels >> 32));
     if (!(size.width >= 1 && size.width <= 16384 && size.height >= 1 && size.height <= 16384)) return;
     uint32_t width = (uint32_t)lround(size.width), height = (uint32_t)lround(size.height);
     uint64_t pixels = width | ((uint64_t)height << 32);
-    if (pixels != self.windowPixels) {
+    uint64_t desktop = self.guestDesktop;
+    if (pixels != self.desktopCheckPixels || width + 64 > (uint32_t)desktop || height + 64 > (uint32_t)(desktop >> 32)) {
+        if (!self.reservingDesktop && CACurrentMediaTime() >= self.desktopRetry) {
+            self.reservingDesktop = YES;
+            NSScreen *screen = self.window.screen;
+            NSSize displaySize = [screen convertRectToBacking:screen.frame].size;
+            uint32_t reserveWidth = MAX(width, (uint32_t)fmin(16384, ceil(displaySize.width)));
+            uint32_t reserveHeight = MAX(height, (uint32_t)fmin(16384, ceil(displaySize.height)));
+            __weak VfmView *weak = self;
+            input_request(EV_DESKTOP, 0, (uint16_t)(reserveWidth + 64), reserveHeight + 64, ^(uint64_t desktop) {
+                VfmView *v = weak;
+                if (!v) return;
+                v.reservingDesktop = NO;
+                uint32_t w = (uint32_t)desktop, h = (uint32_t)(desktop >> 32);
+                if (w >= reserveWidth + 64 && h >= reserveHeight + 64 && w <= 16448 && h <= 16448) {
+                    if (desktop != v.guestDesktop)
+                        fprintf(stderr, "vfm-window: guest desktop %ux%u\n", w, h);
+                    v.guestDesktop = desktop;
+                    v.desktopCheckPixels = pixels;
+                    [v updateWindowPixels];
+                } else {
+                    v.desktopRetry = CACurrentMediaTime() + 2;
+                }
+            });
+        }
+    } else if (pixels != self.windowPixels) {
         self.windowPixels = pixels;
         fprintf(stderr, "vfm-window: requested %ux%u backing pixels\n", width, height);
     }
@@ -167,6 +234,44 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
         if (drawable.width > 0 && drawable.height > 0)
             fprintf(stderr, "vfm-window: drawable %.0fx%.0f pixels\n", drawable.width, drawable.height);
     }
+}
+
+- (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen {
+    NSWindow *window = self.window;
+    if (!window.screen || window.miniaturized || self.changingFullscreen || self.inLiveResize) {
+        if (pixels) self.deferredGuestSize = pixels;
+        if (fullscreen) self.deferredGuestFullscreen = fullscreen;
+        return;
+    }
+    BOOL isFullscreen = (window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    if (fullscreen && (fullscreen == 2) != isFullscreen) {
+        fprintf(stderr, "vfm-window: guest requested %s mode\n", fullscreen == 2 ? "fullscreen" : "windowed");
+        self.deferredGuestSize = fullscreen == 1 ? pixels : 0;
+        [window toggleFullScreen:nil];
+        return;
+    }
+    if (!pixels || isFullscreen) return;
+
+    NSSize requested = [self convertSizeFromBacking:NSMakeSize((uint32_t)pixels, (uint32_t)(pixels >> 32))];
+    NSRect visible = window.screen.visibleFrame;
+    NSRect frame = window.frame;
+    NSSize decorations = NSMakeSize(frame.size.width - self.bounds.size.width, frame.size.height - self.bounds.size.height);
+    CGFloat scale = MIN(1.0, MIN((visible.size.width - decorations.width) / requested.width,
+                                 (visible.size.height - decorations.height) / requested.height));
+    if (scale <= 0) return;
+    NSSize size = NSMakeSize(floor(requested.width * scale), floor(requested.height * scale));
+    if (size.width < 1 || size.height < 1) return;
+    self.guestLayoutPixels = pixels;
+    if (!NSEqualSizes(size, self.bounds.size)) {
+        frame.origin.y = NSMaxY(frame) - size.height - decorations.height;
+        frame.size = NSMakeSize(size.width + decorations.width, size.height + decorations.height);
+        frame.origin.x = MAX(NSMinX(visible), MIN(frame.origin.x, NSMaxX(visible) - frame.size.width));
+        frame.origin.y = MAX(NSMinY(visible), MIN(frame.origin.y, NSMaxY(visible) - frame.size.height));
+        self.applyingGuestSize = YES;
+        [window setFrame:frame display:YES];
+        self.applyingGuestSize = NO;
+    }
+    [self updateWindowPixels];
 }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 - (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
@@ -248,8 +353,31 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 - (void)windowDidResignKey:(NSNotification *)n { ((VfmView *)((NSWindow *)n.object).contentView).captured = NO; }
 - (BOOL)windowShouldClose:(NSWindow *)w { [w miniaturize:nil]; return NO; }   // the guest owns the window's life
 - (void)windowDidChangeScreen:(NSNotification *)n {
-    [(VfmView *)((NSWindow *)n.object).contentView updateDisplayPacing];
+    VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
+    if (!v.applyingGuestSize) v.guestLayoutPixels = 0;
+    [v updateDisplayPacing];
 }
+- (void)windowDidResize:(NSNotification *)n {
+    VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
+    if (!v.applyingGuestSize) v.guestLayoutPixels = 0;
+}
+- (void)windowWillEnterFullScreen:(NSNotification *)n {
+    VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
+    v.guestLayoutPixels = 0;
+    v.changingFullscreen = YES;
+}
+- (void)windowWillExitFullScreen:(NSNotification *)n { [self windowWillEnterFullScreen:n]; }
+- (void)finishFullscreenChange:(NSWindow *)window {
+    VfmView *v = (VfmView *)window.contentView;
+    v.changingFullscreen = NO;
+    v.fullscreenState = (window.styleMask & NSWindowStyleMaskFullScreen) ? 2 : 1;
+    fprintf(stderr, "vfm-window: now %s\n", v.fullscreenState == 2 ? "fullscreen" : "windowed");
+    [v updateWindowPixels];
+}
+- (void)windowDidEnterFullScreen:(NSNotification *)n { [self finishFullscreenChange:n.object]; }
+- (void)windowDidExitFullScreen:(NSNotification *)n { [self finishFullscreenChange:n.object]; }
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)window { [self finishFullscreenChange:window]; }
+- (void)windowDidFailToExitFullScreen:(NSWindow *)window { [self finishFullscreenChange:window]; }
 - (void)displayParametersChanged:(NSNotification *)n {
     (void)n;
     for (NSWindow *window in NSApp.windows) {
@@ -296,6 +424,7 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         w.acceptsMouseMovedEvents = YES;
         w.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
         VfmView *v = [[VfmView alloc] initWithFrame:w.contentLayoutRect];
+        v.fullscreenState = 1;
         v.wantsLayer = YES;
         CAMetalLayer *l = (CAMetalLayer *)v.layer;
         l.device = (__bridge id<MTLDevice>)device;
@@ -336,6 +465,20 @@ double vfmx_layer_refresh_rate(void *layer) {
 uint64_t vfmx_layer_window_pixels(void *layer) {
     id d = ((__bridge CALayer *)layer).delegate;
     return [d isKindOfClass:[VfmView class]] ? ((VfmView *)d).windowPixels : 0;
+}
+
+uint64_t vfmx_layer_guest_desktop(void *layer) {
+    id d = ((__bridge CALayer *)layer).delegate;
+    return [d isKindOfClass:[VfmView class]] ? ((VfmView *)d).guestDesktop : 0;
+}
+
+uint32_t vfmx_layer_window_state(void *layer, uint64_t guest_pixels, uint32_t guest_fullscreen) {
+    id d = ((__bridge CALayer *)layer).delegate;
+    if (![d isKindOfClass:[VfmView class]]) return 0;
+    VfmView *v = d;
+    if (guest_pixels || guest_fullscreen)
+        dispatch_async(dispatch_get_main_queue(), ^{ [v applyGuestSize:guest_pixels fullscreen:guest_fullscreen]; });
+    return v.fullscreenState;
 }
 
 // Before a drawable for `layer`: while its window is hidden (covered, minimized, on another

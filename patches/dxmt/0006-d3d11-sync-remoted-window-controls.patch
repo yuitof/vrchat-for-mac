@@ -1,0 +1,386 @@
+From: VRChat for Mac (local patch, ADR-0011)
+Subject: [PATCH] d3d11: synchronize remoted window controls
+
+Send explicit DXGI window requests and observed Win32 client changes to
+the host window. Report the host fullscreen state and keep host-driven
+Win32 resize notifications out of the guest resize request path.
+
+License: LGPL-2.1-or-later (DXMT).
+---
+diff --git a/src/d3d11/d3d11_swapchain.cpp b/src/d3d11/d3d11_swapchain.cpp
+index 3683c60..cd91749 100644
+--- a/src/d3d11/d3d11_swapchain.cpp
++++ b/src/d3d11/d3d11_swapchain.cpp
+@@ -25,6 +25,7 @@
+ #include "dxmt_presenter.hpp"
+ #include <atomic>
+ #include <cfloat>
++#include <chrono>
+ #include <format>
+ 
+ /**
+@@ -265,6 +266,10 @@ public:
+   HRESULT
+   STDMETHODCALLTYPE
+   SetFullscreenState(BOOL Fullscreen, IDXGIOutput *pTarget) final {
++    if (host_fullscreen_.load()) {
++      fullscreen_request_.store(Fullscreen ? 2 : 1);
++      return S_OK;
++    }
+     Com<IDXGIOutput1> target;
+ 
+     if (pTarget) {
+@@ -445,7 +450,7 @@ public:
+       SetFullscreenState(FALSE, nullptr);
+ 
+     if (pFullscreen != nullptr)
+-      *pFullscreen = !fullscreen_desc_.Windowed;
++      *pFullscreen = !isWindowed();
+     
+     if (ppTarget != nullptr)
+       *ppTarget = target_.ref();
+@@ -469,7 +474,7 @@ public:
+     pDesc->BufferUsage = desc_.BufferUsage;
+     pDesc->BufferCount = desc_.BufferCount;
+     pDesc->OutputWindow = hWnd;
+-    pDesc->Windowed = fullscreen_desc_.Windowed;
++    pDesc->Windowed = isWindowed();
+     pDesc->SwapEffect = desc_.SwapEffect;
+     pDesc->Flags = desc_.Flags;
+     return S_OK;
+@@ -571,6 +576,11 @@ public:
+     fullscreen_desc_.ScanlineOrdering = newDisplayMode.ScanlineOrdering;
+     fullscreen_desc_.Scaling = newDisplayMode.Scaling;
+ 
++    if (host_fullscreen_.load()) {
++      if (newDisplayMode.Width && newDisplayMode.Height && isWindowed())
++        size_request_.store(packWindowSize(newDisplayMode.Width, newDisplayMode.Height));
++      return S_OK;
++    }
+     if (fullscreen_desc_.Windowed) {
+       lock = {};
+       wsi::resizeWindow(hWnd, &window_state_, newDisplayMode.Width,
+@@ -686,6 +696,7 @@ public:
+       return E_POINTER;
+     }
+     *pDesc = fullscreen_desc_;
++    pDesc->Windowed = isWindowed();
+     return S_OK;
+   };
+ 
+@@ -782,10 +793,51 @@ public:
+       auto output = static_cast<MTLDXGIOutput *>(target_.ptr());
+       presenter->changeGammaRamp(output->GetGammaRamp());
+     }
+-    auto state = presenter->synchronizeLayerProperties();
+-    const uint64_t window_pixels = fullscreen_desc_.Windowed ? state.window_pixels : 0;
+-    const bool resize_window = window_pixels && window_pixels != host_window_pixels_;
+-    host_window_pixels_ = window_pixels;
++    uint32_t fullscreen_request = fullscreen_request_.exchange(0);
++    uint64_t size_request = size_request_.exchange(0);
++    // A borderless Win32 window can use SetWindowPos instead of DXGI to change
++    // its geometry. Observe the client rectangle and style at a bounded cadence.
++    const auto now = std::chrono::steady_clock::now();
++    if (host_fullscreen_.load() && now >= next_window_poll_) {
++      next_window_poll_ = now + std::chrono::milliseconds(100);
++      uint32_t width = 0, height = 0;
++      wsi::getWindowSize(hWnd, &width, &height);
++      const auto client_size = packWindowSize(width, height);
++      const bool borderless = wsi::isBorderless(hWnd);
++      if (!fullscreen_request) {
++        if (observed_window_pixels_ && borderless != was_borderless_ && now >= suppress_fullscreen_until_) {
++          fullscreen_request = borderless ? 2 : 1;
++        } else if (!observed_window_pixels_ && borderless) {
++          wsi::WsiMode mode;
++          if (wsi::getCurrentDisplayMode(wsi::getWindowMonitor(hWnd), &mode) &&
++              width >= mode.width && height >= mode.height)
++            fullscreen_request = 2;
++        }
++      }
++      if (client_size == host_window_pixels_ || now >= suppress_size_until_)
++        suppress_size_until_ = {};
++      if (observed_window_pixels_ && client_size != observed_window_pixels_ && now >= suppress_size_until_ &&
++          !fullscreen_request && !size_request && isWindowed())
++        size_request = client_size;
++      if (client_size)
++        observed_window_pixels_ = client_size;
++      was_borderless_ = borderless;
++    }
++
++    auto state = presenter->synchronizeLayerProperties(size_request, fullscreen_request);
++    const auto previous_fullscreen = host_fullscreen_.exchange(state.host_fullscreen);
++    if (previous_fullscreen && previous_fullscreen != state.host_fullscreen)
++      suppress_fullscreen_until_ = now + std::chrono::seconds(2);
++    const uint64_t guest_desktop = state.guest_desktop;
++    const bool desktop_changed = guest_desktop && guest_desktop != guest_desktop_;
++    if (desktop_changed)
++      guest_desktop_ = guest_desktop;
++    const uint64_t window_pixels = state.window_pixels;
++    const bool resize_window = window_pixels && (desktop_changed || window_pixels != host_window_pixels_);
++    if (resize_window) {
++      host_window_pixels_ = window_pixels;
++      suppress_size_until_ = now + std::chrono::seconds(1);
++    }
+     const double refresh_rate = state.refresh_rate > 0 ? state.refresh_rate : init_refresh_rate_;
+     const double vsync_duration = preferred_max_frame_rate
+         ? std::max(SyncInterval, 1u) * 1.0 / preferred_max_frame_rate
+@@ -825,6 +877,9 @@ public:
+ 
+     cmd_queue.PresentBoundary();
+ 
++    if (desktop_changed)
++      wsi::synchronizeDesktop(uint32_t(guest_desktop), uint32_t(guest_desktop >> 32));
++
+     // Allow the application to resize its own backbuffer through its WM_SIZE handler.
+     if (resize_window)
+       wsi::resizeWindow(hWnd, &window_state_, uint32_t(window_pixels), uint32_t(window_pixels >> 32), true);
+@@ -1070,6 +1125,17 @@ public:
+   }
+ 
+ private:
++  static uint64_t packWindowSize(uint32_t width, uint32_t height) {
++    return width && height && width <= 16384 && height <= 16384
++        ? uint64_t(width) | (uint64_t(height) << 32) : 0;
++  }
++
++  bool isWindowed() const {
++    const auto requested = fullscreen_request_.load();
++    const auto host = requested ? requested : host_fullscreen_.load();
++    return host ? host == 1 : fullscreen_desc_.Windowed;
++  }
++
+   bool LayerSupportEDR() {
+     WMTEDRValue edr_value;
+     MetalLayer_getEDRValue(layer_weak_, &edr_value);
+@@ -1096,6 +1162,15 @@ private:
+   DXGI_COLOR_SPACE_TYPE colorspace_ = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+   double init_refresh_rate_ = DBL_MAX;
+   uint64_t host_window_pixels_ = 0;
++  uint64_t guest_desktop_ = 0;
++  uint64_t observed_window_pixels_ = 0;
++  std::chrono::steady_clock::time_point next_window_poll_{};
++  std::chrono::steady_clock::time_point suppress_size_until_{};
++  std::chrono::steady_clock::time_point suppress_fullscreen_until_{};
++  bool was_borderless_ = false;
++  std::atomic<uint64_t> size_request_{0};
++  std::atomic<uint32_t> fullscreen_request_{0};
++  std::atomic<uint32_t> host_fullscreen_{0};
+   int preferred_max_frame_rate = 0;
+   HUDState hud;
+   Rc<Presenter> presenter;
+diff --git a/src/dxmt/dxmt_presenter.cpp b/src/dxmt/dxmt_presenter.cpp
+index 57bf287..57cc20f 100644
+--- a/src/dxmt/dxmt_presenter.cpp
++++ b/src/dxmt/dxmt_presenter.cpp
+@@ -102,14 +102,16 @@ Presenter::changeGammaRamp(const DXMTGammaRamp *gamma_ramp) {
+ }
+ 
+ Presenter::PresentState
+-Presenter::synchronizeLayerProperties() {
++Presenter::synchronizeLayerProperties(uint64_t guest_window_size, uint32_t guest_fullscreen) {
+   uint64_t display_setting_version = 0;
+   double refresh_rate = 0;
+   uint64_t window_pixels = 0;
++  uint32_t host_fullscreen = 0;
++  uint64_t guest_desktop = 0;
+ 
+   WMTQueryDisplaySettingForLayer(
+       layer_.handle, &display_setting_version, &display_colorspace_, &display_hdr_metadata_, &display_edr_value_,
+-      &refresh_rate, &window_pixels
++      &refresh_rate, &window_pixels, guest_window_size, guest_fullscreen, &host_fullscreen, &guest_desktop
+   );
+ 
+   if (display_setting_version != display_setting_version_) {
+@@ -150,7 +152,7 @@ Presenter::synchronizeLayerProperties() {
+   if (final_colorspace == WMTColorSpaceHDR_scRGB)
+     metadata.edr_scale *= 0.8;
+ 
+-  return {metadata, refresh_rate, window_pixels, ++frame_requested_, this};
++  return {metadata, refresh_rate, window_pixels, host_fullscreen, guest_desktop, ++frame_requested_, this};
+ }
+ 
+ WMT::MetalDrawable
+diff --git a/src/dxmt/dxmt_presenter.hpp b/src/dxmt/dxmt_presenter.hpp
+index 8eef23e..5583531 100644
+--- a/src/dxmt/dxmt_presenter.hpp
++++ b/src/dxmt/dxmt_presenter.hpp
+@@ -44,13 +44,17 @@ public:
+     DXMTPresentMetadata metadata;
+     double refresh_rate;
+     uint64_t window_pixels;
++    uint32_t host_fullscreen;
++    uint64_t guest_desktop;
+     uint64_t frame_id;
+     Presenter *presenter;
+     PresentState(DXMTPresentMetadata metadata, double refresh_rate, uint64_t window_pixels,
+-                 uint64_t frame_id, Presenter *presenter) :
++                 uint32_t host_fullscreen, uint64_t guest_desktop, uint64_t frame_id, Presenter *presenter) :
+         metadata(metadata),
+         refresh_rate(refresh_rate),
+         window_pixels(window_pixels),
++        host_fullscreen(host_fullscreen),
++        guest_desktop(guest_desktop),
+         frame_id(frame_id),
+         presenter(presenter) {}
+     PresentState(const PresentState &copy) = delete;
+@@ -58,6 +62,8 @@ public:
+       metadata = move.metadata;
+       refresh_rate = move.refresh_rate;
+       window_pixels = move.window_pixels;
++      host_fullscreen = move.host_fullscreen;
++      guest_desktop = move.guest_desktop;
+       frame_id = move.frame_id;
+       presenter = move.presenter;
+       move.presenter = nullptr;
+@@ -70,7 +76,7 @@ public:
+     };
+   };
+ 
+-  PresentState synchronizeLayerProperties();
++  PresentState synchronizeLayerProperties(uint64_t guest_window_size = 0, uint32_t guest_fullscreen = 0);
+ 
+   WMT::MetalDrawable encodeCommands(
+       WMT::CommandBuffer cmdbuf, WMT::Texture backbuffer, DXMTPresentMetadata metadata,
+diff --git a/src/util/wsi_window.hpp b/src/util/wsi_window.hpp
+index 00bdd53..7274256 100644
+--- a/src/util/wsi_window.hpp
++++ b/src/util/wsi_window.hpp
+@@ -25,6 +25,8 @@ namespace dxmt::wsi {
+  * \param [out] pHeight The height (optional)
+  */
+ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pWeight);
++bool isBorderless(HWND window);
++void synchronizeDesktop(uint32_t width, uint32_t height);
+ 
+ /**
+  * \brief Resize a window
+diff --git a/src/util/wsi_window_headless.cpp b/src/util/wsi_window_headless.cpp
+index d9b824b..3c021dd 100644
+--- a/src/util/wsi_window_headless.cpp
++++ b/src/util/wsi_window_headless.cpp
+@@ -24,6 +24,9 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pHeight) {
+     *pHeight = 1024;
+ }
+ 
++bool isBorderless(HWND window) { return false; }
++void synchronizeDesktop(uint32_t width, uint32_t height) {}
++
+ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+                   uint32_t height, bool async) {
+ }
+diff --git a/src/util/wsi_window_win32.cpp b/src/util/wsi_window_win32.cpp
+index eee036e..31fae7b 100644
+--- a/src/util/wsi_window_win32.cpp
++++ b/src/util/wsi_window_win32.cpp
+@@ -14,6 +14,7 @@
+ 
+ #include "util_string.hpp"
+ #include "log/log.hpp"
++#include <algorithm>
+ 
+ namespace dxmt::wsi {
+ 
+@@ -82,6 +83,24 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pHeight) {
+     *pHeight = rect.bottom - rect.top;
+ }
+ 
++bool isBorderless(HWND window) {
++  const auto style = ::GetWindowLongW(window, GWL_STYLE);
++  return (style & WS_POPUP) && !(style & (WS_CAPTION | WS_THICKFRAME));
++}
++
++void synchronizeDesktop(uint32_t width, uint32_t height) {
++  DEVMODEW mode = {};
++  mode.dmSize = sizeof(mode);
++  if (!::EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) ||
++      (mode.dmPelsWidth == width && mode.dmPelsHeight == height))
++    return;
++  mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
++  mode.dmPelsWidth = width;
++  mode.dmPelsHeight = height;
++  if (::ChangeDisplaySettingsExW(nullptr, &mode, nullptr, CDS_FULLSCREEN, nullptr) != DISP_CHANGE_SUCCESSFUL)
++    Logger::warn("DXGI: could not synchronize Wine with the resized Xvnc desktop");
++}
++
+ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+                   uint32_t height, bool async) {
+   // Adjust window position and size
+@@ -93,8 +112,19 @@ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+   ::AdjustWindowRectEx(&newRect, ::GetWindowLongW(hWindow, GWL_STYLE), FALSE,
+                        ::GetWindowLongW(hWindow, GWL_EXSTYLE));
+   if (async) {
+-    ::SetWindowPos(hWindow, nullptr, 0, 0, newRect.right - newRect.left, newRect.bottom - newRect.top,
+-                   SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
++    const LONG width = newRect.right - newRect.left, height = newRect.bottom - newRect.top;
++    MONITORINFO monitor = {};
++    monitor.cbSize = sizeof(monitor);
++    UINT flags = SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
++    LONG x = oldRect.left, y = oldRect.top;
++    if (::GetMonitorInfoW(::MonitorFromWindow(hWindow, MONITOR_DEFAULTTONEAREST), &monitor)) {
++      const RECT &bounds = monitor.rcMonitor;
++      x = std::clamp(x, bounds.left, std::max(bounds.left, bounds.right - width));
++      y = std::clamp(y, bounds.top, std::max(bounds.top, bounds.bottom - height));
++      if (x != oldRect.left || y != oldRect.top)
++        flags &= ~SWP_NOMOVE;
++    }
++    ::SetWindowPos(hWindow, nullptr, x, y, width, height, flags);
+     return;
+   }
+   ::SetRect(&newRect, 0, 0, newRect.right - newRect.left,
+diff --git a/src/winemetal/winemetal.h b/src/winemetal/winemetal.h
+index a9896cf..26812a9 100644
+--- a/src/winemetal/winemetal.h
++++ b/src/winemetal/winemetal.h
+@@ -1942,7 +1942,8 @@ WMTUpdateDisplaySetting(uint32_t display_id, enum WMTColorSpace colorspace, cons
+ 
+ WINEMETAL_API void WMTQueryDisplaySettingForLayer(
+     obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata,
+-    struct WMTEDRValue *edr_value, double *refresh_rate, uint64_t *window_pixels
++    struct WMTEDRValue *edr_value, double *refresh_rate, uint64_t *window_pixels,
++    uint64_t guest_window_size, uint32_t guest_fullscreen, uint32_t *host_fullscreen, uint64_t *guest_desktop
+ );
+ 
+ WINEMETAL_API void MTLCommandBuffer_encodeWaitForEvent(obj_handle_t cmdbuf, obj_handle_t event, uint64_t value);
+diff --git a/src/winemetal/winemetal_thunks.c b/src/winemetal/winemetal_thunks.c
+index eefc552..34659e0 100644
+--- a/src/winemetal/winemetal_thunks.c
++++ b/src/winemetal/winemetal_thunks.c
+@@ -867,17 +867,22 @@ WMTUpdateDisplaySetting(uint32_t display_id, enum WMTColorSpace colorspace, cons
+ WINEMETAL_API void
+ WMTQueryDisplaySettingForLayer(
+     obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata,
+-    struct WMTEDRValue *edr_value, double *refresh_rate, uint64_t *window_pixels
++    struct WMTEDRValue *edr_value, double *refresh_rate, uint64_t *window_pixels,
++    uint64_t guest_window_size, uint32_t guest_fullscreen, uint32_t *host_fullscreen, uint64_t *guest_desktop
+ ) {
+   struct unixcall_query_display_setting_for_layer params = {0};
+   params.layer = layer;
+   WMT_MEMPTR_SET(params.hdr_metadata, metadata);
++  params.guest_window_size = guest_window_size;
++  params.guest_fullscreen = guest_fullscreen;
+   UNIX_CALL(101, &params);
+   *version = params.version;
+   *colorspace = params.colorspace;
+   *edr_value = params.edr_value;
+   *refresh_rate = params.refresh_rate;
+   *window_pixels = params.window_pixels;
++  *host_fullscreen = params.host_fullscreen;
++  *guest_desktop = params.guest_desktop;
+ }
+ 
+ WINEMETAL_API void
+diff --git a/src/winemetal/winemetal_thunks.h b/src/winemetal/winemetal_thunks.h
+index cc7c3db..fcf26ef 100644
+--- a/src/winemetal/winemetal_thunks.h
++++ b/src/winemetal/winemetal_thunks.h
+@@ -275,6 +275,10 @@ struct unixcall_query_display_setting_for_layer {
+   struct WMTEDRValue edr_value;
+   double refresh_rate; /* vfm-gpu supplies the host layer's refresh rate, or zero if unavailable. */
+   uint64_t window_pixels; /* width in low 32 bits, height in high 32 bits, or zero. */
++  uint64_t guest_window_size;
++  uint32_t guest_fullscreen; /* 0: no request, 1: windowed, 2: fullscreen */
++  uint32_t host_fullscreen; /* same values, 0 means no host window */
++  uint64_t guest_desktop; /* acknowledged Xvnc width and height */
+ };
+ 
+ struct unixcall_mtlbuffer_updatecontents {

@@ -57,6 +57,8 @@ unsafe extern "C" {
     fn vfmx_window_release(view: *mut c_void, layer: *mut c_void);
     fn vfmx_layer_refresh_rate(layer: *mut c_void) -> f64;
     fn vfmx_layer_window_pixels(layer: *mut c_void) -> u64;
+    fn vfmx_layer_guest_desktop(layer: *mut c_void) -> u64;
+    fn vfmx_layer_window_state(layer: *mut c_void, guest_pixels: u64, guest_fullscreen: u32) -> u32;
     fn vfmx_layer_pace(layer: *mut c_void);
     fn vfmx_cmdbuf_wait_async(cb: *mut c_void, f: EventCb, ctx: *mut c_void);
     fn vfmx_event_wait_async(e: *mut c_void, value: u64, timeout_ms: u64, f: EventCb, ctx: *mut c_void);
@@ -171,6 +173,12 @@ pub fn layer_refresh_rate(layer: u64) -> f64 {
 /// Width and height in backing pixels, packed in the low and high 32 bits.
 pub fn layer_window_pixels(layer: u64) -> u64 {
     unsafe { vfmx_layer_window_pixels(layer as *mut c_void) }
+}
+pub fn layer_window_state(layer: u64, guest_pixels: u64, guest_fullscreen: u32) -> u32 {
+    unsafe { vfmx_layer_window_state(layer as *mut c_void, guest_pixels, guest_fullscreen) }
+}
+pub fn layer_guest_desktop(layer: u64) -> u64 {
+    unsafe { vfmx_layer_guest_desktop(layer as *mut c_void) }
 }
 /// Before a drawable for a layer: pace it while its window is hidden (window.m).
 pub fn layer_pace(layer: u64) {

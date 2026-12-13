@@ -93,10 +93,16 @@ has no host rate and still honors an explicit `d3d11.preferredMaxFrameRate` over
 **Window resolution.** The same display query carries the Mac content view's backing pixel
 dimensions. When the size changes, windowed D3D11 requests a normal Win32 window resize and
 lets the app resize its swapchain. AppKit samples after a live resize to avoid reallocating
-the swapchain for every intermediate size. At boot, `vfm-vmm --vnc` sizes the Xvnc desktop
-to fit the largest backing width and height reported by the active Mac displays, with room
-for window decorations. A stable desktop keeps absolute pointer coordinates accessible
-without a desktop mode change while Wine is running. `--geometry` overrides the startup size.
+the swapchain for every intermediate size. The guest can request a new window size or fullscreen
+state through the same layer query. DXMT forwards explicit DXGI requests and observes changes to
+the Win32 client rectangle and borderless style. Host-requested Win32 sizes are suppressed during
+that observation. AppKit handles fullscreen transitions and reports their completion to DXMT.
+
+At boot, `vfm-vmm --vnc` sizes the Xvnc desktop from the active displays. `--geometry` overrides
+the startup size. If a larger window needs room after a display change, the executor requests the
+required space from the guest agent. The agent only grows the Xvnc output and returns its actual
+dimensions. DXMT synchronizes Wine's display mode and then requests the Win32 client resize.
+Pointer motion and guest window geometry do not trigger desktop growth.
 [AppKit backing coordinates](https://developer.apple.com/documentation/appkit/nsview/converttobacking%28_%3A%29-4ra9y?language=objc)
 
 **Round trips.** Calls returning only handles are asynchronous (client-assigned handles); calls

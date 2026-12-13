@@ -1963,16 +1963,20 @@
     {
      "pe_function": "WMTQueryDisplaySettingForLayer",
      "returns": "void",
-     "args": "obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata, struct WMTEDRValue *edr_value, double *refresh_rate, uint64_t *window_pixels",
+     "args": "obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata, struct WMTEDRValue *edr_value, double *refresh_rate, uint64_t *window_pixels, uint64_t guest_window_size, uint32_t guest_fullscreen, uint32_t *host_fullscreen, uint64_t *guest_desktop",
      "params_type": "unixcall_query_display_setting_for_layer",
      "params_var": "params",
      "written": [
+      "guest_fullscreen",
+      "guest_window_size",
       "hdr_metadata",
       "layer"
      ],
      "read_back": [
       "colorspace",
       "edr_value",
+      "guest_desktop",
+      "host_fullscreen",
       "refresh_rate",
       "version",
       "window_pixels"
@@ -7373,6 +7377,26 @@
    {
     "type": "uint64_t",
     "name": "window_pixels",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "guest_window_size",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "guest_fullscreen",
+    "array": ""
+   },
+   {
+    "type": "uint32_t",
+    "name": "host_fullscreen",
+    "array": ""
+   },
+   {
+    "type": "uint64_t",
+    "name": "guest_desktop",
     "array": ""
    }
   ],

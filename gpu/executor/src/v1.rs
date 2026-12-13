@@ -920,6 +920,19 @@ impl V1 {
                 wr(&mut params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__REFRESH_RATE, rate.to_bits())?;
                 let pixels = crate::metal::layer_window_pixels(layer);
                 wr(&mut params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__WINDOW_PIXELS, pixels)?;
+                let guest_pixels = rd(&params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__GUEST_WINDOW_SIZE, 8)?;
+                let guest_fullscreen = rd(&params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__GUEST_FULLSCREEN, 4)?;
+                let width = guest_pixels as u32;
+                let height = (guest_pixels >> 32) as u32;
+                if guest_fullscreen > 2 || (guest_pixels != 0 &&
+                    (!(1..=16384).contains(&width) || !(1..=16384).contains(&height))) {
+                    return Err(Status::BadValue);
+                }
+                let fullscreen = crate::metal::layer_window_state(layer, guest_pixels, guest_fullscreen as u32);
+                let off = t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__HOST_FULLSCREEN;
+                params[off..off + 4].copy_from_slice(&fullscreen.to_le_bytes());
+                let desktop = crate::metal::layer_guest_desktop(layer);
+                wr(&mut params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__GUEST_DESKTOP, desktop)?;
             }
             Ok(status)
         })();
