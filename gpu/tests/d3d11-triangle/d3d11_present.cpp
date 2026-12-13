@@ -1,4 +1,4 @@
-// M12 test "P2": D3D11 presentation and input through the guest.
+// M11 test "P2": D3D11 presentation and input through the guest.
 //
 // Opens a Win32 window with a DXGI swapchain, draws a rotating triangle and
 // presents for N seconds (default 10), then reports frame statistics plus every
@@ -35,6 +35,14 @@ static std::vector<char> read_file(const char *path) {
 
 static int keys, clicks, moves, wheel;
 static std::string key_log;
+
+static uint64_t process_cpu_100ns() {
+  FILETIME created, exited, kernel, user;
+  if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user))
+    return 0;
+  return ((uint64_t(kernel.dwHighDateTime) << 32) | kernel.dwLowDateTime) +
+         ((uint64_t(user.dwHighDateTime) << 32) | user.dwLowDateTime);
+}
 
 static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   switch (msg) {
@@ -114,6 +122,7 @@ int main(int argc, char **argv) {
   ID3D11RasterizerState *rs = nullptr;
   dev->CreateRasterizerState(&rd, &rs);
 
+  const auto cpu_start = process_cpu_100ns();
   auto start = std::chrono::steady_clock::now();
   int frames = 0;
   double worst = 0, last = 0;
@@ -151,7 +160,10 @@ int main(int argc, char **argv) {
     frames++;
   }
   double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  const auto cpu_end = process_cpu_100ns();
   std::printf("P2: %d frames in %.1f s = %.1f fps, worst frame %.1f ms\n", frames, elapsed, frames / elapsed, worst * 1e3);
+  if (frames && cpu_start && cpu_end >= cpu_start)
+    std::printf("P2: %.3f ms of game process CPU time per frame\n", (cpu_end - cpu_start) * 1e-4 / frames);
   std::printf("P2: input: %d key downs [%s], %d clicks, %d mouse moves, %d wheel\n", keys, key_log.c_str(), clicks,
               moves, wheel);
   std::printf(frames > 0 ? "P2 PASS\n" : "P2 FAIL\n");

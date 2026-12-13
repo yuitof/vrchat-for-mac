@@ -10,19 +10,23 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 ssh="$root/scripts/guest-ssh.sh"
 for i in $(seq 60); do
-  [ "$("$ssh" 'tail -5 ~/.local/share/Steam/logs/connection_log.txt 2>/dev/null | grep -c "Logged On"')" -gt 0 ] && break
+  "$ssh" 'grep -aE "Logged On|Logged Off" ~/.local/share/Steam/logs/connection_log.txt 2>/dev/null |
+    tail -1 | grep -q "Logged On"' && break
   sleep 5
 done
 "$ssh" 'pgrep -x VRChat.exe >/dev/null' && { echo "guest-launch-vrchat: VRChat is already running"; exit 0; }
 logs='~/.local/share/Steam/steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat'
 # the newest log before this launch: only a newer one can report this session
 before=$("$ssh" "ls -t $logs/output_log_*.txt 2>/dev/null | head -1")
-"$ssh" 'grep -c "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt > /tmp/vfm-dlg.n || true
+dialog_count=$("$ssh" 'grep -ac "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt || true')
+"$ssh" '
   R=$HOME/.local/share/Steam
   DISPLAY=:0 LD_LIBRARY_PATH=$R/steamrtarm64 setsid -f $R/steamrtarm64/steam steam://rungameid/438100 >/dev/null 2>&1 < /dev/null'
 shown=
 for i in $(seq 40); do
-  shown=$("$ssh" '[ $(grep -c "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt) -gt $(cat /tmp/vfm-dlg.n) ] && echo yes || true')
+  "$ssh" 'pgrep -x VRChat.exe >/dev/null' && break
+  count=$("$ssh" 'grep -ac "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt || true')
+  if [ "${count:-0}" -gt "${dialog_count:-0}" ]; then shown=yes; fi
   [ "$shown" = yes ] && break
   sleep 3
 done
