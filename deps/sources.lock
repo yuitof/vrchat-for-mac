@@ -38,3 +38,4 @@ dxmt/include/native/directx  git  https://github.com/misyltoad/mingw-directx-hea
 # WineHQ release 11.0 (Proton 11's base): generated sources included; used for DXMT's PE build pieces.
 # Pinned by SHA-256 on first download (the .sign file was not verified: no WineHQ key here yet).
 wine-release    file     https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz  -  c07a6857933c1fc60dff5448d79f39c92481c1e9db5aa628db9d0358446e0701  build
+buildroot       file     https://buildroot.org/downloads/buildroot-2025.02.20.tar.gz  -  44904ee44ac6750e06135454ed5cbcb8ea9354e6d5b7e2b2668581bd8b6ba1b6  build

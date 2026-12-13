@@ -21,7 +21,7 @@ link them here when a milestone closes.
 | M13 | VRChat with genuine EAC | 🔜 Desktop home-world [five-minute run](measurements/2026-12-13-m11-m18.md#m13-and-m18) passes with sound and a guest microphone device. Heavier worlds and audio latency pending |
 | M14 | Hybrid storage | 🔜 Opt-in virtio-fs, [semantics and throughput test](measurements/2026-12-13-m11-m18.md#m14), and TRIM verified. Steam data stays on ext4 |
 | M15 | Native macOS application | 🔜 SwiftUI development launcher builds and opens. It uses the existing guest disk and Screen Sharing for Steam. Full app lifecycle and app-specific microphone checks pending |
-| M16 | Minimal guest (Buildroot) | ⏳ |
+| M16 | Minimal guest (Buildroot) | 🔜 [64 MiB boot probe passes](measurements/2026-12-13-m11-m18.md#m16). Steam, graphics, audio, and the VRChat checklist remain on Fedora |
 | M17 | Compatibility across Apple silicon generations | 🔜 [M1 Max measured](measurements/2026-12-13-m11-m18.md#m15-and-m17). Additional hardware pending |
 | M18 | Whole-pipeline profiling and optimisation | 🔜 [P2 CPU, home-world pacing and host stack baselines](measurements/2026-12-13-m11-m18.md). Controlled GPU traces and optimization comparisons pending |
 
@@ -144,6 +144,10 @@ is answered in the guest UI (`scripts/guest-launch-vrchat.sh` automates it for d
 ### M16: Minimal guest
 - **Success:** a Buildroot image replaces Fedora with no functional regression on the M13 checklist.
   Report image size, boot time and idle RAM before and after.
+- **[V]** `scripts/build-minimal-guest.sh` builds a separate AArch64 image from the pinned
+  Buildroot release. `scripts/test-minimal-guest.sh` boots a disposable copy on the existing kernel.
+  The probe isolates startup with networking, GPU and sound disabled. The development runtime
+  continues to use Fedora for the Steam and VRChat workloads.
 
 ### M17: Hardware compatibility
 - **Success:** a matrix of tested Macs (chip, RAM, macOS) with `tools/hwprobe` output, M9/M11/M13

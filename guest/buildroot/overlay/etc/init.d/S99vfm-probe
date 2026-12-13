@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+case "$1" in
+    start)
+        case " $(cat /proc/cmdline) " in
+            *" vfm.buildroot_probe "*)
+                printf 'VFM-MINIMAL '
+                awk '/MemTotal:|MemAvailable:/ { printf "%s %s KiB ", $1, $2 } END { print "" }' /proc/meminfo
+                [ "$(uname -m)" = aarch64 ] || exit 1
+                printf 'VFM-MINIMAL boot PASS, uptime %s\n' "$(cut -d " " -f 1 /proc/uptime)"
+                poweroff
+                ;;
+        esac
+        ;;
+esac
