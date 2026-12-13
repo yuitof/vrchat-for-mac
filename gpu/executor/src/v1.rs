@@ -910,6 +910,9 @@ impl V1 {
             check_cpu_range(call.name, &params)?;
             check_new_buffer(call.name, &params)?;
             self.widen_cstring_out(call.name, &mut params, &mut outs)?;
+            if call.name == "_MetalLayer_nextDrawable" {
+                crate::metal::layer_pace(rd(&params, 0, 8)?); // the translated (host) layer
+            }
             self.dxmt.call(index, params.as_mut_ptr())
         })();
         let status = match result {

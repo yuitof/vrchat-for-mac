@@ -122,6 +122,8 @@ impl V1 {
                     }
                     put(&mut reply, 16, vh)?;
                     put(&mut reply, 24, lh)?;
+                } else {
+                    eprintln!("executor: CreateMetalViewFromHWND: no window (the guest gets no layer)");
                 }
                 out.extend_from_slice(&reply);
                 Ok(())

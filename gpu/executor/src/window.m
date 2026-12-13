@@ -21,6 +21,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -100,6 +101,9 @@ static uint32_t keysym_of(unsigned short kc) {
 @property(nonatomic) BOOL captured;
 @property(nonatomic) CGSize lastDrawable;
 @property(nonatomic, strong) NSTimer *follow;
+// Frame pacing while the window is hidden (set on the main thread, read by the executor).
+@property(atomic) BOOL hiddenWindow;
+@property(nonatomic) double lastFrame;    // executor thread only
 @end
 
 @implementation VfmView
@@ -204,6 +208,16 @@ static uint32_t keysym_of(unsigned short kc) {
 @implementation VfmWindowDelegate
 - (void)windowDidResignKey:(NSNotification *)n { ((VfmView *)((NSWindow *)n.object).contentView).captured = NO; }
 - (BOOL)windowShouldClose:(NSWindow *)w { [w miniaturize:nil]; return NO; }   // the guest owns the window's life
+// Presentation is paced by the display only while the window is visible; while it is
+// hidden, vfmx_layer_pace() paces it.
+- (void)windowDidChangeOcclusionState:(NSNotification *)n {
+    NSWindow *w = n.object;
+    VfmView *v = (VfmView *)w.contentView;
+    v.hiddenWindow = !(w.occlusionState & NSWindowOcclusionStateVisible);
+    fprintf(stderr, "vfm-window: %s (app active %d, key %d)\n",
+            (w.occlusionState & NSWindowOcclusionStateVisible) ? "visible" : "hidden (paced by the executor)",
+            NSApp.isActive, w.isKeyWindow);
+}
 @end
 
 static VfmWindowDelegate *delegate;
@@ -211,7 +225,10 @@ static VfmWindowDelegate *delegate;
 // Create a window for a guest swapchain. Returns 0 and retained view/layer, or -1.
 int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer_out) {
     const char *loop = getenv("VFM_APP_LOOP");
-    if (!loop || strcmp(loop, "1") != 0 || [NSThread isMainThread]) return -1;
+    if (!loop || strcmp(loop, "1") != 0 || [NSThread isMainThread]) {
+        fprintf(stderr, "vfm-window: no window: %s\n", [NSThread isMainThread] ? "called on the main thread" : "no AppKit loop");
+        return -1;
+    }
     __block void *view = NULL, *layer = NULL;
     dispatch_sync(dispatch_get_main_queue(), ^{
         if (!input_queue) {
@@ -246,12 +263,35 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         [w makeKeyAndOrderFront:nil];
         [w makeFirstResponder:v];
         [NSApp activateIgnoringOtherApps:YES];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+            fprintf(stderr, "vfm-window: created; in front %d, visible %d\n", NSApp.isActive && w.isKeyWindow,
+                    !!(w.occlusionState & NSWindowOcclusionStateVisible));
+        });
         view = (__bridge_retained void *)v;
         layer = (__bridge_retained void *)l;
     });
     *view_out = view;
     *layer_out = layer;
     return view ? 0 : -1;
+}
+
+// Before a drawable for `layer`: while its window is hidden (covered, minimized, on another
+// Space) the display no longer paces presentation and a game would render as fast as it
+// can (over 2000 frames a second seen); hold it to 60 frames a second (nobody sees them).
+#define HIDDEN_FRAME_INTERVAL (1.0 / 60)
+void vfmx_layer_pace(void *layer) {
+    id d = ((__bridge CALayer *)layer).delegate;
+    if (![d isKindOfClass:[VfmView class]]) return;
+    VfmView *v = d;
+    double now = CACurrentMediaTime();
+    if (v.hiddenWindow) {
+        double due = v.lastFrame + HIDDEN_FRAME_INTERVAL;
+        if (due > now && due - now < 1.0) {
+            usleep((useconds_t)((due - now) * 1e6));
+            now = due;
+        }
+    }
+    v.lastFrame = now;
 }
 
 // Close the window of a view created above and drop the references it holds.

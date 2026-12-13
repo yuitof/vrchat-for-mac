@@ -55,6 +55,7 @@ unsafe extern "C" {
     fn vfmx_on_dealloc(obj: *mut c_void, f: EventCb, ctx: *mut c_void);
     fn vfmx_window_create(device: *mut c_void, tag: u64, view: *mut *mut c_void, layer: *mut *mut c_void) -> i32;
     fn vfmx_window_release(view: *mut c_void, layer: *mut c_void);
+    fn vfmx_layer_pace(layer: *mut c_void);
     fn vfmx_cmdbuf_wait_async(cb: *mut c_void, f: EventCb, ctx: *mut c_void);
     fn vfmx_event_wait_async(e: *mut c_void, value: u64, timeout_ms: u64, f: EventCb, ctx: *mut c_void);
     fn vfmx_command_buffer(q: Obj) -> Obj;
@@ -160,6 +161,10 @@ pub fn window_create(device: u64, tag: u64) -> Option<(u64, u64)> {
     let (mut v, mut l) = (std::ptr::null_mut(), std::ptr::null_mut());
     let r = unsafe { vfmx_window_create(device as *mut c_void, tag, &mut v, &mut l) };
     (r == 0 && !v.is_null() && !l.is_null()).then_some((v as u64, l as u64))
+}
+/// Before a drawable for a layer: pace it while its window is hidden (window.m).
+pub fn layer_pace(layer: u64) {
+    unsafe { vfmx_layer_pace(layer as *mut c_void) }
 }
 /// Close the window and drop the references window_create returned.
 pub fn window_release(view: u64, layer: u64) {
