@@ -19,6 +19,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #include <arpa/inet.h>
+#include <math.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <stdio.h>
@@ -135,7 +136,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     double rate = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
     if (mode) CGDisplayModeRelease(mode);
     // Some modes, including variable-refresh modes, may report no fixed rate.
-    if (rate <= 0) rate = screen.maximumFramesPerSecond;
+    if (!isfinite(rate) || rate <= 0) rate = MAX(0, screen.maximumFramesPerSecond);
     if (rate > 0 && rate != self.displayRefreshRate)
         fprintf(stderr, "vfm-window: display refresh %.2f Hz on %s\n", rate, screen.localizedName.UTF8String);
     self.displayRefreshRate = rate;

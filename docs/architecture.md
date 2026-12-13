@@ -90,7 +90,19 @@ HVF: guest runs at EL1/EL0 directly on the Apple CPU; no instruction emulation o
 ### 3.2 Presentation (no copy back to the guest)
 
 The running executor creates and owns the AppKit window and presents the game's swapchain through
-its Metal layer. The following design applies to the standalone app (M15).
+its Metal layer. **[V]** Visible windows use the display's presentation timing. For hidden windows,
+the executor spaces drawable requests using the window's display refresh rate and updates it when
+the window changes screens, display settings change, or the window's visibility changes.
+[Apple display configuration notification](https://developer.apple.com/documentation/appkit/nsapplication/didchangescreenparametersnotification)
+
+**[V]** The executor uses the active display mode's rate when available. If Core Graphics has no
+usable rate, such as when a variable-refresh mode exposes no fixed rate, it uses AppKit's reported
+maximum. If a hidden window has no assigned screen, it uses the last screen if still connected,
+then the primary screen. With no screen or no positive rate from either API, it skips the hidden
+window delay until a subsequent update supplies a rate.
+[Core Graphics display refresh rate](https://developer.apple.com/documentation/coregraphics/cgdisplaymode/refreshrate) · [AppKit maximum frame rate](https://developer.apple.com/documentation/appkit/nsscreen/maximumframespersecond)
+
+The following design applies to the standalone app (M15).
 
 - `CreateMetalViewFromHWND(hwnd)` becomes "create surface for window W". Wine's window geometry comes
   from the guest compositor and the guest agent.
