@@ -913,7 +913,13 @@ impl V1 {
             if call.name == "_MetalLayer_nextDrawable" {
                 crate::metal::layer_pace(rd(&params, 0, 8)?); // the translated (host) layer
             }
-            self.dxmt.call(index, params.as_mut_ptr())
+            let status = self.dxmt.call(index, params.as_mut_ptr())?;
+            if status == 0 && call.name == "_WMTQueryDisplaySettingForLayer" {
+                let layer = rd(&params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__LAYER, 8)?;
+                let rate = crate::metal::layer_refresh_rate(layer);
+                wr(&mut params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__REFRESH_RATE, rate.to_bits())?;
+            }
+            Ok(status)
         })();
         let status = match result {
             Ok(s) => s,

@@ -2348,9 +2348,10 @@
    "edr_value": 32,
    "hdr_metadata": 24,
    "layer": 0,
+   "refresh_rate": 40,
    "version": 8
   },
-  "size": 40
+  "size": 48
  },
  "unixcall_setmetalcachepath": {
   "offsets": {

@@ -221,8 +221,8 @@ def main():
         commands[kind] = table
     next_offset = layout["wmtcmd_base"]["offsets"]["next"]
 
-    # named offsets for hand-written host code (host-implemented and special calls)
-    named = set()
+    # named offsets for hand-written host code
+    named = {"unixcall_query_display_setting_for_layer"}
     for c in data["calls"]:
         for use in c["uses"]:
             if use["params_type"] and (c["unix_function"] in schema.HOST_IMPL or c["unix_function"] in schema.SPECIAL):

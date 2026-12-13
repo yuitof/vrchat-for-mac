@@ -1963,7 +1963,7 @@
     {
      "pe_function": "WMTQueryDisplaySettingForLayer",
      "returns": "void",
-     "args": "obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata, struct WMTEDRValue *edr_value",
+     "args": "obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata, struct WMTEDRValue *edr_value, double *refresh_rate",
      "params_type": "unixcall_query_display_setting_for_layer",
      "params_var": "params",
      "written": [
@@ -1973,6 +1973,7 @@
      "read_back": [
       "colorspace",
       "edr_value",
+      "refresh_rate",
       "version"
      ]
     }
@@ -7361,6 +7362,11 @@
    {
     "type": "struct WMTEDRValue",
     "name": "edr_value",
+    "array": ""
+   },
+   {
+    "type": "double",
+    "name": "refresh_rate",
     "array": ""
    }
   ],

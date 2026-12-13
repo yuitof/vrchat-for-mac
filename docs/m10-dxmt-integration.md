@@ -83,6 +83,13 @@ host-chosen path. **Rejected:** `WMTBootstrapRegister/LookUp`, guest Mach ports
 (`newSharedTexture` with a port, `newSharedEventWithMachPort`, `createMachPort`),
 `WMTSetMetalShaderCachePath` from the guest, capture manager outside debug builds.
 
+**VSync.** The executor adds the actual window display's refresh rate to the existing
+`WMTQueryDisplaySettingForLayer` reply. AppKit screen and display configuration notifications
+update that rate on the main thread. The local DXMT patch uses it to convert DXGI's `SyncInterval`
+to a Metal presentation duration every frame. DXMT uses its Windows display mode if the reply
+has no host rate and still honors an explicit `d3d11.preferredMaxFrameRate` override.
+[Apple Metal presentation timing](https://developer.apple.com/documentation/metal/mtlcommandbuffer/present%28_%3Aafterminimumduration%3A%29?language=objc)
+
 **Round trips.** Calls returning only handles are asynchronous (client-assigned handles); calls
 returning GPU addresses / resource ids / compile results / queries are synchronous (measured cost:
 0.2–0.6 µs warm, M9). `MTLSharedEvent_signaledValue` reads the event mirror.

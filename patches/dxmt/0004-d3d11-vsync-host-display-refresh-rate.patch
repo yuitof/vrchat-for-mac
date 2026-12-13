@@ -1,0 +1,153 @@
+From: VRChat for Mac (local patch, ADR-0011)
+Subject: [PATCH] d3d11: use the host display refresh rate for VSync
+
+Return the Metal layer's refresh rate in the display-setting query. Use
+it for every D3D11 Present so the swapchain follows the window between
+displays. Preserve native DXMT's display mode fallback and the explicit
+preferredMaxFrameRate override.
+
+License: LGPL-2.1-or-later (DXMT).
+---
+diff --git a/src/d3d11/d3d11_swapchain.cpp b/src/d3d11/d3d11_swapchain.cpp
+index e32145f..0b263e2 100644
+--- a/src/d3d11/d3d11_swapchain.cpp
++++ b/src/d3d11/d3d11_swapchain.cpp
+@@ -775,12 +775,6 @@ public:
+       return hr;
+     }
+ 
+-    double vsync_duration =
+-        std::max(SyncInterval * 1.0 /
+-                     (preferred_max_frame_rate ? preferred_max_frame_rate
+-                                               : init_refresh_rate_),
+-                 preferred_max_frame_rate ? 1.0 / preferred_max_frame_rate : 0);
+-
+     auto &cmd_queue = device_->GetDXMTDevice().queue();
+     auto chunk = cmd_queue.CurrentChunk();
+     chunk->signal_frame_latency_fence_ = cmd_queue.CurrentFrameSeq();
+@@ -788,12 +782,17 @@ public:
+       auto output = static_cast<MTLDXGIOutput *>(target_.ptr());
+       presenter->changeGammaRamp(output->GetGammaRamp());
+     }
++    auto state = presenter->synchronizeLayerProperties();
++    const double refresh_rate = state.refresh_rate > 0 ? state.refresh_rate : init_refresh_rate_;
++    const double vsync_duration = preferred_max_frame_rate
++        ? std::max(SyncInterval, 1u) * 1.0 / preferred_max_frame_rate
++        : SyncInterval / refresh_rate;
+     if constexpr (EnableMetalFX) {
+       chunk->emitcc([
+         this, vsync_duration, backbuffer = backbuffer_->texture(),
+         sync_state = SyncFrame(++presentation_count_),
+         upscaled = upscaled_backbuffer_->texture(),
+-        scaler = this->metalfx_scaler, state = presenter->synchronizeLayerProperties()
++        scaler = this->metalfx_scaler, state = std::move(state)
+       ](ArgumentEncodingContext &ctx) mutable {
+         auto &scaler_info = ctx.currentFrameStatistics().last_scaler_info;
+         scaler_info.type = ScalerType::Spatial;
+@@ -808,7 +807,7 @@ public:
+       });
+     } else {
+       chunk->emitcc([
+-        this, vsync_duration, state = presenter->synchronizeLayerProperties(),
++        this, vsync_duration, state = std::move(state),
+         sync_state = SyncFrame(++presentation_count_),
+         backbuffer = backbuffer_->texture()
+       ](ArgumentEncodingContext &ctx) mutable {
+diff --git a/src/dxmt/dxmt_presenter.cpp b/src/dxmt/dxmt_presenter.cpp
+index e5aec04..f595e70 100644
+--- a/src/dxmt/dxmt_presenter.cpp
++++ b/src/dxmt/dxmt_presenter.cpp
+@@ -104,9 +104,11 @@ Presenter::changeGammaRamp(const DXMTGammaRamp *gamma_ramp) {
+ Presenter::PresentState
+ Presenter::synchronizeLayerProperties() {
+   uint64_t display_setting_version = 0;
++  double refresh_rate = 0;
+ 
+   WMTQueryDisplaySettingForLayer(
+-      layer_.handle, &display_setting_version, &display_colorspace_, &display_hdr_metadata_, &display_edr_value_
++      layer_.handle, &display_setting_version, &display_colorspace_, &display_hdr_metadata_, &display_edr_value_,
++      &refresh_rate
+   );
+ 
+   if (display_setting_version != display_setting_version_) {
+@@ -147,7 +149,7 @@ Presenter::synchronizeLayerProperties() {
+   if (final_colorspace == WMTColorSpaceHDR_scRGB)
+     metadata.edr_scale *= 0.8;
+ 
+-  return {metadata, ++frame_requested_, this};
++  return {metadata, refresh_rate, ++frame_requested_, this};
+ }
+ 
+ WMT::MetalDrawable
+diff --git a/src/dxmt/dxmt_presenter.hpp b/src/dxmt/dxmt_presenter.hpp
+index 77eb35c..f90765a 100644
+--- a/src/dxmt/dxmt_presenter.hpp
++++ b/src/dxmt/dxmt_presenter.hpp
+@@ -42,15 +42,18 @@ public:
+   class PresentState {
+   public:
+     DXMTPresentMetadata metadata;
++    double refresh_rate;
+     uint64_t frame_id;
+     Presenter *presenter;
+-    PresentState(DXMTPresentMetadata metadata, uint64_t frame_id, Presenter *presenter) :
++    PresentState(DXMTPresentMetadata metadata, double refresh_rate, uint64_t frame_id, Presenter *presenter) :
+         metadata(metadata),
++        refresh_rate(refresh_rate),
+         frame_id(frame_id),
+         presenter(presenter) {}
+     PresentState(const PresentState &copy) = delete;
+     PresentState(PresentState &&move)  {
+       metadata = move.metadata;
++      refresh_rate = move.refresh_rate;
+       frame_id = move.frame_id;
+       presenter = move.presenter;
+       move.presenter = nullptr;
+diff --git a/src/winemetal/winemetal.h b/src/winemetal/winemetal.h
+index 97fffc7..89ad7cf 100644
+--- a/src/winemetal/winemetal.h
++++ b/src/winemetal/winemetal.h
+@@ -1942,7 +1942,7 @@ WMTUpdateDisplaySetting(uint32_t display_id, enum WMTColorSpace colorspace, cons
+ 
+ WINEMETAL_API void WMTQueryDisplaySettingForLayer(
+     obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata,
+-    struct WMTEDRValue *edr_value
++    struct WMTEDRValue *edr_value, double *refresh_rate
+ );
+ 
+ WINEMETAL_API void MTLCommandBuffer_encodeWaitForEvent(obj_handle_t cmdbuf, obj_handle_t event, uint64_t value);
+diff --git a/src/winemetal/winemetal_thunks.c b/src/winemetal/winemetal_thunks.c
+index 42286c9..4eafc45 100644
+--- a/src/winemetal/winemetal_thunks.c
++++ b/src/winemetal/winemetal_thunks.c
+@@ -867,15 +867,16 @@ WMTUpdateDisplaySetting(uint32_t display_id, enum WMTColorSpace colorspace, cons
+ WINEMETAL_API void
+ WMTQueryDisplaySettingForLayer(
+     obj_handle_t layer, uint64_t *version, enum WMTColorSpace *colorspace, struct WMTHDRMetadata *metadata,
+-    struct WMTEDRValue *edr_value
++    struct WMTEDRValue *edr_value, double *refresh_rate
+ ) {
+-  struct unixcall_query_display_setting_for_layer params;
++  struct unixcall_query_display_setting_for_layer params = {0};
+   params.layer = layer;
+   WMT_MEMPTR_SET(params.hdr_metadata, metadata);
+   UNIX_CALL(101, &params);
+   *version = params.version;
+   *colorspace = params.colorspace;
+   *edr_value = params.edr_value;
++  *refresh_rate = params.refresh_rate;
+ }
+ 
+ WINEMETAL_API void
+diff --git a/src/winemetal/winemetal_thunks.h b/src/winemetal/winemetal_thunks.h
+index 37645c9..e3e418f 100644
+--- a/src/winemetal/winemetal_thunks.h
++++ b/src/winemetal/winemetal_thunks.h
+@@ -273,6 +273,7 @@ struct unixcall_query_display_setting_for_layer {
+   enum WMTColorSpace colorspace;
+   struct WMTMemoryPointer hdr_metadata;
+   struct WMTEDRValue edr_value;
++  double refresh_rate; /* vfm-gpu supplies the host layer's refresh rate, or zero if unavailable. */
+ };
+ 
+ struct unixcall_mtlbuffer_updatecontents {

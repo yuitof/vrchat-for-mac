@@ -107,6 +107,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 @property(nonatomic, strong) NSTimer *follow;
 // Zero while visible. Set on the main thread and read by the executor.
 @property(atomic) CFTimeInterval hiddenFrameInterval;
+@property(atomic) double displayRefreshRate; // main thread writes, executor reads
 @property(nonatomic) CGDirectDisplayID lastDisplay; // main thread only
 @property(nonatomic) double lastFrame;    // executor thread only
 - (void)updateDisplayPacing;
@@ -130,17 +131,19 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     screen = screen ?: NSScreen.screens.firstObject;
     if (screen) _lastDisplay = screen_id(screen);
 
-    CFTimeInterval interval = 0;
-    if (screen && !(window.occlusionState & NSWindowOcclusionStateVisible)) {
-        CGDisplayModeRef mode = _lastDisplay != kCGNullDirectDisplay ? CGDisplayCopyDisplayMode(_lastDisplay) : NULL;
-        double rate = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
-        if (mode) CGDisplayModeRelease(mode);
-        // Some modes, including variable-refresh modes, may report no fixed rate.
-        if (rate <= 0) rate = screen.maximumFramesPerSecond;
-        if (rate > 0) interval = 1.0 / rate;
-        if (interval > 0 && interval != self.hiddenFrameInterval)
-            fprintf(stderr, "vfm-window: hidden pacing at %.2f Hz on %s\n", rate, screen.localizedName.UTF8String);
-    }
+    CGDisplayModeRef mode = screen && _lastDisplay != kCGNullDirectDisplay ? CGDisplayCopyDisplayMode(_lastDisplay) : NULL;
+    double rate = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+    if (mode) CGDisplayModeRelease(mode);
+    // Some modes, including variable-refresh modes, may report no fixed rate.
+    if (rate <= 0) rate = screen.maximumFramesPerSecond;
+    if (rate > 0 && rate != self.displayRefreshRate)
+        fprintf(stderr, "vfm-window: display refresh %.2f Hz on %s\n", rate, screen.localizedName.UTF8String);
+    self.displayRefreshRate = rate;
+
+    BOOL hidden = !(window.occlusionState & NSWindowOcclusionStateVisible);
+    CFTimeInterval interval = hidden && rate > 0 ? 1.0 / rate : 0;
+    if (interval > 0 && interval != self.hiddenFrameInterval)
+        fprintf(stderr, "vfm-window: hidden pacing at %.2f Hz on %s\n", rate, screen.localizedName.UTF8String);
     self.hiddenFrameInterval = interval;
 }
 
@@ -321,6 +324,11 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
     *view_out = view;
     *layer_out = layer;
     return view ? 0 : -1;
+}
+
+double vfmx_layer_refresh_rate(void *layer) {
+    id d = ((__bridge CALayer *)layer).delegate;
+    return [d isKindOfClass:[VfmView class]] ? ((VfmView *)d).displayRefreshRate : 0;
 }
 
 // Before a drawable for `layer`: while its window is hidden (covered, minimized, on another
