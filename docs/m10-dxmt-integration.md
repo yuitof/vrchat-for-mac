@@ -94,9 +94,11 @@ has no host rate and still honors an explicit `d3d11.preferredMaxFrameRate` over
 dimensions. When the size changes, windowed D3D11 requests a normal Win32 window resize and
 lets the app resize its swapchain. AppKit samples after a live resize to avoid reallocating
 the swapchain for every intermediate size. The guest can request a new window size or fullscreen
-state through the same layer query. DXMT forwards explicit DXGI requests and observes changes to
-the Win32 client rectangle and borderless style. Host-requested Win32 sizes are suppressed during
+state through the same layer query. DXMT forwards DXGI fullscreen mode changes and observes the
+Win32 client rectangle and borderless style. Host-requested Win32 sizes are suppressed during
 that observation. AppKit handles fullscreen transitions and reports their completion to DXMT.
+DXGI tracks the mode requested by the application separately. A game that uses a windowed
+swapchain in a borderless window can reaffirm windowed mode without exiting macOS fullscreen.
 
 At boot, `vfm-vmm --vnc` sizes the Xvnc desktop from the active displays. `--geometry` overrides
 the startup size. If a larger window needs room after a display change, the executor requests the

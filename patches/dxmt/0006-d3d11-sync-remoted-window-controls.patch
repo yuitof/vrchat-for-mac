@@ -8,7 +8,7 @@ Win32 resize notifications out of the guest resize request path.
 License: LGPL-2.1-or-later (DXMT).
 ---
 diff --git a/src/d3d11/d3d11_swapchain.cpp b/src/d3d11/d3d11_swapchain.cpp
-index 3683c60..cd91749 100644
+index 3683c60..b7d1aae 100644
 --- a/src/d3d11/d3d11_swapchain.cpp
 +++ b/src/d3d11/d3d11_swapchain.cpp
 @@ -25,6 +25,7 @@
@@ -19,36 +19,53 @@ index 3683c60..cd91749 100644
  #include <format>
  
  /**
-@@ -265,6 +266,10 @@ public:
+@@ -203,6 +204,7 @@ public:
+     ResizeBuffersBase(0, desc_.Width, desc_.Height, DXGI_FORMAT_UNKNOWN, desc_.Flags);
+     if (!fullscreen_desc_.Windowed)
+       EnterFullscreenMode(nullptr);
++    dxgi_fullscreen_.store(!fullscreen_desc_.Windowed);
+   };
+ 
+   ~MTLD3D11SwapChain() {
+@@ -265,6 +267,14 @@ public:
    HRESULT
    STDMETHODCALLTYPE
    SetFullscreenState(BOOL Fullscreen, IDXGIOutput *pTarget) final {
 +    if (host_fullscreen_.load()) {
-+      fullscreen_request_.store(Fullscreen ? 2 : 1);
++      // A borderless app uses a windowed DXGI swapchain even if its host
++      // window fills the display. Only forward changes to DXGI mode.
++      const bool fullscreen = Fullscreen != FALSE;
++      if (dxgi_fullscreen_.exchange(fullscreen) != fullscreen)
++        fullscreen_request_.store(fullscreen ? 2 : 1);
 +      return S_OK;
 +    }
      Com<IDXGIOutput1> target;
  
      if (pTarget) {
-@@ -445,7 +450,7 @@ public:
+@@ -441,11 +451,11 @@ public:
+   GetFullscreenState(BOOL *pFullscreen, IDXGIOutput **ppTarget) final {
+     HRESULT hr = S_OK;
+ 
+-    if (handle_alt_tab_ && !fullscreen_desc_.Windowed && !wsi::isForeground(hWnd))
++    if (!host_fullscreen_.load() && handle_alt_tab_ && !fullscreen_desc_.Windowed && !wsi::isForeground(hWnd))
        SetFullscreenState(FALSE, nullptr);
  
      if (pFullscreen != nullptr)
 -      *pFullscreen = !fullscreen_desc_.Windowed;
-+      *pFullscreen = !isWindowed();
++      *pFullscreen = !isDxgiWindowed();
      
      if (ppTarget != nullptr)
        *ppTarget = target_.ref();
-@@ -469,7 +474,7 @@ public:
+@@ -469,7 +479,7 @@ public:
      pDesc->BufferUsage = desc_.BufferUsage;
      pDesc->BufferCount = desc_.BufferCount;
      pDesc->OutputWindow = hWnd;
 -    pDesc->Windowed = fullscreen_desc_.Windowed;
-+    pDesc->Windowed = isWindowed();
++    pDesc->Windowed = isDxgiWindowed();
      pDesc->SwapEffect = desc_.SwapEffect;
      pDesc->Flags = desc_.Flags;
      return S_OK;
-@@ -571,6 +576,11 @@ public:
+@@ -571,6 +581,11 @@ public:
      fullscreen_desc_.ScanlineOrdering = newDisplayMode.ScanlineOrdering;
      fullscreen_desc_.Scaling = newDisplayMode.Scaling;
  
@@ -60,15 +77,24 @@ index 3683c60..cd91749 100644
      if (fullscreen_desc_.Windowed) {
        lock = {};
        wsi::resizeWindow(hWnd, &window_state_, newDisplayMode.Width,
-@@ -686,6 +696,7 @@ public:
+@@ -686,6 +701,7 @@ public:
        return E_POINTER;
      }
      *pDesc = fullscreen_desc_;
-+    pDesc->Windowed = isWindowed();
++    pDesc->Windowed = isDxgiWindowed();
      return S_OK;
    };
  
-@@ -782,10 +793,51 @@ public:
+@@ -756,7 +772,7 @@ public:
+         // MSDN: You will not receive DXGI_STATUS_OCCLUDED if you're using a flip model swap chain.
+         && desc_.SwapEffect <= DXGI_SWAP_EFFECT_SEQUENTIAL)
+       hr = DXGI_STATUS_OCCLUDED;
+-    bool should_exit_fs = handle_alt_tab_ // At the moment this is still broken for certain games
++    bool should_exit_fs = !host_fullscreen_.load() && handle_alt_tab_ // At the moment this is still broken for certain games
+                           && !fullscreen_desc_.Windowed && !window_minimized && !wsi::isForeground(hWnd);
+     if (hr == S_OK && should_exit_fs)
+       hr = DXGI_STATUS_OCCLUDED;
+@@ -782,10 +798,53 @@ public:
        auto output = static_cast<MTLDXGIOutput *>(target_.ptr());
        presenter->changeGammaRamp(output->GetGammaRamp());
      }
@@ -111,6 +137,8 @@ index 3683c60..cd91749 100644
 +    const auto previous_fullscreen = host_fullscreen_.exchange(state.host_fullscreen);
 +    if (previous_fullscreen && previous_fullscreen != state.host_fullscreen)
 +      suppress_fullscreen_until_ = now + std::chrono::seconds(2);
++    if (previous_fullscreen == 2 && state.host_fullscreen == 1 && fullscreen_request_.load() != 2)
++      dxgi_fullscreen_.store(false);
 +    const uint64_t guest_desktop = state.guest_desktop;
 +    const bool desktop_changed = guest_desktop && guest_desktop != guest_desktop_;
 +    if (desktop_changed)
@@ -124,7 +152,7 @@ index 3683c60..cd91749 100644
      const double refresh_rate = state.refresh_rate > 0 ? state.refresh_rate : init_refresh_rate_;
      const double vsync_duration = preferred_max_frame_rate
          ? std::max(SyncInterval, 1u) * 1.0 / preferred_max_frame_rate
-@@ -825,6 +877,9 @@ public:
+@@ -825,6 +884,9 @@ public:
  
      cmd_queue.PresentBoundary();
  
@@ -134,7 +162,7 @@ index 3683c60..cd91749 100644
      // Allow the application to resize its own backbuffer through its WM_SIZE handler.
      if (resize_window)
        wsi::resizeWindow(hWnd, &window_state_, uint32_t(window_pixels), uint32_t(window_pixels >> 32), true);
-@@ -1070,6 +1125,17 @@ public:
+@@ -1070,6 +1132,21 @@ public:
    }
  
  private:
@@ -149,10 +177,14 @@ index 3683c60..cd91749 100644
 +    return host ? host == 1 : fullscreen_desc_.Windowed;
 +  }
 +
++  bool isDxgiWindowed() const {
++    return host_fullscreen_.load() ? !dxgi_fullscreen_.load() : fullscreen_desc_.Windowed;
++  }
++
    bool LayerSupportEDR() {
      WMTEDRValue edr_value;
      MetalLayer_getEDRValue(layer_weak_, &edr_value);
-@@ -1096,6 +1162,15 @@ private:
+@@ -1096,6 +1173,16 @@ private:
    DXGI_COLOR_SPACE_TYPE colorspace_ = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
    double init_refresh_rate_ = DBL_MAX;
    uint64_t host_window_pixels_ = 0;
@@ -165,6 +197,7 @@ index 3683c60..cd91749 100644
 +  std::atomic<uint64_t> size_request_{0};
 +  std::atomic<uint32_t> fullscreen_request_{0};
 +  std::atomic<uint32_t> host_fullscreen_{0};
++  std::atomic<bool> dxgi_fullscreen_{false};
    int preferred_max_frame_rate = 0;
    HUDState hud;
    Rc<Presenter> presenter;
