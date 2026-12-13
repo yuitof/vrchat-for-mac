@@ -37,7 +37,7 @@ Processes on the host:
 |---|---|---|---|
 | `VRChatForMac.app` | Swift | UI, settings, hardware detection, window, compositing, input capture, audio I/O, storage management, starting and stopping the other processes | The user-facing process must survive VM and GPU failures |
 | `vfm-vmm` | Rust | libkrun VM: vCPUs (HVF), guest RAM, virtio devices, the vfm-gpu **context proxy** (rings, blobs, doorbells, fences) | libkrun takes over its process (`krun_start_enter`-style lifecycle). Needs the hypervisor entitlement; crash containment |
-| `vfm-gpu-executor` | Rust core; C/ObjC for DXMT glue | Protocol decoding and validation, handle tables, Metal execution via DXMT's Unix-side functions, shader caching (translation runs in the guest, ADR-0014), swapchain | Guest-controlled data and GPU addresses are confined to a process with no other secrets and a strict sandbox (ADR-0004) |
+| `vfm-gpu-executor` | Rust core; C/ObjC for DXMT glue | Protocol decoding and validation, handle tables, Metal execution via DXMT's Unix-side functions, shader caching (translation runs in the guest, ADR-0014), swapchain | One process per guest GPU context, started by the provider in `vfm-vmm` and sandboxed: guest-controlled data and GPU addresses, crashes and GPU bans stay in it (ADR-0015) |
 
 ## 2. CPU execution
 

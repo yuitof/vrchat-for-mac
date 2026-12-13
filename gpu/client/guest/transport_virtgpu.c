@@ -146,6 +146,14 @@ static void report(const char *what, uint32_t slot, uint64_t want, uint64_t have
             e.failing_opcode, e.context_lost);
 }
 
+/* The host's executor is gone (crashed, or the context is LOST): no reply will ever
+ * come. DXMT cannot recover a lost device, so the game ends here instead of hanging. */
+static void check_lost(void) {
+    if (!atomic_load_explicit((_Atomic uint32_t *)(t.ctrl + VFMG_OFF_ERROR + 4), memory_order_acquire)) return;
+    fprintf(stderr, "vfmg: the GPU executor on the host is gone (context lost); the program cannot continue\n");
+    _exit(70);
+}
+
 static void wait_reply(uint32_t slot, uint64_t seq) {
     _Atomic uint64_t *done = (_Atomic uint64_t *)(t.ctrl + VFMG_OFF_SLOTS + slot * sizeof(struct vfmg_reply_slot));
     double start = now(), deadline = start + 200e-6;   /* short spin: most replies are fast */
@@ -154,6 +162,7 @@ static void wait_reply(uint32_t slot, uint64_t seq) {
     int reported = 0;
     while (atomic_load_explicit(done, memory_order_acquire) < seq) {
         fence_wait(VFMG_VGPU_WAIT_REPLY, slot, seq, 10000);
+        check_lost();
         if (!reported && now() - start > SLOW_WAIT) {
             report("a reply", slot, seq, atomic_load(done));
             reported = 1;
@@ -167,6 +176,7 @@ static void wait_space(uint64_t tail) {
     int reported = 0;
     while (atomic_load_explicit(tl, memory_order_acquire) < tail) {
         fence_wait(VFMG_VGPU_WAIT_SPACE, 0, tail, 10000);
+        check_lost();
         if (!reported && now() - start > SLOW_WAIT) {
             report("ring space", 0, tail, atomic_load(tl));
             reported = 1;
@@ -178,6 +188,7 @@ static int wait_event(uint32_t slot, uint64_t value, int timeout_ms) {
     _Atomic uint64_t *m = (_Atomic uint64_t *)(t.ctrl + VFMG_OFF_EVENTS + 8 * slot);
     if (atomic_load_explicit(m, memory_order_acquire) >= value) return 0;
     fence_wait(VFMG_VGPU_WAIT_EVENT, slot, value, timeout_ms);
+    check_lost();
     return atomic_load_explicit(m, memory_order_acquire) >= value ? 0 : -1;
 }
 

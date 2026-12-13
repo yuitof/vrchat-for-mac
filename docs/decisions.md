@@ -52,7 +52,7 @@ No SteamAC code or headers are used.
 **Consequences.** Most creations are asynchronous, so fewer round trips. The host needs per-type
 tables and per-opcode validators, which is more code but auditable and fuzzable.
 
-## ADR-0004: Executor in a separate, sandboxed host process (accepted; dev builds may run in-process)
+## ADR-0004: Executor in a separate, sandboxed host process (accepted; implemented by ADR-0015)
 
 **Context.** DXMT exposes GPU virtual addresses to its front end, and those are written into argument
 buffers ([DXMT internals §3.4](research/dxmt-internals.md)). A hostile guest can make the GPU access
@@ -204,3 +204,37 @@ Metal's compiler (unavoidable: the GPU must run the game's shaders). The guest s
 makes shader creation fail (the game sees compile errors), and a new helper is started on the next
 connection. The protocol digest changed: the Mac side and the guest client must be deployed
 together. DXMT's host shader cache (SQLite) is unchanged; it stores AIR.
+
+## ADR-0015: One sandboxed executor process per guest GPU context (accepted by the project owner, 2026-12-13)
+
+**Context.** ADR-0004 decided a separate, sandboxed executor, but until now the executor ran as a
+thread inside `vfm-vmm`. There, anything going wrong in the GPU path took the whole VM with it: a
+Metal or DXMT crash ended the VM, a macOS GPU ban (after GPU hangs) left the VM running with a frozen
+picture until it was restarted, and guest-controlled GPU work and executor bugs shared a process
+with the VM, its disk images and the network.
+
+**Decision.** The vfm-gpu provider stays in `vfm-vmm` (libkrun calls it), but each guest context
+gets its own `vfm-gpu-executor --link` process (`gpu/executor/src/link.rs`):
+- The provider allocates blobs as shared memory with no name, maps them for libkrun, and passes each
+  to the executor as a descriptor over a Unix socket (the executor's fd 3). Doorbells use a pipe
+  written without blocking; the executor reports progress (`WAKE`) so the provider completes
+  fences, which it checks against the control blob as before.
+- The executor is spawned with nothing of the VMM but that socket (`POSIX_SPAWN_CLOEXEC_DEFAULT`)
+  and enters a Seatbelt sandbox before it maps guest memory or loads DXMT. Metal, AppKit and the
+  window server need much of the system, so the profile starts from the system's defaults and takes
+  away the user's files (nothing in the home folder but preferences, fonts, its own binaries and
+  DXMT, and the shader cache), writes elsewhere than its caches, starting programs, and the network
+  except the input port on loopback. It does not restrict Mach services or IOKit.
+- The executor owns the context's windows (AppKit on its main thread); `vfm-vmm` no longer runs an
+  AppKit loop.
+- If the executor dies, the provider marks the context LOST in the error record and completes every
+  fence; the guest client then ends the program (DXMT cannot recover a lost device). A new program
+  gets a new executor.
+
+**Consequences.** A crash, a GPU ban or a compromised executor is confined to one guest program's
+process; the VM keeps running. Guest GPU work can only reach that process's GPU memory (R-SEC-1;
+per-process GPU address spaces are Apple's design, not tested here). Synchronous round trips gain
+one local hop (VRChat: most calls 3-87 µs, `nextDrawable` 0.75 ms; frames stay paced at 60 fps).
+Windows of a game appear under the executor's name in the Dock. The sandbox is coarser than the
+App Sandbox profile ADR-0004 imagined; tightening it (an allow-list of Mach services and IOKit
+classes) is future work.

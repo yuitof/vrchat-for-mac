@@ -140,8 +140,7 @@ fn random_password() -> String {
 unsafe extern "C" {
     fn vfm_net_socketpair(fds: *mut i32) -> i32;
     fn vfm_net_start(vm_fd: i32, forwards: *const u16, nforwards: i32) -> i32;
-    /// AppKit loop on the main thread (src/app.m); never returns.
-    fn vfm_app_run();
+
 }
 
 /// virtio-net on user-mode NAT (libslirp, src/net_slirp.c): guest 10.0.2.15,
@@ -300,23 +299,7 @@ fn main() {
         .devices(devices)
         .build()
         .unwrap_or_else(|e| fail("build VM", e));
-    if !args.gpu {
-        vmm.run();
-        return;
-    }
-    // Guest swapchains get native windows: AppKit needs the main thread, so the VM
-    // runs on another one and the process exits when it does.
-    /// The built VM moves to its thread once, before anything has used it.
-    struct MoveOnce<T>(T);
-    unsafe impl<T> Send for MoveOnce<T> {}
-    let vm = MoveOnce(vmm);
-    std::thread::Builder::new()
-        .name("vm".into())
-        .spawn(move || {
-            let vm = vm;
-            vm.0.run();
-            std::process::exit(0);
-        })
-        .unwrap_or_else(|e| fail("vm thread", e));
-    unsafe { vfm_app_run() };
+    // Guest swapchain windows belong to the GPU executor processes (ADR-0015): the VM
+    // runs on this thread.
+    vmm.run();
 }

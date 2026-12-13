@@ -20,6 +20,7 @@ use vfm_gpu_proto::v1_tables as t;
 
 mod metal;
 pub mod diag;
+pub mod link;
 pub mod shm;
 pub mod v1;
 use metal::Obj;
