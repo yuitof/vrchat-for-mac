@@ -108,15 +108,18 @@ In windowed mode, AppKit caps the frame to the window's current screen's visible
 move or display reconfiguration leaves an existing frame oversized, it fits the frame to the
 new area while preserving the window's proportions. VRChat receives the fitted backing size.
 Native fullscreen uses the display's fullscreen area. VRChat can choose its own fullscreen
-render resolution, which is scaled to fit the window.
+render resolution. The Metal layer fills the window when the render and window proportions
+match. A different aspect ratio leaves black bars around the centered render area, and
+pointer coordinates use that same area.
 [AppKit window maximum size](https://developer.apple.com/documentation/appkit/nswindow/maxsize)
 
 At boot, `vfm-vmm --vnc` sizes the Xvnc desktop from the active displays. `--geometry` overrides
-the startup size. The focused Mac window then sets the single Xvnc output to its display's usable
-fullscreen resolution. The guest agent adjusts both the output mode and framebuffer and reports
-the applied dimensions. DXMT synchronizes Wine's display mode before requesting the Win32
-client resize. Native fullscreen reports its completed state once the guest mode has been
-acknowledged. Dragging a window edge on the same display keeps the guest monitor mode steady.
+the startup size. When a Mac game window moves between displays, the single Xvnc output
+follows the destination display's usable fullscreen resolution even if another Mac app has
+keyboard focus. The guest agent adjusts both the output mode and framebuffer and reports the
+applied dimensions. DXMT synchronizes Wine's display mode before requesting the Win32 client
+resize. Native fullscreen reports its completed state once the guest mode has been acknowledged.
+Dragging a window edge on the same display keeps the guest monitor mode steady.
 [AppKit backing coordinates](https://developer.apple.com/documentation/appkit/nsview/converttobacking%28_%3A%29-4ra9y?language=objc)
 
 **Round trips.** Calls returning only handles are asynchronous (client-assigned handles); calls

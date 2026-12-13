@@ -123,8 +123,9 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
 }
 
-@interface VfmView : NSView
+@interface VfmView : NSView <CALayerDelegate>
 @property(nonatomic) BOOL captured;
+@property(nonatomic, strong) CAMetalLayer *gameLayer;
 @property(nonatomic) CGSize lastDrawable;
 @property(nonatomic, strong) NSTimer *sizeTimer;
 // Zero while visible. Set on the main thread and read by the executor.
@@ -135,6 +136,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 @property(atomic) uint32_t reportedFullscreenState;
 @property(nonatomic) BOOL changingFullscreen;
 @property(nonatomic) BOOL settingDesktop;
+@property(nonatomic) BOOL needsDesktopSync;
 @property(atomic) uint64_t guestDesktop;
 @property(nonatomic) double desktopRetry;
 @property(nonatomic) uint64_t deferredGuestSize;
@@ -142,13 +144,46 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 @property(nonatomic) CGDirectDisplayID lastDisplay; // main thread only
 @property(nonatomic) double lastFrame;    // executor thread only
 - (void)updateDisplayPacing;
+- (void)layoutDrawable;
 - (void)updateWindowLimit;
 - (void)updateWindowPixels;
 - (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen;
 @end
 
+@interface VfmMetalLayer : CAMetalLayer
+@end
+
+@implementation VfmMetalLayer
+- (void)setDrawableSize:(CGSize)size {
+    [super setDrawableSize:size];
+    VfmView *view = (VfmView *)self.delegate;
+    [view layoutDrawable]; // winemetal sets drawableSize on the main thread
+}
+@end
+
 @implementation VfmView
 - (BOOL)acceptsFirstResponder { return YES; }
+
+- (void)layoutDrawable {
+    CAMetalLayer *layer = self.gameLayer;
+    NSRect frame = self.bounds;
+    CGSize drawable = layer.drawableSize;
+    if (drawable.width > 0 && drawable.height > 0) {
+        CGFloat scale = MIN(frame.size.width / drawable.width, frame.size.height / drawable.height);
+        frame = NSInsetRect(frame, (frame.size.width - drawable.width * scale) / 2,
+                           (frame.size.height - drawable.height * scale) / 2);
+    }
+    if (!layer || NSEqualRects(layer.frame, frame)) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    layer.frame = frame;
+    [CATransaction commit];
+}
+
+- (void)layout {
+    [super layout];
+    [self layoutDrawable];
+}
 
 - (void)updateDisplayPacing {
     NSWindow *window = self.window;
@@ -237,9 +272,12 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     // Keep the monitor mode stable through fullscreen transitions. AppKit
     // can give the fullscreen window slightly different content bounds.
     uint64_t mode = displayWidth | ((uint64_t)displayHeight << 32);
-    if (mode != self.guestDesktop) {
-        if (self.window.isKeyWindow && !self.settingDesktop && CACurrentMediaTime() >= self.desktopRetry) {
+    if (mode != self.guestDesktop || self.needsDesktopSync) {
+        // macOS lets users move a window between screens while another app
+        // has the keyboard. The screen change still owns the monitor update.
+        if (!self.settingDesktop && CACurrentMediaTime() >= self.desktopRetry) {
             self.settingDesktop = YES;
+            self.needsDesktopSync = NO;
             __weak VfmView *weak = self;
             input_request(EV_DESKTOP, 0, (uint16_t)displayWidth, displayHeight, ^(uint64_t desktop) {
                 VfmView *v = weak;
@@ -251,6 +289,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
                     v.guestDesktop = desktop;
                     [v updateWindowPixels];
                 } else {
+                    v.needsDesktopSync = YES;
                     v.desktopRetry = CACurrentMediaTime() + 2;
                 }
             });
@@ -262,7 +301,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
         }
         self.reportedFullscreenState = self.fullscreenState;
     }
-    CGSize drawable = ((CAMetalLayer *)self.layer).drawableSize;
+    CGSize drawable = self.gameLayer.drawableSize;
     if (!CGSizeEqualToSize(drawable, _lastDrawable)) {
         _lastDrawable = drawable;
         if (drawable.width > 0 && drawable.height > 0)
@@ -291,7 +330,6 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     [self updateWindowPixels];
 }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
-- (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
 
 - (void)setCaptured:(BOOL)c {
     if (c == _captured) return;
@@ -303,14 +341,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 
 - (void)position:(NSEvent *)e {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    NSRect b = self.bounds;
-    // The layer preserves the game's aspect ratio if it keeps a different size.
-    CGSize drawable = ((CAMetalLayer *)self.layer).drawableSize;
-    if (drawable.width > 0 && drawable.height > 0) {
-        CGFloat scale = MIN(b.size.width / drawable.width, b.size.height / drawable.height);
-        b = NSInsetRect(b, (b.size.width - drawable.width * scale) / 2,
-                        (b.size.height - drawable.height * scale) / 2);
-    }
+    NSRect b = self.gameLayer.frame;
     if (NSIsEmptyRect(b)) return;
     double x = (p.x - b.origin.x) / b.size.width, y = 1.0 - (p.y - b.origin.y) / b.size.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
@@ -367,6 +398,10 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 @interface VfmWindowDelegate : NSObject <NSWindowDelegate>
 @end
 @implementation VfmWindowDelegate
+- (void)windowDidBecomeKey:(NSNotification *)n {
+    VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
+    v.needsDesktopSync = YES;
+}
 - (void)windowDidResignKey:(NSNotification *)n { ((VfmView *)((NSWindow *)n.object).contentView).captured = NO; }
 - (BOOL)windowShouldClose:(NSWindow *)w { [w miniaturize:nil]; return NO; }   // the guest owns the window's life
 - (void)windowDidChangeScreen:(NSNotification *)n {
@@ -449,10 +484,13 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         v.fullscreenState = 1;
         v.reportedFullscreenState = 1;
         v.wantsLayer = YES;
-        CAMetalLayer *l = (CAMetalLayer *)v.layer;
+        v.layer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+        CAMetalLayer *l = [VfmMetalLayer layer];
+        v.gameLayer = l;
+        l.delegate = v;
         l.device = (__bridge id<MTLDevice>)device;
-        l.contentsGravity = kCAGravityResizeAspect;   // the guest sets drawableSize; scale to the window
-        l.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+        [v.layer addSublayer:l];
+        [v layoutDrawable];
         w.contentView = v;
         w.delegate = delegate;
         w.title = @"vfm (click to capture the mouse)";
@@ -529,7 +567,7 @@ void vfmx_window_release(void *view, void *layer) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSView *v = (__bridge_transfer NSView *)view;
         CALayer *l = (__bridge_transfer CALayer *)layer;
-        (void)l;
+        l.delegate = nil;
         [((VfmView *)v).sizeTimer invalidate];
         [v.window orderOut:nil];
         ((VfmView *)v).captured = NO;
