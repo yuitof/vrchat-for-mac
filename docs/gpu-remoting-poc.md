@@ -147,7 +147,7 @@ stands for in M10.
 |---|---|---|---|---|---|
 | 0x0001 | HELLO | S | proto version, features | negotiated features, caps offset | — |
 | 0x0002 | ARENA_REGISTER | A | arena id, blob id, size | — | — |
-| 0x0003 | ARENA_UNREGISTER | A | arena id | — | — |
+| 0x0003 | ARENA_UNREGISTER | A | arena id | — | — (the executor drops its reference to the arena's memory; buffers built on it keep theirs. Clients send it synchronously before destroying the blob) |
 | 0x0010 | RETAIN | A | handle | — | `NSObject_retain` |
 | 0x0011 | RELEASE | A | handle | — | `NSObject_release` |
 | 0x0100 | NEW_COMMAND_QUEUE | A | new handle, max cmdbufs | — | `MTLDevice_newCommandQueue` |
