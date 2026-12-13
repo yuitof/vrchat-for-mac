@@ -27,18 +27,19 @@ import winemetal_schema as schema  # noqa: E402
 
 PROTO = HERE.parent
 KINDS = ["HANDLE_IN", "HANDLE_IN_OPT", "HANDLE_OUT", "PTR_IN", "PTR_INOUT", "PTR_OUT", "BYTES_IN", "BYTES_OUT",
-         "STRING_IN", "HANDLE_ARRAY_IN", "STRUCT_ARRAY_IN", "ARENA_MEMORY", "MUST_BE_ZERO"]
+         "STRING_IN", "HANDLE_ARRAY_IN", "STRUCT_ARRAY_IN", "ARENA_MEMORY", "MUST_BE_ZERO", "ENUM", "RANGE"]
 KIND_ID = {k: i + 1 for i, k in enumerate(KINDS)}
 SCHEMA_KIND = {"handle_in": "HANDLE_IN", "handle_in_opt": "HANDLE_IN_OPT", "handle_out": "HANDLE_OUT",
                "ptr_in": "PTR_IN", "ptr_inout": "PTR_INOUT", "ptr_out": "PTR_OUT", "bytes_in": "BYTES_IN",
                "bytes_out": "BYTES_OUT", "string_in": "STRING_IN", "handle_array_in": "HANDLE_ARRAY_IN",
-               "struct_array_in": "STRUCT_ARRAY_IN", "arena_memory": "ARENA_MEMORY", "must_be_zero": "MUST_BE_ZERO"}
+               "struct_array_in": "STRUCT_ARRAY_IN", "arena_memory": "ARENA_MEMORY", "must_be_zero": "MUST_BE_ZERO",
+               "enum": "ENUM", "range": "RANGE"}
 # Special length rules (negative "length offsets").
 LEN_TEXTURE_REGION = 0xFFFF0001
 LEN_BY_DATA_TYPE = 0xFFFF0002
 TYPE_ID = {t: i + 1 for i, t in enumerate(schema.TYPES + ["Allocation", "AnyEncoder", "AnyEvent"])}
 TYPE_ID["any"] = 0xFF
-FLAG = {"sync": 1, "host_impl": 2, "forbidden": 4, "special": 8, "owned": 16}
+FLAG = {"sync": 1, "host_impl": 2, "forbidden": 4, "special": 8, "owned": 16, "local": 32}
 
 
 def width(ctype):
@@ -60,6 +61,17 @@ def main():
     structs = []          # nested struct descriptor lists, by id
     region_structs = set()  # params structs with a texture-region transfer
     struct_id = {}
+
+    enums = dict(layout["!enums"], **schema.SYNTHETIC_ENUMS)
+    enum_id = {}          # enum name -> index in ENUMS
+    ranges = []           # (lo, hi) by index (kind RANGE: arg)
+
+    def enum_ref(name):
+        if name not in enum_id:
+            if name not in enums or not enums[name]["values"]:
+                raise SystemExit("enum %s: no values probed" % name)
+            enum_id[name] = len(enum_id)
+        return enum_id[name], enums[name]["size"]
 
     def field_type(struct, name):
         return next(f["type"] for f in S[struct] if f["name"] == name)
@@ -93,6 +105,12 @@ def main():
             loff, lw = layout[struct]["offsets"][kind[2]], width(field_type(struct, kind[2]))
         elif k == "ARENA_MEMORY":
             loff, lw = layout[struct]["offsets"][kind[1]], width(field_type(struct, kind[1]))
+        elif k == "ENUM":
+            arg, lw = enum_ref(kind[1])
+        elif k == "RANGE":
+            if (kind[1], kind[2]) not in ranges:
+                ranges.append((kind[1], kind[2]))
+            arg, lw = ranges.index((kind[1], kind[2])), width(field_type(struct, name))
         return (off, KIND_ID[k], arg, loff, lw)
 
     def nested(name):
@@ -116,6 +134,10 @@ def main():
                 loff += base
             out.append((off + base, kind, arg, loff, lw))
         for f in S[name]:
+            if f["name"] not in ann and schema.enum_of(f):
+                off, kind, arg, loff, lw = desc(name, f["name"], schema.enum_of(f))
+                out.append((off + base, kind, arg, loff, lw))
+                continue
             m = re.match(r"struct (\w+)$", f["type"])
             if not m or f["name"] in ann or m.group(1) not in S or "MemoryPointer" in f["type"]:
                 continue
@@ -152,6 +174,15 @@ def main():
                 descs.append(d)
                 if k[0] in ("ptr_out", "ptr_inout", "bytes_out"):
                     outputs = True
+            # embedded structs in the params themselves (e.g. a texture view's swizzle
+            # channels): their handles and enums are translated and checked like any other
+            for f in (S.get(ptype, []) if ptype else []):
+                m = re.match(r"struct (\w+)$", f["type"])
+                if (m and m.group(1) in S and "MemoryPointer" not in f["type"]
+                        and kinds.get(f["name"], ("value",))[0] in ("value", "value_out")):
+                    n = int(f["array"].strip("[]")) if f["array"] else 1
+                    for i in range(n):
+                        descs += flat(m.group(1), layout[ptype]["offsets"][f["name"]] + i * layout[m.group(1)]["size"])
             # async only when every output is a client-assigned handle
             only_handles = all(f in [n for n, kk in kinds.items() if kk[0] == "handle_out"] for f in use["read_back"])
             if outputs and not (only_handles and c["unix_function"] in schema.ASYNC_CREATES):
@@ -184,6 +215,8 @@ def main():
                 elif k[0] == "struct_array_in":
                     descs.append((layout[st]["offsets"][f["name"]], KIND_ID["STRUCT_ARRAY_IN"], nested(k[1]),
                                   layout[st]["offsets"][k[2]], width(field_type(st, k[2]))))
+                elif k[0] == "enum":
+                    descs.append(desc(st, f["name"], k))
             table[case["value"]] = (st, layout[st]["size"], descs)
         commands[kind] = table
     next_offset = layout["wmtcmd_base"]["offsets"]["next"]
@@ -209,6 +242,7 @@ def main():
     # executor built from different tables refuse each other at V1_HELLO.
     digest = hashlib.sha256(json.dumps([c["unix_function"] for c in data["calls"]]).encode()
                             + (PROTO / "winemetal_layout.json").read_bytes()
+                            + repr(sorted((n, enums[n]) for n in enum_id)).encode() + repr(ranges).encode()
                             + repr((calls, structs, sorted((k, sorted(v.items())) for k, v in commands.items()),
                                     next_offset)).encode()).hexdigest()
 
@@ -286,6 +320,16 @@ def main():
     def rdesc(descs):
         return "&[%s]" % ", ".join("Desc { offset: %d, kind: %d, len_width: %d, arg: %d, len_offset: %d }" % (o, k, lw, a, lo)
                                    for o, k, a, lo, lw in descs)
+    # enums validated by the executor (kind 0: value set, 1: flags, 2: pixel format)
+    r.append("#[derive(Clone, Copy, Debug)] pub struct Enum { pub name: &'static str, pub kind: u8, pub values: &'static [u64] }")
+    r.append("pub static ENUMS: &[Enum] = &[")
+    for name, _ in sorted(enum_id.items(), key=lambda kv: kv[1]):
+        kind = 1 if name in schema.FLAG_ENUMS else 2 if name in schema.PIXEL_ENUMS else 0
+        r.append("    Enum { name: \"%s\", kind: %d, values: &[%s] }," % (
+            name, kind, ", ".join(str(v) for v in sorted(set(enums[name]["values"])))))
+    r.append("];")
+    r.append("/// Bounds of RANGE fields (inclusive), by index.")
+    r.append("pub static RANGES: &[(u64, u64)] = &[%s];" % ", ".join("(%d, %d)" % lh for lh in ranges))
     r.append("pub static STRUCTS: &[Struct] = &[")
     for name, size, descs in structs:
         r.append("    Struct { name: \"%s\", size: %d, desc: %s }," % (name, size, rdesc(descs)))

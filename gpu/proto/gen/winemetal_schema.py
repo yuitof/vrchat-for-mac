@@ -180,31 +180,87 @@ _TYPED_HANDLES.update({
     "_MTLCommandBuffer_presentDrawableAfterMinimumDuration": {"arg0": ("handle_in", "Drawable")},
     "_WMTQueryDisplaySettingForLayer": {"layer": ("handle_in", "Layer"),
                                          "hdr_metadata": ("ptr_out", "WMTHDRMetadata")},
-    "_CGColorSpace_checkColorSpaceSupported": {"handle": ("value",)},
+    "_CGColorSpace_checkColorSpaceSupported": {"handle": ("enum", "WMTColorSpace")},
 })
+
+# Enum fields are validated by the executor before DXMT sees them: Metal aborts the
+# process on an invalid enum ("failed assertion"), found by the fuzzer (F2).
+# Value enums: the value must be an enumerator. Flag enums: only defined bits.
+# WMTPixelFormat: a base format plus DXMT's swizzle bits (values >= 1 << 12).
+FLAG_ENUMS = {"WMTResourceOptions", "WMTResourceUsage", "WMTRenderStages", "WMTBarrierScope",
+              "MTL_SM50_SHADER_ARGUMENT_FLAG", "SM50_SHADER_FLAG"}
+PIXEL_ENUMS = {"WMTPixelFormat"}
+# record types are checked by the command tables; airconv enums never reach the host
+ENUM_SKIP = {"WMTBlitCommandType", "WMTComputeCommandType", "WMTRenderCommandType",
+             "SM50_SHADER_COMPILATION_ARGUMENT_TYPE"}
+
+
+def enum_of(field):
+    """('enum', name) for a validated enum field (not a bit-field), else None."""
+    ty = field["type"]
+    if not ty.startswith("enum ") or ":" in ty or ":" in field["name"] or field["array"]:
+        return None
+    name = ty[5:].strip()
+    return None if name in ENUM_SKIP else ("enum", name)
+
+
+# Plain integer fields that DXMT's unix side uses as Metal enums (check(): enum-cast
+# audit). Synthetic enums are value sets defined here, for fields whose valid range
+# is narrower than any DXMT enum (found by the F2 fuzzer):
+#  - CStringEncoding: initWithCString/getCString trap in CoreFoundation on 16/32-bit
+#    encodings; only 8-bit encodings are meaningful for C strings.
+#  - LinearPixelFormat: minimumLinearTextureAlignmentForPixelFormat asserts on
+#    Invalid and on formats without a linear layout (compressed, depth/stencil).
+_LINEAR = [1, 10, 11, 12, 13, 14, 20, 22, 23, 24, 25, 30, 31, 32, 33, 34, 40, 41, 42, 43, 53, 54, 55, 60, 62, 63, 64,
+           65, 70, 71, 72, 73, 74, 80, 81, 90, 91, 92, 93, 94, 103, 104, 105, 110, 112, 113, 114, 115, 123, 124, 125]
+SYNTHETIC_ENUMS = {
+    "CStringEncoding": {"size": 8, "values": [1, 4, 5, 9, 11, 12, 13, 14, 15, 30]},
+    "LinearPixelFormat": {"size": 8, "values": _LINEAR},
+}
+# casts that are safe without validation (the callee checks the value itself)
+ENUM_CAST_OK = {("_MTLDevice_supportsFamily", "arg")}   # unknown families: NO, no assertion
+for _call, _fields in {
+    "_MTLDevice_minimumLinearTextureAlignmentForPixelFormat": {"arg": ("enum", "LinearPixelFormat")},
+    "_NSString_lengthOfBytesUsingEncoding": {"arg": ("enum", "WMTStringEncoding")},
+    # max_count: Metal's limit on commands per indirect command buffer (more faults in Metal: F2)
+    "_MTLDevice_newIndirectCommandBuffer": {"options": ("enum", "WMTResourceOptions"),
+                                            "max_count": ("range", 1, 16384)},
+    "_NSString_string": {"encoding": ("enum", "CStringEncoding")},
+    "_NSString_alloc_init": {"encoding": ("enum", "CStringEncoding")},
+    "_NSString_getCString": {"encoding": ("enum", "CStringEncoding")},
+    # numeric bounds Metal asserts on, or that make it allocate without limit (F2)
+    "_MTLDevice_newCommandQueue": {"arg": ("range", 1, 64)},
+    "_MTLDevice_newResidencySet": {"init_capacity": ("range", 0, 1 << 20)},
+}.items():
+    _TYPED_HANDLES.setdefault(_call, {}).update(_fields)   # field by field
 
 # The only calls that may take a handle of any (Objective-C) type.
 ANY_HANDLE_OK = {"_NSObject_retain", "_NSObject_release", "_NSObject_description"}
 
 # Calls with hand-written marshalling on both sides (protocol v1 "special"):
-#  - airconv (DXBC -> AIR) runs on the host; the argument chain is flattened
-#    by the client and validated per argument type; shader/bitcode/error
-#    objects are host handles; compiled bitcode never leaves the host
-#    (GetCompiledBitcode returns a bitcode token that DispatchData_alloc_init
-#    accepts in place of a pointer).
+#  - DispatchData_alloc_init: bytes (compiled AIR from the guest) copied by the host.
+#  - blocking waits: deferred replies.
 #  - encodeCommands: wmtcmd_* linked lists flattened into records (cmd_list).
 #  - binary archives: guest URLs replaced by host-chosen cache paths.
 SPECIAL = {
     # blocking waits: answered later (deferred reply) so the executor never blocks
     "_MTLCommandBuffer_waitUntilCompleted", "_MTLSharedEvent_waitUntilSignaledValue",
+    "_DispatchData_alloc_init",
+    "_MTLBlitCommandEncoder_encodeCommands", "_MTLComputeCommandEncoder_encodeCommands",
+    "_MTLRenderCommandEncoder_encodeCommands",
+    "_MTLDevice_newBinaryArchive", "_MTLBinaryArchive_serialize",
+}
+
+# Calls the client answers itself, in the guest; the host refuses them (ADR-0014).
+# Shader translation (DXMT's airconv: DXBC -> Metal AIR) runs in vfm-airconv, a native
+# helper next to the game, so the Mac never parses shader bytecode; only the finished
+# AIR reaches it, through DispatchData_alloc_init and newLibrary.
+GUEST_LOCAL = {
     "thunk_SM50Initialize", "thunk_SM50Destroy", "thunk_SM50Compile", "thunk_SM50GetCompiledBitcode",
     "thunk_SM50DestroyBitcode", "thunk_SM50GetErrorMessage", "thunk_SM50FreeError",
     "thunk_SM50CompileGeometryPipelineVertex", "thunk_SM50CompileGeometryPipelineGeometry",
     "thunk_SM50CompileTessellationPipelineHull", "thunk_SM50CompileTessellationPipelineDomain",
-    "thunk_SM50GetArgumentsInfo", "_DispatchData_alloc_init",
-    "_MTLBlitCommandEncoder_encodeCommands", "_MTLComputeCommandEncoder_encodeCommands",
-    "_MTLRenderCommandEncoder_encodeCommands",
-    "_MTLDevice_newBinaryArchive", "_MTLBinaryArchive_serialize",
+    "thunk_SM50GetArgumentsInfo",
 }
 
 # Per-call pointer annotations (call -> field -> kind), from the unix-side code
@@ -322,7 +378,7 @@ def cmd_field_kind(kind, struct, field):
         return (kind_, CMD_HANDLE_TYPES.get(n, "?"))
     if "MemoryPointer" in field["type"] or "*" in field["type"]:
         return CMD_POINTERS.get(field["name"], ("?",))
-    return ("value",)
+    return enum_of(field) or ("value",)
 
 
 # +1 results despite their names (DXMT's unix side creates them):
@@ -361,6 +417,8 @@ def classify(call, use, structs):
         return {"*": ("forbidden",)}
     if fn in SPECIAL:
         return {"*": ("special",)}
+    if fn in GUEST_LOCAL:
+        return {"*": ("local",)}
     explicit = CALL_FIELDS.get(fn, {})
     out = {}
     ptype = use["params_type"]
@@ -380,6 +438,8 @@ def classify(call, use, structs):
             out[name] = ("?",)
         elif name in use["read_back"] and name not in use["written"]:
             out[name] = ("value_out",)
+        elif enum_of(f):
+            out[name] = enum_of(f)
         else:
             out[name] = ("value",)
     return out
@@ -484,6 +544,25 @@ def check(verbose=True):
             keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
             for k in sorted({k for k in keys if keys.count(k) > 1}):
                 missing.append((-4, "schema", "duplicate table key %r" % k))
+
+    # Every params field DXMT's unix side casts to a Metal/DXMT enum type must be
+    # validated as an enum (Metal asserts on invalid values: F2).
+    if unix.exists():
+        ecast = re.compile(r"\((?:enum\s+)?(MTL\w+|WMT\w+|NSStringEncoding)\)\s*params->(\w+)")
+        efn = re.compile(r"(?:to_metal_\w+|GetColorSpaceName)\(\s*(?:\(\w+\))?\s*params->(\w+)")
+        for call in data["calls"]:
+            body = bodies.get(call["unix_function"])
+            if body is None or not call["uses"]:
+                continue
+            kinds = classify(call, call["uses"][0], S)
+            fields = {f["name"]: f for f in S.get(call["uses"][0]["params_type"] or "", [])}
+            used = {f for _, f in ecast.findall(body)} | set(efn.findall(body))
+            for f in used:
+                if (call["unix_function"], f) in ENUM_CAST_OK or f not in kinds:
+                    continue
+                embedded = re.match(r"struct (\w+)$", fields.get(f, {}).get("type", "")) is not None
+                if kinds[f][0] in ("value", "value_out") and not embedded:
+                    missing.append((call["index"], call["unix_function"], "%s is used as an enum on the host" % f))
 
     # Untyped handle inputs let a guest substitute one class for another (the host would
     # message the wrong class): only NSObject-level calls may take any object.

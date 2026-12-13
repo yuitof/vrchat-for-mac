@@ -28,6 +28,7 @@ use vfm_gpu_proto::v1_tables as t;
 use vfm_gpu_proto::{self as p, Status};
 
 mod special;
+mod state;
 
 pub const OP_BASE: u16 = 0x1000;
 pub const REF_TAG_MASK: u64 = 0xff << 56;
@@ -63,6 +64,8 @@ impl std::hash::Hasher for IndexHasher {
 type UnixFn = unsafe extern "C" fn(*mut c_void) -> i32;
 
 unsafe extern "C" {
+    fn vfmx_guarded_call(f: UnixFn, params: *mut c_void, what: *mut i8, what_len: usize) -> i32;
+    fn vfmx_buffer_cpu_length(buffer: *mut c_void) -> u64;
     fn dlopen(path: *const i8, mode: i32) -> *mut c_void;
     fn dlsym(handle: *mut c_void, sym: *const i8) -> *mut c_void;
 }
@@ -88,7 +91,15 @@ impl Dxmt {
     fn call(&self, index: usize, params: *mut u8) -> Result<i32, Status> {
         // SAFETY: index < t::CALLS (checked by the caller); the table has t::CALLS entries.
         let f = unsafe { *self.funcs.add(index) }.ok_or(Status::Unsupported)?;
-        Ok(unsafe { f(params as *mut c_void) })
+        let mut what = [0u8; 256];
+        let r = unsafe { vfmx_guarded_call(f, params as *mut c_void, what.as_mut_ptr() as *mut i8, what.len()) };
+        if r == 0x7ffffffe {
+            let n = what.iter().position(|b| *b == 0).unwrap_or(what.len());
+            let name = t::CALL_TABLE.get(index).map_or("?", |c| c.name);
+            eprintln!("executor: {name} raised an Objective-C exception: {}", String::from_utf8_lossy(&what[..n]));
+            return Err(Status::BadValue);
+        }
+        Ok(r)
     }
 
     /// NSObject_retain / NSObject_release on a host object.
@@ -285,6 +296,8 @@ pub struct V1 {
     pub current: Option<(u32, u64)>,
     /// Set by a call that answers later: the context must not reply now.
     pub deferred: bool,
+    /// Command buffer and encoder state (Metal's usage rules: state.rs).
+    enc: state::Encoding,
 }
 
 fn rd(buf: &[u8], off: usize, width: usize) -> Result<u64, Status> {
@@ -301,7 +314,7 @@ fn wr(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
 
 impl V1 {
     pub fn new(dxmt: Dxmt, events: std::sync::Arc<EventQueue>) -> V1 {
-        V1 { dxmt, objs: (0..256).map(|_| Table::default()).collect(), scratch: Vec::new(), events, stats: None, arena_use: None, current: None, deferred: false }
+        V1 { dxmt, enc: Default::default(), objs: (0..256).map(|_| Table::default()).collect(), scratch: Vec::new(), events, stats: None, arena_use: None, current: None, deferred: false }
     }
 
     // ---- handles -------------------------------------------------------------
@@ -385,6 +398,17 @@ impl V1 {
         Ok(())
     }
 
+    /// Metal asserts when an encoder that was not ended is deallocated: end it first.
+    fn end_if_active(&mut self, h: u64, host: u64) {
+        if self.enc.check("_MTLCommandEncoder_endEncoding", h).is_ok() {
+            if let Some(i) = t::CALL_TABLE.iter().position(|c| c.name == "_MTLCommandEncoder_endEncoding") {
+                let mut q = host.to_le_bytes();
+                let _ = self.dxmt.call(i, q.as_mut_ptr());
+                self.enc.after("_MTLCommandEncoder_endEncoding", h, None, 0);
+            }
+        }
+    }
+
     fn guest_release(&mut self, h: u64) -> Result<(), Status> {
         let host = self.lookup(h, t::TY_ANY, false)?;
         let idx = p::handle_index(h);
@@ -398,14 +422,20 @@ impl V1 {
             o.guest_refs -= 1;
             if o.guest_refs == 0 {
                 self.objs[ty].remove(&idx);
+                self.enc.forget(h);
             }
             return Ok(());
         }
         o.guest_refs -= 1;
+        let last = o.guest_refs == 0 && o.pool_refs == 0;
+        if last {
+            self.end_if_active(h, host);
+        }
         self.dxmt.release(host);
-        if o.guest_refs == 0 && o.pool_refs == 0 {
+        if last {
             self.dxmt.release(host); // the executor's own reference
             self.objs[ty].remove(&idx);
+            self.enc.forget(h);
         }
         Ok(())
     }
@@ -453,8 +483,10 @@ impl V1 {
             }
             o.pool_refs -= 1;
             if o.guest_refs == 0 && o.pool_refs == 0 {
+                self.end_if_active(h, host);
                 self.dxmt.release(host);
                 self.objs[ty].remove(&idx);
+                self.enc.forget(h);
             }
         }
         Ok(())
@@ -554,6 +586,18 @@ impl V1 {
         let others = descs.iter().filter(|d| !matches!(d.kind, t::K_HANDLE_IN | t::K_HANDLE_IN_OPT));
         for d in handles.chain(others) {
             let off = d.offset as usize;
+            if d.kind == t::K_ENUM {
+                check_enum(rd(buf, off, d.len_width as usize)?, d.arg)?;
+                continue;
+            }
+            if d.kind == t::K_RANGE {
+                let v = rd(buf, off, d.len_width as usize)?;
+                let &(lo, hi) = t::RANGES.get(d.arg as usize).ok_or(Status::BadValue)?;
+                if v < lo || v > hi {
+                    return Err(Status::BadValue);
+                }
+                continue;
+            }
             let v = rd(buf, off, 8)?;
             match d.kind {
                 t::K_HANDLE_IN | t::K_HANDLE_IN_OPT => {
@@ -577,6 +621,19 @@ impl V1 {
                 t::K_PTR_IN | t::K_PTR_INOUT | t::K_PTR_OUT => {
                     let st = &t::STRUCTS[d.arg as usize];
                     if v == 0 {
+                        // DXMT reads or writes through these pointers unconditionally: never
+                        // hand it NULL (found by F2). Outputs go to a discarded scratch struct;
+                        // a missing input is a zeroed struct, validated like any other.
+                        let ptr = self.private_zeroed(st.size as usize);
+                        if d.kind != t::K_PTR_OUT {
+                            // SAFETY: private allocation of st.size bytes owned by `scratch`.
+                            let sub = unsafe { std::slice::from_raw_parts_mut(ptr, st.size as usize) };
+                            self.translate(sub, st.desc, extra, arenas, outs, new_handles)?;
+                            if !descriptor_ok(st.name, sub) {
+                                return Err(Status::BadValue); // e.g. an all-zero texture
+                            }
+                        }
+                        wr(buf, off, ptr as u64)?;
                         continue;
                     }
                     let ptr = if d.kind == t::K_PTR_OUT {
@@ -590,6 +647,10 @@ impl V1 {
                     let original = sub.to_vec();
                     if d.kind != t::K_PTR_OUT {
                         self.translate(sub, st.desc, extra, arenas, outs, new_handles)?;
+                        // Metal aborts the process on an invalid texture descriptor (F2)
+                        if !descriptor_ok(st.name, sub) {
+                            return Err(Status::BadValue);
+                        }
                     }
                     if d.kind != t::K_PTR_IN {
                         outs.push(Out::Struct { ptr, len: st.size as usize, original, desc: st.desc });
@@ -598,6 +659,13 @@ impl V1 {
                 }
                 t::K_BYTES_IN | t::K_BYTES_OUT => {
                     if v == 0 {
+                        // DXMT copies `len` bytes through the pointer: NULL only for nothing
+                        // (and then a valid dummy pointer, found by F2)
+                        if self.length(d, buf).unwrap_or(1) != 0 {
+                            return Err(Status::BadMemory);
+                        }
+                        let dummy = self.private_zeroed(0);
+                        wr(buf, off, dummy as u64)?;
                         continue;
                     }
                     let len = self.length(d, buf)?;
@@ -619,6 +687,9 @@ impl V1 {
                 }
                 t::K_STRING_IN => {
                     if v == 0 {
+                        // NSString and friends dereference it: an empty string instead (F2)
+                        let empty = self.private_zeroed(1);
+                        wr(buf, off, empty as u64)?;
                         continue;
                     }
                     let max = d.arg as u64;
@@ -633,6 +704,9 @@ impl V1 {
                 }
                 t::K_HANDLE_ARRAY_IN => {
                     let count = rd(buf, d.len_offset as usize, d.len_width as usize)?;
+                    if v == 0 && count != 0 {
+                        return Err(Status::BadMemory); // DXMT would read `count` entries from NULL
+                    }
                     if v == 0 || count == 0 {
                         continue;
                     }
@@ -650,6 +724,9 @@ impl V1 {
                 }
                 t::K_STRUCT_ARRAY_IN => {
                     let count = rd(buf, d.len_offset as usize, d.len_width as usize)?;
+                    if v == 0 && count != 0 {
+                        return Err(Status::BadMemory); // DXMT would read `count` entries from NULL
+                    }
                     if v == 0 || count == 0 {
                         continue;
                     }
@@ -711,6 +788,11 @@ impl V1 {
         if crate::diag::trace() {
             eprintln!("v1: {} ({} bytes)", call.name, body.len());
         }
+        // Shader translation runs in the guest (ADR-0014): the host never parses DXBC.
+        // A clean error (not a lost context) tells an old client what happened.
+        if call.flags & t::CF_LOCAL != 0 {
+            return Err(Status::Unsupported);
+        }
         if call.flags & t::CF_FORBIDDEN != 0 {
             return Err(Status::BadValue);
         }
@@ -741,8 +823,16 @@ impl V1 {
         let mut new_handles = Vec::new();
         self.arena_use = None;
         self.scratch.clear();
+        let receiver = rd(&params, 0, 8).unwrap_or(0);
+        if let Err(e) = self.enc.check(call.name, receiver) {
+            if crate::diag::debug() {
+                eprintln!("v1: {} refused: receiver {receiver:#x} is not in a state that allows it", call.name);
+            }
+            return Err(e);
+        }
         let result = (|| {
             self.translate(&mut params, call.desc, extra, arenas, &mut outs, &mut new_handles)?;
+            check_cpu_range(call.name, &params)?;
             self.dxmt.call(index, params.as_mut_ptr())
         })();
         let status = match result {
@@ -770,6 +860,10 @@ impl V1 {
                     }
                 }
             }
+        }
+        if status == 0 {
+            let made = new_handles.first().filter(|_| created & 1 != 0).map(|&(_, h)| h);
+            self.enc.after(call.name, receiver, made, rd(&original, 8, 8).unwrap_or(0));
         }
         // restore the guest's values in every handle/pointer field of the params
         restore(&mut params, &original, call.desc);
@@ -807,12 +901,60 @@ enum Out {
 /// pointers, references) so host objects and addresses never reach the guest.
 fn restore(buf: &mut [u8], original: &[u8], descs: &[t::Desc]) {
     for d in descs {
+        if d.kind == t::K_ENUM || d.kind == t::K_RANGE {
+            continue; // a value, not a reference
+        }
         let off = d.offset as usize;
         let w = if d.kind == t::K_MUST_BE_ZERO { 4 } else { 8 };
         if off + w <= buf.len() && off + w <= original.len() {
             buf[off..off + w].copy_from_slice(&original[off..off + w]);
         }
     }
+}
+
+/// Metal aborts the process on an invalid enum ("failed assertion"), so every enum
+/// field is checked against DXMT's definitions before DXMT sees it (found by F2).
+/// Calls that write a range of a buffer's CPU contents, which DXMT does not bound:
+/// (buffer field, offset field, length field). Checked after handle translation.
+fn check_cpu_range(call: &str, params: &[u8]) -> Result<(), Status> {
+    let (b, o, l) = match call {
+        "_MTLBuffer_updateContents" => (0, 8, 24),
+        "_MTLBuffer_didModifyRange" => (0, 8, 16),
+        _ => return Ok(()),
+    };
+    let (buf, off, len) = (rd(params, b, 8)?, rd(params, o, 8)?, rd(params, l, 8)?);
+    // SAFETY: `buf` came from the handle table (translated and type-checked).
+    let have = unsafe { vfmx_buffer_cpu_length(buf as *mut c_void) };
+    if off.checked_add(len).is_none_or(|end| end > have) {
+        return Err(Status::BadValue);
+    }
+    Ok(())
+}
+
+/// Descriptors Metal or MetalFX abort the process on (F2); other structs pass.
+fn descriptor_ok(name: &str, s: &[u8]) -> bool {
+    use vfm_gpu_proto::formats::{fx_scaler_info_ok, texture_info_ok};
+    match name {
+        "WMTTextureInfo" => texture_info_ok(s),
+        "WMTFXSpatialScalerInfo" => fx_scaler_info_ok(s, false),
+        "WMTFXTemporalScalerInfo" => fx_scaler_info_ok(s, true),
+        _ => true,
+    }
+}
+
+fn check_enum(v: u64, id: u16) -> Result<(), Status> {
+    let e = t::ENUMS.get(id as usize).ok_or(Status::BadValue)?;
+    let ok = match e.kind {
+        // flags: only defined bits
+        1 => v & !e.values.iter().fold(0, |m, x| m | x) == 0,
+        // pixel format: a base format, optionally with DXMT's swizzle bits (>= 1 << 12)
+        2 => {
+            let (base, swizzle) = (v & 0xfff, v & !0xfff);
+            e.values.contains(&base) && (swizzle == 0 || e.values.contains(&swizzle))
+        }
+        _ => e.values.contains(&v),
+    };
+    if ok { Ok(()) } else { Err(Status::BadValue) }
 }
 
 /// Bytes available behind a reference (for bounded string scans).

@@ -207,3 +207,29 @@ void vfmx_on_dealloc(void *obj, vfmx_event_cb cb, void *ctx) {
     h->ctx = ctx;
     objc_setAssociatedObject((__bridge id)obj, (__bridge const void *)h, h, OBJC_ASSOCIATION_RETAIN);
 }
+
+// Run one of DXMT's unix functions with Objective-C exceptions caught: Metal throws
+// NSExceptions on some invalid arguments, and an exception cannot unwind through the
+// Rust executor (the process would abort). Returns the function's status, or
+// VFMX_EXCEPTION with a description in `what` (found by the F2 fuzzer).
+#define VFMX_EXCEPTION ((int)0x7ffffffe)
+int vfmx_guarded_call(int (*fn)(void *), void *params, char *what, size_t what_len) {
+    @try {
+        return fn(params);
+    } @catch (NSException *e) {
+        snprintf(what, what_len, "%s: %s", e.name.UTF8String ?: "?", e.reason.UTF8String ?: "");
+        return VFMX_EXCEPTION;
+    } @catch (id e) {
+        snprintf(what, what_len, "non-NSException object");
+        return VFMX_EXCEPTION;
+    }
+}
+
+/* A buffer's length, and whether it has CPU-visible contents (private ones do not):
+ * DXMT writes through -contents without checking ranges. */
+uint64_t vfmx_buffer_cpu_length(obj b) {
+    id<MTLBuffer> buf = (__bridge id<MTLBuffer>)b;
+    if (![buf conformsToProtocol:@protocol(MTLBuffer)] || buf.storageMode == MTLStorageModePrivate || !buf.contents)
+        return 0;
+    return buf.length;
+}

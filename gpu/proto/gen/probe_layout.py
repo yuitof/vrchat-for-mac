@@ -36,6 +36,11 @@ def main():
             if ":" in f["type"] or ":" in f["name"]:
                 continue  # bit-field: values only, copied with the struct
             lines.append(f'  printf("F {name} {f["name"]} %zu\\n", offsetof(struct {name}, {f["name"]}));')
+    # enum values and widths (the executor validates every enum field: ADR-0014 follow-up, F2)
+    for ename, members in sorted(data["enums"].items()):
+        lines.append('  printf("Z %s %%zu\\n", sizeof(enum %s));' % (ename, ename))
+        for m in members:
+            lines.append('  printf("V %s %%llu\\n", (unsigned long long)(%s));' % (ename, m))
     src = """
 #include <stddef.h>
 #include <stdio.h>
@@ -62,7 +67,11 @@ int main(void) {
     layout = {}
     for line in out.splitlines():
         parts = line.split()
-        if parts[0] == "S":
+        if parts[0] == "Z":
+            layout.setdefault("!enums", {}).setdefault(parts[1], {"size": 0, "values": []})["size"] = int(parts[2])
+        elif parts[0] == "V":
+            layout.setdefault("!enums", {}).setdefault(parts[1], {"size": 0, "values": []})["values"].append(int(parts[2]))
+        elif parts[0] == "S":
             layout.setdefault(parts[1], {"size": 0, "offsets": {}})["size"] = int(parts[2])
         else:
             layout.setdefault(parts[1], {"size": 0, "offsets": {}})["offsets"][parts[2]] = int(parts[3])

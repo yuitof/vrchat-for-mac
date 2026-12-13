@@ -31,3 +31,47 @@ int main(void) {{
     assert_eq!(out, expect);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The bit-field positions texture_info_ok() assumes match DXMT's header.
+#[test]
+fn texture_info_bitfields() {
+    let dxmt = concat!(env!("CARGO_MANIFEST_DIR"), "/../../external/dxmt");
+    if !std::path::Path::new(dxmt).join("src/winemetal/winemetal.h").exists() {
+        eprintln!("external/dxmt not fetched: skipped");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("vfmg-texinfo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("t.c");
+    std::fs::write(&src, r#"#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdbool.h>
+#define WINEMETAL_API
+#include "winemetal_thunks.h"
+int main(void) {
+  struct WMTTextureInfo t; memset(&t, 0, sizeof t);
+  t.type = 0x12; t.mipmap_level_count = 0x34; t.sample_count = 0x56; t.usage = 0x78;
+  uint32_t bits; memcpy(&bits, (char *)&t + 20, 4);
+  printf("%zu %zu %zu\n", offsetof(struct WMTFXSpatialScalerInfo, input_width), offsetof(struct WMTFXTemporalScalerInfo, input_width),
+         offsetof(struct WMTFXTemporalScalerInfo, input_content_min_scale));
+  printf("%zu %zu %zu\n", offsetof(struct WMTFXSpatialScalerInfo, output_height) - offsetof(struct WMTFXSpatialScalerInfo, input_width),
+         offsetof(struct WMTFXTemporalScalerInfo, output_height) - offsetof(struct WMTFXTemporalScalerInfo, input_width),
+         offsetof(struct WMTFXTemporalScalerInfo, input_content_max_scale) - offsetof(struct WMTFXTemporalScalerInfo, input_content_min_scale));
+  printf("%08x %zu %zu %zu %zu %zu\n", bits, offsetof(struct WMTTextureInfo, pixel_format), offsetof(struct WMTTextureInfo, width),
+         offsetof(struct WMTTextureInfo, height), offsetof(struct WMTTextureInfo, depth), offsetof(struct WMTTextureInfo, array_length));
+  return 0; }"#).unwrap();
+    let exe = dir.join("t");
+    let ok = Command::new("cc").args(["-std=c11", "-w", "-I"]).arg(format!("{dxmt}/src/winemetal"))
+        .arg("-I").arg(format!("{dxmt}/src/airconv")).arg("-I").arg(format!("{dxmt}/include"))
+        .arg("-o").arg(&exe).arg(&src).status().unwrap();
+    assert!(ok.success());
+    let out = String::from_utf8(Command::new(&exe).output().unwrap().stdout).unwrap();
+    use vfm_gpu_proto::formats::{fx_scaler_info::*, texture_info::*};
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[0], format!("{SPATIAL_SIZES} {TEMPORAL_SIZES} {TEMPORAL_SCALES}"));
+    assert_eq!(lines[1], "12 12 4");
+    assert_eq!(lines[2], format!("78563412 {PIXEL_FORMAT} {WIDTH} {HEIGHT} {DEPTH} {ARRAY_LENGTH}"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

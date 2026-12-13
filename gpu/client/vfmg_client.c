@@ -14,6 +14,7 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#define _GNU_SOURCE   /* dladdr (vfmg_special.c) */
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -451,7 +452,7 @@ static int marshal_field(struct marshal *m, uint8_t *copy, const struct vfmg_v1_
     uint8_t *f = copy + d->offset;
     uint64_t v = rd(f, 8);
     switch (d->kind) {
-    case VFMG_K_HANDLE_IN: case VFMG_K_HANDLE_IN_OPT: case VFMG_K_MUST_BE_ZERO:
+    case VFMG_K_HANDLE_IN: case VFMG_K_HANDLE_IN_OPT: case VFMG_K_MUST_BE_ZERO: case VFMG_K_ENUM: case VFMG_K_RANGE:
         return 0;
     case VFMG_K_HANDLE_OUT: {
         if (m->ncreated == 64) return -1;
@@ -588,6 +589,7 @@ static void copy_back_struct(uint8_t *guest, const uint8_t *reply, const struct 
     memcpy(keep, guest, st->size);
     memcpy(guest, reply, st->size);
     for (uint32_t i = 0; i < st->ndesc; i++) {
+        if (st->desc[i].kind == VFMG_K_ENUM || st->desc[i].kind == VFMG_K_RANGE) continue;   /* values */
         unsigned w = st->desc[i].kind == VFMG_K_MUST_BE_ZERO ? 4 : 8;
         memcpy(guest + st->desc[i].offset, keep + st->desc[i].offset, w);
     }
@@ -623,6 +625,7 @@ static int32_t generic_call(unsigned code, void *params) {
             memcpy(keep, params, c->params_size);
             memcpy(params, reply, c->params_size);
             for (uint32_t i = 0; i < c->ndesc; i++) {
+                if (c->desc[i].kind == VFMG_K_ENUM || c->desc[i].kind == VFMG_K_RANGE) continue;
                 unsigned w = c->desc[i].kind == VFMG_K_MUST_BE_ZERO ? 4 : 8;
                 memcpy((uint8_t *)params + c->desc[i].offset, keep + c->desc[i].offset, w);
             }
@@ -674,7 +677,7 @@ int32_t vfmg_unix_call(unsigned code, void *params) {
     }
     const struct vfmg_v1_call *c = &vfmg_v1_calls[code];
     if (c->flags & VFMG_CF_FORBIDDEN) return STATUS_NOT_SUPPORTED;
-    if (c->flags & VFMG_CF_SPECIAL) return special_call(code, params);
+    if (c->flags & (VFMG_CF_SPECIAL | VFMG_CF_LOCAL)) return special_call(code, params);
     if (c->flags & VFMG_CF_HOST_IMPL) return special_call(code, params);   /* host-implemented: hand-written wire */
     if (code == 1 && VFMG_HANDLE_TYPE(*(uint64_t *)params) == VFMG_TY_AUTORELEASEPOOL)
         pool_release(*(uint64_t *)params);
