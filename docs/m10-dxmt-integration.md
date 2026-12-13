@@ -11,7 +11,8 @@ A D3D11 program running under Proton in the guest renders on the Apple GPU. The 
 ```
 D3D11 app ─ DXMT PE DLLs (d3d11/dxgi/d3d10core/winemetal.dll, x86-64) ─ __wine_unix_call
   ─ winemetal.so = vfm-gpu client (x86-64 Linux ELF, ours) ─ virtio-gpu ─ provider
-  ─ executor: decode + validate (schema) ─ DXMT's Unix-side Metal functions + airconv ─ Metal
+  ─ executor: decode + validate (schema) ─ DXMT's Unix-side Metal functions ─ Metal
+  (shaders: DXBC → AIR by airconv in vfm-airconv, a native helper in the guest; ADR-0014)
 ```
 
 ## Parts

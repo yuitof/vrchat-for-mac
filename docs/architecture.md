@@ -16,7 +16,7 @@ cite the research documents, where they are labelled verified **[V]**, reported 
 │  │ window + compositor           │              │   console/vsock, snd*,      │ ring │ decode → validate │ │
 │  │   CAMetalLayer, IOSurfaces    │◀──────┐      │   gpu (2D scanout +         │◀────▶│ → handle tables   │ │
 │  │ keyboard/mouse/gamepad capture│       │      │   vfm-gpu context proxy)    │ fds/ │ → DXMT unix funcs │ │
-│  │ CoreAudio in/out              │       │      └─────────────────────────────┘ ports│ → airconv (DXBC)  │ │
+│  │ CoreAudio in/out              │       │      └─────────────────────────────┘ ports│ (AIR → Metal)     │ │
 │  └───────────────────────────────┘       │            ▲ hv_vm_map(guest RAM,       │ → Metal           │ │
 │                                          │            │   host-visible blobs)      │ swapchain:        │ │
 │                                          └────────────┼─── IOSurface frames ───────│  IOSurface pool   │ │
@@ -37,7 +37,7 @@ Processes on the host:
 |---|---|---|---|
 | `VRChatForMac.app` | Swift | UI, settings, hardware detection, window, compositing, input capture, audio I/O, storage management, starting and stopping the other processes | The user-facing process must survive VM and GPU failures |
 | `vfm-vmm` | Rust | libkrun VM: vCPUs (HVF), guest RAM, virtio devices, the vfm-gpu **context proxy** (rings, blobs, doorbells, fences) | libkrun takes over its process (`krun_start_enter`-style lifecycle). Needs the hypervisor entitlement; crash containment |
-| `vfm-gpu-executor` | Rust core; C/ObjC for DXMT glue | Protocol decoding and validation, handle tables, Metal execution via DXMT's Unix-side functions, airconv shader compilation and caching, swapchain | Guest-controlled data and GPU addresses are confined to a process with no other secrets and a strict sandbox (ADR-0004) |
+| `vfm-gpu-executor` | Rust core; C/ObjC for DXMT glue | Protocol decoding and validation, handle tables, Metal execution via DXMT's Unix-side functions, shader caching (translation runs in the guest, ADR-0014), swapchain | Guest-controlled data and GPU addresses are confined to a process with no other secrets and a strict sandbox (ADR-0004) |
 
 ## 2. CPU execution
 
@@ -111,8 +111,9 @@ HVF: guest runs at EL1/EL0 directly on the Apple CPU; no instruction emulation o
 
 ### 3.4 Shaders
 
-DXBC from the guest is compiled on the host by DXMT's airconv (LLVM 15) inside the executor sandbox,
-then by Metal's compiler service. Caches are keyed by content hash and stored under the app's `Cache/`
+DXBC is translated to Metal AIR in the guest, by DXMT's airconv (LLVM 15) in `vfm-airconv`, a native
+aarch64 helper the client starts next to the game (ADR-0014). The host never parses DXBC: it
+receives the finished AIR and hands it to Metal's compiler service. Caches are keyed by content hash and stored under the app's `Cache/`
 directory at a host-chosen path. Guest-supplied paths are ignored (DXMT internals §3.5). VRChat loads
 user-generated shaders continuously, so pipeline compilation latency is a primary risk (R-PERF-2).
 
@@ -163,7 +164,7 @@ is defined in M14.
 | Guest → vmm (virtio) | guest kernel and userland | libkrun device emulation, our context proxy bounds checks |
 | Guest → executor (protocol) | any guest process that can open the render node | copy-then-validate, typed generation-checked handles, arena bounds, opcode and enum whitelists, quotas, sticky error state, no guest paths or Mach ports, executor sandbox |
 | Guest-controlled GPU addresses | DXMT argument buffers | not CPU-validatable. Contained by the executor's dedicated process and GPU address space (R-SEC-1) |
-| Guest DXBC → airconv/LLVM | shader bytecode | executor sandbox, resource limits, crash = context loss, not host compromise |
+| Guest AIR → Metal's compiler | shader code (DXBC is translated in the guest, ADR-0014) | Apple's compiler service; executor sandbox |
 | App ↔ vmm ↔ executor | n/a (same user) | narrow IPC, explicit message schemas |
 
 EAC and VRChat binaries are never modified. No hypervisor-identity masking is done (CLAUDE.md

@@ -18,6 +18,8 @@ out="$root/build/guest"
 if [ -f "$root/build/dxmt-pe/x86_64-windows/d3d11.dll" ] && [ -f "$root/build/guest-client/x86_64/winemetal.so" ]; then
   mkdir -p "$out/dxmt"
   cp "$root"/build/dxmt-pe/x86_64-windows/*.dll "$root/build/guest-client/x86_64/winemetal.so" "$out/dxmt/"
+  [ -f "$root/build/airconv-helper/linux-aarch64/vfm-airconv" ] || "$root/guest/airconv-helper/build.sh"
+  cp "$root/build/airconv-helper/linux-aarch64/vfm-airconv" "$out/dxmt/"
 fi
 mkdir -p "$out"
 # fedora:45 (aarch64), pinned by digest

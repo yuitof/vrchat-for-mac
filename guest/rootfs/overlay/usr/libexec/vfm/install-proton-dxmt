@@ -8,6 +8,7 @@
 #
 #   install-proton-dxmt [DXMT_DIR]   DXMT_DIR holds d3d11.dll dxgi.dll
 #                                    d3d10core.dll winemetal.dll winemetal.so
+#                                    vfm-airconv (shader compiler helper)
 #                                    (default /usr/share/vfm/dxmt)
 # SPDX-License-Identifier: MIT
 set -eu
@@ -16,7 +17,7 @@ steam="$HOME/.local/share/Steam"
 src="$steam/steamapps/common/Proton - Experimental"
 dst="$steam/compatibilitytools.d/proton-dxmt"
 [ -f "$src/proton" ] || { echo "install-proton-dxmt: Proton Experimental is not installed" >&2; exit 1; }
-for f in d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so; do
+for f in d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so vfm-airconv; do
   [ -f "$dxmt/$f" ] || { echo "install-proton-dxmt: $dxmt/$f missing" >&2; exit 1; }
 done
 ver=$(cat "$src/version")
@@ -48,6 +49,9 @@ put "$dxmt/winemetal.dll" "$lib/x86_64-windows/winemetal.dll"
 # prefix moved to this tool resyncs because its lib/default_pfx paths differ.
 put "$dxmt/winemetal.dll" "$dst/files/share/default_pfx/drive_c/windows/system32/winemetal.dll"
 put "$dxmt/winemetal.so" "$lib/x86_64-unix/winemetal.so"
+# the client starts its shader compiler helper from its own directory (ADR-0014)
+put "$dxmt/vfm-airconv" "$lib/x86_64-unix/vfm-airconv"
+chmod 755 "$lib/x86_64-unix/vfm-airconv"
 cat > "$dst/compatibilitytool.vdf" <<VDF
 "compatibilitytools"
 {

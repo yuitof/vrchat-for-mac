@@ -1,7 +1,8 @@
 #!/bin/sh
 # Development: install the GPU path into the running VM (over the dev SSH forward)
 # without rebuilding the image: DXMT's PE DLLs and the guest winemetal.so into
-# /usr/share/vfm/dxmt, the proton-dxmt compatibility tool, the input agent and the
+# /usr/share/vfm/dxmt with the shader compiler helper (vfm-airconv), the proton-dxmt
+# compatibility tool, the input agent and the
 # guest scripts from the overlay. Images built by build-rootfs.sh carry the same.
 #
 #   scripts/guest-install-dev.sh
@@ -12,11 +13,13 @@ ssh="$root/scripts/guest-ssh.sh"
 pe="$root/build/dxmt-pe/x86_64-windows"
 so="$root/build/guest-client/x86_64/winemetal.so"
 agent="$root/build/guest/vfm-input-agent"
+airconv="$root/build/airconv-helper/linux-aarch64/vfm-airconv"
 [ -f "$pe/d3d11.dll" ] || "$root/scripts/build-dxmt-pe.sh"
 [ -f "$so" ] || "$root/gpu/client/guest/build.sh"
 [ -f "$agent" ] || "$root/guest/input-agent/build.sh"
+[ -f "$airconv" ] || "$root/guest/airconv-helper/build.sh"
 "$ssh" 'rm -rf /tmp/vfm-dev && mkdir -p /tmp/vfm-dev'
-for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" "$so" "$agent" \
+for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" "$so" "$agent" "$airconv" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/install-proton-dxmt" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/steam" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/zram-swap" \
@@ -27,6 +30,7 @@ done
 "$ssh" 'set -e; cd /tmp/vfm-dev
   sudo -n mkdir -p /usr/share/vfm/dxmt
   sudo -n install -m 644 d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so /usr/share/vfm/dxmt/
+  sudo -n install -m 755 vfm-airconv /usr/share/vfm/dxmt/
   sudo -n install -m 755 install-proton-dxmt steam vfm-input-agent zram-swap /usr/libexec/vfm/
   sudo -n install -m 644 vfm-zram.service /etc/systemd/system/
   sudo -n systemctl daemon-reload

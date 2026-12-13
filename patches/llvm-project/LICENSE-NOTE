@@ -1,0 +1,5 @@
+Patches in this directory modify LLVM (https://github.com/llvm/llvm-project) and
+are licensed under LLVM's license, Apache-2.0 WITH LLVM-exception, not under
+this repository's MIT License. They are local build patches for the guest
+shader compiler helper (guest/airconv-helper, ADR-0014) and are not submitted
+upstream: LLVM 15 is long out of maintenance.

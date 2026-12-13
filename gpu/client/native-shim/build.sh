@@ -26,5 +26,13 @@ clang -std=gnu11 -O2 -g -Wall -Wno-unused-function -Wno-ignored-attributes -dyna
   -o "$out/nativemetal/winemetal.dylib" \
   "$out/src/winemetal_thunks.c" "$out/src/airconv_thunks.c" \
   "$root/gpu/client/vfmg_client.c" "$root/gpu/client/native-shim/transport_shm.c"
+# the shader compiler helper runs next to the client (ADR-0014)
+helper="$root/build/airconv-helper/macos-arm64/vfm-airconv"
+[ -x "$helper" ] || "$root/guest/airconv-helper/build.sh"
+# a new file, renamed into place: overwriting a signed binary in place gets it killed
+# at its next launch (the kernel caches the old signature for that file)
+if ! cmp -s "$helper" "$out/nativemetal/vfm-airconv"; then
+  cp "$helper" "$out/nativemetal/.vfm-airconv.new" && mv -f "$out/nativemetal/.vfm-airconv.new" "$out/nativemetal/vfm-airconv"
+fi
 codesign -f -s - "$out/nativemetal/winemetal.dylib" "$out/d3d11/d3d11.dylib" "$out/dxgi/dxgi.dylib" 2>/dev/null
 echo "dxmt-remote: $out"

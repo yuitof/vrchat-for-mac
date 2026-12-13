@@ -1,0 +1,40 @@
+Subject: IRBuilder: exact unsigned long long index overloads on LP64 Linux
+
+DXMT airconv passes 0ull/1ull element indices; where uint64_t is unsigned long
+these are ambiguous (0ull is also a null pointer constant). Header-only; local
+to the guest vfm-airconv build. SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+--- a/include/llvm/IR/IRBuilder.h
++++ b/include/llvm/IR/IRBuilder.h
+@@ -2303,9 +2303,31 @@
+   }
+ 
+   Value *CreateInsertElement(Value *Vec, Value *NewElt, uint64_t Idx,
++                             const Twine &Name = "") {
++    return CreateInsertElement(Vec, NewElt, getInt64(Idx), Name);
++  }
++
++#if defined(__LP64__) && !defined(__APPLE__)
++  // Where uint64_t is unsigned long, give unsigned long long indices (0ull, a
++  // null pointer constant too) an exact match, as they have on Apple platforms.
++  // Templates constrained to exactly that type, so other integers are unaffected.
++  template <typename T, typename = std::enable_if_t<std::is_same<T, unsigned long long>::value>>
++  Value *CreateExtractElement(Value *Vec, T Idx, const Twine &Name = "") {
++    return CreateExtractElement(Vec, getInt64(Idx), Name);
++  }
++
++  template <typename T, typename = std::enable_if_t<std::is_same<T, unsigned long long>::value>>
++  Value *CreateInsertElement(Type *VecTy, Value *NewElt, T Idx,
+                              const Twine &Name = "") {
++    return CreateInsertElement(PoisonValue::get(VecTy), NewElt, getInt64(Idx), Name);
++  }
++
++  template <typename T, typename = std::enable_if_t<std::is_same<T, unsigned long long>::value>>
++  Value *CreateInsertElement(Value *Vec, Value *NewElt, T Idx,
++                             const Twine &Name = "") {
+     return CreateInsertElement(Vec, NewElt, getInt64(Idx), Name);
+   }
++#endif
+ 
+   Value *CreateShuffleVector(Value *V1, Value *V2, Value *Mask,
+                              const Twine &Name = "") {

@@ -174,3 +174,33 @@ project owner over writing a minimal patch set or waiting for upstream.
 **Consequences.** We depend on a third-party patch series until upstream FEX includes equivalent
 fixes; track both and switch back to Steam's FEX when it suffices. The fork's DiskCache format
 differs from Valve's. Result: EAC `301, 'Easy Anti-Cheat successfully loaded in-game'` (M13 partial).
+
+## ADR-0014: Shader translation runs in the guest, in a native helper (accepted by the project owner, 2026-12-12)
+
+**Context.** DXMT's shader compiler, airconv (DXBC → Metal AIR, built on LLVM 15), ran inside the
+host executor on bytecode supplied by the guest: the largest body of complex parsing code on the
+Mac fed with untrusted input (user-made avatars and worlds bring their own shaders). airconv needs
+no GPU, its input comes from the guest, and its reflection output is consumed by DXMT's front end
+in the guest; only the finished AIR has to reach Metal.
+
+**Decision.** Translate in the guest. The vfm-gpu client answers DXMT's airconv calls
+(`thunk_SM50*`, marked "guest-local" in the schema) itself, through `vfm-airconv`
+(`guest/airconv-helper/`): DXMT's airconv and LLVM 15 linked into a static, native aarch64 binary
+that the client starts next to the game (double fork, socketpair on fd 3, one connection per
+compiling thread at a time, pooled; protocol in `gpu/client/vfmg_airconv.h`). It is built in an
+arm64 Fedora container with clang (as DXMT is), LLVM 15 built there with GCC, DXBCParser with
+exceptions (it throws) and a header-only LLVM patch (`patches/llvm-project/0001`): where
+`uint64_t` is `unsigned long`, DXMT's `0ull` element indices match no `IRBuilder` overload exactly. Native, because the game process is
+x86-64 under FEX (ADR-0005) and LLVM translated by FEX would make shader stutter worse; FEX runs a
+native executable started from a translated process directly, also inside Steam's runtime
+container (verified). The executor refuses the airconv calls with a clean `Unsupported`; the Mac
+receives AIR through `DispatchData_alloc_init` and hands it to Metal (`newLibrary`), whose own
+compiler runs in Apple's compiler service. The host test loop uses a macOS build of the same helper.
+
+**Consequences.** The host no longer parses DXBC; about a dozen special protocol calls and the
+host-side shader, bitcode and error objects are gone. AIR from the guest remains untrusted input to
+Metal's compiler (unavoidable: the GPU must run the game's shaders). The guest ships one more binary
+(`vfm-airconv`, installed next to `winemetal.so` in `proton-dxmt`). A missing or crashed helper
+makes shader creation fail (the game sees compile errors), and a new helper is started on the next
+connection. The protocol digest changed: the Mac side and the guest client must be deployed
+together. DXMT's host shader cache (SQLite) is unchanged; it stores AIR.
