@@ -30,9 +30,44 @@ scripts/build-vmm.sh
 scripts/build-app.sh
 ```
 
-Double-click `build/VRChat for Mac.app` in Finder. A borderless splash shows startup progress as the
-app boots the VM from the existing guest disk and launches VRChat in desktop mode through
-Steam. The native game window replaces the splash as soon as it is ready to appear.
+Open **VRChat for Mac** from `/Applications` in Finder. A borderless splash shows a short progress bar with
+the current milestone below it as the app boots the VM and launches VRChat through Steam. The
+splash cycles through its three images every eight seconds independently of the milestone.
+Startup milestones report the disk check, Linux guest readiness, Steam startup and sign-in,
+desktop mode selection when prompted, and VRChat startup through the game window handoff.
+The native game window replaces the splash as soon as it is ready to appear.
+
+The standard app build uses Python 3 and Xcode 26 to create the gradient icon and illustrated
+splash. It downloads four files from the official [VRChat Press Kit](https://hello.vrchat.com/press),
+checks their SHA-256 hashes and removes the temporary downloads and icon files when the build exits.
+The finished app displays the artwork from its bundle. To choose an output path, run:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  scripts/build-app.sh --download-press-kit "$HOME/VRChat for Mac.app"
+```
+
+For a build using your own local copies, open each file in Google Drive and click **Download**.
+Save the four originals together outside the checkout and keep their filenames.
+
+- [VRChat Logo Black.svg](https://drive.google.com/file/d/1cFZ5AFkMBX_vwPk4MXPXNtOU1XDaS9Hm/view)
+- [Landscape_CoverArt_Blue.png](https://drive.google.com/file/d/1fIF59RY6h_G-yzBrs3Cj-1YeAzMOmMbb/view)
+- [VRC_Campfire_1440.png](https://drive.google.com/file/d/14fEtqFJOg5A9St62lnvLSdJHHfs_cqtQ/view)
+- [VRC_Treehouse_5_1440.png](https://drive.google.com/file/d/1DN78zdSY9C6UZzlZHOPeeZAwJTqnReqM/view)
+
+Pass that folder to the build:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  scripts/build-app.sh --press-kit "$HOME/Downloads/VRChat Press Kit" "$HOME/VRChat for Mac.app"
+```
+
+Both commands produce the signed app, including its macOS 15 icon fallback. The manual build keeps
+the files in the supplied folder. See
+[Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks) before sharing the
+resulting bundle. The script also accepts a custom `fallback.icns` and optional `app-icon.icon`
+after the output app path. For custom icon builds, `VFM_SPLASH_ART_DIR` supplies the three splash images.
+
 Click **VRChat for Mac** in the Dock to bring the game forward.
 The game window remembers its size, position, and fullscreen mode between launches.
 Quit from inside VRChat or click the game window’s red close button to shut down the game,

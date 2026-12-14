@@ -103,6 +103,11 @@ Reviewed 2026-12-14 for the unofficial macOS launcher’s Dock icon and startup 
   relationship clear to its readers. Authorization to redistribute the images remains a separate
   question.
 
+The default app build downloads the files from VRChat's official Press Kit to a temporary local
+folder, packages the assets on the user's Mac and removes the temporary files. The `--press-kit`
+option reads files the user supplies. Use of the artwork remains subject to the applicable VRChat
+terms and brand guidelines.
+
 Before making an asset exception, document the rights holder’s published license or written grant,
 the assets and approved treatments (including the crop, splash overlays and wordmark rendering),
 and the allowed channels (repository source, binaries or both). Include any required notices and

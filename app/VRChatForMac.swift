@@ -10,6 +10,65 @@ final class Runtime: ObservableObject {
         case inProgress, ready, failed
     }
 
+    enum Milestone: Int, Comparable {
+        case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, mountingShare
+        case waitingForSteam, waitingForSteamSignIn, requestingGame, waitingForLaunchOptions
+        case choosingDesktopMode, waitingForGameProcess, initializingGame, waitingForWindow, ready
+
+        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+
+        init?(launchProgress byte: UInt8) {
+            switch byte {
+            case UInt8(ascii: "S"): self = .waitingForSteamSignIn
+            case UInt8(ascii: "R"): self = .requestingGame
+            case UInt8(ascii: "L"): self = .waitingForLaunchOptions
+            case UInt8(ascii: "D"): self = .choosingDesktopMode
+            case UInt8(ascii: "P"): self = .waitingForGameProcess
+            case UInt8(ascii: "W"): self = .initializingGame
+            case UInt8(ascii: "F"): self = .waitingForWindow
+            default: return nil
+            }
+        }
+
+        var progress: Double {
+            switch self {
+            case .checkingLauncherFiles: 0.05
+            case .checkingGuestImage: 0.10
+            case .preparingVM: 0.16
+            case .bootingVM: 0.25
+            case .mountingShare: 0.35
+            case .waitingForSteam: 0.43
+            case .waitingForSteamSignIn: 0.51
+            case .requestingGame: 0.59
+            case .waitingForLaunchOptions: 0.65
+            case .choosingDesktopMode: 0.71
+            case .waitingForGameProcess: 0.77
+            case .initializingGame: 0.84
+            case .waitingForWindow: 0.93
+            case .ready: 1
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .checkingLauncherFiles: "Checking launcher files and settings…"
+            case .checkingGuestImage: "Checking that the guest disk is available…"
+            case .preparingVM: "Starting the virtual machine…"
+            case .bootingVM: "Waiting for the Linux guest…"
+            case .mountingShare: "Mounting the shared folder…"
+            case .waitingForSteam: "Waiting for Steam to start…"
+            case .waitingForSteamSignIn: "Waiting for Steam sign-in…"
+            case .requestingGame: "Requesting VRChat through Steam…"
+            case .waitingForLaunchOptions: "Waiting for Steam launch options…"
+            case .choosingDesktopMode: "Selecting desktop mode…"
+            case .waitingForGameProcess: "Waiting for VRChat to start…"
+            case .initializingGame: "Initializing VRChat…"
+            case .waitingForWindow: "Waiting for the VRChat window…"
+            case .ready: "VRChat window ready"
+            }
+        }
+    }
+
     static let shared = Runtime()
     static let defaultCPUs = min(6, ProcessInfo.processInfo.activeProcessorCount)
     static let defaultMemoryGiB = max(2, min(24, Int(ProcessInfo.processInfo.physicalMemory / (2 << 30))))
@@ -17,14 +76,16 @@ final class Runtime: ObservableObject {
     @AppStorage("workspace") private var savedWorkspace = ""
     @Published private(set) var workspace: URL
     @Published private(set) var startup = Startup.inProgress
+    @Published private(set) var milestone = Milestone.checkingLauncherFiles
     @Published private(set) var running = false
     @Published private(set) var busy = false
-    @Published private(set) var status = "Preparing the virtual machine…"
+    @Published private(set) var status = Milestone.checkingLauncherFiles.message
     @Published private(set) var password: String?
 
     private var vm: Process?
     private var readiness: Task<Void, Never>?
     private var gameLaunch: Process?
+    private var launchProgress: FileHandle?
     private var gameExitWatch: Task<Void, Never>?
     private var closeToken: Int32?
     private var windowReadyToken: Int32?
@@ -44,11 +105,13 @@ final class Runtime: ObservableObject {
     private var disk: URL { workspace.appending(path: "build/guest/system.img") }
 
     private init() {
-        let inferred = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        let bundle = Bundle.main
+        let inferred = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        let builtWorkspace = bundle.object(forInfoDictionaryKey: "VFMDefaultWorkspace") as? String
         let preferences = UserDefaults.standard
         preferences.register(defaults: ["cpus": Self.defaultCPUs, "memoryGiB": Self.defaultMemoryGiB])
-        let saved = preferences.string(forKey: "workspace")
-        workspace = saved.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? inferred
+        let workspacePath = preferences.string(forKey: "workspace") ?? builtWorkspace
+        workspace = workspacePath.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? inferred
     }
 
     func pickWorkspace() {
@@ -65,6 +128,7 @@ final class Runtime: ObservableObject {
     func play() {
         guard !busy, gameLaunch == nil else { return }
         startup = .inProgress
+        setMilestone(.checkingLauncherFiles)
         if running {
             launchGame()
             return
@@ -100,7 +164,7 @@ final class Runtime: ObservableObject {
             }
         }
         busy = true
-        status = "Checking the guest image…"
+        setMilestone(.checkingGuestImage)
         let check = Process()
         check.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
         check.arguments = ["-t", "--", disk.path]
@@ -121,6 +185,7 @@ final class Runtime: ObservableObject {
     }
 
     private func boot(cpus: Int, memoryMiB: Int, share: String) {
+        setMilestone(.preparingVM)
         var arguments = ["--kernel", workspace.appending(path: "build/guest/Image").path,
                          "--disk", disk.path, "--cpus", String(cpus), "--ram-mib", String(memoryMiB),
                          "--dev-ssh", "--vnc"]
@@ -145,6 +210,7 @@ final class Runtime: ObservableObject {
             let readyResult = notify_register_dispatch(windowReadyEvent, &token, .main) { [weak self] receivedToken in
                 MainActor.assumeIsolated {
                     guard let self, self.windowReadyToken == receivedToken, !self.stopping else { return }
+                    self.setMilestone(.ready)
                     self.startup = .ready
                     self.splashWindow?.orderOut(nil)
                     notify_post("\(windowReadyEvent).show")
@@ -177,7 +243,7 @@ final class Runtime: ObservableObject {
 
     private func waitForGuest(_ process: Process, share: String) {
         busy = true
-        status = "Starting the virtual machine…"
+        setMilestone(.bootingVM)
         readiness = Task { [weak self] in
             guard let self else { return }
             for _ in 0..<60 {
@@ -187,7 +253,7 @@ final class Runtime: ObservableObject {
                     let mounted = if share.isEmpty {
                         true
                     } else {
-                        await self.guestCommand("scripts/guest-mount-share.sh", []) == 0
+                        await self.mountShare()
                     }
                     guard !Task.isCancelled, self.vm === process else { return }
                     self.running = true
@@ -202,6 +268,16 @@ final class Runtime: ObservableObject {
             guard !Task.isCancelled, self.vm === process else { return }
             self.failStartup("The virtual machine did not become ready. Check the VM log in Settings.")
         }
+    }
+
+    private func mountShare() async -> Bool {
+        setMilestone(.mountingShare)
+        return await guestCommand("scripts/guest-mount-share.sh", []) == 0
+    }
+
+    private func setMilestone(_ next: Milestone) {
+        milestone = next
+        status = next.message
     }
 
     private func failStartup(_ message: String) {
@@ -282,6 +358,8 @@ final class Runtime: ObservableObject {
     }
 
     private func cancelGameLaunch() {
+        launchProgress?.readabilityHandler = nil
+        launchProgress = nil
         if let gameLaunch, gameLaunch.isRunning { gameLaunch.terminate() }
         gameLaunch = nil
         gameExitWatch?.cancel()
@@ -303,11 +381,27 @@ final class Runtime: ObservableObject {
 
     private func launchGame() {
         do {
-            let process = try command("scripts/guest-launch-vrchat.sh", [], log: launchLog)
+            let process = try command("scripts/guest-launch-vrchat.sh", ["--progress"], log: launchLog)
+            let progress = Pipe()
+            process.standardOutput = progress
+            let reader = progress.fileHandleForReading
+            // The host script emits single-byte milestones on stdout and sends logs to stderr.
+            reader.readabilityHandler = { [weak self] handle in
+                let bytes = handle.availableData
+                if bytes.isEmpty { handle.readabilityHandler = nil; return }
+                guard let next = bytes.compactMap(Milestone.init(launchProgress:)).max() else { return }
+                Task { @MainActor in
+                    guard let self, self.launchProgress === handle, self.startup == .inProgress,
+                          !self.stopping, self.milestone < next else { return }
+                    self.setMilestone(next)
+                }
+            }
             process.terminationHandler = { [weak self] process in
                 let success = process.terminationStatus == 0
                 Task { @MainActor in
                     guard let self, self.gameLaunch === process else { return }
+                    self.launchProgress?.readabilityHandler = nil
+                    self.launchProgress = nil
                     self.gameLaunch = nil
                     if success && self.startup == .ready {
                         self.status = self.shareMountFailed
@@ -321,9 +415,13 @@ final class Runtime: ObservableObject {
                     }
                 }
             }
-            try process.run()
+            do { try process.run() } catch {
+                reader.readabilityHandler = nil
+                throw error
+            }
             gameLaunch = process
-            status = "Starting VRChat through Steam…"
+            launchProgress = reader
+            setMilestone(.waitingForSteam)
             if gameExitWatch == nil, let vm { watchGameExit(in: vm) }
         } catch { failStartup("Could not start VRChat. \(error.localizedDescription)") }
     }
@@ -445,8 +543,115 @@ private struct SplashWindowBinding: NSViewRepresentable {
 struct StartupSplash: View {
     @ObservedObject var runtime: Runtime
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var artworkIndex = 0
+
+    private static let artwork = ["cover-art", "campfire", "treehouse"].compactMap { name in
+        Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "SplashArtwork")
+            .flatMap { NSImage(contentsOf: $0) }
+    }
 
     var body: some View {
+        Group {
+            if runtime.startup == .failed {
+                failureView
+            } else {
+                loadingView
+            }
+        }
+        .frame(width: 440, height: 238)
+        .background(SplashWindowBinding())
+        .onChange(of: runtime.startup, initial: true) { _, startup in
+            if startup == .ready { dismissWindow(id: "startup") }
+        }
+        .onDisappear {
+            if runtime.startup != .ready { runtime.closeSession() }
+        }
+    }
+
+    private var loadingView: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            ZStack(alignment: .bottom) {
+                Color(red: 0.04, green: 0.10, blue: 0.17)
+                if Self.artwork.isEmpty {
+                    Text("VRChat for Mac")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                ForEach(Self.artwork.indices, id: \.self) { index in
+                    Image(nsImage: Self.artwork[index])
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
+                        .opacity(index == artworkIndex ? 1 : 0)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: artworkIndex)
+                        .accessibilityHidden(true)
+                }
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0.55),
+                    .init(color: .black.opacity(0.23), location: 0.68),
+                    .init(color: .black.opacity(0.77), location: 0.86),
+                    .init(color: .black.opacity(0.95), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+
+                VStack(spacing: 6) {
+                    loadingBar(width: size.width * 0.15)
+                    Text(runtime.status)
+                        .font(.system(size: 7.5))
+                        .foregroundStyle(Color(red: 0.66, green: 0.73, blue: 0.80))
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, size.height * 0.068)
+            }
+        }
+        .task {
+            artworkIndex = 0
+            guard Self.artwork.count > 1 else { return }
+            do {
+                while !Task.isCancelled {
+                    try await Task.sleep(for: .seconds(8))
+                    try Task.checkCancellation()
+                    artworkIndex = (artworkIndex + 1) % Self.artwork.count
+                }
+            } catch {
+                // The loading view disappeared or was replaced by the failure view.
+            }
+        }
+    }
+
+    private func loadingBar(width: CGFloat) -> some View {
+        let fill = Color(red: 0.73, green: 0.95, blue: 0.99)
+        return ZStack(alignment: .leading) {
+            Capsule().fill(.white.opacity(0.38))
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+                let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.6) / 2.6
+                let fillWidth = width * runtime.milestone.progress
+                Capsule()
+                    .fill(fill)
+                    .overlay(alignment: .leading) {
+                        if !reduceMotion {
+                            LinearGradient(colors: [.clear, .white.opacity(0.8), .clear],
+                                           startPoint: .leading, endPoint: .trailing)
+                                .frame(width: 16)
+                                .offset(x: (fillWidth + 16) * phase - 16)
+                        }
+                    }
+                    .frame(width: fillWidth, height: 2)
+                    .clipShape(Capsule())
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.65), value: runtime.milestone)
+            }
+        }
+        .frame(width: width, height: 2)
+        .accessibilityHidden(true)
+    }
+
+    private var failureView: some View {
         VStack(spacing: 16) {
             Image(systemName: "gamecontroller.fill")
                 .font(.system(size: 38, weight: .medium))
@@ -459,34 +664,21 @@ struct StartupSplash: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently)
-            if runtime.startup == .failed {
-                HStack {
-                    SettingsLink {
-                        Text("Settings…")
-                    }
-                    if runtime.running {
-                        Button("Open Steam Desktop", action: runtime.openDesktop)
-                    }
-                    Button("Try Again", action: runtime.play)
-                        .keyboardShortcut(.defaultAction)
+            HStack {
+                SettingsLink {
+                    Text("Settings…")
                 }
-                .controlSize(.large)
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Starting VRChat for Mac")
+                if runtime.running {
+                    Button("Open Steam Desktop", action: runtime.openDesktop)
+                }
+                Button("Try Again", action: runtime.play)
+                    .keyboardShortcut(.defaultAction)
             }
+            .controlSize(.large)
         }
         .padding(28)
-        .frame(width: 440, height: 238)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
-        .background(SplashWindowBinding())
-        .onChange(of: runtime.startup, initial: true) { _, startup in
-            if startup == .ready { dismissWindow(id: "startup") }
-        }
-        .onDisappear {
-            if runtime.startup != .ready { runtime.closeSession() }
-        }
     }
 }
 

@@ -290,3 +290,18 @@ reports Windows endpoint state changes. See [audio forwarding](audio.md).
 **Consequences.** The primary Fedora guest needs PipeWire, its PulseAudio server and WirePlumber.
 The audio-only Wine patch must be validated against later Proton releases. macOS microphone
 permission still belongs to the app responsible for launching the VM.
+
+## ADR-0019: Keep Press Kit branding out of shared builds until cleared
+
+**Context.** The prototype uses VRChat’s wordmark for the Dock icon and three images from its
+Press Kit for the splash. The public terms and brand guide cover limited trademark uses and
+give examples for promoting VRChat experiences **[V]**. They do not establish permission for
+our launcher branding and redistribution **[I]**. [Licensing review](licensing.md#5-press-kit-artwork-and-marks)
+
+**Decision.** Keep these assets and their derivatives outside the checkout as local build inputs.
+Ship the splash and icon build support independently. Require documented clearance for the exact
+files, treatments and distribution channels before adding a branding exception.
+
+**Consequences.** A checkout can build the launcher without obtaining the Press Kit. Public source
+and binary releases can use original artwork. The local build can continue to use supplied artwork
+for previewing the chosen design.
