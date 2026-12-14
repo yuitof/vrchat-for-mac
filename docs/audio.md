@@ -34,6 +34,9 @@ one-byte acknowledgment. Capture sends a one-byte credit and receives 480 frames
 the same format. The host bounds connections, sockets time out, and both ends keep short sample
 rings. On removal or a default-route change the service closes the old stream. The guest removes
 the corresponding PipeWire endpoint or reconnects the default endpoint as appropriate.
+The host sets accepted sockets to blocking mode and then applies I/O timeouts. On macOS an
+accepted socket can inherit the listener's nonblocking mode, which let the host close an otherwise
+valid connection if the first guest request or PCM period had yet to arrive **[V]**.
 
 ## Development and verification
 
@@ -65,3 +68,7 @@ published as microphones by the patched Wine backend.
   playback-device picker was visible in either audio menu or in the settings search. VRChat
   played through the Mac System Default output. Playback devices were available separately to
   Windows MMDevice clients.
+- **[V]** After the blocking-socket fix, a connection that waited 350 ms before its header carried
+  40 consecutive periods in each direction while the Mac camera was active. The guest's PulseAudio
+  microphone delivered nonzero PCM, and the default sink accepted a test tone and exposed its
+  signal on the monitor.

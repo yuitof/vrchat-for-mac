@@ -117,6 +117,9 @@ fn serve(listener: UnixListener, stop: &Arc<AtomicBool>) {
 }
 
 fn client(mut socket: UnixStream, inventory: &Inventory, stop: &AtomicBool) -> io::Result<()> {
+    // On macOS, accepted sockets can inherit the listener's nonblocking mode.
+    // The guest can connect before the header or the next PCM period is ready.
+    socket.set_nonblocking(false)?;
     socket.set_read_timeout(Some(TIMEOUT))?;
     socket.set_write_timeout(Some(TIMEOUT))?;
     let mut header = [0; 13];
@@ -250,6 +253,22 @@ fn stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_connection_can_wait_before_sending_its_request() {
+        let bridge = Bridge::start().unwrap();
+        let mut socket = UnixStream::connect(bridge.path()).unwrap();
+        socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+        thread::sleep(3 * TICK);
+
+        let mut header = [0; 13];
+        header[..4].copy_from_slice(MAGIC);
+        header[4] = CONTROL;
+        socket.write_all(&header).unwrap();
+        let mut count = [0];
+        socket.read_exact(&mut count).unwrap();
+        assert!(usize::from(count[0]) <= MAX_DEVICES);
+    }
 
     #[test]
     fn catalog_names_are_terminated_and_keep_whole_characters() {
