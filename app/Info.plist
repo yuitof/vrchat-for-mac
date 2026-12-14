@@ -7,7 +7,7 @@
     <key>CFBundleIdentifier</key>
     <string>org.vfm.launcher</string>
     <key>CFBundleName</key>
-    <string>VRChat for Mac</string>
+    <string>VRChat</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

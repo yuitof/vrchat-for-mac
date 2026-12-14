@@ -17,7 +17,7 @@ case "${1:-}" in
     '')
         [ "$#" -eq 0 ] || usage
         download_press_kit=yes
-        app="/Applications/VRChat for Mac.app"
+        app="/Applications/VRChat.app"
         ;;
     --press-kit)
         [ "$#" -eq 3 ] || usage

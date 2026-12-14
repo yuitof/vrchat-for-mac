@@ -583,7 +583,7 @@ struct StartupSplash: View {
             ZStack(alignment: .bottom) {
                 Color(red: 0.04, green: 0.10, blue: 0.17)
                 if Self.artwork.isEmpty {
-                    Text("VRChat for Mac")
+                    Text("VRChat")
                         .font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -665,7 +665,7 @@ struct StartupSplash: View {
                 .font(.system(size: 38, weight: .medium))
                 .foregroundStyle(.tint)
                 .accessibilityHidden(true)
-            Text("VRChat for Mac")
+            Text("VRChat")
                 .font(.system(size: 28, weight: .semibold))
             Text(runtime.status)
                 .foregroundStyle(.secondary)
@@ -774,7 +774,7 @@ struct VRChatForMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("VRChat for Mac", id: "startup") {
+        Window("VRChat", id: "startup") {
             StartupSplash(runtime: .shared)
         }
         .windowResizability(.contentSize)
