@@ -30,6 +30,7 @@ struct Args {
     camera: Option<String>,
     camera_devices: Vec<camera::Device>,
     camera_quality: Option<camera::Quality>,
+    camera_settings: Option<String>,
     camera_permission: Option<String>,
     forwards: Vec<String>,
     vnc: bool,
@@ -51,6 +52,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --camera SOURCE  Mac webcam (default, device index, or uid:<device ID>); test-pattern for development
   --camera-device SOURCE NAME  expose a named device in the guest camera list; repeat per device
   --camera-quality LEVEL  low, balanced, or high for the guest camera list
+  --camera-settings FILE  read live quality changes from the macOS launcher
   --camera-permission SOCKET  request camera authorization from the macOS launcher
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
@@ -75,6 +77,7 @@ fn parse_args() -> Args {
         camera: None,
         camera_devices: Vec::new(),
         camera_quality: None,
+        camera_settings: None,
         camera_permission: None,
         forwards: Vec::new(),
         vnc: false,
@@ -114,6 +117,7 @@ fn parse_args() -> Args {
                 a.camera_quality = Some(camera::Quality::parse(&value("--camera-quality"))
                     .unwrap_or_else(|| bad("--camera-quality")));
             }
+            "--camera-settings" => a.camera_settings = Some(value("--camera-settings")),
             "--camera-permission" => a.camera_permission = Some(value("--camera-permission")),
             "--forward" => a.forwards.push(value("--forward")),
             "--vnc" => a.vnc = true,
@@ -139,6 +143,9 @@ fn parse_args() -> Args {
     }
     if a.camera_quality.is_some() && a.camera_devices.is_empty() {
         bad("--camera-quality");
+    }
+    if a.camera_settings.is_some() && a.camera_devices.is_empty() {
+        bad("--camera-settings");
     }
     a
 }
@@ -386,7 +393,8 @@ fn main() {
     }
     let camera_bridge = (!camera_devices.is_empty()).then(|| {
         camera::Bridge::start(camera_devices, args.camera_quality.unwrap_or_default(),
-                              args.camera_permission.map(Into::into), camera_catalog)
+                              args.camera_permission.map(Into::into), camera_catalog,
+                              args.camera_settings.map(Into::into))
             .unwrap_or_else(|e| fail("start camera service", e))
     });
     if audio_bridge.is_some() || camera_bridge.is_some() {

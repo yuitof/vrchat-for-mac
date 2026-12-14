@@ -2,19 +2,19 @@
 
 use std::fs::{self, DirBuilder};
 use std::io::{self, Read, Write};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::{
-    fs::DirBuilderExt,
+    fs::{DirBuilderExt, OpenOptionsExt},
     net::{UnixListener, UnixStream},
 };
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PORT: u32 = 4109;
 const FIRST_CAMERA_PORT: u32 = 4110;
@@ -22,7 +22,7 @@ pub const MAX_DEVICES: usize = 10; // The pinned Wine build enumerates /dev/vide
 const LABEL_BYTES: usize = 32;
 const POLL: Duration = Duration::from_millis(200);
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Quality {
     width: u16,
     height: u16,
@@ -30,14 +30,33 @@ pub struct Quality {
 }
 
 impl Quality {
+    const HIGH: Self = Self {
+        width: 400,
+        height: 300,
+        fps: 15,
+    };
+
     pub fn parse(value: &str) -> Option<Self> {
         let (width, height, fps) = match value {
             "low" => (240, 180, 10),
             "balanced" => (320, 240, 15),
-            "high" => (400, 300, 15),
+            "high" => return Some(Self::HIGH),
             _ => return None,
         };
         Some(Self { width, height, fps })
+    }
+
+    fn frame_bytes(self) -> usize {
+        usize::from(self.width) * usize::from(self.height) * 3
+    }
+
+    fn send_frame(self, stream: &mut UnixStream, frame: &[u8], framed: bool) -> io::Result<()> {
+        if framed {
+            let [w0, w1] = self.width.to_le_bytes();
+            let [h0, h1] = self.height.to_le_bytes();
+            stream.write_all(&[w0, w1, h0, h1])?;
+        }
+        stream.write_all(frame)
     }
 }
 
@@ -69,6 +88,7 @@ impl Bridge {
         quality: Quality,
         permission: Option<PathBuf>,
         catalog: bool,
+        settings: Option<PathBuf>,
     ) -> io::Result<Self> {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -83,7 +103,7 @@ impl Bridge {
             workers: Vec::new(),
         };
         if catalog {
-            let message = encode_catalog(&devices, quality);
+            let message = encode_catalog(&devices, quality, settings.is_some());
             bridge.listen(PORT, move |mut stream, _| {
                 stream.set_nonblocking(false)?;
                 stream.set_write_timeout(Some(POLL))?;
@@ -97,8 +117,16 @@ impl Bridge {
                 PORT
             };
             let permission = permission.clone();
+            let settings = settings.clone();
             bridge.listen(port, move |stream, stop| {
-                stream_camera(stream, &device.source, quality, permission.as_deref(), stop)
+                stream_camera(
+                    stream,
+                    &device.source,
+                    quality,
+                    permission.as_deref(),
+                    settings.as_deref(),
+                    stop,
+                )
             })?;
         }
         Ok(bridge)
@@ -159,11 +187,12 @@ impl Drop for Bridge {
     }
 }
 
-fn encode_catalog(devices: &[Device], quality: Quality) -> Vec<u8> {
-    let mut message = b"VFC\x01".to_vec();
-    message.extend([devices.len() as u8, quality.fps]);
-    message.extend(quality.width.to_le_bytes());
-    message.extend(quality.height.to_le_bytes());
+fn encode_catalog(devices: &[Device], quality: Quality, live: bool) -> Vec<u8> {
+    let mut message = b"VFC".to_vec();
+    let surface = if live { Quality::HIGH } else { quality };
+    message.extend([if live { 2 } else { 1 }, devices.len() as u8, surface.fps]);
+    message.extend(surface.width.to_le_bytes());
+    message.extend(surface.height.to_le_bytes());
     let mut labels = Vec::new();
     for device in devices {
         let name: String = device.name.chars().filter(|c| !c.is_control()).collect();
@@ -214,6 +243,7 @@ fn stream_camera(
     source: &str,
     quality: Quality,
     permission: Option<&Path>,
+    settings: Option<&Path>,
     stop: &AtomicBool,
 ) -> io::Result<()> {
     // Accepted Unix sockets on macOS can inherit the listener's nonblocking mode.
@@ -225,7 +255,7 @@ fn stream_camera(
         )
     })?;
     if let Some(path) = permission {
-        if !await_permission(path, &mut stream, quality, stop)? {
+        if !await_permission(path, &mut stream, quality, settings.is_some(), stop)? {
             return Ok(());
         }
         // The guest can close the camera while macOS is waiting for a reply.
@@ -239,30 +269,11 @@ fn stream_camera(
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
-    stream.set_read_timeout(Some(POLL))?;
-    let mut command = Command::new(ffmpeg);
-    command.args(["-hide_banner", "-loglevel", "warning", "-nostdin"]);
-    let Quality { width, height, fps } = quality;
-    if source == "test-pattern" {
-        let pattern = format!("testsrc2=size={width}x{height}:rate={fps}");
-        command.args(["-re", "-f", "lavfi", "-i", &pattern]);
-    } else {
-        command.args(["-f", "avfoundation", "-framerate", "30"]);
-        if source.starts_with("uid:") {
-            command.args(["-video_device_id", source, "-i", "none:none"]);
-        } else {
-            command.args(["-i", &format!("{source}:none")]);
-        }
+    if let Some(settings) = settings {
+        return stream_live(&mut stream, &ffmpeg, source, quality, settings, stop);
     }
-    let filter = format!(
-        "fps={fps},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
-    );
-    let mut child = command
-        .args([
-            "-an", "-vf", &filter, "-pix_fmt", "bgr24", "-c:v", "rawvideo", "-threads", "1", "-f",
-            "rawvideo", "pipe:1",
-        ])
-        .stdin(Stdio::null())
+    stream.set_read_timeout(Some(POLL))?;
+    let mut child = camera_command(&ffmpeg, source, quality)
         .stdout(Stdio::from(OwnedFd::from(stream.try_clone()?)))
         .spawn()?;
     let result = loop {
@@ -292,10 +303,134 @@ fn stream_camera(
     result
 }
 
+fn camera_command(ffmpeg: &Path, source: &str, quality: Quality) -> Command {
+    let mut command = Command::new(ffmpeg);
+    command.args(["-hide_banner", "-loglevel", "warning", "-nostdin"]);
+    let Quality { width, height, fps } = quality;
+    if source == "test-pattern" {
+        let pattern = format!("testsrc2=size={width}x{height}:rate={fps}");
+        command.args(["-re", "-f", "lavfi", "-i", &pattern]);
+    } else {
+        command.args(["-f", "avfoundation", "-framerate", "30"]);
+        if source.starts_with("uid:") {
+            command.args(["-video_device_id", source, "-i", "none:none"]);
+        } else {
+            command.args(["-i", &format!("{source}:none")]);
+        }
+    }
+    let filter = format!(
+        "fps={fps},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    );
+    command
+        .args([
+            "-an", "-vf", &filter, "-pix_fmt", "bgr24", "-c:v", "rawvideo", "-threads", "1", "-f",
+            "rawvideo", "pipe:1",
+        ])
+        .stdin(Stdio::null());
+    command
+}
+
+struct Capture {
+    child: Child,
+    frames: ChildStdout,
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn read_quality(settings: &Path, fallback: Quality) -> Quality {
+    let mut name = String::new();
+    if let Ok(file) = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(settings)
+    {
+        if file.metadata().is_ok_and(|info| info.is_file())
+            && file.take(16).read_to_string(&mut name).is_ok()
+        {
+            return Quality::parse(name.trim()).unwrap_or(fallback);
+        }
+    }
+    fallback
+}
+
+fn stream_live(
+    stream: &mut UnixStream,
+    ffmpeg: &Path,
+    source: &str,
+    fallback: Quality,
+    settings: &Path,
+    stop: &AtomicBool,
+) -> io::Result<()> {
+    stream.set_write_timeout(Some(POLL))?;
+    let mut quality = read_quality(settings, fallback);
+    'capture: while !stop.load(Ordering::Relaxed) {
+        let mut child = camera_command(ffmpeg, source, quality)
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let frames = child.stdout.take().expect("FFmpeg stdout was piped");
+        let mut capture = Capture { child, frames };
+        let mut frame = vec![0; quality.frame_bytes()];
+        let mut received = 0;
+        let mut last_check = Instant::now();
+        let mut events = [
+            libc::pollfd {
+                fd: stream.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: capture.frames.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        while !stop.load(Ordering::Relaxed) {
+            if last_check.elapsed() >= POLL {
+                last_check = Instant::now();
+                let next = read_quality(settings, quality);
+                if next != quality {
+                    quality = next;
+                    // Drop the previous capture and any partial frame before reopening.
+                    continue 'capture;
+                }
+            }
+            // SAFETY: poll receives two initialized descriptors for owned objects.
+            if unsafe { libc::poll(events.as_mut_ptr(), 2, POLL.as_millis() as i32) } < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
+            }
+            if events[0].revents != 0 {
+                return Ok(());
+            }
+            if events[1].revents != 0 {
+                let bytes = capture.frames.read(&mut frame[received..])?;
+                if bytes == 0 {
+                    return Err(io::Error::other("FFmpeg stopped producing webcam frames"));
+                }
+                received += bytes;
+                if received == frame.len() {
+                    quality.send_frame(stream, &frame, true)?;
+                    received = 0;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn await_permission(
     path: &Path,
     stream: &mut UnixStream,
     quality: Quality,
+    framed: bool,
     stop: &AtomicBool,
 ) -> io::Result<bool> {
     let mut launcher = UnixStream::connect(path)?;
@@ -303,7 +438,7 @@ fn await_permission(
         1_000_000 / u64::from(quality.fps),
     )))?;
     stream.set_write_timeout(Some(POLL))?;
-    let black_frame = vec![0; usize::from(quality.width) * usize::from(quality.height) * 3];
+    let black_frame = vec![0; quality.frame_bytes()];
     let mut decision = [0];
     while !stop.load(Ordering::Relaxed) {
         match launcher.read(&mut decision) {
@@ -315,7 +450,7 @@ fn await_permission(
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) if is_timeout(&error) => {
                 // Keep the virtual webcam running while the permission alert is open.
-                if let Err(error) = stream.write_all(&black_frame) {
+                if let Err(error) = quality.send_frame(stream, &black_frame, framed) {
                     return match error.kind() {
                         io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset => Ok(false),
                         _ => Err(error),
@@ -345,7 +480,7 @@ mod tests {
             source: "test-pattern".into(),
             name: format!("A very long phone name with Unicode 漢字 {kind}"),
         });
-        let catalog = encode_catalog(&devices, Quality::default());
+        let catalog = encode_catalog(&devices, Quality::default(), false);
         let labels: Vec<_> = catalog[10..]
             .chunks_exact(LABEL_BYTES)
             .map(|field| std::str::from_utf8(field).unwrap().trim_end_matches('\0'))
@@ -354,5 +489,17 @@ mod tests {
         assert!(labels[1].ends_with("Camera"));
         assert!(labels[2].ends_with("Camera #2"));
         assert_ne!(labels[1], labels[2]);
+    }
+
+    #[test]
+    fn live_catalog_keeps_the_same_guest_format_for_every_quality() {
+        let devices = [Device {
+            source: "test-pattern".into(),
+            name: "Test".into(),
+        }];
+        let high = encode_catalog(&devices, Quality::HIGH, true);
+        let low = encode_catalog(&devices, Quality::parse("low").unwrap(), true);
+        assert_eq!(high, low);
+        assert_eq!(&high[..10], b"VFC\x02\x01\x0f\x90\x01\x2c\x01");
     }
 }

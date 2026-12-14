@@ -317,7 +317,8 @@ virtio-vsock to a Linux receiver. The receiver uses v4l2loopback and its capture
 event to open and close the stream on demand. The launcher exposes the guest webcam at boot
 and asks macOS for camera permission when the VMM receives the first capture request.
 The launcher publishes one guest webcam per camera in its startup inventory. VRChat selects the
-device and the launcher selects the transport quality.
+device and the launcher selects the transport quality live. Framed camera streams let the
+VMM switch resolution and frame rate while the guest preserves the format of the open webcam.
 
 **Consequences.** The guest kernel supports modules, and enabling forwarding requires the
 matching v4l2loopback module and FFmpeg on the Mac. The default 320×240, 15 fps mode keeps the

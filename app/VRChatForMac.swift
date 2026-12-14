@@ -200,7 +200,9 @@ final class Runtime: ObservableObject {
             let cameraPermission = cameras.isEmpty ? nil : try CameraPermission()
             if let cameraPermission {
                 let quality = UserDefaults.standard.string(forKey: "cameraQuality") ?? "balanced"
-                arguments += ["--camera-permission", cameraPermission.socketPath, "--camera-quality", quality]
+                try cameraPermission.setQuality(quality)
+                arguments += ["--camera-permission", cameraPermission.socketPath,
+                              "--camera-settings", cameraPermission.qualityPath]
                 for camera in cameras.prefix(10) {
                     arguments += ["--camera-device", "uid:\(camera.uniqueID)", camera.localizedName]
                 }
@@ -253,6 +255,14 @@ final class Runtime: ObservableObject {
         } catch {
             cancelWindowEvents()
             failStartup("Could not start the virtual machine. \(error.localizedDescription)")
+        }
+    }
+
+    func updateCameraQuality(_ quality: String) {
+        do {
+            try cameraPermission?.setQuality(quality)
+        } catch {
+            status = "Could not change camera quality. \(error.localizedDescription)"
         }
     }
 
@@ -733,7 +743,10 @@ struct RuntimeSettings: View {
                     Text("Balanced (320 × 240, 15 fps)").tag("balanced")
                     Text("High (400 × 300, 15 fps)").tag("high")
                 }
-                Text("Changes apply the next time the virtual machine starts. Choose your camera in VRChat.")
+                .onChange(of: cameraQuality) { _, quality in
+                    runtime.updateCameraQuality(quality)
+                }
+                Text("Quality changes apply while VRChat is running. Choose your camera in VRChat.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -23,7 +23,9 @@ In VRChat, go to **Settings → Tracking & IK → Change Webcam Device**, select
 **Mac:** name, and enable **Selfie Expression**. Grant the launcher camera access when macOS
 prompts. To revisit a denial, use **System Settings → Privacy & Security → Camera**.
 
-The launcher's **Webcam** settings select the video quality for the next VM start.
+Change the capture quality in **VRChat → Settings → Webcam** on the Mac. The change
+applies while VRChat is running and keeps the selected webcam open in the game. The
+picture may pause briefly as the Mac capture process reopens the camera.
 
 | Quality | Resolution | Frames per second |
 |---|---|---:|
@@ -54,7 +56,11 @@ video stream, the VMM asks the launcher for the camera permission decision over 
 The guest receives black frames while the macOS prompt is pending and physical capture begins
 after approval. A denial closes the stream.
 FFmpeg captures through AVFoundation and streams BGR frames at the selected size and rate.
-The guest reads exactly three bytes per pixel before publishing each frame.
+The launcher publishes quality changes through a private host file. For live changes the VMM
+sends only complete frames and prefixes each with its width and height. The guest validates
+those dimensions, reads three bytes per pixel, and scales to a fixed 400×300 V4L2 surface.
+The Windows capture handle stays open throughout, and earlier catalogs and the standalone
+camera path still use fixed-size raw frames.
 The receiver uses a pinned v4l2loopback module and subscribes to its capture-usage event. It
 connects only while a client is streaming and discards a partial frame on disconnect. On an idle
 transition, the receiver closes the connection and clears the last image from the virtual
@@ -102,3 +108,6 @@ ffmpeg -f v4l2 -video_size 320x240 -framerate 15 -i /dev/video0 -frames:v 45 -f 
 - The desktop VRChat webcam picker listed all three cameras found by the Mac launcher,
   including FaceTime HD Camera, Continuity Camera and Desk View. Selecting FaceTime HD Camera
   opened its corresponding guest device and started the physical capture **[V]**.
+- A test-pattern reader received 30, 20 and 30 frames in successive two-second windows for
+  Balanced, Low and High. The reader kept the same 400×300 device handle open through all three
+  presets, and the guest boot ID remained the same **[V]**.

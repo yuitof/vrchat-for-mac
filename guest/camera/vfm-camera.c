@@ -24,6 +24,7 @@
 struct inventory {
     unsigned int width, height, fps;
     unsigned int count, first_port;
+    bool framed;
     char labels[MAX_DEVICES][LABEL_BYTES];
 };
 
@@ -143,7 +144,9 @@ static struct inventory get_inventory(void)
     devices.width = (unsigned int)header[6] | ((unsigned int)header[7] << 8);
     devices.height = (unsigned int)header[8] | ((unsigned int)header[9] << 8);
     devices.first_port = FIRST_CAMERA_PORT;
-    if (memcmp(header, "VFC\x01", 4) || !devices.count || devices.count > MAX_DEVICES ||
+    devices.framed = header[3] == 2;
+    if (memcmp(header, "VFC", 3) || (header[3] != 1 && !devices.framed) ||
+        !devices.count || devices.count > MAX_DEVICES ||
         devices.width < 48 || devices.width > 400 || devices.width % 4 ||
         devices.height < 32 || devices.height > 300 || !devices.fps || devices.fps > 15) {
         fputs("invalid camera inventory\n", stderr);
@@ -192,16 +195,33 @@ static bool streaming(int camera)
     return clients != 0;
 }
 
+static void scale_frame(const unsigned char *source, unsigned int width, unsigned int height,
+                        unsigned char *destination, const struct inventory *devices)
+{
+    // The Windows reader keeps a fixed format as the Mac stream changes size.
+    for (unsigned int y = 0; y < devices->height; y++) {
+        const unsigned char *row = source + (y * height / devices->height) * width * 3;
+        for (unsigned int x = 0; x < devices->width; x++) {
+            memcpy(destination, row + (x * width / devices->width) * 3, 3);
+            destination += 3;
+        }
+    }
+}
+
 static void forward_camera(const struct inventory *devices, unsigned int slot)
 {
     size_t frame_size = (size_t)devices->width * devices->height * 3;
     unsigned char *frame = calloc(1, frame_size);
-    if (!frame) fail("allocate webcam frame");
+    unsigned char *surface = devices->framed ? calloc(1, frame_size) : frame;
+    if (!frame || !surface) fail("allocate webcam frame");
     int camera = open_camera(slot, devices, frame_size);
-    publish_frame(camera, frame, frame_size);
+    publish_frame(camera, surface, frame_size);
     int link = -1;
     bool active = false;
     size_t received = 0;
+    unsigned char header[4];
+    unsigned int width = devices->width, height = devices->height;
+    size_t frame_bytes = devices->framed ? 0 : frame_size;
     for (;;) {
         struct pollfd events[] = {{camera, POLLPRI, 0}, {link, POLLIN, 0}};
         int ready = poll(events, 2, active ? (link < 0 ? 1000 : 8000) : -1);
@@ -213,21 +233,41 @@ static void forward_camera(const struct inventory *devices, unsigned int slot)
         }
         if (events[0].revents & POLLPRI) active = streaming(camera);
         if (link >= 0 && (!active || !ready || events[1].revents)) {
+            bool reading_header = frame_bytes == 0;
+            unsigned char *target = reading_header ? header : frame;
+            size_t expected = reading_header ? sizeof(header) : frame_bytes;
             ssize_t bytes = active && ready
-                ? recv(link, frame + received, frame_size - received, MSG_DONTWAIT)
+                ? recv(link, target + received, expected - received, MSG_DONTWAIT)
                 : 0;
             if (bytes > 0) {
                 received += (size_t)bytes;
-                if (received == frame_size) {
-                    publish_frame(camera, frame, frame_size);
-                    received = 0;
+                if (received < expected) continue;
+                received = 0;
+                if (reading_header) {
+                    width = (unsigned int)header[0] | ((unsigned int)header[1] << 8);
+                    height = (unsigned int)header[2] | ((unsigned int)header[3] << 8);
+                    if (!width || !height || width > devices->width || height > devices->height) {
+                        fputs("invalid webcam frame dimensions\n", stderr);
+                        goto disconnected;
+                    }
+                    frame_bytes = (size_t)width * height * 3;
+                } else {
+                    if (width == devices->width && height == devices->height) {
+                        publish_frame(camera, frame, frame_size);
+                    } else {
+                        scale_frame(frame, width, height, surface, devices);
+                        publish_frame(camera, surface, frame_size);
+                    }
+                    if (devices->framed) frame_bytes = 0;
                 }
             } else if (bytes == 0 || (errno != EAGAIN && errno != EINTR)) {
+            disconnected:
                 close(link);
                 link = -1;
                 received = 0;
-                memset(frame, 0, frame_size);
-                publish_frame(camera, frame, frame_size);
+                frame_bytes = devices->framed ? 0 : frame_size;
+                memset(surface, 0, frame_size);
+                publish_frame(camera, surface, frame_size);
                 continue;
             }
         }

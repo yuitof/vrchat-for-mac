@@ -15,3 +15,4 @@ path = "src/main.rs"
 # (see scripts/build-libkrun.sh). Path dependency into the fetched upstream.
 krun = { package = "libkrun-via-libc", path = "../external/libkrun/bindings/libkrun-via-libc", features = ["ffier-strong", "blk", "net", "gpu", "input"] }
 vfm-audio = { path = "../audio" }
+libc = "0.2"
