@@ -58,7 +58,7 @@ final class Runtime: ObservableObject {
             case .bootingVM: "Waiting for the Linux guest…"
             case .mountingShare: "Mounting the shared folder…"
             case .waitingForSteam: "Waiting for Steam to start…"
-            case .waitingForSteamSignIn: "Waiting for Steam sign-in…"
+            case .waitingForSteamSignIn: "Sign in to Steam to continue."
             case .requestingGame: "Requesting VRChat through Steam…"
             case .waitingForLaunchOptions: "Waiting for Steam launch options…"
             case .choosingDesktopMode: "Selecting desktop mode…"
@@ -81,7 +81,6 @@ final class Runtime: ObservableObject {
     @Published private(set) var running = false
     @Published private(set) var busy = false
     @Published private(set) var status = Milestone.checkingLauncherFiles.message
-    @Published private(set) var password: String?
 
     private var vm: Process?
     private var cameraPermission: CameraPermission?
@@ -95,6 +94,10 @@ final class Runtime: ObservableObject {
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow?
     private var settingsWindow: NSWindow?
+    private var desktopWindow: SteamDesktopWindow?
+    private var desktopPassword: String?
+    private var signInPresentation: Task<Void, Never>?
+    private var showingSignIn = false
     private var shareMountFailed = false
     private var stopping = false
     private var quitPending = false
@@ -276,6 +279,10 @@ final class Runtime: ObservableObject {
             }
             settingsToken = token
             var environment = ProcessInfo.processInfo.environment
+            let password = String((0..<8).map { _ in
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".randomElement()!
+            })
+            environment["VFM_VNC_PASSWORD"] = password
             environment["VFM_WINDOW_CLOSE_EVENT"] = closeEvent
             environment["VFM_WINDOW_READY_EVENT"] = windowReadyEvent
             process.environment = environment
@@ -284,6 +291,7 @@ final class Runtime: ObservableObject {
                 Task { @MainActor in self?.didStop(result) }
             }
             try process.run()
+            desktopPassword = password
             self.cameraPermission = cameraPermission
             vm = process
             ProcessInfo.processInfo.disableAutomaticTermination("The virtual machine is running.")
@@ -320,7 +328,6 @@ final class Runtime: ObservableObject {
                     self.running = true
                     self.busy = false
                     self.shareMountFailed = !mounted
-                    self.password = self.desktopPassword()
                     self.launchGame()
                     return
                 }
@@ -339,9 +346,24 @@ final class Runtime: ObservableObject {
     private func setMilestone(_ next: Milestone) {
         milestone = next
         status = next.message
+        if next == .waitingForSteamSignIn {
+            signInPresentation = Task { [weak self] in
+                // Steam can show its sign-in window during session restoration.
+                try? await Task.sleep(for: .seconds(12))
+                guard !Task.isCancelled, let self, self.startup == .inProgress,
+                      self.milestone == .waitingForSteamSignIn else { return }
+                self.openDesktop()
+            }
+        } else if next >= .requestingGame {
+            signInPresentation?.cancel()
+            signInPresentation = nil
+            if showingSignIn { closeDesktop() }
+        }
     }
 
     private func failStartup(_ message: String) {
+        signInPresentation?.cancel()
+        signInPresentation = nil
         status = message
         busy = false
         startup = .failed
@@ -351,6 +373,7 @@ final class Runtime: ObservableObject {
         guard let process = vm, !stopping else { return }
         readiness?.cancel()
         cancelGameLaunch()
+        closeDesktop()
         stopping = true
         busy = true
         status = "Shutting down VRChat, Steam, and the VM…"
@@ -388,7 +411,8 @@ final class Runtime: ObservableObject {
         ProcessInfo.processInfo.enableAutomaticTermination("The virtual machine is running.")
         running = false
         stopping = false
-        password = nil
+        closeDesktop()
+        desktopPassword = nil
         failStartup(result == 0 ? "The virtual machine stopped."
                                 : "The virtual machine exited with status \(result). Check the VM log in Settings.")
         if quitPending {
@@ -420,6 +444,8 @@ final class Runtime: ObservableObject {
     }
 
     private func cancelGameLaunch() {
+        signInPresentation?.cancel()
+        signInPresentation = nil
         launchProgress?.readabilityHandler = nil
         launchProgress = nil
         if let gameLaunch, gameLaunch.isRunning { gameLaunch.terminate() }
@@ -458,20 +484,25 @@ final class Runtime: ObservableObject {
                     guard let self, self.launchProgress === handle, self.startup == .inProgress,
                           !self.stopping, self.milestone < next else { return }
                     self.setMilestone(next)
+                    if next >= .requestingGame, self.gameExitWatch == nil, let vm = self.vm {
+                        self.watchGameExit(in: vm)
+                    }
                 }
             }
             process.terminationHandler = { [weak self] process in
-                let success = process.terminationStatus == 0
+                let result = process.terminationStatus
                 Task { @MainActor in
                     guard let self, self.gameLaunch === process else { return }
                     self.launchProgress?.readabilityHandler = nil
                     self.launchProgress = nil
                     self.gameLaunch = nil
-                    if success && self.startup == .ready {
+                    if result == 0 && self.startup == .ready {
                         self.status = self.shareMountFailed
                             ? "VRChat is running. The shared folder could not be mounted." : "VRChat is running."
-                    } else if success {
+                    } else if result == 0 {
                         self.failStartup("VRChat's window did not open. Check the VM log in Settings.")
+                    } else if result == 10 {
+                        self.failStartup("Steam did not come online. Open Steam to finish signing in, then try again.")
                     } else if self.startup == .ready {
                         self.status = "VRChat did not reach a world. Check the launch log in Settings."
                     } else {
@@ -486,7 +517,6 @@ final class Runtime: ObservableObject {
             gameLaunch = process
             launchProgress = reader
             setMilestone(.waitingForSteam)
-            if gameExitWatch == nil, let vm { watchGameExit(in: vm) }
         } catch { failStartup("Could not start VRChat. \(error.localizedDescription)") }
     }
 
@@ -517,7 +547,37 @@ final class Runtime: ObservableObject {
     }
 
     func openDesktop() {
-        if let url = URL(string: "vnc://127.0.0.1:5905") { NSWorkspace.shared.open(url) }
+        guard running, !stopping, let desktopPassword else { return }
+        signInPresentation?.cancel()
+        signInPresentation = nil
+        if desktopWindow == nil { desktopWindow = SteamDesktopWindow(password: desktopPassword) }
+        showingSignIn = startup == .inProgress && milestone <= .waitingForSteamSignIn
+        guard let desktopWindow else { return }
+        desktopWindow.show(signIn: showingSignIn)
+        if milestone == .waitingForSteamSignIn, showingSignIn {
+            focusSteamSignIn(in: desktopWindow)
+        }
+    }
+
+    private func focusSteamSignIn(in desktop: SteamDesktopWindow) {
+        guard let process = try? command("scripts/guest-launch-vrchat.sh", ["--sign-in-bounds"]) else { return }
+        let output = Pipe()
+        process.standardOutput = output
+        process.terminationHandler = { [weak self, weak desktop] _ in
+            // The script caps its output before it reaches this pipe.
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            Task { @MainActor in
+                guard let self, let desktop, self.desktopWindow === desktop, self.showingSignIn else { return }
+                desktop.focusSignIn(geometry: String(decoding: data, as: UTF8.self))
+            }
+        }
+        try? process.run()
+    }
+
+    private func closeDesktop() {
+        desktopWindow?.close()
+        desktopWindow = nil
+        showingSignIn = false
     }
 
     func openLog(launch: Bool) {
@@ -555,15 +615,6 @@ final class Runtime: ObservableObject {
                 try process.run()
             } catch { continuation.resume(returning: -1) }
         }
-    }
-
-    private func desktopPassword() -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: log),
-              let data = try? handle.read(upToCount: 32768),
-              let line = String(decoding: data, as: UTF8.self).split(separator: "\n")
-                .first(where: { $0.hasPrefix("vfm-vmm: desktop:") }),
-              let marker = line.range(of: ", password ") else { return nil }
-        return String(line[marker.upperBound...])
     }
 }
 
@@ -670,6 +721,10 @@ struct StartupSplash: View {
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.updatesFrequently)
                     HStack {
+                        if runtime.running && runtime.milestone <= .waitingForSteamSignIn {
+                            Button(runtime.milestone == .waitingForSteamSignIn ? "Open Steam Sign-In" : "Open Steam Desktop",
+                                   action: runtime.openDesktop)
+                        }
                         Button("Settings…", action: runtime.showSettings)
                             .keyboardShortcut(",", modifiers: .command)
                         Button("Cancel", action: runtime.closeSession)
@@ -799,12 +854,6 @@ struct RuntimeSettings: View {
             Section("Steam") {
                 Button("Open Steam Desktop", action: runtime.openDesktop)
                     .disabled(!runtime.running || runtime.busy)
-                if let password = runtime.password {
-                    Button("Copy Desktop Password") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(password, forType: .string)
-                    }
-                }
             }
             Section {
                 Text(runtime.status)

@@ -316,7 +316,17 @@ fn main() {
     if camera_catalog {
         cmdline.push("vfm.camera.catalog".into());
     }
-    let vnc_password = args.vnc.then(random_password);
+    let launcher_password = std::env::var_os("VFM_VNC_PASSWORD");
+    // SAFETY: still single-threaded. The desktop password is only for this VM.
+    unsafe { std::env::remove_var("VFM_VNC_PASSWORD") };
+    let vnc_password = args.vnc.then(|| match launcher_password.as_ref() {
+        Some(password) => password
+            .to_str()
+            .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+            .unwrap_or_else(|| bad("VFM_VNC_PASSWORD"))
+            .to_owned(),
+        None => random_password(),
+    });
     if let Some(pass) = &vnc_password {
         let geometry = args.geometry.as_deref().map(str::to_owned).unwrap_or_else(desktop_geometry);
         if !geometry.chars().all(|c| c.is_ascii_digit() || c == 'x') {
@@ -441,7 +451,7 @@ fn main() {
     balloon.set_free_page_reporting_mode(krun::FreePageReportingMode::Replace);
     devices.add(balloon);
 
-    if let Some(pass) = &vnc_password {
+    if let Some(pass) = &vnc_password && launcher_password.is_none() {
         eprintln!("vfm-vmm: desktop: open vnc://127.0.0.1:{VNC_HOST_PORT} (Screen Sharing), password {pass}");
     }
     eprintln!(

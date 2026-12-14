@@ -11,8 +11,8 @@ Windows build of VRChat on Apple Silicon Macs.
 Development builds only ([roadmap](docs/roadmap.md), [latest results](docs/measurements/2026-12-13-m11-m18.md)).
 VRChat's Windows build starts from Steam inside the VM with genuine Easy Anti-Cheat and renders
 on the Mac's GPU in a native window (Direct3D 11 through DXMT and our own remoting protocol).
-VRChat's sound plays on the Mac. The development app starts the VM and VRChat, and Steam sign-in
-uses macOS Screen Sharing. The microphone needs macOS permission for the app that starts the VM (System Settings →
+VRChat's sound plays on the Mac. The development app starts the VM and VRChat and displays
+Steam's sign-in screen in an app window. The microphone needs macOS permission for the app that starts the VM (System Settings →
 Privacy & Security → Microphone).
 Start with the [documentation index](docs/README.md).
 
@@ -35,8 +35,9 @@ the current milestone below it as the app boots the VM and launches VRChat throu
 splash cycles through its three images every eight seconds independently of the milestone.
 Startup milestones report the disk check, Linux guest readiness, Steam startup and sign-in,
 desktop mode selection when prompted, and VRChat startup through the game window handoff.
-The native game window replaces the splash as soon as it is ready to appear. The splash
-launcher runs as an accessory app, and the game owns the Dock entry and app menu.
+The native game window replaces the splash as soon as it is ready to appear. During Steam
+sign-in the launcher appears in the Dock and app switcher. The game owns the Dock entry
+and app menu during play.
 
 The standard app build uses Python 3 and Xcode 26 to create the gradient icon and illustrated
 splash. It downloads four files from the official [VRChat Press Kit](https://hello.vrchat.com/press),
@@ -74,10 +75,11 @@ The game window remembers its size, position, and fullscreen mode between launch
 Quit from inside VRChat, press Command-Q, or click the game window’s red close button
 to shut down the game, Steam, and the VM. Click **Cancel** on the splash to stop startup.
 
-For first-time setup, open **Settings** from the splash or the game’s app menu, then
-choose **Open Steam Desktop**.
-Use **Copy Desktop Password** for Screen Sharing (`vnc://127.0.0.1:5905`). Sign in to Steam,
-install VRChat, and pin it to the `proton-dxmt` compatibility tool with Steam stopped:
+If Steam asks you to sign in, the launcher opens **Steam Sign-In**. Scan the QR code in the
+Steam Mobile app or enter your password and complete Steam Guard in the Steam window. The
+window closes and startup continues once Steam is online. Reopen it from the splash if needed.
+For first-time VRChat setup, choose **Open Steam Desktop** in **Settings** to install the game,
+and pin it to the `proton-dxmt` compatibility tool with Steam stopped:
 `/usr/libexec/vfm/steam-set-compat-tool 438100 proton-dxmt`. If startup needs attention, the
 splash offers **Try Again** and **Settings** has both logs. The optional shared folder is
 mounted at `/mnt/vfm-share` in the guest.
