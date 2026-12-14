@@ -32,6 +32,7 @@ for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" 
          "$wine_audio/mmdevapi.dll" "$wine_audio/winepulse.so" "$wine_audio/proton-version" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/install-proton-dxmt" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/steam" \
+         "$root/guest/rootfs/overlay/usr/libexec/vfm/desktop" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/audio-session" \
          "$root/guest/rootfs/overlay/etc/systemd/system/vfm-audio.service" \
          "$root/guest/rootfs/overlay/etc/systemd/system/vfm-desktop.service" \
@@ -50,7 +51,7 @@ done
   if ! rpm -q pipewire pipewire-pulseaudio wireplumber >/dev/null; then
     sudo -n dnf -y install pipewire pipewire-pulseaudio wireplumber
   fi
-  sudo -n install -m 755 install-proton-dxmt steam vfm-input-agent vfm-audio audio-session zram-swap cache-trim /usr/libexec/vfm/
+  sudo -n install -m 755 install-proton-dxmt steam desktop vfm-input-agent vfm-audio audio-session zram-swap cache-trim /usr/libexec/vfm/
   sudo -n install -m 644 vfm-zram.service vfm-cache-trim.service vfm-audio.service vfm-desktop.service /etc/systemd/system/
   sudo -n systemctl daemon-reload
   sudo -n systemctl enable --now vfm-zram.service

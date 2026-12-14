@@ -7,6 +7,7 @@ for arg in $(cat /proc/cmdline); do
   case "$arg" in
     vfm.vncpass=*) pass=${arg#vfm.vncpass=} ;;
     vfm.geometry=*) geometry=${arg#vfm.geometry=} ;;
+    vfm.displays=*) displays=${arg#vfm.displays=} ;;
   esac
 done
 mkdir -p "$HOME/.vnc"
@@ -16,6 +17,9 @@ Xvnc :0 -geometry "${geometry:-1920x1080}" -depth 24 -rfbport 5900 \
   -SecurityTypes VncAuth -PasswordFile "$HOME/.vnc/passwd" -AlwaysShared -nolisten tcp &
 xpid=$!
 for _ in $(seq 50); do xdpyinfo -display :0 >/dev/null 2>&1 && break; sleep 0.1; done
+if [ -n "${displays:-}" ] && [ -x /usr/libexec/vfm/vfm-input-agent ]; then
+  /usr/libexec/vfm/vfm-input-agent --layout "$displays" || printf '%s\n' 'vfm-desktop: initial display layout failed' >&2
+fi
 openbox --sm-disable &
 sh /etc/xdg/openbox/autostart &
 wait "$xpid"

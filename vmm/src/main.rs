@@ -197,6 +197,21 @@ fn desktop_geometry() -> String {
     format!("{width}x{height}")
 }
 
+fn startup_display_layout() -> Option<String> {
+    use std::fmt::Write;
+
+    let mut packet = [0u8; 256];
+    // SAFETY: This runs on the main thread. The collector bounds writes by
+    // packet.len(), and a null destination requests topology without a window.
+    let length = unsafe { vfm_display_layout(0, packet.as_mut_ptr(), packet.len(), std::ptr::null_mut()) };
+    let bytes = packet.get(..length).filter(|bytes| !bytes.is_empty())?;
+    let mut label = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(label, "{byte:02x}").unwrap();
+    }
+    Some(label)
+}
+
 fn sysctl_u64(name: &str) -> Option<u64> {
     let out = Command::new("/usr/sbin/sysctl").args(["-n", name]).output().ok()?;
     String::from_utf8(out.stdout).ok()?.trim().parse().ok()
@@ -227,6 +242,7 @@ fn random_password() -> String {
 }
 
 unsafe extern "C" {
+    fn vfm_display_layout(selected: u32, packet: *mut u8, capacity: usize, destination: *mut u64) -> usize;
     fn vfm_net_socketpair(fds: *mut i32) -> i32;
     fn vfm_net_start(vm_fd: i32, forwards: *const u16, nforwards: i32) -> i32;
 
@@ -308,6 +324,9 @@ fn main() {
         }
         cmdline.push(format!("vfm.vncpass={pass}"));
         cmdline.push(format!("vfm.geometry={geometry}"));
+        if args.geometry.is_none() && let Some(layout) = startup_display_layout() {
+            cmdline.push(format!("vfm.displays={layout}"));
+        }
     }
     cmdline.extend(args.cmdline_extra.iter().cloned());
     let cmdline = cmdline.join(" ");

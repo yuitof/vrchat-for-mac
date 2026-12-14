@@ -6,8 +6,10 @@ each Mac screen a corresponding guest output.
 
 ## Multi-display experiment
 
-The executor sends the connected AppKit screens and their safe fullscreen sizes in backing pixels
-to the guest input agent. The guest packs the outputs horizontally with the primary screen first.
+On a normal desktop boot, the VMM sends the connected AppKit screens and their safe fullscreen
+sizes in backing pixels. The guest sets up the outputs before Steam starts so Wine starts with
+the complete monitor layout. The executor sends subsequent screen configuration changes. The
+guest packs the outputs horizontally with the primary screen first.
 This preserves their individual resolutions across mixed Mac backing scales. The experiment supports
 up to eight outputs in a framebuffer up to 16384 pixels on either edge.
 

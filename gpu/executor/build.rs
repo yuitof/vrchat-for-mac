@@ -9,7 +9,7 @@ fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let lib = out.join("libvfmxshim.a");
     let mut objs = Vec::new();
-    for src in ["src/metal_shim.m", "src/window.m"] {
+    for src in ["src/metal_shim.m", "src/window.m", "src/display-layout.m"] {
         println!("cargo:rerun-if-changed={src}");
         let obj = out.join(PathBuf::from(src).with_extension("o").file_name().unwrap());
         let ok = Command::new("clang")

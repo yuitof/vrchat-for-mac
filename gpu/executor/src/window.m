@@ -259,43 +259,6 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
 }
 
-static NSSize display_pixels(NSScreen *screen) {
-    NSRect frame = screen.frame;
-    NSEdgeInsets insets = screen.safeAreaInsets;
-    frame.size.width -= insets.left + insets.right;
-    frame.size.height -= insets.top + insets.bottom;
-    return [screen convertRectToBacking:frame].size;
-}
-
-static NSData *display_layout(NSScreen *selected, uint64_t *destination) {
-    NSArray<NSScreen *> *screens = NSScreen.screens;
-    *destination = 0;
-    if (!screens.count || screens.count > VFM_MAX_DISPLAYS) return nil;
-    // AppKit puts the primary screen first. Use a row in backing pixels so
-    // mixed display scales cannot create overlapping guest outputs.
-    uint8_t message[8 + 8 * VFM_MAX_DISPLAYS] = { VFM_INPUT_LAYOUT, (uint8_t)screens.count };
-    unsigned x = 0;
-    CGDirectDisplayID selected_id = screen_id(selected);
-    for (NSUInteger i = 0; i < screens.count; i++) {
-        NSScreen *screen = screens[i];
-        NSSize size = display_pixels(screen);
-        long width = lround(size.width), height = lround(size.height);
-        if (width < 1 || height < 1 || width + x > VFM_MAX_DESKTOP_EDGE || height > VFM_MAX_DESKTOP_EDGE) return nil;
-        uint32_t id = screen_id(screen);
-        uint8_t *record = message + 8 + i * 8;
-        for (unsigned j = 0; j < 4; j++) record[j] = (uint8_t)(id >> (8 * j));
-        record[4] = (uint8_t)width;
-        record[5] = (uint8_t)(width >> 8);
-        record[6] = (uint8_t)height;
-        record[7] = (uint8_t)(height >> 8);
-        if (id == selected_id) {
-            *destination = VFM_DISPLAY_RECT | x | ((uint64_t)width << 32) | ((uint64_t)height << 48);
-        }
-        x += (unsigned)width;
-    }
-    return *destination ? [NSData dataWithBytes:message length:8 + 8 * screens.count] : nil;
-}
-
 static NSURL *game_window_state_url(void) {
     const char *path = getenv("VFM_GAME_WINDOW_STATE_PATH");
     return path ? [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil] : nil;
@@ -482,12 +445,14 @@ static NSCursor *invisible_cursor(void) {
     uint32_t width = (uint32_t)lround(size.width), height = (uint32_t)lround(size.height);
     uint64_t pixels = width | ((uint64_t)height << 32);
     NSScreen *screen = self.window.screen;
-    NSSize displaySize = display_pixels(screen);
+    NSSize displaySize = vfm_display_pixels(screen);
     uint32_t displayWidth = (uint32_t)fmin(16384, lround(displaySize.width));
     uint32_t displayHeight = (uint32_t)fmin(16384, lround(displaySize.height));
     uint64_t mode = displayWidth | ((uint64_t)displayHeight << 32);
     uint64_t destination;
-    NSData *layout = display_layout(screen, &destination);
+    uint8_t message[VFM_LAYOUT_BYTES];
+    size_t length = vfm_display_layout(screen_id(screen), message, sizeof message, &destination);
+    NSData *layout = length ? [NSData dataWithBytes:message length:length] : nil;
     BOOL confirmed = layout && [layout isEqualToData:self.confirmedDisplayLayout];
     BOOL legacyReady = !self.confirmedDisplayLayout && self.guestDesktop == mode;
     if (self.settingDesktop || self.needsDesktopSync || (!confirmed && !legacyReady)) {

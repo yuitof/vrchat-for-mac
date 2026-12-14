@@ -229,6 +229,21 @@ static bool set_layout(const uint8_t *records, unsigned count) {
     return vfm_vnc_layout(displays, count, width, height) && layout_matches(displays, count, width, height);
 }
 
+static bool startup_layout(const char *hex) {
+    static const char digits[] = "0123456789abcdef";
+    uint8_t message[VFM_LAYOUT_BYTES];
+    size_t len = strlen(hex);
+    if (len < 16 || len > 2 * sizeof message || len % 2) return false;
+    for (size_t i = 0; i < len / 2; i++) {
+        const char *hi = strchr(digits, hex[2 * i]), *lo = strchr(digits, hex[2 * i + 1]);
+        if (!hi || !lo) return false;
+        message[i] = (hi - digits) * 16 + (lo - digits);
+    }
+    unsigned count = message[1];
+    return message[0] == VFM_INPUT_LAYOUT && count && count <= VFM_MAX_DISPLAYS &&
+        len == 16 + 16 * count && set_layout(message + 8, count);
+}
+
 /* Openbox identifies the focused client separately from its decorations. */
 static int focus_rect(int *x, int *y, unsigned *w, unsigned *h) {
     Window focus = None, root = DefaultRootWindow(dpy);
@@ -469,7 +484,6 @@ static void serve(int connection) {
 }
 
 int main(int argc, char **argv) {
-    int port = argc > 1 ? atoi(argv[1]) : 7002;
     signal(SIGPIPE, SIG_IGN);
     if (!(dpy = XOpenDisplay(NULL))) { fprintf(stderr, "vfm-input-agent: cannot open display\n"); return 1; }
     previous_x_error = XSetErrorHandler(ignore_destroyed_window);
@@ -482,6 +496,12 @@ int main(int argc, char **argv) {
         randr_event = ev;
         XRRSelectInput(dpy, DefaultRootWindow(dpy), RRScreenChangeNotifyMask);
     }
+    if (argc == 3 && !strcmp(argv[1], "--layout")) {
+        bool ok = startup_layout(argv[2]);
+        XCloseDisplay(dpy);
+        return ok ? 0 : 1;
+    }
+    int port = argc > 1 ? atoi(argv[1]) : 7002;
     int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
     setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_ANY) };
