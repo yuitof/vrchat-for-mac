@@ -12,9 +12,10 @@ seen by Wine in the Linux guest. The review should exercise both directions of e
 | Guest monitor mode | Assigned Mac screen's bounds after subtracting screen safe-area insets, converted to backing pixels | Pixels |
 | Presented image | VRChat's DXGI swapchain, displayed by the executor's Metal drawable | Pixels |
 
-Window decorations count against the windowed size cap. In windowed mode the cap is the screen's
-visible frame, which accounts for desktop UI such as the Dock and menu bar. The guest monitor mode
-uses the screen's safe fullscreen area, so it can be larger than the windowed content limit.
+In windowed mode the game fills the Mac window frame, with the standard window buttons over the
+image. The cap is the screen's visible frame, which accounts for desktop UI such as the Dock and
+menu bar. The guest monitor mode uses the screen's safe fullscreen area, so it can be larger
+than the windowed content limit.
 Backing pixels follow the active macOS display configuration, including scaling.
 
 ## Expected behavior
@@ -26,7 +27,7 @@ Backing pixels follow the active macOS display configuration, including scaling.
    that mode.
 2. **Resize from VRChat.** In windowed mode, choosing a resolution in **Settings → Graphics →
    Screen Resolution** requests a Mac content size. Convert the requested pixels to points on the
-   current screen. If the decorated window would exceed the usable area, fit it proportionally
+   current screen. If the window would exceed the usable area, fit it proportionally
    and return the resulting backing-pixel size. If an existing window moves to a smaller screen,
    shrink it as needed to fit. Moving to a larger screen raises the cap and preserves a window
    size that already fits in points. A backing-scale change can still change its pixel size.
@@ -45,7 +46,8 @@ Backing pixels follow the active macOS display configuration, including scaling.
    assigns it. The rendered image is centered and scaled uniformly. Equal aspect ratios fill
    the area, including at a lower render resolution. An image wider than the fullscreen area's
    aspect ratio leaves bars above and below. A narrower image leaves bars on the sides. The
-   pointer maps to the displayed image rectangle.
+   pointer maps to the displayed image rectangle. Hovering over the native title area in
+   either mode releases the Mac pointer for the window buttons.
    Leaving fullscreen restores the windowed frame subject to the current display cap.
 5. **Settle and recover.** A host-driven resize should settle without repeatedly echoing the
    resulting Windows size back as a new game request. If AppKit has no assigned screen, wait
@@ -58,8 +60,9 @@ Backing pixels follow the active macOS display configuration, including scaling.
 - **[V]** The executor's [`VfmView`](../gpu/executor/src/window.m) applies `visibleFrame` to
   windowed sizing and uses backing conversions for requests and measurements. Screen and display
   notifications update the window limit. A 250 ms main-thread timer samples geometry outside
-  live resize, minimization, and fullscreen transitions. `layoutDrawable` aspect-fits the Metal
-  layer over a black background. `position:` uses the same layer rectangle for input.
+  live resize, minimization, and fullscreen transitions. `layoutDrawable` fills the windowed
+  bounds and aspect-fits the Metal layer over a black background in fullscreen. `position:` uses
+  the same layer rectangle for input.
 - **[V]** `EV_DESKTOP` carries the screen dimensions over the input channel. The
   [guest input agent](../guest/input-agent/vfm-input-agent.c) applies the mode with RandR on the
   single Xvnc output and acknowledges the applied dimensions. The executor waits for the matching
@@ -77,6 +80,8 @@ Backing pixels follow the active macOS display configuration, including scaling.
 
 | Scenario | Evidence to collect |
 |---|---|
+| Open the game window and leave fullscreen | The image reaches the top and side edges in windowed mode. The close, minimize, and fullscreen buttons remain visible over the image. |
+| Move the pointer from a game menu to the fullscreen button in either mode | The Mac pointer becomes visible at the title area and can click the control. Moving back into the game menu restores its cursor behavior. |
 | Drag a window edge, then select a resolution in VRChat | The Mac content size and Metal drawable settle in both directions. The guest monitor mode stays constant, including after moving the pointer to each corner. |
 | Move from 1080p to 4K or Retina and back, including with another Mac app focused | Record Mac screen and backing size, Xvnc mode, Win32 mode enumeration, and VRChat's maximum offered resolution at each stop. Reopen Graphics after each move. Also observe whether the list updates while it is already open. |
 | Move an oversized window to a smaller display, change macOS scaling, or open the Mac from clamshell | The window fits the assigned screen. Its cap, backing size, and guest monitor mode converge without restarting the VM. |

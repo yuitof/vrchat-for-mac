@@ -46,8 +46,9 @@ splash offers **Try Again** and **Settings** has both logs. The optional shared 
 mounted at `/mnt/vfm-share` in the guest.
 
 Click the focused game window to engage the mouse for gameplay. Menus let the cursor move
-outside the window. Press Command-Escape to release capture manually. After
-rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into the running VM
+outside the window. Hover over the title area to use the native window buttons, including when
+they appear at the top of the fullscreen display. Press Command-Escape to release capture manually.
+After rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into the running VM
 without rebuilding the image.
 
 In VRChat's **Main Menu → Settings → Graphics**, set **FPS** to **VSync** to pace frames at
@@ -59,9 +60,9 @@ Use the Mac window's green button or **Graphics → Full Screen** in VRChat to e
 fullscreen. The in-game toggle follows Mac fullscreen changes while VRChat is focused in the
 guest. Fullscreen preserves the game's render aspect ratio. A matching aspect ratio fills the
 display, and a different ratio leaves black bars along the unused edges. In windowed mode,
-drag a Mac window edge to change the render size or use
-**Graphics → Screen Resolution** in VRChat to change the window size. The window fits within
-the usable area of its current display. Moving between Retina and standard displays updates
+the game fills the frame behind the macOS window buttons. Drag a window edge to change the render
+size or use **Graphics → Screen Resolution** in VRChat to change the window size. The window fits
+within the usable area of its current display. Moving between Retina and standard displays updates
 the backing pixel size and switches the guest monitor to the current display's usable
 fullscreen resolution. The same switch applies when you open the built-in display in clamshell mode.
 

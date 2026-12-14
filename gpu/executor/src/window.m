@@ -7,7 +7,8 @@
 // Input in the window goes to the guest's input agent (guest/input-agent), which
 // injects it into the guest X server. Click to engage relative gameplay input.
 // When Wine releases confinement, use absolute positions over the game image
-// and let the Mac cursor cross the window edge. Command-Escape releases capture.
+// and let the Mac cursor cross the window edge. The native title area and
+// Command-Escape release capture.
 //
 // Requires the executor to run AppKit on its main thread (VFM_APP_LOOP=1).
 //
@@ -138,6 +139,11 @@ static NSURL *game_window_state_url(void) {
     return path ? [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil] : nil;
 }
 
+static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
+    window.titlebarAppearsTransparent = windowed;
+    window.titleVisibility = windowed ? NSWindowTitleHidden : NSWindowTitleVisible;
+}
+
 @interface VfmView : NSView <CALayerDelegate>
 @property(nonatomic) BOOL captured;
 @property(nonatomic) BOOL mouseArmed;
@@ -201,7 +207,7 @@ static NSURL *game_window_state_url(void) {
     CAMetalLayer *layer = self.gameLayer;
     NSRect frame = self.bounds;
     CGSize drawable = layer.drawableSize;
-    if (drawable.width > 0 && drawable.height > 0) {
+    if ((self.fullscreenState == 2 || self.changingFullscreen) && drawable.width > 0 && drawable.height > 0) {
         CGFloat scale = MIN(frame.size.width / drawable.width, frame.size.height / drawable.height);
         frame = NSInsetRect(frame, (frame.size.width - drawable.width * scale) / 2,
                            (frame.size.height - drawable.height * scale) / 2);
@@ -390,9 +396,23 @@ static NSURL *game_window_state_url(void) {
     return !self.inputSuspended && self.window.isKeyWindow && NSApp.isActive;
 }
 
+- (BOOL)pointInWindowControls:(NSPoint)point {
+    NSWindow *window = self.window;
+    NSRect content = [self convertRect:self.bounds toView:nil];
+    CGFloat bottom = NSMaxY(window.contentLayoutRect);
+    if (self.fullscreenState == 2) {
+        // The fullscreen title bar can overlay content without reducing its layout rect.
+        NSWindowStyleMask style = window.styleMask & ~(NSWindowStyleMaskFullSizeContentView | NSWindowStyleMaskFullScreen);
+        CGFloat titleHeight = NSHeight([NSWindow frameRectForContentRect:NSZeroRect styleMask:style]);
+        bottom = MIN(bottom, NSMaxY(content) - titleHeight);
+    }
+    return point.x >= NSMinX(content) && point.x < NSMaxX(content) && point.y >= bottom;
+}
+
 - (BOOL)pointerInsideImage {
-    NSPoint point = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
-    return self.pointerInWindow && NSPointInRect(point, self.gameLayer.frame);
+    NSPoint point = self.window.mouseLocationOutsideOfEventStream;
+    return self.pointerInWindow && ![self pointInWindowControls:point] &&
+           NSPointInRect([self convertPoint:point fromView:nil], self.gameLayer.frame);
 }
 
 - (void)updateCursorVisibility {
@@ -408,6 +428,14 @@ static NSURL *game_window_state_url(void) {
     _captured = c;
     CGAssociateMouseAndMouseCursorPosition(!c);
     [self updateCursorVisibility];
+}
+
+- (BOOL)releaseMouseAtWindowControls:(NSPoint)point {
+    if (![self pointInWindowControls:point]) return NO;
+    self.mouseArmed = NO;
+    self.captured = NO;
+    [self updateCursorVisibility];
+    return YES;
 }
 
 - (void)stopGameInput {
@@ -443,7 +471,10 @@ static NSURL *game_window_state_url(void) {
 }
 
 - (void)pollCursorState {
-    if (!self.supportsCursorState || self.cursorQueryPending || ![self acceptsGameInput]) return;
+    if (![self acceptsGameInput]) return;
+    // AppKit can consume motion over the title bar or while revealing it.
+    [self releaseMouseAtWindowControls:self.window.mouseLocationOutsideOfEventStream];
+    if (!self.supportsCursorState || self.cursorQueryPending) return;
     self.cursorQueryPending = YES;
     self.guestInputInUse = YES;
     NSUInteger epoch = self.inputEpoch;
@@ -493,6 +524,7 @@ static NSURL *game_window_state_url(void) {
 - (void)motion:(NSEvent *)e {
     if (![self acceptsGameInput]) return;
     self.pointerInWindow = NSPointInRect([self convertPoint:e.locationInWindow fromView:nil], self.bounds);
+    if ([self releaseMouseAtWindowControls:e.locationInWindow]) return;
     if (self.captured) {
         int dx = (int)lround(e.deltaX), dy = (int)lround(e.deltaY);
         if (dx || dy)
@@ -512,7 +544,7 @@ static NSURL *game_window_state_url(void) {
 - (void)otherMouseDragged:(NSEvent *)e { [self motion:e]; }
 
 - (void)buttonDown:(uint16_t)button event:(NSEvent *)e {
-    if (![self acceptsGameInput]) return;
+    if (![self acceptsGameInput] || [self releaseMouseAtWindowControls:e.locationInWindow]) return;
     self.pointerInWindow = YES;
     if (!self.captured) {
         if (![self position:e]) return;
@@ -539,7 +571,8 @@ static NSURL *game_window_state_url(void) {
 - (void)otherMouseDown:(NSEvent *)e { [self buttonDown:2 event:e]; }
 - (void)otherMouseUp:(NSEvent *)e { (void)e; [self buttonUp:2]; }
 - (void)scrollWheel:(NSEvent *)e {
-    if (![self acceptsGameInput] || (!self.captured && ![self pointerInsideImage])) return;
+    if (![self acceptsGameInput] || [self releaseMouseAtWindowControls:e.locationInWindow] ||
+        (!self.captured && ![self pointerInsideImage])) return;
     int b = e.scrollingDeltaY > 0 ? 4 : e.scrollingDeltaY < 0 ? 5 : e.scrollingDeltaX > 0 ? 6 : e.scrollingDeltaX < 0 ? 7 : 0;
     if (b) {
         [self sendGameInput:EV_BUTTON down:1 value:(uint16_t)b payload:0];
@@ -621,12 +654,14 @@ static NSURL *game_window_state_url(void) {
     VfmView *v = (VfmView *)window.contentView;
     v.changingFullscreen = YES;
     window.maxSize = NSMakeSize(FLT_MAX, FLT_MAX);
+    [v layoutDrawable];
 }
 - (void)windowWillEnterFullScreen:(NSNotification *)n {
     NSWindow *window = n.object;
     VfmView *v = (VfmView *)window.contentView;
     if (v.remembersWindow) v.windowedFrame = window.stringWithSavedFrame;
     [self beginFullscreenChange:window];
+    set_windowed_titlebar(window, NO);
 }
 - (void)windowWillExitFullScreen:(NSNotification *)n { [self beginFullscreenChange:n.object]; }
 - (void)finishFullscreenChange:(NSWindow *)window {
@@ -634,6 +669,8 @@ static NSURL *game_window_state_url(void) {
     v.changingFullscreen = NO;
     v.fullscreenState = (window.styleMask & NSWindowStyleMaskFullScreen) ? 2 : 1;
     fprintf(stderr, "vfm-window: now %s\n", v.fullscreenState == 2 ? "fullscreen" : "windowed");
+    set_windowed_titlebar(window, v.fullscreenState == 1);
+    [v layoutDrawable];
     [v updateWindowLimit];
     [v updateWindowPixels];
     [v saveWindowState];
@@ -762,13 +799,15 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         if (!readyEvent) [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 720)
                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                                                            NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                                                            NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
+                                                            NSWindowStyleMaskFullSizeContentView
                                                     backing:NSBackingStoreBuffered
                                                       defer:NO];
+        set_windowed_titlebar(w, YES);
         w.releasedWhenClosed = NO;
         w.acceptsMouseMovedEvents = YES;
         w.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
-        VfmView *v = [[VfmView alloc] initWithFrame:w.contentLayoutRect];
+        VfmView *v = [[VfmView alloc] initWithFrame:w.contentView.bounds];
         v.fullscreenState = 1;
         v.reportedFullscreenState = 1;
         v.wantsLayer = YES;
@@ -782,8 +821,8 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
                                                               NSTrackingMouseEnteredAndExited
                                                         owner:v userInfo:nil]];
         [v.layer addSublayer:l];
-        [v layoutDrawable];
         w.contentView = v;
+        [v layoutDrawable];
         w.delegate = delegate;
         w.title = readyEvent ? @"VRChat for Mac" : @"vfm (click to capture the mouse)";
         (void)tag;   // Wine reuses HWND values: no per-HWND frame memory
