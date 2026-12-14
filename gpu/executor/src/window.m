@@ -604,6 +604,7 @@ static NSCursor *invisible_cursor(void) {
     if (![self pointInWindowControls:point]) return NO;
     self.mouseArmed = NO;
     self.relativeMouse = NO;
+    if (self.fullscreenState == 2) [NSCursor.arrowCursor set];
     return YES;
 }
 
@@ -704,6 +705,9 @@ static NSCursor *invisible_cursor(void) {
     CGFloat marginX = MIN(48, NSWidth(image) / 4);
     CGFloat marginY = MIN(48, NSHeight(image) / 4);
     NSPoint center = NSMakePoint(NSMidX(image), NSMidY(image));
+    // In fullscreen, leave the upward path to the macOS reveal edge open.
+    // Horizontal recentering still works while the pointer travels there.
+    if (self.fullscreenState == 2) center.y = MAX(center.y, point.y);
     if (fabs(point.x - center.x) < marginX && fabs(point.y - center.y) < marginY) return;
     NSWindow *window = self.window;
     NSScreen *screen = window.screen;
@@ -899,6 +903,15 @@ static NSCursor *invisible_cursor(void) {
     if (v.remembersWindow) v.windowedFrame = window.stringWithSavedFrame;
     [self beginFullscreenChange:window];
     set_windowed_titlebar(window, NO);
+    window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
+    window.toolbar = [[NSToolbar alloc] initWithIdentifier:@"VfmFullscreenControls"];
+}
+- (NSApplicationPresentationOptions)window:(NSWindow *)window
+      willUseFullScreenPresentationOptions:(NSApplicationPresentationOptions)proposedOptions {
+    (void)window;
+    proposedOptions &= ~(NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar);
+    return proposedOptions | NSApplicationPresentationFullScreen | NSApplicationPresentationAutoHideDock |
+           NSApplicationPresentationAutoHideMenuBar | NSApplicationPresentationAutoHideToolbar;
 }
 - (void)windowWillExitFullScreen:(NSNotification *)n { [self beginFullscreenChange:n.object]; }
 - (void)finishFullscreenChange:(NSWindow *)window {
@@ -906,7 +919,9 @@ static NSCursor *invisible_cursor(void) {
     v.changingFullscreen = NO;
     v.fullscreenState = (window.styleMask & NSWindowStyleMaskFullScreen) ? 2 : 1;
     fprintf(stderr, "vfm-window: now %s\n", v.fullscreenState == 2 ? "fullscreen" : "windowed");
+    if (v.fullscreenState == 1) window.toolbar = nil;
     set_windowed_titlebar(window, v.fullscreenState == 1);
+    [window invalidateCursorRectsForView:v];
     [v layoutDrawable];
     [v updateWindowLimit];
     [v updateWindowPixels];
