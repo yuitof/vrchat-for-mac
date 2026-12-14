@@ -233,6 +233,7 @@ static NSCursor *invisible_cursor(void) {
 @interface VfmView : NSView <CALayerDelegate>
 @property(nonatomic) BOOL relativeMouse;
 @property(nonatomic) BOOL mouseArmed;
+@property(nonatomic) BOOL releaseShortcutHeld;
 @property(nonatomic) BOOL pointerInWindow;
 @property(nonatomic) BOOL hidesImageCursor;
 @property(nonatomic) NSPoint lastRecenter;
@@ -553,6 +554,7 @@ static NSCursor *invisible_cursor(void) {
     self.cursorUpdatesStarted = NO;
     self.cursorQueryPending = NO;
     self.mouseArmed = NO;
+    self.releaseShortcutHeld = NO;
     self.pointerInWindow = NO;
     self.heldButtons = 0;
     self.guestCursor = 0;
@@ -735,20 +737,33 @@ static NSCursor *invisible_cursor(void) {
         [self sendGameInput:EV_BUTTON down:0 value:(uint16_t)b payload:0];
     }
 }
-- (void)keyDown:(NSEvent *)e {
-    if (![self acceptsGameInput]) return;
-    if (e.keyCode == kVK_Escape && (e.modifierFlags & NSEventModifierFlagCommand)) {
+- (BOOL)performKeyEquivalent:(NSEvent *)e {
+    NSEventModifierFlags modifiers = e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
+        NSEventModifierFlagOption | NSEventModifierFlagControl);
+    if ([self acceptsGameInput] && e.keyCode == kVK_Escape &&
+        modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift)) {
+        self.releaseShortcutHeld = YES;
         self.mouseArmed = NO;
         self.relativeMouse = NO;
-        return;
+        return YES;
     }
+    return [super performKeyEquivalent:e];
+}
+- (void)keyDown:(NSEvent *)e {
+    if (![self acceptsGameInput]) return;
     if (e.modifierFlags & NSEventModifierFlagCommand) { [super keyDown:e]; return; }   // keep macOS shortcuts
     if (e.isARepeat) return;                                                        // the guest repeats keys itself
+    // AppKit may consume the key-up for a key equivalent.
+    if (e.keyCode == kVK_Escape) self.releaseShortcutHeld = NO;
     uint32_t ks = keysym_of(e.keyCode);
     if (ks) [self sendGameInput:EV_KEY down:1 value:0 payload:ks];
 }
 - (void)keyUp:(NSEvent *)e {
     if (![self acceptsGameInput]) return;
+    if (e.keyCode == kVK_Escape && self.releaseShortcutHeld) {
+        self.releaseShortcutHeld = NO;
+        return;
+    }
     uint32_t ks = keysym_of(e.keyCode);
     if (ks) [self sendGameInput:EV_KEY down:0 value:0 payload:ks];
 }

@@ -48,6 +48,7 @@ mounted at `/mnt/vfm-share` in the guest.
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an
 in-game menu to move the pointer outside the window or use the native window buttons.
+Press Shift-Command-Escape to release the pointer manually, then click the game to re-engage it.
 After rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into the running VM
 without rebuilding the image.
 
