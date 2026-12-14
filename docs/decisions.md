@@ -258,3 +258,14 @@ Keeping the desktop mode stable lets the game window and its render surface resi
 monitor mode follows the focused Mac window's display, in both directions between smaller and
 larger displays. Only AppKit display geometry drives those changes. DXMT synchronizes Wine
 to the acknowledged desktop size before issuing the Win32 window resize.
+
+## ADR-0017: Recenter the Mac pointer from gameplay events (provisional)
+
+**Decision.** Keep the macOS pointer associated with the mouse. The focused game view uses a
+transparent cursor over the game image during relative gameplay and recenters the pointer when
+it receives motion outside a small area around the center. The guest's confinement state selects
+relative gameplay or absolute menu input.
+
+**Reason.** Mission Control can handle the pointer while the game window remains key. In the
+macOS 26.6 probe, the game view received no movement events during the overview, so recentering
+stopped automatically **[V]**. [Measurements](measurements/2026-12-13-m11-m18.md#mission-control-and-gameplay-pointer)

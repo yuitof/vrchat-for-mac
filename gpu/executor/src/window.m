@@ -6,9 +6,9 @@
 //
 // Input in the window goes to the guest's input agent (guest/input-agent), which
 // injects it into the guest X server. Click to engage relative gameplay input.
+// During gameplay, mouse events in the focused view can recenter the Mac cursor.
 // When Wine releases confinement, use absolute positions over the game image
-// and let the Mac cursor cross the window edge. The native title area and
-// Command-Escape release capture.
+// and let the Mac cursor cross the window edge.
 //
 // Requires the executor to run AppKit on its main thread (VFM_APP_LOOP=1).
 //
@@ -40,7 +40,7 @@
 //   6 cursor   query confinement, native visibility and normalized cursor position
 enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5, EV_CURSOR = 6 };
 #define INPUT_CURSOR_FEATURE (UINT64_C(1) << 63)
-enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4, CURSOR_POSITION = 8 };
+enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4 };
 
 static int input_fd = -1;
 static dispatch_queue_t input_queue;
@@ -144,11 +144,26 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     window.titleVisibility = windowed ? NSWindowTitleHidden : NSWindowTitleVisible;
 }
 
+static NSCursor *invisible_cursor(void) {
+    static NSCursor *cursor;
+    if (!cursor) {
+        NSImage *image = [NSImage imageWithSize:NSMakeSize(1, 1) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+            [NSColor.clearColor setFill];
+            NSRectFillUsingOperation(rect, NSCompositingOperationCopy);
+            return YES;
+        }];
+        cursor = [[NSCursor alloc] initWithImage:image hotSpot:NSZeroPoint];
+    }
+    return cursor;
+}
+
 @interface VfmView : NSView <CALayerDelegate>
-@property(nonatomic) BOOL captured;
+@property(nonatomic) BOOL relativeMouse;
 @property(nonatomic) BOOL mouseArmed;
 @property(nonatomic) BOOL pointerInWindow;
-@property(nonatomic) BOOL nativeCursorHidden;
+@property(nonatomic) BOOL hidesImageCursor;
+@property(nonatomic) NSPoint lastRecenter;
+@property(nonatomic) NSSize recenterOffset;
 @property(nonatomic) BOOL inputSuspended;
 @property(nonatomic) BOOL guestInputInUse;
 @property(nonatomic) BOOL supportsCursorState;
@@ -217,6 +232,7 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     [CATransaction setDisableActions:YES];
     layer.frame = frame;
     [CATransaction commit];
+    [self.window invalidateCursorRectsForView:self];
 }
 
 - (void)layout {
@@ -396,7 +412,7 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     return !self.inputSuspended && self.window.isKeyWindow && NSApp.isActive;
 }
 
-- (BOOL)pointInWindowControls:(NSPoint)point {
+- (CGFloat)windowControlsBottom {
     NSWindow *window = self.window;
     NSRect content = [self convertRect:self.bounds toView:nil];
     CGFloat bottom = NSMaxY(window.contentLayoutRect);
@@ -406,35 +422,52 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
         CGFloat titleHeight = NSHeight([NSWindow frameRectForContentRect:NSZeroRect styleMask:style]);
         bottom = MIN(bottom, NSMaxY(content) - titleHeight);
     }
-    return point.x >= NSMinX(content) && point.x < NSMaxX(content) && point.y >= bottom;
+    return bottom;
+}
+
+- (BOOL)pointInWindowControls:(NSPoint)point {
+    NSRect content = [self convertRect:self.bounds toView:nil];
+    return point.x >= NSMinX(content) && point.x < NSMaxX(content) && point.y >= [self windowControlsBottom];
+}
+
+- (NSRect)gameInputRect {
+    NSRect image = NSIntersectionRect(self.gameLayer.frame, self.visibleRect);
+    CGFloat controlsBottom = [self convertPoint:NSMakePoint(0, [self windowControlsBottom]) fromView:nil].y;
+    image.size.height = MAX(0, MIN(NSMaxY(image), controlsBottom) - NSMinY(image));
+    return image;
 }
 
 - (BOOL)pointerInsideImage {
-    NSPoint point = self.window.mouseLocationOutsideOfEventStream;
-    return self.pointerInWindow && ![self pointInWindowControls:point] &&
-           NSPointInRect([self convertPoint:point fromView:nil], self.gameLayer.frame);
+    NSPoint point = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
+    return self.pointerInWindow && NSPointInRect(point, [self gameInputRect]);
 }
 
 - (void)updateCursorVisibility {
     BOOL softwareCursor = (self.guestCursor & CURSOR_FREE) && !(self.guestCursor & CURSOR_VISIBLE);
-    BOOL hide = [self acceptsGameInput] && (self.captured || (softwareCursor && [self pointerInsideImage]));
-    if (hide == self.nativeCursorHidden) return;
-    self.nativeCursorHidden = hide;
-    if (hide) [NSCursor hide]; else [NSCursor unhide];
+    BOOL hide = [self acceptsGameInput] && (self.relativeMouse || softwareCursor);
+    if (hide == self.hidesImageCursor) return;
+    self.hidesImageCursor = hide;
+    [self.window invalidateCursorRectsForView:self];
 }
 
-- (void)setCaptured:(BOOL)c {
-    if (c == _captured) return;
-    _captured = c;
-    CGAssociateMouseAndMouseCursorPosition(!c);
+- (void)resetCursorRects {
+    [super resetCursorRects];
+    if (!self.hidesImageCursor) return;
+    NSRect image = [self gameInputRect];
+    if (!NSIsEmptyRect(image)) [self addCursorRect:image cursor:invisible_cursor()];
+}
+
+- (void)setRelativeMouse:(BOOL)relativeMouse {
+    if (relativeMouse == _relativeMouse) return;
+    _relativeMouse = relativeMouse;
+    self.recenterOffset = NSZeroSize;
     [self updateCursorVisibility];
 }
 
 - (BOOL)releaseMouseAtWindowControls:(NSPoint)point {
     if (![self pointInWindowControls:point]) return NO;
     self.mouseArmed = NO;
-    self.captured = NO;
-    [self updateCursorVisibility];
+    self.relativeMouse = NO;
     return YES;
 }
 
@@ -444,7 +477,7 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     self.pointerInWindow = NO;
     self.heldButtons = 0;
     self.guestCursor = 0;
-    self.captured = NO;
+    self.relativeMouse = NO;
     [self updateCursorVisibility];
     if (self.guestInputInUse) release_guest_input();
     self.guestInputInUse = NO;
@@ -455,25 +488,8 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     input_send(type, down, a, b);
 }
 
-- (void)moveCursorToGuestPosition:(uint64_t)reply {
-    NSScreen *screen = self.window.screen;
-    NSRect image = self.gameLayer.frame;
-    if (!(reply & CURSOR_POSITION) || !screen || NSIsEmptyRect(image)) return;
-    double x = (uint16_t)(reply >> 16) / 65536.0;
-    double y = (uint16_t)(reply >> 32) / 65536.0;
-    NSPoint point = NSMakePoint(NSMinX(image) + x * image.size.width,
-                               NSMaxY(image) - y * image.size.height);
-    point = [self.window convertPointToScreen:[self convertPoint:point toView:nil]];
-    if (!NSPointInRect(point, screen.frame)) return;
-    CGDisplayMoveCursorToPoint(screen_id(screen),
-                               CGPointMake(point.x - NSMinX(screen.frame), NSMaxY(screen.frame) - point.y));
-    self.pointerInWindow = YES;
-}
-
 - (void)pollCursorState {
     if (![self acceptsGameInput]) return;
-    // AppKit can consume motion over the title bar or while revealing it.
-    [self releaseMouseAtWindowControls:self.window.mouseLocationOutsideOfEventStream];
     if (!self.supportsCursorState || self.cursorQueryPending) return;
     self.cursorQueryPending = YES;
     self.guestInputInUse = YES;
@@ -498,15 +514,8 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
             fprintf(stderr, "vfm-window: guest pointer %s\n", mode == CURSOR_LOCKED ? "confined" : "free");
         }
         v.guestCursor = flags;
-        if (mode == CURSOR_FREE) {
-            if (v.captured) [v moveCursorToGuestPosition:reply];
-            v.captured = NO;
-        } else if (mode == CURSOR_LOCKED) {
-            if (v.mouseArmed && [v pointerInsideImage]) v.captured = YES;
-        } else {
-            v.guestCursor = 0;
-            v.captured = NO;
-        }
+        if (mode != CURSOR_LOCKED) v.relativeMouse = NO;
+        if (mode != CURSOR_FREE && mode != CURSOR_LOCKED) v.guestCursor = 0;
         [v updateCursorVisibility];
     });
 }
@@ -521,23 +530,63 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     return YES;
 }
 
+- (void)recenterPointerFrom:(NSPoint)point inImage:(NSRect)image {
+    // Use a small area around the center so ordinary movement doesn't need a warp.
+    CGFloat marginX = MIN(48, NSWidth(image) / 4);
+    CGFloat marginY = MIN(48, NSHeight(image) / 4);
+    NSPoint center = NSMakePoint(NSMidX(image), NSMidY(image));
+    if (fabs(point.x - center.x) < marginX && fabs(point.y - center.y) < marginY) return;
+    NSWindow *window = self.window;
+    NSScreen *screen = window.screen;
+    NSPoint target = [window convertPointToScreen:[self convertPoint:center toView:nil]];
+    if (!screen || !NSPointInRect(target, screen.frame)) return;
+    CGPoint screenPoint = CGPointMake(target.x - NSMinX(screen.frame), NSMaxY(screen.frame) - target.y);
+    if (CGDisplayMoveCursorToPoint(screen_id(screen), screenPoint) != kCGErrorSuccess) return;
+    self.lastRecenter = center;
+    self.recenterOffset = NSMakeSize(center.x - point.x, point.y - center.y);
+}
+
+- (void)relativeMotion:(NSEvent *)event atPoint:(NSPoint)point inImage:(NSRect)image {
+    CGFloat dx = event.deltaX, dy = event.deltaY;
+    NSSize offset = self.recenterOffset;
+    self.recenterOffset = NSZeroSize;
+    if (!NSEqualSizes(offset, NSZeroSize)) {
+        // The next movement can include the warp. Compare the reported delta with
+        // the displacement from the new cursor position before applying a correction.
+        CGFloat errorX = dx - (point.x - self.lastRecenter.x);
+        CGFloat errorY = dy - (self.lastRecenter.y - point.y);
+        CGFloat correctedError = hypot(errorX - offset.width, errorY - offset.height);
+        if (correctedError < 4 && correctedError < hypot(errorX, errorY)) {
+            dx -= offset.width;
+            dy -= offset.height;
+        }
+    }
+    int16_t x = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, dx)));
+    int16_t y = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, dy)));
+    if (x || y) [self sendGameInput:EV_REL down:0 value:(uint16_t)x payload:(uint16_t)y];
+    [self recenterPointerFrom:point inImage:image];
+}
+
 - (void)motion:(NSEvent *)e {
     if (![self acceptsGameInput]) return;
-    self.pointerInWindow = NSPointInRect([self convertPoint:e.locationInWindow fromView:nil], self.bounds);
+    NSPoint point = [self convertPoint:e.locationInWindow fromView:nil];
+    self.pointerInWindow = NSPointInRect(point, self.bounds);
     if ([self releaseMouseAtWindowControls:e.locationInWindow]) return;
-    if (self.captured) {
-        int dx = (int)lround(e.deltaX), dy = (int)lround(e.deltaY);
-        if (dx || dy)
-            [self sendGameInput:EV_REL down:0 value:(uint16_t)(int16_t)dx payload:(uint16_t)(int16_t)dy];
-    } else if (self.guestCursor & CURSOR_FREE) {
+    if (self.guestCursor & CURSOR_FREE) {
         [self position:e];
-    } else if (self.mouseArmed && (self.guestCursor & CURSOR_LOCKED) && [self pointerInsideImage]) {
-        self.captured = YES;
+        return;
     }
-    [self updateCursorVisibility];
+    NSRect image = [self gameInputRect];
+    if (!NSPointInRect(point, image)) return;
+    if (self.mouseArmed && (self.guestCursor & CURSOR_LOCKED)) self.relativeMouse = YES;
+    if (self.relativeMouse) [self relativeMotion:e atPoint:point inImage:image];
 }
-- (void)mouseEntered:(NSEvent *)e { (void)e; self.pointerInWindow = YES; [self updateCursorVisibility]; }
-- (void)mouseExited:(NSEvent *)e { (void)e; self.pointerInWindow = NO; [self updateCursorVisibility]; }
+- (void)mouseEntered:(NSEvent *)e { (void)e; self.pointerInWindow = YES; }
+- (void)mouseExited:(NSEvent *)e {
+    (void)e;
+    self.pointerInWindow = NO;
+    self.recenterOffset = NSZeroSize;
+}
 - (void)mouseMoved:(NSEvent *)e { [self motion:e]; }
 - (void)mouseDragged:(NSEvent *)e { [self motion:e]; }
 - (void)rightMouseDragged:(NSEvent *)e { [self motion:e]; }
@@ -546,11 +595,11 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
 - (void)buttonDown:(uint16_t)button event:(NSEvent *)e {
     if (![self acceptsGameInput] || [self releaseMouseAtWindowControls:e.locationInWindow]) return;
     self.pointerInWindow = YES;
-    if (!self.captured) {
+    if (!self.relativeMouse) {
         if (![self position:e]) return;
         self.mouseArmed = YES;
         if (!(self.guestCursor & CURSOR_FREE)) {
-            self.captured = YES;
+            self.relativeMouse = YES;
             return;  // the first gameplay click engages the mouse
         }
     }
@@ -572,7 +621,7 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
 - (void)otherMouseUp:(NSEvent *)e { (void)e; [self buttonUp:2]; }
 - (void)scrollWheel:(NSEvent *)e {
     if (![self acceptsGameInput] || [self releaseMouseAtWindowControls:e.locationInWindow] ||
-        (!self.captured && ![self pointerInsideImage])) return;
+        (!self.relativeMouse && ![self pointerInsideImage])) return;
     int b = e.scrollingDeltaY > 0 ? 4 : e.scrollingDeltaY < 0 ? 5 : e.scrollingDeltaX > 0 ? 6 : e.scrollingDeltaX < 0 ? 7 : 0;
     if (b) {
         [self sendGameInput:EV_BUTTON down:1 value:(uint16_t)b payload:0];
@@ -583,7 +632,7 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     if (![self acceptsGameInput]) return;
     if (e.keyCode == kVK_Escape && (e.modifierFlags & NSEventModifierFlagCommand)) {
         self.mouseArmed = NO;
-        self.captured = NO;
+        self.relativeMouse = NO;
         return;
     }
     if (e.modifierFlags & NSEventModifierFlagCommand) { [super keyDown:e]; return; }   // keep macOS shortcuts

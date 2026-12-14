@@ -173,7 +173,9 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
 - **Input [V]:** The desktop runtime forwards keyboard and mouse events from the focused AppKit
   game window to the guest input agent, which injects them into Xvnc using XTest. The agent
   reports Wine's pointer confinement so the host can switch between relative gameplay input
-  and absolute menu input.
+  and absolute menu input. The host uses a transparent AppKit cursor over the game image and
+  recenters the Mac pointer in response to relative motion delivered to the focused game view.
+  Guest cursor queries only update the input mode.
 - **Audio:** virtio-snd is not in upstream libkrun **[V]**. Plan: implement a virtio-snd device with a
   CoreAudio backend, output plus microphone (VRChat voice). Separate work item, not on the GPU
   critical path.
