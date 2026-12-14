@@ -1,0 +1,150 @@
+From: VRChat for Mac (local patch, ADR-0011)
+Subject: [PATCH] d3d11: follow the selected guest monitor
+
+Move the Windows client to the reported Xvnc output and bound its
+frame to that output once Wine has published the monitor.
+
+License: LGPL-2.1-or-later (DXMT).
+---
+--- a/src/d3d11/d3d11_swapchain.cpp
++++ b/src/d3d11/d3d11_swapchain.cpp
+@@ -834,7 +834,8 @@
+       if (client_size == host_window_pixels_ || now >= suppress_size_until_)
+         suppress_size_until_ = {};
+       if (observed_window_pixels_ && client_size != observed_window_pixels_ && now >= suppress_size_until_ &&
+-          !pending_shortcut_mode_ && !shortcut_acknowledged && !fullscreen_request && !size_request && isWindowed())
++          !display_placement_pending_ && !pending_shortcut_mode_ && !shortcut_acknowledged &&
++          !fullscreen_request && !size_request && isWindowed())
+         size_request = client_size;
+       if (client_size)
+         observed_window_pixels_ = client_size;
+@@ -855,6 +856,8 @@
+     if (previous_fullscreen == 2 && state.host_fullscreen == 1 && fullscreen_request_.load() != 2)
+       dxgi_fullscreen_.store(false);
+     const uint64_t guest_desktop = state.guest_desktop;
++    const bool has_guest_output = (guest_desktop & wsi::GuestDisplayRect) != 0;
++    const bool host_fullscreen = state.host_fullscreen == 2;
+     const bool desktop_changed = guest_desktop && guest_desktop != guest_desktop_;
+     if (desktop_changed)
+       guest_desktop_ = guest_desktop;
+@@ -864,7 +867,14 @@
+     if (resize_window) {
+       host_window_pixels_ = window_pixels;
+       suppress_size_until_ = now + std::chrono::seconds(1);
++      display_placement_pending_ = has_guest_output;
++      next_display_placement_ = now;
++      display_placement_deadline_ = now + std::chrono::seconds(2);
+     }
++    const auto placement_deadline = display_placement_deadline_;
++    const bool place_window = has_guest_output && display_placement_pending_ && now >= next_display_placement_;
++    if (place_window)
++      next_display_placement_ = now + std::chrono::milliseconds(100);
+     const double refresh_rate = state.refresh_rate > 0 ? state.refresh_rate : init_refresh_rate_;
+     const double vsync_duration = preferred_max_frame_rate
+         ? std::max(SyncInterval, 1u) * 1.0 / preferred_max_frame_rate
+@@ -904,12 +914,23 @@
+
+     cmd_queue.PresentBoundary();
+
+-    if (desktop_changed)
++    if (desktop_changed && !has_guest_output)
+       wsi::synchronizeDesktop(uint32_t(guest_desktop), uint32_t(guest_desktop >> 32));
+
+     // Allow the application to resize its own backbuffer through its WM_SIZE handler.
+-    if (resize_window)
++    if (place_window) {
++      const bool settled = wsi::placeWindowOnDisplay(hWnd, guest_desktop, uint32_t(window_pixels),
++                                                     uint32_t(window_pixels >> 32), host_fullscreen);
++      if (settled || now >= placement_deadline) {
++        lock.lock();
++        if (display_placement_deadline_ == placement_deadline) {
++          if (!settled) Logger::warn("DXGI: guest window did not settle on the requested monitor");
++          display_placement_pending_ = false;
++        }
++      }
++    } else if (resize_window && !has_guest_output) {
+       wsi::resizeWindow(hWnd, &window_state_, uint32_t(window_pixels), uint32_t(window_pixels >> 32), true);
++    }
+
+     return hr;
+   };
+@@ -1198,6 +1219,9 @@
+   std::chrono::steady_clock::time_point next_window_poll_{};
+   std::chrono::steady_clock::time_point suppress_size_until_{};
+   std::chrono::steady_clock::time_point suppress_fullscreen_until_{};
++  std::chrono::steady_clock::time_point next_display_placement_{};
++  std::chrono::steady_clock::time_point display_placement_deadline_{};
++  bool display_placement_pending_ = false;
+   bool was_borderless_ = false;
+   const bool vrchat_fullscreen_shortcut_ = env::getExeName() == "VRChat.exe";
+   uint32_t pending_shortcut_mode_ = 0;
+@@ -1266,4 +1290,4 @@
+   return S_OK;
+ };
+
+-} // namespace dxmt
+\ No newline at end of file
++} // namespace dxmt
+--- a/src/util/wsi_window.hpp
++++ b/src/util/wsi_window.hpp
+@@ -28,6 +28,8 @@
+ bool isBorderless(HWND window);
+ bool sendFullscreenShortcut(HWND window);
+ void synchronizeDesktop(uint32_t width, uint32_t height);
++constexpr uint64_t GuestDisplayRect = uint64_t(1) << 63;
++bool placeWindowOnDisplay(HWND window, uint64_t display, uint32_t width, uint32_t height, bool fullscreen);
+
+ /**
+  * \brief Resize a window
+--- a/src/util/wsi_window_win32.cpp
++++ b/src/util/wsi_window_win32.cpp
+@@ -116,6 +116,39 @@
+     Logger::warn("DXGI: could not synchronize Wine with the resized Xvnc desktop");
+ }
+
++bool placeWindowOnDisplay(HWND window, uint64_t display, uint32_t width, uint32_t height, bool fullscreen) {
++  const LONG x = uint16_t(display), y = uint16_t(display >> 16);
++  const LONG display_width = uint16_t(display >> 32), display_height = (display >> 48) & 0x7fff;
++  const POINT center = {x + display_width / 2, y + display_height / 2};
++  MONITORINFO monitor = {};
++  monitor.cbSize = sizeof(monitor);
++  // Win32 receives RandR topology changes asynchronously. Wait for the exact
++  // destination output instead of letting MonitorFromPoint pick an old one.
++  if (!::GetMonitorInfoW(::MonitorFromPoint(center, MONITOR_DEFAULTTONULL), &monitor) ||
++      monitor.rcMonitor.left != x || monitor.rcMonitor.top != y ||
++      monitor.rcMonitor.right != x + display_width || monitor.rcMonitor.bottom != y + display_height)
++    return false;
++
++  RECT frame = {}, requested = {0, 0, LONG(width), LONG(height)};
++  if (!::GetWindowRect(window, &frame) ||
++      !::AdjustWindowRectEx(&requested, ::GetWindowLongW(window, GWL_STYLE), FALSE,
++                           ::GetWindowLongW(window, GWL_EXSTYLE)))
++    return false;
++  const RECT &bounds = fullscreen ? monitor.rcMonitor : monitor.rcWork;
++  const LONG fit_w = std::min(requested.right - requested.left, bounds.right - bounds.left);
++  const LONG fit_h = std::min(requested.bottom - requested.top, bounds.bottom - bounds.top);
++  const bool has_center = ::PtInRect(&bounds, POINT{(frame.left + frame.right) / 2, (frame.top + frame.bottom) / 2});
++  const LONG left = has_center ? std::clamp(frame.left, bounds.left, bounds.right - fit_w)
++                               : (bounds.left + bounds.right - fit_w) / 2;
++  const LONG top = has_center ? std::clamp(frame.top, bounds.top, bounds.bottom - fit_h)
++                              : (bounds.top + bounds.bottom - fit_h) / 2;
++  if (frame.left == left && frame.top == top && frame.right == left + fit_w && frame.bottom == top + fit_h)
++    return true;
++
++  ::SetWindowPos(window, nullptr, left, top, fit_w, fit_h, SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOACTIVATE);
++  return false; // Confirm the actual rectangle after the window thread applies it.
++}
++
+ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+                   uint32_t height, bool async) {
+   // Adjust window position and size
+--- a/src/util/wsi_window_headless.cpp
++++ b/src/util/wsi_window_headless.cpp
+@@ -27,6 +27,7 @@
+ bool isBorderless(HWND window) { return false; }
+ bool sendFullscreenShortcut(HWND window) { return false; }
+ void synchronizeDesktop(uint32_t width, uint32_t height) {}
++bool placeWindowOnDisplay(HWND, uint64_t, uint32_t, uint32_t, bool) { return true; }
+
+ void resizeWindow(HWND hWindow, DXMTWindowState *pState, uint32_t width,
+                   uint32_t height, bool async) {

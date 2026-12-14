@@ -1,7 +1,50 @@
 # Display resolution specification
 
-This specification covers the main VRChat desktop window on macOS and the single virtual monitor
-seen by Wine in the Linux guest. The review should exercise both directions of each change.
+This specification covers the main VRChat desktop window on macOS. The baseline uses a single
+virtual monitor in the guest. The [multi-display experiment](#multi-display-experiment) gives
+each Mac screen a corresponding guest output.
+
+## Multi-display experiment
+
+The executor sends the connected AppKit screens and their safe fullscreen sizes in backing pixels
+to the guest input agent. The guest packs the outputs horizontally with the primary screen first.
+This preserves their individual resolutions across mixed Mac backing scales. The experiment supports
+up to eight outputs in a framebuffer up to 16384 pixels on either edge.
+
+The guest input agent uses Xvnc's authenticated loopback RFB `SetDesktopSize` extension to create
+real RandR outputs. It confirms the resulting framebuffer and output rectangles through RandR.
+Changing the macOS display configuration sends a new layout. Moving a window between existing
+screens selects another rectangle in the confirmed layout and leaves the guest framebuffer intact.
+[TigerVNC virtual desktop configuration](https://tigervnc.org/doc/Xvnc.html)
+
+DXMT positions the existing Windows client inside that rectangle after Wine reports the destination
+monitor. The windowed frame fits the target work area, and the fullscreen frame fits the destination
+monitor. The input agent continues to map the pointer through the actual X11 client rectangle.
+Older input agents use the single-monitor resize path. Build the input agent, DXMT PE DLLs and host
+executor together before testing this branch.
+
+```sh
+guest/input-agent/build.sh
+scripts/build-dxmt-pe.sh
+scripts/build-vmm.sh
+scripts/guest-install-dev.sh
+```
+
+The development installer runs against the booted guest. Restart the VM using the normal development
+workflow to pick up the executor. Use the existing guest image.
+
+**[V]** A D3D11 probe running through x86-64 Proton saw three monitors. The same X11 window moved
+from Retina to both 1080p outputs and back. Its client changed between 2560×1440 and 1280×720.
+`GetContainingOutput` reported a maximum mode of 3024×1900 on Retina and 1920×1080 on either
+external display. The Xvnc framebuffer remained 6864×1900 for every move. Separate layout requests
+removed and restored outputs in the same session.
+
+**[V]** The same VRChat X11 window moved onto both external outputs and back to Retina. The X11
+client and Metal drawable agreed at 1280×720 and 2560×1440. After the return, four pointer samples
+near the corners of the Mac window reached the corresponding X11 positions within 0.2 percentage
+points on each axis. Entering and leaving Retina fullscreen preserved all three guest outputs.
+
+## Single-monitor baseline
 
 ## Sizes and their owners
 

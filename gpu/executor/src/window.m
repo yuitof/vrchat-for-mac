@@ -29,6 +29,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include "../../../guest/input-agent/display-layout.h"
 
 // ---- input channel ------------------------------------------------------------------------
 // 8-byte messages: [u8 type][u8 down][u16 a][u32 b]
@@ -54,12 +55,15 @@ static dispatch_source_t input_read_source;
 static InputReply input_cursor_update;
 static uint8_t input_frame[8];
 static size_t input_frame_bytes;
+static BOOL input_capabilities_known, input_supports_layout;
 
 static void input_close(void) {
     if (input_fd < 0) return;
     shutdown(input_fd, SHUT_RDWR);
     input_fd = -1;
     input_frame_bytes = 0;
+    input_capabilities_known = NO;
+    input_supports_layout = NO;
     dispatch_source_cancel(input_read_source);
     input_read_source = nil;
     InputReply update = input_cursor_update;
@@ -136,15 +140,32 @@ static void input_connect(void) {
     dispatch_resume(input_read_source);
 }
 
-static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, InputReply complete, InputReply cursor_update) {
+static NSData *input_message(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
     uint8_t m[8] = { type, down, (uint8_t)a, (uint8_t)(a >> 8), (uint8_t)b, (uint8_t)(b >> 8), (uint8_t)(b >> 16),
                      (uint8_t)(b >> 24) };
-    NSData *msg = [NSData dataWithBytes:m length:8];
+    return [NSData dataWithBytes:m length:sizeof m];
+}
+
+static BOOL input_write(NSData *message) {
+    const uint8_t *bytes = message.bytes;
+    size_t left = message.length;
+    while (left) {
+        ssize_t sent = write(input_fd, bytes, left);
+        if (sent < 0 && errno == EINTR) continue;
+        if (sent <= 0) return NO;
+        left -= sent;
+        bytes += sent;
+    }
+    return YES;
+}
+
+static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, InputReply complete, InputReply cursor_update) {
+    NSData *msg = input_message(type, down, a, b);
     dispatch_async(input_queue, ^{
         input_connect();
         uint64_t value = 0;
         if (input_fd >= 0) {
-            if (write(input_fd, msg.bytes, 8) != 8 || (complete && !input_read_reply(&value))) {
+            if (!input_write(msg) || (complete && !input_read_reply(&value))) {
                 input_close();
                 value = 0;
             } else if (cursor_update && (value & (INPUT_CURSOR_FEATURE | INPUT_CURSOR_STREAM)) ==
@@ -158,6 +179,37 @@ static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, In
 
 static void input_send(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
     input_request(type, down, a, b, nil, nil);
+}
+
+static void input_configure_displays(NSData *layout, uint16_t width, uint16_t height, InputReply complete) {
+    dispatch_async(input_queue, ^{
+        input_connect();
+        uint64_t reply = 0;
+        if (input_fd >= 0 && !input_capabilities_known) {
+            if (input_write(input_message(EV_DESKTOP, 2, 0, 0)) && input_read_reply(&reply)) {
+                input_capabilities_known = YES;
+                input_supports_layout = (reply & VFM_LAYOUT_FEATURE) != 0;
+            } else {
+                input_close();
+            }
+        }
+        reply = 0;
+        if (input_fd >= 0) {
+            // Xvnc may allocate a new framebuffer before acknowledging the topology.
+            struct timeval timeout = { .tv_sec = 4 };
+            setsockopt(input_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+            NSData *request = input_supports_layout ? layout : input_message(EV_DESKTOP, 1, width, height);
+            if (request && (!input_write(request) || !input_read_reply(&reply))) {
+                input_close();
+                reply = 0;
+            }
+            if (input_fd >= 0) {
+                timeout.tv_sec = 1;
+                setsockopt(input_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ complete(reply); });
+    });
 }
 
 static void release_guest_input(void) {
@@ -205,6 +257,43 @@ static uint32_t keysym_of(unsigned short kc) {
 
 static CGDirectDisplayID screen_id(NSScreen *screen) {
     return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+}
+
+static NSSize display_pixels(NSScreen *screen) {
+    NSRect frame = screen.frame;
+    NSEdgeInsets insets = screen.safeAreaInsets;
+    frame.size.width -= insets.left + insets.right;
+    frame.size.height -= insets.top + insets.bottom;
+    return [screen convertRectToBacking:frame].size;
+}
+
+static NSData *display_layout(NSScreen *selected, uint64_t *destination) {
+    NSArray<NSScreen *> *screens = NSScreen.screens;
+    *destination = 0;
+    if (!screens.count || screens.count > VFM_MAX_DISPLAYS) return nil;
+    // AppKit puts the primary screen first. Use a row in backing pixels so
+    // mixed display scales cannot create overlapping guest outputs.
+    uint8_t message[8 + 8 * VFM_MAX_DISPLAYS] = { VFM_INPUT_LAYOUT, (uint8_t)screens.count };
+    unsigned x = 0;
+    CGDirectDisplayID selected_id = screen_id(selected);
+    for (NSUInteger i = 0; i < screens.count; i++) {
+        NSScreen *screen = screens[i];
+        NSSize size = display_pixels(screen);
+        long width = lround(size.width), height = lround(size.height);
+        if (width < 1 || height < 1 || width + x > VFM_MAX_DESKTOP_EDGE || height > VFM_MAX_DESKTOP_EDGE) return nil;
+        uint32_t id = screen_id(screen);
+        uint8_t *record = message + 8 + i * 8;
+        for (unsigned j = 0; j < 4; j++) record[j] = (uint8_t)(id >> (8 * j));
+        record[4] = (uint8_t)width;
+        record[5] = (uint8_t)(width >> 8);
+        record[6] = (uint8_t)height;
+        record[7] = (uint8_t)(height >> 8);
+        if (id == selected_id) {
+            *destination = VFM_DISPLAY_RECT | x | ((uint64_t)width << 32) | ((uint64_t)height << 48);
+        }
+        x += (unsigned)width;
+    }
+    return *destination ? [NSData dataWithBytes:message length:8 + 8 * screens.count] : nil;
 }
 
 static NSURL *game_window_state_url(void) {
@@ -260,6 +349,7 @@ static NSCursor *invisible_cursor(void) {
 @property(nonatomic) BOOL settingDesktop;
 @property(nonatomic) BOOL needsDesktopSync;
 @property(atomic) uint64_t guestDesktop;
+@property(nonatomic, copy) NSData *confirmedDisplayLayout;
 @property(nonatomic) double desktopRetry;
 @property(nonatomic) uint64_t deferredGuestSize;
 @property(nonatomic) uint32_t deferredGuestFullscreen;
@@ -392,31 +482,31 @@ static NSCursor *invisible_cursor(void) {
     uint32_t width = (uint32_t)lround(size.width), height = (uint32_t)lround(size.height);
     uint64_t pixels = width | ((uint64_t)height << 32);
     NSScreen *screen = self.window.screen;
-    NSRect display = screen.frame;
-    NSEdgeInsets insets = screen.safeAreaInsets;
-    display.size.width -= insets.left + insets.right;
-    display.size.height -= insets.top + insets.bottom;
-    NSSize displaySize = [screen convertRectToBacking:display].size;
+    NSSize displaySize = display_pixels(screen);
     uint32_t displayWidth = (uint32_t)fmin(16384, lround(displaySize.width));
     uint32_t displayHeight = (uint32_t)fmin(16384, lround(displaySize.height));
-    // Keep the monitor mode stable through fullscreen transitions. AppKit
-    // can give the fullscreen window slightly different content bounds.
     uint64_t mode = displayWidth | ((uint64_t)displayHeight << 32);
-    if (mode != self.guestDesktop || self.needsDesktopSync) {
-        // macOS lets users move a window between screens while another app
-        // has the keyboard. The screen change still owns the monitor update.
+    uint64_t destination;
+    NSData *layout = display_layout(screen, &destination);
+    BOOL confirmed = layout && [layout isEqualToData:self.confirmedDisplayLayout];
+    BOOL legacyReady = !self.confirmedDisplayLayout && self.guestDesktop == mode;
+    if (self.settingDesktop || self.needsDesktopSync || (!confirmed && !legacyReady)) {
         if (!self.settingDesktop && CACurrentMediaTime() >= self.desktopRetry) {
             self.settingDesktop = YES;
             self.needsDesktopSync = NO;
             __weak VfmView *weak = self;
-            input_request(EV_DESKTOP, 1, (uint16_t)displayWidth, displayHeight, ^(uint64_t reply) {
+            input_configure_displays(layout, (uint16_t)displayWidth, (uint16_t)displayHeight, ^(uint64_t reply) {
                 VfmView *v = weak;
                 if (!v) return;
                 v.settingDesktop = NO;
                 v.supportsCursorState = (reply & INPUT_CURSOR_FEATURE) != 0;
                 [v startCursorUpdates];
                 uint64_t desktop = reply & ~INPUT_CURSOR_FEATURE;
-                if (desktop == mode) {
+                if (layout && (reply & VFM_LAYOUT_FEATURE)) {
+                    v.confirmedDisplayLayout = layout;
+                    [v updateWindowPixels];
+                } else if (desktop == mode) {
+                    v.confirmedDisplayLayout = nil;
                     if (desktop != v.guestDesktop)
                         fprintf(stderr, "vfm-window: guest desktop %ux%u\n", displayWidth, displayHeight);
                     v.guestDesktop = desktop;
@@ -425,9 +515,14 @@ static NSCursor *invisible_cursor(void) {
                     v.needsDesktopSync = YES;
                     v.desktopRetry = CACurrentMediaTime() + 2;
                 }
-            }, nil);
+            });
         }
     } else {
+        if (confirmed && destination != self.guestDesktop) {
+            self.guestDesktop = destination;
+            fprintf(stderr, "vfm-window: guest output %s %ux%u at x=%u\n", screen.localizedName.UTF8String,
+                    displayWidth, displayHeight, (uint16_t)destination);
+        }
         if (pixels != self.windowPixels) {
             self.windowPixels = pixels;
             fprintf(stderr, "vfm-window: requested %ux%u backing pixels\n", width, height);

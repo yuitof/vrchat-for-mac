@@ -14,6 +14,7 @@
  *   6 cursor    query confinement, native visibility and normalized cursor position
  *               down=1 subscribes: reply with STREAM and the current flags, then send
  *               EVENT | flags whenever they change on this connection
+ *   7 layout    configure the output list negotiated with desktop down=2
  *
  * Every key or button pressed through a connection is released when it closes.
  * SPDX-License-Identifier: MIT
@@ -23,6 +24,7 @@
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/XTest.h>
+#include "display-layout.h"
 #include <errno.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -172,6 +174,59 @@ static uint64_t set_desktop(uint32_t width, uint32_t height) {
     XSetErrorHandler(previous);
     XRRFreeCrtcInfo(info);
     return success ? width | ((uint64_t)height << 32) : 0;
+}
+
+static bool layout_matches(const struct vfm_display *displays, unsigned count, unsigned width, unsigned height) {
+    Window root = DefaultRootWindow(dpy);
+    XWindowAttributes attrs;
+    if (!XGetWindowAttributes(dpy, root, &attrs) || attrs.width != (int)width || attrs.height != (int)height)
+        return false;
+
+    XRRScreenResources *resources = XRRGetScreenResourcesCurrent(dpy, root);
+    if (!resources) return false;
+    unsigned found = 0, active = 0;
+    RROutput primary = None;
+    for (int i = 0; i < resources->ncrtc; i++) {
+        XRRCrtcInfo *info = XRRGetCrtcInfo(dpy, resources, resources->crtcs[i]);
+        if (!info) continue;
+        if (info->mode != None && info->noutput > 0) {
+            active++;
+            for (unsigned j = 0; j < count; j++) {
+                if (info->x == displays[j].x && info->y == 0 && info->width == displays[j].width &&
+                    info->height == displays[j].height) {
+                    found |= 1u << j;
+                    if (j == 0) primary = info->outputs[0];
+                }
+            }
+        }
+        XRRFreeCrtcInfo(info);
+    }
+    XRRFreeScreenResources(resources);
+    if (active != count || found != (1u << count) - 1) return false;
+    if (XRRGetOutputPrimary(dpy, root) != primary) {
+        XRRSetOutputPrimary(dpy, root, primary);
+        XSync(dpy, False);
+    }
+    return true;
+}
+
+static bool set_layout(const uint8_t *records, unsigned count) {
+    struct vfm_display displays[VFM_MAX_DISPLAYS];
+    unsigned width = 0, height = 0;
+    if (randr_event < 0) return false;
+    for (unsigned i = 0; i < count; i++) {
+        const uint8_t *p = records + i * 8;
+        uint32_t id = p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        uint16_t w = p[4] | (uint16_t)p[5] << 8, h = p[6] | (uint16_t)p[7] << 8;
+        if (!w || !h || width + w > VFM_MAX_DESKTOP_EDGE || h > VFM_MAX_DESKTOP_EDGE)
+            return false;
+        for (unsigned j = 0; j < i; j++) if (displays[j].id == id) return false;
+        displays[i] = (struct vfm_display){ id, width, w, h };
+        width += w;
+        if (h > height) height = h;
+    }
+    if (layout_matches(displays, count, width, height)) return true;
+    return vfm_vnc_layout(displays, count, width, height) && layout_matches(displays, count, width, height);
 }
 
 /* Openbox identifies the focused client separately from its decorations. */
@@ -363,6 +418,7 @@ static bool handle(int connection, struct cursor_stream *stream, const uint8_t m
         break;
     }
     case 5: {
+        if (m[1] == 2) return reply_u64(connection, INPUT_CURSOR_FEATURE | VFM_LAYOUT_FEATURE);
         uint64_t desktop = set_desktop(a, b);
         return reply_u64(connection, desktop | (m[1] == 1 ? INPUT_CURSOR_FEATURE : 0));
     }
@@ -381,8 +437,8 @@ static bool handle(int connection, struct cursor_stream *stream, const uint8_t m
 }
 
 static void serve(int connection) {
-    uint8_t message[8];
-    size_t have = 0;
+    uint8_t message[8 + 8 * VFM_MAX_DISPLAYS];
+    size_t have = 0, size = 8;
     struct cursor_stream stream = {0};
     struct pollfd fds[] = {{ .fd = connection, .events = POLLIN },
                            { .fd = ConnectionNumber(dpy), .events = POLLIN }};
@@ -391,13 +447,23 @@ static void serve(int connection) {
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0 || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
         if (!fds[0].revents) continue;
-        ssize_t count = read(connection, message + have, sizeof message - have);
+        ssize_t count = read(connection, message + have, size - have);
         if (count < 0 && errno == EINTR) continue;
         if (count <= 0) break;
         have += count;
-        if (have < sizeof message) continue;
-        if (!handle(connection, &stream, message)) break;
+        if (have < size) continue;
+        if (message[0] == VFM_INPUT_LAYOUT) {
+            unsigned displays = message[1];
+            if (!displays || displays > VFM_MAX_DISPLAYS) break;
+            if (size == 8) {
+                size += 8 * displays;
+                continue;
+            }
+            bool ok = set_layout(message + 8, displays);
+            if (!reply_u64(connection, INPUT_CURSOR_FEATURE | (ok ? VFM_LAYOUT_FEATURE : 0))) break;
+        } else if (!handle(connection, &stream, message)) break;
         have = 0;
+        size = 8;
     }
     if (stream.subscribed) watch_cursor(false);
 }
