@@ -13,4 +13,5 @@ path = "src/main.rs"
 [dependencies]
 # libkrun's Rust client; links libkrun.dylib built from external/libkrun
 # (see scripts/build-libkrun.sh). Path dependency into the fetched upstream.
-krun = { package = "libkrun-via-libc", path = "../external/libkrun/bindings/libkrun-via-libc", features = ["ffier-strong", "blk", "net", "gpu", "input", "snd"] }
+krun = { package = "libkrun-via-libc", path = "../external/libkrun/bindings/libkrun-via-libc", features = ["ffier-strong", "blk", "net", "gpu", "input"] }
+vfm-audio = { path = "../audio" }

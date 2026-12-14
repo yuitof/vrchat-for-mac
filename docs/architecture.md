@@ -13,22 +13,21 @@ See the [roadmap](roadmap.md) for implementation status and [decisions.md](decis
 │  ┌───────────────────────────────┐   control    ┌─────────────────────────────┐       (Rust + C/ObjC, own   │
 │  │ UI, settings, lifecycle       │◀────────────▶│ HVF vCPUs, guest RAM        │       sandboxed process)   │
 │  │ hardware detection            │  (socket)    │ virtio: blk, fs, net, input,│      ┌───────────────────┐ │
-│  │ window + compositor           │              │   console/vsock, snd*,      │ ring │ decode → validate │ │
+│  │ window + compositor           │              │   console/vsock,            │ ring │ decode → validate │ │
 │  │   CAMetalLayer, IOSurfaces    │◀──────┐      │   gpu (2D scanout +         │◀────▶│ → handle tables   │ │
 │  │ keyboard/mouse/gamepad capture│       │      │   vfm-gpu context proxy)    │ fds/ │ → DXMT unix funcs │ │
-│  │ CoreAudio in/out              │       │      └─────────────────────────────┘ ports│ (AIR → Metal)     │ │
+│  │                               │       │         Core Audio in/out                 │ (AIR → Metal)     │ │
 │  └───────────────────────────────┘       │            ▲ hv_vm_map(guest RAM,       │ → Metal           │ │
 │                                          │            │   host-visible blobs)      │ swapchain:        │ │
 │                                          └────────────┼─── IOSurface frames ───────│  IOSurface pool   │ │
 │                                                       │                            └───────────────────┘ │
 ├───────────────────────────────────────────────────────┼─────────────────────────────────────────────────────┤
 │  ARM64 Linux guest (4 KiB pages, 48-bit VA, TSO)      │ virtio-mmio                                          │
-│   init ─ guest agent ─ compositor (Steam UI, Wine windows) ─ PipeWire/ALSA ─ network                        │
+│   init ─ guest agent ─ compositor (Steam UI, Wine windows) ─ PipeWire      ─ network                        │
 │   Steam client ─ Steam Linux Runtime ─ FEX ─ Proton x86-64 (Wine) ─ VRChat.exe + EAC (genuine, unmodified)  │
 │        DXMT d3d11/dxgi (PE) ─ winemetal.dll (PE) ─ __wine_unix_call ─ winemetal.so = vfm-gpu client         │
 │        ─ /dev/dri/renderD128 (virtio-gpu context, capset "vfm-gpu") ─ shared rings in host-visible blobs     │
 └─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-* virtio-snd is not in upstream libkrun and has to be added (libkrun assessment §5).
 ```
 
 Processes on the host:
@@ -138,7 +137,7 @@ user-generated shaders continuously, so pipeline compilation latency is a primar
 
 | Layer | Baseline (M4-M13) | Minimal target (M16) |
 |---|---|---|
-| Kernel | Our ARM64 build: 4 KiB pages, 48-bit VA, virtio-{gpu,blk,fs,net,input,snd,vsock,console}, DRM virtio-gpu, TSO support, no modules or initrd where possible; direct boot via `krun_payload_load_external` **[V]** | same |
+| Kernel | Our ARM64 build: 4 KiB pages, 48-bit VA, virtio-{gpu,blk,fs,net,input,vsock,console}, DRM virtio-gpu, TSO support, no modules or initrd where possible; direct boot via `krun_payload_load_external` **[V]** | same |
 | Userland | Distribution rootfs (ADR-0006: provisional Fedora aarch64) | Buildroot: BusyBox, glibc, minimal init and guest agent |
 | Display | Small compositor for Steam's UI and Wine windows, plus Xwayland | same, trimmed |
 | Steam | Steam client (native ARM64 or x86-64 under FEX), Steam Linux Runtime, Steam's FEX tool, Proton (x86-64), Proton EAC Runtime | same, installed by Steam into `system.img` |
@@ -178,9 +177,9 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
   While the view is focused, the guest sends an initial cursor state and pushes changes on the
   input connection. The agent watches the Wine clip window and XFixes display-cursor events.
   The pre-subscription query protocol remains available for older installations.
-- **Audio:** virtio-snd is not in upstream libkrun **[V]**. Plan: implement a virtio-snd device with a
-  CoreAudio backend, output plus microphone (VRChat voice). Separate work item, not on the GPU
-  critical path.
+- **Audio:** The host Core Audio service publishes device names and carries PCM over a libkrun
+  vsock-to-Unix-socket mapping. The guest audio service exposes each device through PipeWire and
+  its PulseAudio interface for Proton. See [audio forwarding](audio.md) and ADR-0018.
 - **Networking:** VRChat needs UDP (Photon) and Steam needs TCP and UDP. Options are libkrun TSI,
   virtio-net + gvproxy/passt, or vmnet. Chosen in M12 by testing.
 

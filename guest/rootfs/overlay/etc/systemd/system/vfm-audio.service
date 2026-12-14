@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=VRChat for Mac guest audio
+ConditionKernelCommandLine=vfm.audio
+Before=vfm-desktop.service
+
+[Service]
+Type=notify
+NotifyAccess=all
+User=vfm
+RuntimeDirectory=vfm-audio
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/vfm-audio
+ExecStart=/usr/bin/dbus-run-session -- /usr/libexec/vfm/audio-session
+Restart=on-failure
+RestartSec=1s
+TimeoutStartSec=10s

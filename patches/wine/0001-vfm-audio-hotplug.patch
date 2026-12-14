@@ -1,0 +1,733 @@
+Subject: [PATCH] winepulse/mmdevapi: refresh PipeWire endpoints in the VFM guest
+
+Refresh PulseAudio endpoint inventories and send Windows device state notifications
+when VFM_AUDIO_HOTPLUG is set. Existing clients retain stable endpoint IDs.
+
+Local patch against Valve Wine 957ac7cfa4f533fe995b3cccdddf9646b25f16f0.
+The modified source retains Wine's LGPL license.
+
+--- a/dlls/mmdevapi/devenum.c
++++ b/dlls/mmdevapi/devenum.c
+@@ -37,6 +37,7 @@
+ #include "audiopolicy.h"
+ #include "spatialaudioclient.h"
+ 
++#include "dbt.h"
+ #include "mmdevapi_private.h"
+ #include "devpkey.h"
+ 
+@@ -79,6 +80,18 @@
+ static MMDevEnumImpl enumerator;
+ static struct list device_list = LIST_INIT(device_list);
+ 
++/* Protect endpoint and GUID caches during hotplug refresh. Windows devices
++ * survive unplugging so existing handles keep a stable identity. */
++static CRITICAL_SECTION device_lock;
++static CRITICAL_SECTION_DEBUG device_lock_debug =
++{
++    0, 0, &device_lock,
++    { &device_lock_debug.ProcessLocksList, &device_lock_debug.ProcessLocksList },
++    0, 0, { (DWORD_PTR)(__FILE__ ": device_lock") }
++};
++static CRITICAL_SECTION device_lock = { &device_lock_debug, -1, 0, 0, 0, 0 };
++static void start_vfm_notifications(void);
++
+ typedef struct MMDevColImpl
+ {
+     IMMDeviceCollection IMMDeviceCollection_iface;
+@@ -170,7 +183,7 @@
+     return NULL;
+ }
+ 
+-BOOL get_device_name_from_guid( const GUID *guid, char **name, EDataFlow *flow )
++static BOOL get_device_name_from_guid_locked( const GUID *guid, char **name, EDataFlow *flow )
+ {
+     struct device *dev;
+     WCHAR key_name[MAX_PATH];
+@@ -217,6 +230,15 @@
+     RegCloseKey( key );
+     WARN( "No matching device in registry for %s\n", debugstr_guid(guid) );
+     return FALSE;
++}
++
++BOOL get_device_name_from_guid(const GUID *guid, char **name, EDataFlow *flow)
++{
++    BOOL found;
++    EnterCriticalSection(&device_lock);
++    found = get_device_name_from_guid_locked(guid, name, flow);
++    LeaveCriticalSection(&device_lock);
++    return found;
+ }
+ 
+ static void get_device_guid( EDataFlow flow, const char *dev_name, GUID *guid )
+@@ -854,9 +876,40 @@
+     return S_OK;
+ }
+ 
+-HRESULT load_driver_devices(EDataFlow flow)
++struct endpoint_change
++{
++    struct list entry;
++    MMDevice *device;
++    DWORD state;
++};
++
++static void add_change(struct list *changes, MMDevice *device, DWORD state)
++{
++    struct endpoint_change *change;
++    if (!changes || !(change = malloc(sizeof(*change)))) return;
++    change->device = device;
++    change->state = state;
++    list_add_tail(changes, &change->entry);
++}
++
++static void set_device_state(MMDevice *device, DWORD state)
++{
++    WCHAR guid[39];
++    HKEY key, root;
++    device->state = state;
++    root = device->flow == eRender ? key_render : key_capture;
++    StringFromGUID2(&device->devguid, guid, ARRAY_SIZE(guid));
++    if (!RegOpenKeyExW(root, guid, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, &key))
++    {
++        RegSetValueExW(key, L"DeviceState", 0, REG_DWORD, (const BYTE *)&state, sizeof(state));
++        RegCloseKey(key);
++    }
++}
++
++static HRESULT update_driver_devices(EDataFlow flow, struct list *changes)
+ {
+     struct get_endpoint_ids_params params;
++    MMDevice *device;
+     UINT i;
+ 
+     params.flow = flow;
+@@ -864,29 +917,64 @@
+     params.endpoints = NULL;
+     do {
+         free(params.endpoints);
+-        params.endpoints = malloc(params.size);
++        if (!(params.endpoints = malloc(params.size))) return E_OUTOFMEMORY;
+         __wine_unix_call(drvs.module_unixlib, get_endpoint_ids, &params);
+     } while (params.result == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
+ 
+     if (FAILED(params.result))
+         goto end;
+ 
++    LIST_FOR_EACH_ENTRY(device, &device_list, MMDevice, entry)
++        if (device->flow == flow) device->seen = FALSE;
++
+     for (i = 0; i < params.num; i++) {
+-        GUID guid;
+-        MMDevice *dev;
++        GUID guid = GUID_NULL;
++        MMDevice *dev = NULL;
+         const WCHAR *name = (WCHAR *)((char *)params.endpoints + params.endpoints[i].name);
+         const char *dev_name = (char *)params.endpoints + params.endpoints[i].device;
+ 
+-        get_device_guid( flow, dev_name, &guid );
+-
+-        dev = MMDevice_Create(name, &guid, flow, DEVICE_STATE_ACTIVE, params.default_idx == i);
+-        set_format(dev);
+-    }
++        get_device_guid(flow, dev_name, &guid);
++        if (IsEqualGUID(&guid, &GUID_NULL)) continue;
++        LIST_FOR_EACH_ENTRY(device, &device_list, MMDevice, entry)
++            if (device->flow == flow && IsEqualGUID(&device->devguid, &guid))
++            {
++                dev = device;
++                break;
++            }
++
++        if (!dev || !dev->drv_id || wcscmp(dev->drv_id, name))
++        {
++            BOOL activated = !dev || dev->state != DEVICE_STATE_ACTIVE;
++            dev = MMDevice_Create(name, &guid, flow, DEVICE_STATE_ACTIVE, params.default_idx == i);
++            if (!dev) continue;
++            set_format(dev);
++            if (activated) add_change(changes, dev, DEVICE_STATE_ACTIVE);
++        }
++        else if (dev->state != DEVICE_STATE_ACTIVE)
++        {
++            set_device_state(dev, DEVICE_STATE_ACTIVE);
++            set_format(dev);
++            add_change(changes, dev, DEVICE_STATE_ACTIVE);
++        }
++        dev->seen = TRUE;
++    }
++
++    if (changes)
++        LIST_FOR_EACH_ENTRY(device, &device_list, MMDevice, entry)
++            if (device->flow == flow && !device->seen && device->state == DEVICE_STATE_ACTIVE)
++            {
++                set_device_state(device, DEVICE_STATE_NOTPRESENT);
++                add_change(changes, device, DEVICE_STATE_NOTPRESENT);
++            }
+ 
+ end:
+     free(params.endpoints);
+-
+     return params.result;
++}
++
++HRESULT load_driver_devices(EDataFlow flow)
++{
++    return update_driver_devices(flow, NULL);
+ }
+ 
+ static void MMDevice_Destroy(MMDevice *This)
+@@ -1072,7 +1160,9 @@
+ 
+     if (!state)
+         return E_POINTER;
++    EnterCriticalSection(&device_lock);
+     *state = This->state;
++    LeaveCriticalSection(&device_lock);
+     return S_OK;
+ }
+ 
+@@ -1156,8 +1246,12 @@
+     if (This->devices_count)
+     {
+         This->devices = malloc(This->devices_count * sizeof(IMMDevice *));
+-        if (!This->devices_count)
++        if (!This->devices)
++        {
++            free(This);
++            *ppv = NULL;
+             return E_OUTOFMEMORY;
++        }
+ 
+         LIST_FOR_EACH_ENTRY(cur, &device_list, MMDevice, entry)
+         {
+@@ -1262,6 +1356,7 @@
+ 
+ HRESULT MMDevEnum_Create(REFIID riid, void **ppv)
+ {
++    start_vfm_notifications();
+     return IMMDeviceEnumerator_QueryInterface(&enumerator.IMMDeviceEnumerator_iface, riid, ppv);
+ }
+ 
+@@ -1315,6 +1410,7 @@
+ static HRESULT WINAPI MMDevEnum_EnumAudioEndpoints(IMMDeviceEnumerator *iface, EDataFlow flow, DWORD mask, IMMDeviceCollection **devices)
+ {
+     MMDevEnumImpl *This = impl_from_IMMDeviceEnumerator(iface);
++    HRESULT hr;
+     TRACE("(%p)->(%u,%lu,%p)\n", This, flow, mask, devices);
+     if (!devices)
+         return E_POINTER;
+@@ -1323,7 +1419,10 @@
+         return E_INVALIDARG;
+     if (mask & ~DEVICE_STATEMASK_ALL)
+         return E_INVALIDARG;
+-    return MMDevCol_Create(devices, flow, mask);
++    EnterCriticalSection(&device_lock);
++    hr = MMDevCol_Create(devices, flow, mask);
++    LeaveCriticalSection(&device_lock);
++    return hr;
+ }
+ 
+ static HRESULT WINAPI MMDevEnum_GetDefaultAudioEndpoint(IMMDeviceEnumerator *iface, EDataFlow flow, ERole role, IMMDevice **device)
+@@ -1398,11 +1497,13 @@
+         RegCloseKey(key);
+     }
+ 
++    EnterCriticalSection(&device_lock);
+     if (flow == eRender)
+         *device = &MMDevice_def_play->IMMDevice_iface;
+     else
+         *device = &MMDevice_def_rec->IMMDevice_iface;
+ 
++    LeaveCriticalSection(&device_lock);
+     if (!*device)
+         return E_NOTFOUND;
+     IMMDevice_AddRef(*device);
+@@ -1420,6 +1521,7 @@
+     if(!name || !device)
+         return E_POINTER;
+ 
++    EnterCriticalSection(&device_lock);
+     LIST_FOR_EACH_ENTRY(impl, &device_list, MMDevice, entry)
+     {
+         HRESULT hr;
+@@ -1437,10 +1539,12 @@
+             CoTaskMemFree(str);
+             IMMDevice_AddRef(dev);
+             *device = dev;
++            LeaveCriticalSection(&device_lock);
+             return S_OK;
+         }
+         CoTaskMemFree(str);
+     }
++    LeaveCriticalSection(&device_lock);
+     TRACE("Could not find device %s\n", debugstr_w(name));
+     return E_INVALIDARG;
+ }
+@@ -1461,6 +1565,68 @@
+       0, 0, { (DWORD_PTR)(__FILE__ ": g_notif_lock") }
+ };
+ static CRITICAL_SECTION g_notif_lock = { &g_notif_lock_debug, -1, 0, 0, 0, 0 };
++
++static BOOL vfm_hotplug_enabled(void)
++{
++    return !wcscmp(drvs.module_name, L"winepulse.drv") &&
++        GetEnvironmentVariableW(L"VFM_AUDIO_HOTPLUG", NULL, 0);
++}
++
++static void refresh_vfm_endpoints(void)
++{
++    static ULONGLONG last;
++    struct list changes = LIST_INIT(changes);
++    struct endpoint_change *change, *next;
++    ULONGLONG now;
++
++    if (!vfm_hotplug_enabled() || !TryEnterCriticalSection(&device_lock)) return;
++    now = GetTickCount64();
++    if (now - last < 500)
++    {
++        LeaveCriticalSection(&device_lock);
++        return;
++    }
++    last = now;
++    update_driver_devices(eRender, &changes);
++    update_driver_devices(eCapture, &changes);
++    LeaveCriticalSection(&device_lock);
++
++    if (!list_empty(&changes)) SendNotifyMessageW(HWND_BROADCAST, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0);
++    LIST_FOR_EACH_ENTRY_SAFE(change, next, &changes, struct endpoint_change, entry)
++    {
++        WCHAR *id;
++        if (SUCCEEDED(IMMDevice_GetId(&change->device->IMMDevice_iface, &id)))
++        {
++            struct NotificationClientWrapper *wrapper;
++            IMMNotificationClient **clients;
++            unsigned int count, i = 0;
++
++            TRACE("VFM audio endpoint %s state %#lx\n", debugstr_w(id), change->state);
++            EnterCriticalSection(&g_notif_lock);
++            count = list_count(&g_notif_clients);
++            clients = count ? malloc(count * sizeof(*clients)) : NULL;
++            if (clients)
++                LIST_FOR_EACH_ENTRY(wrapper, &g_notif_clients, struct NotificationClientWrapper, entry)
++                {
++                    IMMNotificationClient_AddRef(wrapper->client);
++                    clients[i++] = wrapper->client;
++                }
++            LeaveCriticalSection(&g_notif_lock);
++            for (i = 0; clients && i < count; i++)
++            {
++                if (change->state == DEVICE_STATE_ACTIVE)
++                    IMMNotificationClient_OnDeviceAdded(clients[i], id);
++                IMMNotificationClient_OnDeviceStateChanged(clients[i], id, change->state);
++                if (change->state == DEVICE_STATE_NOTPRESENT)
++                    IMMNotificationClient_OnDeviceRemoved(clients[i], id);
++                IMMNotificationClient_Release(clients[i]);
++            }
++            free(clients);
++            CoTaskMemFree(id);
++        }
++        free(change);
++    }
++}
+ 
+ static void notify_clients(EDataFlow flow, ERole role, const WCHAR *id)
+ {
+@@ -1539,6 +1705,8 @@
+ static DWORD WINAPI notif_thread_proc(void *user)
+ {
+     HKEY key;
++    HANDLE registry_event = NULL;
++    BOOL armed = FALSE;
+     WCHAR reg_key[256];
+     WCHAR out_name[64], vout_name[64], in_name[64], vin_name[64];
+     DWORD size;
+@@ -1571,13 +1739,26 @@
+     if(RegQueryValueExW(key, L"DefaultVoiceInput", 0, NULL, (BYTE*)vin_name, &size) != ERROR_SUCCESS)
+         vin_name[0] = 0;
+ 
+-    while(1){
+-        if(RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET,
+-                    NULL, FALSE) != ERROR_SUCCESS){
++    if (vfm_hotplug_enabled())
++        registry_event = CreateEventW(NULL, FALSE, FALSE, NULL);
++
++    while (1)
++    {
++        if (!armed && RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET,
++                registry_event, registry_event != NULL) != ERROR_SUCCESS)
++        {
+             ERR("RegNotifyChangeKeyValue failed: %lu\n", GetLastError());
+-            RegCloseKey(key);
+-            g_notif_thread = NULL;
+-            return 1;
++            break;
++        }
++        if (registry_event)
++        {
++            DWORD wait;
++            armed = TRUE;
++            wait = WaitForSingleObject(registry_event, 500);
++            refresh_vfm_endpoints();
++            if (wait == WAIT_TIMEOUT) continue;
++            if (wait != WAIT_OBJECT_0) break;
++            armed = FALSE;
+         }
+ 
+         EnterCriticalSection(&g_notif_lock);
+@@ -1594,11 +1775,21 @@
+         LeaveCriticalSection(&g_notif_lock);
+     }
+ 
++    if (registry_event) CloseHandle(registry_event);
+     RegCloseKey(key);
+ 
+     g_notif_thread = NULL;
+ 
+     return 0;
++}
++
++static void start_vfm_notifications(void)
++{
++    if (!vfm_hotplug_enabled()) return;
++    EnterCriticalSection(&g_notif_lock);
++    if (!g_notif_thread)
++        g_notif_thread = CreateThread(NULL, 0, notif_thread_proc, NULL, 0, NULL);
++    LeaveCriticalSection(&g_notif_lock);
+ }
+ 
+ static HRESULT WINAPI MMDevEnum_RegisterEndpointNotificationCallback(IMMDeviceEnumerator *iface, IMMNotificationClient *client)
+--- a/dlls/mmdevapi/mmdevapi_private.h
++++ b/dlls/mmdevapi/mmdevapi_private.h
+@@ -108,6 +108,7 @@
+ 
+     EDataFlow flow;
+     DWORD state;
++    BOOL seen;
+     GUID devguid;
+     WCHAR *drv_id;
+ 
+--- a/dlls/winepulse.drv/pulse.c
++++ b/dlls/winepulse.drv/pulse.c
+@@ -25,6 +25,7 @@
+ 
+ #include "config.h"
+ #undef _TIME_BITS /* libpulse uses default time bitness convention. */
++#include <time.h>
+ #include <stdarg.h>
+ #include <stdlib.h>
+ #include <stdint.h>
+@@ -147,6 +148,10 @@
+ static struct list g_phys_speakers = LIST_INIT(g_phys_speakers);
+ static struct list g_phys_sources = LIST_INIT(g_phys_sources);
+ 
++
++static pthread_mutex_t device_mutex = PTHREAD_MUTEX_INITIALIZER;
++static pthread_mutex_t refresh_mutex = PTHREAD_MUTEX_INITIALIZER;
++
+ static pthread_mutex_t pulse_mutex;
+ static pthread_cond_t pulse_cond = PTHREAD_COND_INITIALIZER;
+ 
+@@ -194,18 +199,23 @@
+     TRACE("prebuf: %u\n", attr->prebuf);
+ }
+ 
++static void free_phys_device_list(struct list *list)
++{
++    PhysDevice *dev, *next;
++    LIST_FOR_EACH_ENTRY_SAFE(dev, next, list, PhysDevice, entry)
++    {
++        list_remove(&dev->entry);
++        free(dev->name);
++        free(dev);
++    }
++}
++
+ static void free_phys_device_lists(void)
+ {
+-    static struct list *const lists[] = { &g_phys_speakers, &g_phys_sources, NULL };
+-    struct list *const *list = lists;
+-    PhysDevice *dev, *dev_next;
+-
+-    do {
+-        LIST_FOR_EACH_ENTRY_SAFE(dev, dev_next, *list, PhysDevice, entry) {
+-            free(dev->name);
+-            free(dev);
+-        }
+-    } while (*(++list));
++    pthread_mutex_lock(&device_mutex);
++    free_phys_device_list(&g_phys_speakers);
++    free_phys_device_list(&g_phys_sources);
++    pthread_mutex_unlock(&device_mutex);
+ }
+ 
+ /* copied from kernelbase */
+@@ -338,6 +348,8 @@
+     return STATUS_SUCCESS;
+ }
+ 
++static void refresh_vfm_devices(void);
++
+ static NTSTATUS pulse_get_endpoint_ids(void *args)
+ {
+     struct get_endpoint_ids_params *params = args;
+@@ -347,6 +359,8 @@
+     unsigned int offset;
+     PhysDevice *dev;
+ 
++    refresh_vfm_devices();
++    pthread_mutex_lock(&device_mutex);
+     params->num = list_count(list);
+     offset = needed = params->num * sizeof(*params->endpoints);
+ 
+@@ -372,6 +386,7 @@
+         params->result = HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+     } else
+         params->result = S_OK;
++    pthread_mutex_unlock(&device_mutex);
+     return STATUS_SUCCESS;
+ }
+ 
+@@ -695,18 +710,18 @@
+         dev->container_id = get_container_id(buffer);
+ }
+ 
+-static void pulse_add_device(struct list *list, pa_proplist *proplist, int index, EndpointFormFactor form,
++static PhysDevice *pulse_add_device(struct list *list, pa_proplist *proplist, int index, EndpointFormFactor form,
+                              UINT channel_mask, const char *pulse_name, const char *desc)
+ {
+     size_t len = strlen(pulse_name);
+     PhysDevice *dev = malloc(FIELD_OFFSET(PhysDevice, pulse_name[len + 1]));
+ 
+     if (!dev)
+-        return;
++        return NULL;
+ 
+     if (!(dev->name = get_device_name(desc, proplist))) {
+         free(dev);
+-        return;
++        return NULL;
+     }
+     dev->form = form;
+     dev->index = index;
+@@ -719,6 +734,7 @@
+     list_add_tail(list, &dev->entry);
+ 
+     TRACE("%s\n", debugstr_w(dev->name));
++    return dev;
+ }
+ 
+ static void pulse_phys_speakers_cb(pa_context *c, const pa_sink_info *i, int eol, void *userdata)
+@@ -741,7 +757,8 @@
+ 
+ static void pulse_phys_sources_cb(pa_context *c, const pa_source_info *i, int eol, void *userdata)
+ {
+-    if (!i || !i->name || !i->name[0])
++    if (!i || !i->name || !i->name[0] ||
++        (getenv("VFM_AUDIO_HOTPLUG") && i->monitor_of_sink != PA_INVALID_INDEX))
+         return;
+     pulse_add_device(&g_phys_sources, i->proplist, i->index,
+         (i->monitor_of_sink == PA_INVALID_INDEX) ? Microphone : LineLevel, 0, i->name, i->description);
+@@ -904,6 +921,128 @@
+         fmt->SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+     else
+         fmt->SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
++}
++
++/* The VFM endpoints carry fixed 48 kHz audio through PipeWire. Obtain their
++ * advertised channel layout without opening test recording streams on hotplug. */
++static void vfm_device_format(PhysDevice *dev, const pa_channel_map *map)
++{
++    WAVEFORMATEX *fmt;
++    if (!dev) return;
++
++    fmt = &dev->fmt.Format;
++    fmt->wFormatTag = WAVE_FORMAT_EXTENSIBLE;
++    fmt->cbSize = sizeof(dev->fmt) - sizeof(*fmt);
++    convert_channel_map(map, &dev->fmt);
++    fmt->wBitsPerSample = 32;
++    fmt->nSamplesPerSec = 48000;
++    fmt->nBlockAlign = fmt->nChannels * sizeof(float);
++    fmt->nAvgBytesPerSec = fmt->nSamplesPerSec * fmt->nBlockAlign;
++    dev->fmt.Samples.wValidBitsPerSample = 32;
++    dev->fmt.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
++    dev->def_period = dev->min_period = 100000; /* 10 ms */
++}
++
++struct vfm_query
++{
++    struct list devices;
++    BOOL complete;
++};
++
++static void vfm_sink_info(pa_context *ctx, const pa_sink_info *info, int eol, void *user)
++{
++    struct vfm_query *query = user;
++    if (eol > 0) query->complete = TRUE;
++    if (!info || !info->name || strncmp(info->name, "vfm.mac.", 8)) return;
++    vfm_device_format(pulse_add_device(&query->devices, info->proplist, info->index, Speakers,
++        pulse_channel_map_to_channel_mask(&info->channel_map), info->name, info->description),
++        &info->channel_map);
++}
++
++static void vfm_source_info(pa_context *ctx, const pa_source_info *info, int eol, void *user)
++{
++    struct vfm_query *query = user;
++    if (eol > 0) query->complete = TRUE;
++    if (!info || !info->name || strncmp(info->name, "vfm.mac.", 8) || info->monitor_of_sink != PA_INVALID_INDEX) return;
++    vfm_device_format(pulse_add_device(&query->devices, info->proplist, info->index, Microphone, 0,
++        info->name, info->description), &info->channel_map);
++}
++
++static UINT64 monotonic_ms(void)
++{
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    return now.tv_sec * (UINT64)1000 + now.tv_nsec / 1000000;
++}
++
++static BOOL vfm_wait(pa_mainloop *loop, pa_context *ctx, pa_operation *operation, UINT64 deadline)
++{
++    static const struct timespec interval = {0, 1000000};
++    while (monotonic_ms() < deadline && pa_mainloop_iterate(loop, 0, NULL) >= 0)
++    {
++        pa_context_state_t state = pa_context_get_state(ctx);
++        if (!PA_CONTEXT_IS_GOOD(state)) return FALSE;
++        if (state == PA_CONTEXT_READY &&
++            (!operation || pa_operation_get_state(operation) != PA_OPERATION_RUNNING)) return TRUE;
++        nanosleep(&interval, NULL);
++    }
++    return FALSE;
++}
++
++static void refresh_vfm_devices(void)
++{
++    static UINT64 last_refresh;
++    struct vfm_query sinks, sources;
++    pa_channel_map map;
++    pa_mainloop *loop;
++    pa_context *ctx = NULL;
++    pa_operation *sink_op = NULL, *source_op = NULL;
++    UINT64 now, deadline;
++
++    if (!getenv("VFM_AUDIO_HOTPLUG") || pthread_mutex_trylock(&refresh_mutex)) return;
++    now = monotonic_ms();
++    if (now - last_refresh < 500)
++    {
++        pthread_mutex_unlock(&refresh_mutex);
++        return;
++    }
++    last_refresh = now;
++    deadline = now + 500;
++    list_init(&sinks.devices);
++    list_init(&sources.devices);
++    sinks.complete = sources.complete = FALSE;
++    loop = pa_mainloop_new();
++    if (!loop || !(ctx = pa_context_new(pa_mainloop_get_api(loop), "Wine audio devices"))) goto done;
++    if (pa_context_connect(ctx, NULL, 0, NULL) < 0 || !vfm_wait(loop, ctx, NULL, deadline)) goto done;
++
++    /* Preserve the two Wine default endpoints and their stable identifiers. */
++    pa_channel_map_init_stereo(&map);
++    vfm_device_format(pulse_add_device(&sinks.devices, NULL, 0, Speakers, KSAUDIO_SPEAKER_STEREO,
++        "", "PulseAudio Output"), &map);
++    pa_channel_map_init_mono(&map);
++    vfm_device_format(pulse_add_device(&sources.devices, NULL, 0, Microphone, 0,
++        "", "PulseAudio Input"), &map);
++    sink_op = pa_context_get_sink_info_list(ctx, vfm_sink_info, &sinks);
++    source_op = pa_context_get_source_info_list(ctx, vfm_source_info, &sources);
++    if (sink_op && source_op && vfm_wait(loop, ctx, sink_op, deadline) &&
++        vfm_wait(loop, ctx, source_op, deadline) && sinks.complete && sources.complete)
++    {
++        pthread_mutex_lock(&device_mutex);
++        free_phys_device_list(&g_phys_speakers);
++        free_phys_device_list(&g_phys_sources);
++        list_move_tail(&g_phys_speakers, &sinks.devices);
++        list_move_tail(&g_phys_sources, &sources.devices);
++        pthread_mutex_unlock(&device_mutex);
++    }
++
++done:
++    if (sink_op) pa_operation_unref(sink_op);
++    if (source_op) pa_operation_unref(source_op);
++    if (ctx) pa_context_unref(ctx);
++    if (loop) pa_mainloop_free(loop);
++    free_phys_device_list(&sinks.devices);
++    free_phys_device_list(&sources.devices);
++    pthread_mutex_unlock(&refresh_mutex);
+ }
+ 
+ /* some poorly-behaved applications call audio functions during DllMain, so we
+@@ -1223,7 +1362,7 @@
+     return S_OK;
+ }
+ 
+-static HRESULT get_device_period_helper(EDataFlow flow, const char *pulse_name, REFERENCE_TIME *def, REFERENCE_TIME *min)
++static HRESULT get_device_period_helper_locked(EDataFlow flow, const char *pulse_name, REFERENCE_TIME *def, REFERENCE_TIME *min)
+ {
+     struct list *list = (flow == eRender) ? &g_phys_speakers : &g_phys_sources;
+     PhysDevice *dev;
+@@ -1244,6 +1383,15 @@
+     }
+ 
+     return E_FAIL;
++}
++
++static HRESULT get_device_period_helper(EDataFlow flow, const char *pulse_name, REFERENCE_TIME *def, REFERENCE_TIME *min)
++{
++    HRESULT result;
++    pthread_mutex_lock(&device_mutex);
++    result = get_device_period_helper_locked(flow, pulse_name, def, min);
++    pthread_mutex_unlock(&device_mutex);
++    return result;
+ }
+ 
+ static NTSTATUS pulse_create_stream(void *args)
+@@ -2458,7 +2606,7 @@
+     return STATUS_SUCCESS;
+ }
+ 
+-static NTSTATUS pulse_get_mix_format(void *args)
++static NTSTATUS pulse_get_mix_format_locked(void *args)
+ {
+     struct get_mix_format_params *params = args;
+     struct list *list = (params->flow == eRender) ? &g_phys_speakers : &g_phys_sources;
+@@ -2476,6 +2624,15 @@
+ 
+     params->result = E_FAIL;
+     return STATUS_SUCCESS;
++}
++
++static NTSTATUS pulse_get_mix_format(void *args)
++{
++    NTSTATUS result;
++    pthread_mutex_lock(&device_mutex);
++    result = pulse_get_mix_format_locked(args);
++    pthread_mutex_unlock(&device_mutex);
++    return result;
+ }
+ 
+ static NTSTATUS pulse_get_device_period(void *args)
+@@ -2762,7 +2919,7 @@
+     return TRUE;
+ }
+ 
+-static NTSTATUS pulse_get_prop_value(void *args)
++static NTSTATUS pulse_get_prop_value_locked(void *args)
+ {
+     static const GUID PKEY_AudioEndpoint_GUID = {
+         0x1da5d803, 0xd492, 0x4edd, {0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e}
+@@ -2816,6 +2973,15 @@
+ fail:
+     params->result = E_FAIL;
+     return STATUS_SUCCESS;
++}
++
++static NTSTATUS pulse_get_prop_value(void *args)
++{
++    NTSTATUS result;
++    pthread_mutex_lock(&device_mutex);
++    result = pulse_get_prop_value_locked(args);
++    pthread_mutex_unlock(&device_mutex);
++    return result;
+ }
+ 
+ static NTSTATUS pulse_midi_get_driver(void *args)

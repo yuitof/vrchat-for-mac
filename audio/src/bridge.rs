@@ -1,0 +1,269 @@
+//! Bounded PCM streams and device snapshots over libkrun's Unix socket mapping.
+//! SPDX-License-Identifier: MIT
+
+use crate::devices::{self, Device, Direction};
+use crate::{PERIOD_FRAMES, Queue};
+use std::fs::{self, DirBuilder};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime};
+
+pub const PORT: u32 = 4108;
+const MAGIC: &[u8; 4] = b"VFA\x01";
+const CONTROL: u8 = 2;
+const MAX_DEVICES: usize = 128;
+const NAME_BYTES: usize = 128;
+const MAX_CLIENTS: usize = 32;
+const TICK: Duration = Duration::from_millis(100);
+const TIMEOUT: Duration = Duration::from_secs(2);
+
+type Inventory = RwLock<Arc<Vec<Device>>>;
+
+pub struct Bridge {
+    socket: PathBuf,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Bridge {
+    pub fn start() -> io::Result<Self> {
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_nanos();
+        let dir = Path::new("/tmp").join(format!("vfm-audio-{}-{stamp:x}", std::process::id()));
+        DirBuilder::new().mode(0o700).create(&dir)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut bridge = Self {
+            socket: dir.join("audio"),
+            stop: stop.clone(),
+            worker: None,
+        };
+        let listener = UnixListener::bind(&bridge.socket)?;
+        listener.set_nonblocking(true)?;
+        bridge.worker = Some(
+            thread::Builder::new()
+                .name("vfm-audio".into())
+                .spawn(move || {
+                    serve(listener, &stop);
+                })?,
+        );
+        Ok(bridge)
+    }
+
+    pub fn path(&self) -> &str {
+        self.socket.to_str().expect("audio socket path is ASCII")
+    }
+}
+
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+        let _ = fs::remove_file(&self.socket);
+        let _ = fs::remove_dir(self.socket.parent().unwrap());
+    }
+}
+
+fn serve(listener: UnixListener, stop: &Arc<AtomicBool>) {
+    let watch = devices::Watch::new();
+    let inventory = Arc::new(Inventory::default());
+    let clients = Arc::new(());
+    let mut last_scan = Instant::now();
+    while !stop.load(Ordering::Relaxed) {
+        if watch.changed() || last_scan.elapsed() >= Duration::from_secs(2) {
+            last_scan = Instant::now();
+            if let Some(devices) = devices::inventory() {
+                let mut current = inventory.write().unwrap();
+                if **current != devices {
+                    *current = Arc::new(devices);
+                }
+            }
+        }
+        for _ in 0..MAX_CLIENTS {
+            let (socket, _) = match listener.accept() {
+                Ok(client) => client,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) => {
+                    eprintln!("vfm-audio: accept: {e}");
+                    break;
+                }
+            };
+            if Arc::strong_count(&clients) > MAX_CLIENTS {
+                continue;
+            }
+            let (inventory, stop, lease) = (inventory.clone(), stop.clone(), clients.clone());
+            if let Err(e) = thread::Builder::new()
+                .name("vfm-audio-client".into())
+                .spawn(move || {
+                    let _lease = lease;
+                    // Guest disconnects, malformed requests and timeouts are local
+                    // to the connection. Core Audio device failures are logged below.
+                    let _ = client(socket, &inventory, &stop);
+                })
+            {
+                eprintln!("vfm-audio: client thread: {e}");
+            }
+        }
+        thread::sleep(TICK);
+    }
+}
+
+fn client(mut socket: UnixStream, inventory: &Inventory, stop: &AtomicBool) -> io::Result<()> {
+    socket.set_read_timeout(Some(TIMEOUT))?;
+    socket.set_write_timeout(Some(TIMEOUT))?;
+    let mut header = [0; 13];
+    socket.read_exact(&mut header)?;
+    if &header[..4] != MAGIC {
+        return Ok(());
+    }
+    let id = u64::from_le_bytes(header[5..].try_into().unwrap());
+    let direction = match header[4] {
+        0 => Direction::Output,
+        1 => Direction::Input,
+        CONTROL if id == 0 => return catalog(socket, inventory, stop),
+        _ => return Ok(()),
+    };
+    let Some(device) = find(inventory, id, direction) else {
+        return Ok(());
+    };
+    stream(socket, inventory, stop, &device)
+}
+
+fn find(inventory: &Inventory, id: u64, direction: Direction) -> Option<Device> {
+    inventory
+        .read()
+        .unwrap()
+        .iter()
+        .find(|d| d.id == id && d.direction == direction)
+        .cloned()
+}
+
+fn still_connected(inventory: &Inventory, device: &Device) -> bool {
+    inventory.read().unwrap().iter().any(|d| {
+        d.id == device.id
+            && d.direction == device.direction
+            && d.object == device.object
+            && d.uid == device.uid
+    })
+}
+
+fn catalog(mut socket: UnixStream, inventory: &Inventory, stop: &AtomicBool) -> io::Result<()> {
+    socket.set_read_timeout(Some(TICK))?;
+    let mut previous: Option<Arc<Vec<Device>>> = None;
+    while !stop.load(Ordering::Relaxed) {
+        let current = inventory.read().unwrap().clone();
+        if previous
+            .as_ref()
+            .is_none_or(|old| !Arc::ptr_eq(old, &current))
+        {
+            socket.write_all(&encode_catalog(&current))?;
+            previous = Some(current);
+        }
+        match socket.read(&mut [0]) {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) => {}
+            Err(e) => return Err(e),
+            Ok(_) => return Ok(()),
+        }
+    }
+    Ok(())
+}
+
+fn encode_catalog(devices: &[Device]) -> Vec<u8> {
+    // Put the two aliases first even on hosts with exceptionally many endpoints.
+    let count = devices.len().min(MAX_DEVICES);
+    let mut message = Vec::with_capacity(1 + count * (9 + NAME_BYTES));
+    message.push(count as u8);
+    for d in devices.iter().rev().take(count) {
+        message.extend_from_slice(&d.id.to_le_bytes());
+        message.push(d.direction.code());
+        let mut end = d.name.len().min(NAME_BYTES - 1);
+        while !d.name.is_char_boundary(end) {
+            end -= 1;
+        }
+        message.extend_from_slice(&d.name.as_bytes()[..end]);
+        message.resize(message.len() + NAME_BYTES - end, 0);
+    }
+    message
+}
+
+fn stream(
+    mut socket: UnixStream,
+    inventory: &Inventory,
+    stop: &AtomicBool,
+    device: &Device,
+) -> io::Result<()> {
+    let output = device.direction == Direction::Output;
+    let queue = match Queue::open(output, &device.uid) {
+        Ok(queue) => Some(queue),
+        Err(status) => {
+            eprintln!(
+                "vfm-audio: cannot start {:?} for {} (OSStatus {status})",
+                device.direction, device.name
+            );
+            None
+        }
+    };
+    let mut playback = [0; PERIOD_FRAMES * 4];
+    let mut capture = [0; PERIOD_FRAMES * 2];
+    let period = Duration::from_millis(10);
+    while !stop.load(Ordering::Relaxed) && still_connected(inventory, device) {
+        if output {
+            socket.read_exact(&mut playback)?;
+            if let Some(queue) = &queue {
+                if !queue.play(&playback) {
+                    break;
+                }
+            } else {
+                thread::sleep(period);
+            }
+            socket.write_all(&[1])?;
+        } else {
+            let mut credit = [0];
+            socket.read_exact(&mut credit)?;
+            if credit != [1] {
+                break;
+            }
+            if let Some(queue) = &queue {
+                queue.capture(&mut capture);
+            } else {
+                // Denied microphone permission keeps the graph moving in silence.
+                thread::sleep(period);
+            }
+            socket.write_all(&capture)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_names_are_terminated_and_keep_whole_characters() {
+        let name = format!("{}{}", "a".repeat(NAME_BYTES - 2), "音");
+        let message = encode_catalog(&[Device {
+            id: 42,
+            direction: Direction::Input,
+            name,
+            uid: "test-only".into(),
+            object: 99,
+        }]);
+        assert_eq!(message.len(), 1 + 9 + NAME_BYTES);
+        assert_eq!(message[..10], [1, 42, 0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(&message[10..message.len() - 2], &[b'a'; NAME_BYTES - 2]);
+        assert_eq!(&message[message.len() - 2..], &[0, 0]);
+    }
+}

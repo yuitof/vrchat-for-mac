@@ -238,6 +238,7 @@ name = "vfm-vmm"
 version = "0.1.0"
 dependencies = [
  "libkrun-via-libc",
+ "vfm-audio",
 ]
 
 [[package]]

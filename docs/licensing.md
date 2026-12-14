@@ -26,7 +26,7 @@ including when we carry patches against it.
 | **FEX** | guest (x86-64 translation) | MIT **[V]** | installed by Steam's FEX tool, or built from a pinned source plus a reviewed patch set (ADR-0010) | Notice |
 | EAC fidelity patches for FEX (third party, `StonkGuy/FEX`) | maybe, guest | MIT **[R]** | only if needed, after review | Notice |
 | **Proton** | guest | Valve's top-level license (BSD-style, `LICENSE.proton`) **[V]**. Bundled components under their own licenses (Wine LGPL-2.1+, DXVK zlib, …) **[V]** (`LICENSE`) | **installed by Steam**, not redistributed by us | none for us, since we do not redistribute it |
-| **Wine** (inside Proton) | guest | LGPL-2.1-or-later **[R]** | via Proton | n/a (not redistributed) |
+| **Wine** (inside Proton) | guest | LGPL-2.1-or-later **[V]** | Steam installs Proton. The development tool builds two audio modules locally from pinned Valve Wine | Keep the Wine source pin, local audio patch and build instructions. If distributing module binaries, provide corresponding source and the LGPL notices. |
 | **Linux kernel** | guest kernel | GPL-2.0-only with syscall note **[R]** | we build and ship it inside the app or image | Provide the corresponding source, config and patches |
 | Asahi TSO kernel patches | guest kernel (maybe) | GPL-2.0 **[R]** | patch files | as for the kernel |
 | **BusyBox** (M16) | guest userland | GPL-2.0-only **[R]** | shipped in the minimal image | corresponding source |

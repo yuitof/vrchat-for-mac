@@ -274,3 +274,19 @@ stopped automatically **[V]**. [Measurements](measurements/2026-12-13-m11-m18.md
 sends a snapshot and subsequent changes based on X11 structure and cursor notifications. Closing
 the connection on focus loss releases guest input and ends the subscription. Refocusing gets a
 fresh snapshot. Pre-subscription agents use the legacy query protocol.
+
+## ADR-0018: Forward Mac audio devices over virtio-vsock (accepted)
+
+**Decision.** Enumerate and open devices in the VM launcher using Core Audio. Carry device snapshots
+and per-endpoint PCM over a private Unix socket mapped to a guest vsock port. Publish the endpoints
+through PipeWire and its PulseAudio interface for Proton. Remove the earlier two-stream virtio-snd
+device from the launcher and the libkrun patch set.
+
+**Reason.** The earlier ALSA card exposed a fixed playback and capture pair **[V]**. The separate
+service can add and remove named endpoints without changing guest hardware topology. The current
+Valve Wine build caches its PulseAudio device lists, so the derived Proton tool refreshes them and
+reports Windows endpoint state changes. See [audio forwarding](audio.md).
+
+**Consequences.** The primary Fedora guest needs PipeWire, its PulseAudio server and WirePlumber.
+The audio-only Wine patch must be validated against later Proton releases. macOS microphone
+permission still belongs to the app responsible for launching the VM.

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Build the Windows audio enumerator and Linux PulseAudio driver used by proton-dxmt.
+# SPDX-License-Identifier: MIT
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+"$root/scripts/fetch-deps.sh" wine >/dev/null
+out="$root/build/wine-audio"
+mkdir -p "$out"
+pin=957ac7cfa4f533fe995b3cccdddf9646b25f16f0
+# Match the glibc generation of Steam Linux Runtime 4.
+image=${WINE_AUDIO_BUILDER_IMAGE:-debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2}
+docker run --rm --platform linux/amd64 \
+  -v "$root/external/archives/$pin.tar.gz:/in/wine.tar.gz:ro" \
+  -v "$root/patches/wine/0001-vfm-audio-hotplug.patch:/in/hotplug.patch:ro" \
+  -v "$out:/out" -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" "$image" sh -euc '
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -qq update
+    apt-get install -y -qq --no-install-recommends build-essential autoconf automake \
+      flex bison gcc-mingw-w64-x86-64 libpulse-dev pkg-config patch python3 >/dev/null
+    mkdir -p /work/src /work/build
+    tar -xzf /in/wine.tar.gz -C /work/src --strip-components=1
+    cd /work/src
+    patch -p1 < /in/hotplug.patch
+    XDG_CACHE_HOME=/work dlls/winevulkan/make_vulkan -x vk.xml -X video.xml
+    tools/make_requests
+    tools/make_specfiles || true
+    autoreconf -f
+    cd /work/build
+    /work/src/configure --enable-win64 --enable-archs=x86_64 --without-x --without-freetype \
+      --without-gstreamer --without-vulkan --without-wayland --without-dbus --without-gnutls \
+      --without-cups --without-sane --without-pcap --without-usb --without-v4l2 --without-alsa \
+      --without-oss --without-opencl --without-krb5 --without-netapi --without-ffmpeg >/dev/null
+    make -s -j"$JOBS" dlls/mmdevapi/x86_64-windows/mmdevapi.dll dlls/winepulse.drv/winepulse.so
+    install -m 644 dlls/mmdevapi/x86_64-windows/mmdevapi.dll /out/mmdevapi.dll
+    install -m 644 dlls/winepulse.drv/winepulse.so /out/winepulse.so
+  '
+printf '%s\n' '1796831738 experimental-11.0-20261209-x86_64' > "$out/proton-version"

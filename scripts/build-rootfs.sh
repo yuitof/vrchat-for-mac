@@ -22,16 +22,21 @@ if [ -f "$root/build/dxmt-pe/x86_64-windows/d3d11.dll" ] && [ -f "$root/build/gu
   cp "$root/build/airconv-helper/linux-aarch64/vfm-airconv" "$out/dxmt/"
 fi
 mkdir -p "$out"
+wine_audio="$root/build/wine-audio"
+if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] || [ ! -f "$wine_audio/winepulse.so" ] ||
+   [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ]; then
+  "$root/scripts/build-wine-audio.sh"
+fi
 # fedora:45 (aarch64), pinned by digest
 image=${ROOTFS_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
 
 docker run --rm --platform linux/arm64 \
-  -v "$root/guest/rootfs:/in:ro" \
-  -v "$out:/out" \
+  -v "$root/guest:/in:ro" \
+  -v "$out:/out" -v "$wine_audio:/wine-audio:ro" \
   -e SIZE="$size" \
   -e DEV_KEY="$(cat "$out/dev_ssh_key.pub" 2>/dev/null || true)" \
   "$image" sh -euc '
-    dnf -q -y install e2fsprogs gcc glibc-devel >/dev/null
+    dnf -q -y install e2fsprogs gcc glibc-devel pkgconf-pkg-config pipewire-devel >/dev/null
     R=/rootfs
     dnf -q -y --installroot=$R --releasever=45 --use-host-config \
       --setopt=install_weak_deps=False install \
@@ -50,9 +55,13 @@ docker run --rm --platform linux/arm64 \
       mesa-dri-drivers mesa-libGL mesa-libEGL libglvnd-glx \
       gtk2 gtk3 libvpx SDL2 openal-soft alsa-lib pulseaudio-libs nss nspr libXScrnSaver \
       libXtst libXrandr libXfixes libXcomposite libXdamage libXi libxkbcommon libdrm \
-      dejavu-sans-fonts liberation-sans-fonts xdg-utils zenity openssh-server ImageMagick xdotool alsa-utils pipewire-libs ibus-libs NetworkManager-libnm libvdpau bzip2-libs \
+      dejavu-sans-fonts liberation-sans-fonts xdg-utils zenity openssh-server ImageMagick xdotool alsa-utils pipewire pipewire-pulseaudio wireplumber ibus-libs NetworkManager-libnm libvdpau bzip2-libs \
       >/dev/null
-    cp -a /in/overlay/. $R/
+    cp -a /in/rootfs/overlay/. $R/
+    gcc -std=gnu11 -O2 -Wall -Wextra /in/audio/vfm-audio.c -o $R/usr/libexec/vfm/vfm-audio \
+      $(pkg-config --cflags --libs libpipewire-0.3)
+    install -d $R/usr/share/vfm/wine-audio
+    install -m 644 /wine-audio/mmdevapi.dll /wine-audio/winepulse.so /wine-audio/proton-version $R/usr/share/vfm/wine-audio/
     # Steam FEX tool support (docs/research/steam-arm64.md): the x86-64 sysroot at the
     # SteamOS path, and the Linux-fidelity FEX build (ADR-0013), when built
     if [ -f /out/fex-mesa.tar ]; then
@@ -71,7 +80,7 @@ docker run --rm --platform linux/arm64 \
     if [ -f /out/vfm-input-agent ]; then
       install -m 755 /out/vfm-input-agent $R/usr/libexec/vfm/vfm-input-agent
     fi
-    gcc -O2 -Wall -Wextra -pthread -o $R/usr/libexec/vfm/tso-litmus /in/tests/tso-litmus.c
+    gcc -O2 -Wall -Wextra -pthread -o $R/usr/libexec/vfm/tso-litmus /in/rootfs/tests/tso-litmus.c
     # empty root password is not used: console autologin only (development baseline)
     sed -i "s/^root:[^:]*:/root:*:/" $R/etc/shadow
     ln -sf ../usr/share/zoneinfo/UTC $R/etc/localtime

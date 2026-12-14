@@ -125,10 +125,9 @@ FEX → SLR4 → `proton-dxmt` and EAC's `start_protected_game`; VRChat's log re
 as a Direct3D 11.0 [level 11.1] device and the EOS anti-cheat client initialising; the login scene
 renders in a native Mac window. The user logged in and joined the home world; after fixing a
 lost wakeup in the provider it runs at 59.9 fps there ([results](measurements/2026-12-12-m10-m13.md)).
-Audio (2026-12-12): virtio-snd device + CoreAudio backend; VRChat's sound plays on the Mac and
-records from the Mac's microphone (permission granted to the app that starts the VM). Remaining: other worlds
-and long sessions; audio latency; the Steam launch dialog
-is answered in the guest UI (`scripts/guest-launch-vrchat.sh` automates it for development).
+Audio now goes through the [Core Audio and PipeWire service](audio.md) over virtio-vsock.
+Remaining checks include longer sessions and audio latency. The Steam launch dialog is answered in
+the guest UI (`scripts/guest-launch-vrchat.sh` automates it for development).
 
 ### M14: Hybrid storage
 - **Success:** a test suite in the guest on virtio-fs vs virtio-blk covering case sensitivity,

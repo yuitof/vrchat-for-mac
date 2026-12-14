@@ -4,7 +4,7 @@
 //! launching terminal, virtio-net on user-mode NAT (libslirp; TSI is not used
 //! because Steam inspects its loopback TCP connections with lsof, which cannot
 //! see TSI sockets), a virtio-gpu device (2D scanout, plus the vfm-gpu context
-//! through the provider), virtio-snd, and a virtio-balloon that only does free
+//! through the provider), a vsock audio service, and a virtio-balloon that only does free
 //! page reporting (freed guest memory goes back to macOS).
 //!
 //! SPDX-License-Identifier: MIT
@@ -44,8 +44,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
-  --no-snd  no sound device (default: virtio-snd playing and recording through
-            CoreAudio with libvfm_audio.dylib next to vfm-vmm, silent without it)";
+  --no-snd  disable Mac audio forwarding";
 
 /// VNC port on the Mac for the development desktop (guest 5900).
 const INPUT_PORT: u16 = 7002;
@@ -239,6 +238,9 @@ fn main() {
     if args.selftest {
         cmdline.push("vfm.selftest".into());
     }
+    if args.snd {
+        cmdline.push("vfm.audio".into());
+    }
     let vnc_password = args.vnc.then(random_password);
     if let Some(pass) = &vnc_password {
         let geometry = args.geometry.as_deref().map(str::to_owned).unwrap_or_else(desktop_geometry);
@@ -323,19 +325,16 @@ fn main() {
         devices.add(gpu);
     }
 
-    if args.snd {
-        // libkrun's virtio-snd device (patches/libkrun/0002) loads its audio backend from
-        // this variable; without one it keeps real-time pace with silence.
-        if std::env::var_os("KRUN_SND_BACKEND").is_none() {
-            let lib = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("libvfm_audio.dylib")));
-            if let Some(lib) = lib.filter(|l| l.exists()) {
-                // SAFETY: single-threaded at this point (before libkrun starts its threads).
-                unsafe { std::env::set_var("KRUN_SND_BACKEND", &lib) };
-                eprintln!("vfm-vmm: audio backend {}", lib.display());
-            }
-        }
-        devices.add(krun::SndDevice::new().unwrap_or_else(|e| fail("snd", e)));
-    }
+    let _audio = args.snd.then(|| {
+        let audio = vfm_audio::Bridge::start().unwrap_or_else(|e| fail("start audio service", e));
+        let mut vsock = krun::VsockDevice::new(3, krun::TsiFlags::empty())
+            .unwrap_or_else(|e| fail("audio vsock", e));
+        vsock.add_unix_port(vfm_audio::PORT, audio.path(), false);
+        vsock.set_proxy_limit(40);
+        vsock.set_send_queue_budget(512 * 1024);
+        devices.add(vsock);
+        audio
+    });
 
     // Free page reporting (virtio-balloon): memory the guest frees goes back to macOS.
     // Without it, every page the guest ever touched stayed allocated in this process

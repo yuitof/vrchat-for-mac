@@ -21,8 +21,8 @@ done
 # libkrun itself only (its krun-init-blob needs a musl target we do not use:
 # our guest boots its own kernel and init).
 (cd "$krun" && cargo build --release -p libkrun --no-default-features \
-  --features blk,net,gpu,input,snd,ffi)
-LIBKRUN_LIB_DIR="$krun/target/release" cargo build --release -p vfm-vmm -p vfm-gpu-provider -p vfm-gpu-executor -p vfm-audio --manifest-path "$root/Cargo.toml"
+  --features blk,net,gpu,input,ffi)
+LIBKRUN_LIB_DIR="$krun/target/release" cargo build --release -p vfm-vmm -p vfm-gpu-provider -p vfm-gpu-executor --manifest-path "$root/Cargo.toml"
 bin="$root/build/bin"
 mkdir -p "$bin"
 # Each file is prepared under a temporary name and renamed into place, so a running
@@ -39,8 +39,6 @@ codesign -f -s - "$stage/libvfm_gpu_provider.dylib"
 # one executor process per guest GPU context (ADR-0015), started by the provider
 cp "$root/target/release/vfm-gpu-executor" "$stage/vfm-gpu-executor"
 codesign -f -s - "$stage/vfm-gpu-executor"
-cp "$root/target/release/libvfm_audio.dylib" "$stage/libvfm_audio.dylib"
-codesign -f -s - "$stage/libvfm_audio.dylib"
 # DXMT's unix side for protocol v1, without the shader compiler (it runs in the guest,
 # ADR-0014; patches/dxmt/0003). Optional: without it the executor serves the PoC only.
 rm -f "$bin/winemetal.dylib"   # the earlier build, with airconv and LLVM

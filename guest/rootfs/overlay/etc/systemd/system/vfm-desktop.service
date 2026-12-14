@@ -2,7 +2,8 @@
 # (forwarded to the Mac 127.0.0.1:5905 by vfm-vmm --vnc), openbox, and Steam.
 [Unit]
 Description=VRChat for Mac: development desktop (Xvnc + openbox)
-After=multi-user.target vfm-dns.service
+Wants=vfm-audio.service
+After=multi-user.target vfm-dns.service vfm-audio.service
 ConditionKernelCommandLine=vfm.vncpass
 
 [Service]
