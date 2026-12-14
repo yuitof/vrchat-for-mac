@@ -6,7 +6,8 @@ Before=vfm-desktop.service
 
 [Service]
 User=vfm
-ExecStartPre=+/usr/sbin/modprobe v4l2loopback devices=1 video_nr=0 card_label="VFM Webcam" exclusive_caps=1
+ExecStartPre=+/usr/sbin/modprobe v4l2loopback devices=0
+ExecStartPre=+/usr/libexec/vfm/vfm-camera --setup
 ExecStartPre=+/usr/bin/udevadm settle --timeout=5
 ExecStart=/usr/libexec/vfm/vfm-camera
 Restart=always

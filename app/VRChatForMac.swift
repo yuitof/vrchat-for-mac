@@ -193,10 +193,18 @@ final class Runtime: ObservableObject {
                          "--dev-ssh", "--vnc"]
         if !share.isEmpty { arguments += ["--share", share] }
         do {
-            let cameraPermission = try CameraPermission()
-            let cameraID = UserDefaults.standard.string(forKey: "forwardCameraID") ?? ""
-            let camera = cameraID.isEmpty ? "default" : "uid:\(cameraID)"
-            arguments += ["--camera", camera, "--camera-permission", cameraPermission.socketPath]
+            let cameras = AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera, .deskViewCamera],
+                mediaType: .video, position: .unspecified
+            ).devices.filter(\.isConnected)
+            let cameraPermission = cameras.isEmpty ? nil : try CameraPermission()
+            if let cameraPermission {
+                let quality = UserDefaults.standard.string(forKey: "cameraQuality") ?? "balanced"
+                arguments += ["--camera-permission", cameraPermission.socketPath, "--camera-quality", quality]
+                for camera in cameras.prefix(10) {
+                    arguments += ["--camera-device", "uid:\(camera.uniqueID)", camera.localizedName]
+                }
+            }
             let process = try command("build/bin/vfm-vmm", arguments, log: log)
             // The executor inherits these per-VM event names. They stay on the host.
             let session = "org.vfm.launcher.\(UUID().uuidString)"
@@ -695,8 +703,7 @@ struct RuntimeSettings: View {
     @AppStorage("cpus") private var cpus = Runtime.defaultCPUs
     @AppStorage("memoryGiB") private var memoryGiB = Runtime.defaultMemoryGiB
     @AppStorage("share") private var share = ""
-    @AppStorage("forwardCameraID") private var forwardCameraID = ""
-    @State private var cameras: [AVCaptureDevice] = []
+    @AppStorage("cameraQuality") private var cameraQuality = "balanced"
 
     var body: some View {
         Form {
@@ -721,16 +728,12 @@ struct RuntimeSettings: View {
                 }
             }
             Section("Webcam") {
-                Picker("Camera", selection: $forwardCameraID) {
-                    Text("System Default").tag("")
-                    ForEach(cameras, id: \.uniqueID) { device in
-                        Text(device.localizedName).tag(device.uniqueID)
-                    }
-                    if !forwardCameraID.isEmpty && !cameras.contains(where: { $0.uniqueID == forwardCameraID }) {
-                        Text("Unavailable Camera").tag(forwardCameraID)
-                    }
+                Picker("Camera quality", selection: $cameraQuality) {
+                    Text("Low (240 × 180, 10 fps)").tag("low")
+                    Text("Balanced (320 × 240, 15 fps)").tag("balanced")
+                    Text("High (400 × 300, 15 fps)").tag("high")
                 }
-                Text("Camera selection applies the next time the virtual machine starts.")
+                Text("Changes apply the next time the virtual machine starts. Choose your camera in VRChat.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -754,10 +757,6 @@ struct RuntimeSettings: View {
         }
         .formStyle(.grouped)
         .frame(minWidth: 480, minHeight: 400)
-        .onAppear {
-            cameras = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera],
-                                                       mediaType: .video, position: .unspecified).devices
-        }
     }
 
     private func chooseShare() {

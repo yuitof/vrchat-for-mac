@@ -1,9 +1,9 @@
 # Webcam forwarding
 
-The development launcher makes **VFM Webcam** available to Windows camera consumers on each
-launch. The first time VRChat starts reading the webcam, the launcher asks macOS for permission
-to access the camera. It starts physical capture once macOS grants access and stops capture
-when VRChat closes the stream.
+The development launcher publishes the Mac camera devices available when the VM starts.
+Choose among them in VRChat's webcam picker. The first time VRChat starts reading a camera,
+the launcher asks macOS for camera permission. Physical capture starts after approval and
+stops when VRChat closes the stream.
 
 ## Install into an existing development guest
 
@@ -19,13 +19,20 @@ scripts/vm-restart.sh
 scripts/guest-install-camera.sh
 ```
 
-In VRChat, go to **Settings → Tracking & IK**, choose **VFM Webcam**, and enable **Selfie Expression**.
-Grant the launcher camera access when macOS prompts. To revisit a denial, use **System Settings →
-Privacy & Security → Camera**. The feed's format matches VRChat's **Balanced** quality setting.
+In VRChat, go to **Settings → Tracking & IK → Change Webcam Device**, select a camera by its
+**Mac:** name, and enable **Selfie Expression**. Grant the launcher camera access when macOS
+prompts. To revisit a denial, use **System Settings → Privacy & Security → Camera**.
 
-The launcher's **Webcam** settings can select a specific Mac camera for the next VM start.
-Stable camera IDs require FFmpeg 9.1. For command-line development, use
-`scripts/vm-restart.sh --camera default` or pass an FFmpeg video device index.
+The launcher's **Webcam** settings select the video quality for the next VM start.
+
+| Quality | Resolution | Frames per second |
+|---|---|---:|
+| Low | 240 × 180 | 10 |
+| Balanced | 320 × 240 | 15 |
+| High | 400 × 300 | 15 |
+
+Opening a Mac camera by its stable ID requires FFmpeg 9.1. The standalone development command
+`scripts/vm-restart.sh --camera default` still publishes a single **VFM Webcam**.
 
 ```sh
 ffmpeg -hide_banner -f avfoundation -list_devices true -i ""
@@ -36,13 +43,18 @@ See [Selfie Expression](https://wiki.vrchat.com/wiki/Selfie_Expression) and
 
 ## Host and guest
 
-The VMM maps guest vsock port 4109 to a private host Unix socket when `--camera` is present.
+The VMM publishes a camera inventory on vsock port 4109 when started by the launcher.
+The guest creates one v4l2loopback device per inventory entry and receive ports start at 4110.
+The guest validates the inventory before configuring devices. The pinned Wine enumerator
+scans `/dev/video0` through `/dev/video9`, so the launcher publishes up to ten cameras
+(`dlls/devenum/createdevenum.c:728` in the Valve Wine archive at `957ac7cf`) **[V]**.
+With the standalone `--camera` option, port 4109 carries the single camera stream directly.
 The launcher also passes a separate private host socket to the VMM. When the guest starts a
 video stream, the VMM asks the launcher for the camera permission decision over that socket.
 The guest receives black frames while the macOS prompt is pending and physical capture begins
 after approval. A denial closes the stream.
-The FFmpeg process captures through AVFoundation and streams 320×240 BGR frames at up to 15
-frames per second. The guest receiver reads exactly 230,400 bytes before publishing each frame.
+FFmpeg captures through AVFoundation and streams BGR frames at the selected size and rate.
+The guest reads exactly three bytes per pixel before publishing each frame.
 The receiver uses a pinned v4l2loopback module and subscribes to its capture-usage event. It
 connects only while a client is streaming and discards a partial frame on disconnect. On an idle
 transition, the receiver closes the connection and clears the last image from the virtual
@@ -87,3 +99,6 @@ ffmpeg -f v4l2 -video_size 320x240 -framerate 15 -i /dev/video0 -frames:v 45 -f 
   delay, started FFmpeg on approval, and kept it stopped on denial or a pending-stream
   disconnect. A previously authorized process also exercised the Swift permission listener
   with the same bridge **[V]**.
+- The desktop VRChat webcam picker listed all three cameras found by the Mac launcher,
+  including FaceTime HD Camera, Continuity Camera and Desk View. Selecting FaceTime HD Camera
+  opened its corresponding guest device and started the physical capture **[V]**.

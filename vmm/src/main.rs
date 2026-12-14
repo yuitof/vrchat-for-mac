@@ -28,6 +28,8 @@ struct Args {
     gpu: bool,
     snd: bool,
     camera: Option<String>,
+    camera_devices: Vec<camera::Device>,
+    camera_quality: Option<camera::Quality>,
     camera_permission: Option<String>,
     forwards: Vec<String>,
     vnc: bool,
@@ -47,6 +49,8 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
   --camera SOURCE  Mac webcam (default, device index, or uid:<device ID>); test-pattern for development
+  --camera-device SOURCE NAME  expose a named device in the guest camera list; repeat per device
+  --camera-quality LEVEL  low, balanced, or high for the guest camera list
   --camera-permission SOCKET  request camera authorization from the macOS launcher
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
@@ -69,6 +73,8 @@ fn parse_args() -> Args {
         gpu: true,
         snd: true,
         camera: None,
+        camera_devices: Vec::new(),
+        camera_quality: None,
         camera_permission: None,
         forwards: Vec::new(),
         vnc: false,
@@ -95,17 +101,18 @@ fn parse_args() -> Args {
             "--no-net" => a.net = false,
             "--no-gpu" => a.gpu = false,
             "--no-snd" => a.snd = false,
-            "--camera" => {
-                let source = value("--camera");
-                let named = source.strip_prefix("uid:").is_some_and(|id| {
-                    !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)
-                });
-                let indexed = source.bytes().all(|byte| byte.is_ascii_digit())
-                    && source.parse::<i32>().is_ok();
-                if !named && !indexed && !matches!(source.as_str(), "default" | "test-pattern") {
-                    bad("--camera");
+            "--camera" => a.camera = Some(camera_source(value("--camera"), "--camera")),
+            "--camera-device" => {
+                let source = camera_source(value("--camera-device"), "--camera-device");
+                let name = value("--camera-device");
+                if a.camera_devices.len() == camera::MAX_DEVICES || name.trim().is_empty() {
+                    bad("--camera-device");
                 }
-                a.camera = Some(source);
+                a.camera_devices.push(camera::Device { source, name });
+            }
+            "--camera-quality" => {
+                a.camera_quality = Some(camera::Quality::parse(&value("--camera-quality"))
+                    .unwrap_or_else(|| bad("--camera-quality")));
             }
             "--camera-permission" => a.camera_permission = Some(value("--camera-permission")),
             "--forward" => a.forwards.push(value("--forward")),
@@ -127,7 +134,24 @@ fn parse_args() -> Args {
         eprintln!("{USAGE}");
         exit(2)
     }
+    if a.camera.is_some() && !a.camera_devices.is_empty() {
+        bad("--camera-device");
+    }
+    if a.camera_quality.is_some() && a.camera_devices.is_empty() {
+        bad("--camera-quality");
+    }
     a
+}
+
+fn camera_source(source: String, arg: &str) -> String {
+    let named = source.strip_prefix("uid:").is_some_and(|id| {
+        !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)
+    });
+    let indexed = source.bytes().all(|byte| byte.is_ascii_digit()) && source.parse::<i32>().is_ok();
+    if !named && !indexed && !matches!(source.as_str(), "default" | "test-pattern") {
+        bad(arg);
+    }
+    source
 }
 
 fn bad(name: &str) -> ! {
@@ -262,8 +286,12 @@ fn main() {
     if args.snd {
         cmdline.push("vfm.audio".into());
     }
-    if args.camera.is_some() {
+    let camera_catalog = !args.camera_devices.is_empty();
+    if args.camera.is_some() || camera_catalog {
         cmdline.push("vfm.camera".into());
+    }
+    if camera_catalog {
+        cmdline.push("vfm.camera.catalog".into());
     }
     let vnc_password = args.vnc.then(random_password);
     if let Some(pass) = &vnc_password {
@@ -352,8 +380,13 @@ fn main() {
     let audio_bridge = args.snd.then(|| {
         vfm_audio::Bridge::start().unwrap_or_else(|e| fail("start audio service", e))
     });
-    let camera_bridge = args.camera.map(|source| {
-        camera::Bridge::start(source, args.camera_permission.map(Into::into))
+    let mut camera_devices = args.camera_devices;
+    if let Some(source) = args.camera {
+        camera_devices.push(camera::Device { source, name: "VFM Webcam".into() });
+    }
+    let camera_bridge = (!camera_devices.is_empty()).then(|| {
+        camera::Bridge::start(camera_devices, args.camera_quality.unwrap_or_default(),
+                              args.camera_permission.map(Into::into), camera_catalog)
             .unwrap_or_else(|e| fail("start camera service", e))
     });
     if audio_bridge.is_some() || camera_bridge.is_some() {
@@ -363,7 +396,9 @@ fn main() {
             vsock.add_unix_port(vfm_audio::PORT, audio.path(), false);
         }
         if let Some(camera) = &camera_bridge {
-            vsock.add_unix_port(camera::PORT, camera.path(), false);
+            for (port, path) in camera.sockets() {
+                vsock.add_unix_port(port, path, false);
+            }
         }
         vsock.set_proxy_limit(40);
         vsock.set_send_queue_budget(512 * 1024);
