@@ -93,5 +93,17 @@ Backing pixels follow the active macOS display configuration, including scaling.
 no modes above 1920×1080 on the 1080p display. Pixel samples verified fullscreen fill and black
 sides. Wine sometimes reported an X11 client rectangle that differed from the Metal drawable.
 Treat Win32 mode enumeration, the game's menu, and the final drawable as separate observations.
-The live refresh of an already-open Graphics menu remains unverified.
 [Recorded display tests](measurements/2026-12-13-f2-airconv.md)
+
+**[V]** On 2026-12-14, the running game moved between a 1920×1080 external display and Retina.
+Xvnc switched back to 3024×1900, and a separate x86-64 Proton probe saw both its Win32 and DXGI
+mode lists grow to 3024×1900. VRChat offered 1920×1080 on the external screen after reopening
+the list, and 3024×1900 after the return to Retina. In one run the open dropdown still showed
+Retina choices three seconds after the move to the external screen. Reopening it showed the
+1080p limit.
+
+**[V]** Entering fullscreen on Retina after the return produced a 1920×1080 drawable while
+the guest desktop remained 3024×1900 and the Mac fullscreen content was 3024×1898. Graphics
+showed 1920×1080 selected, and the resolution dropdown offered 3024×1900. The game's persisted
+fullscreen resolution was 1920×1080, with native resolution disabled. This reproduces a 1080p
+image on Retina while the available resolution limit follows the guest monitor mode.
