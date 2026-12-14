@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the ARM64 guest kernel (raw Image) for libkrun.
 #
-#   scripts/build-kernel.sh            -> build/guest/Image, build/guest/kernel.config
+#   scripts/build-kernel.sh -> build/guest/Image, kernel.config, kernel.release, webcam module
 #
 # Source: the pinned "linux" file in deps/sources.lock (libkrun's kernel fork).
 # Base config: external/libkrunfw/config-libkrunfw_aarch64; our fragment:
@@ -12,7 +12,7 @@
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-"$root/scripts/fetch-deps.sh" linux libkrunfw >/dev/null
+"$root/scripts/fetch-deps.sh" linux libkrunfw v4l2loopback >/dev/null
 rev=$(awk '$1=="linux"{print $3}' "$root/deps/sources.lock" | sed 's#.*/##; s#\.tar\.gz##')
 tarball="$root/external/archives/$rev.tar.gz"
 out="$root/build/guest"
@@ -24,6 +24,7 @@ docker run --rm --platform linux/arm64 \
   -v "$tarball:/in/linux.tar.gz:ro" \
   -v "$root/external/libkrunfw/config-libkrunfw_aarch64:/in/base.config:ro" \
   -v "$root/guest/kernel/vfm.config:/in/vfm.config:ro" \
+  -v "$root/external/v4l2loopback:/in/v4l2loopback:ro" \
   -v "$out:/out" \
   -e REV="$rev" -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" \
   "$image" sh -euc '
@@ -45,7 +46,15 @@ docker run --rm --platform linux/arm64 \
     grep -v "^#" /in/vfm.config | sed "/^$/d" | while read -r line; do
       grep -qx "$line" .config || { echo "config option lost: $line" >&2; exit 1; }
     done
-    make -s ARCH=arm64 -j"$JOBS" Image
+    make -s ARCH=arm64 -j"$JOBS" Image modules
+    camera=$(mktemp -d)
+    trap "rm -rf \"$camera\"" EXIT
+    cp /in/v4l2loopback/Kbuild /in/v4l2loopback/v4l2loopback.c \
+      /in/v4l2loopback/v4l2loopback.h /in/v4l2loopback/v4l2loopback_formats.h "$camera/"
+    make -s ARCH=arm64 -j"$JOBS" M="$camera" modules
+    mkdir -p /out/camera-modules
+    cp "$camera/v4l2loopback.ko" modules.builtin modules.builtin.modinfo /out/camera-modules/
+    printf "%s\n" "extra/v4l2loopback.ko" > /out/camera-modules/modules.order
     cp arch/arm64/boot/Image /out/Image
     cp .config /out/kernel.config
     make -s ARCH=arm64 kernelrelease > /out/kernel.release

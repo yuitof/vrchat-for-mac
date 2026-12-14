@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: MIT
+SUBSYSTEM=="video4linux", ATTR{name}=="VFM Webcam", GROUP="vfm", MODE="0660"

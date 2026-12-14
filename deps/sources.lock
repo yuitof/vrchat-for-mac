@@ -27,6 +27,7 @@ steamac         git      https://github.com/fxgl/steamac.git                    
 steamac-lite    git      https://github.com/r-fallingstar/steamac-lite.git                          6ab739ce15d86db03a2e0156a2aabb4e599c306b  -                                                                 study
 rutabaga_gfx    archive  https://static.crates.io/crates/rutabaga_gfx/rutabaga_gfx-0.1.90.crate    -                                         70cb7d48fd9a6b612304826130dfa1d777f4c31a956d42f1a4045d24c7dd172f  reference
 libkrunfw       git      https://github.com/containers/libkrunfw.git                                0197bbc420fdeed30831065ee83bc7450e23db03  -                                                                 reference
+v4l2loopback    git      https://github.com/v4l2loopback/v4l2loopback.git                             0f9ee86760b7f2bea174b7e3e7a1d38845da0ab4  -                                                                 build
 # libkrun's kernel fork, branch libkrunfw-linux-7.3.x at 546a7ae2 (Linux 7.3.6 + libkrun patches: TSI, TSO prctl, ...)
 linux           file     https://github.com/libkrun/linux/archive/546a7ae2603ff0771c3f0f1cfc88d2c0beebf4fb.tar.gz  -          870c2dc4458b186f445a369b05f5e4f95a82ea77ec9be1ecd503d1f7492405dc  build
 # LLVM 15.0.7 (exact major version required by DXMT's airconv), source release

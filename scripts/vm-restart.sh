@@ -3,7 +3,7 @@
 # losing guest state: Steam is shut down cleanly, the guest powers off, and the
 # VMM is started again with the same image once its ports are free.
 #
-#   scripts/vm-restart.sh            (log: build/logs/vm-desktop.log, VNC password inside)
+#   scripts/vm-restart.sh [vfm-vmm args]   (log: build/logs/vm-desktop.log, VNC password inside)
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -15,7 +15,7 @@ if pgrep -f "build/bin/vfm-vmm" >/dev/null; then
 fi
 for i in $(seq 60); do lsof -nP -iTCP:5905 -iTCP:2222 -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 1; done
 cd "$root"
-env ${VFMG_DEBUG:+VFMG_DEBUG=$VFMG_DEBUG} ${VFMG_TRACE:+VFMG_TRACE=$VFMG_TRACE} ${VFMG_STATS:+VFMG_STATS=$VFMG_STATS} nohup build/bin/vfm-vmm --kernel build/guest/Image --disk build/guest/system.img --vnc --dev-ssh \
+env ${VFMG_DEBUG:+VFMG_DEBUG=$VFMG_DEBUG} ${VFMG_TRACE:+VFMG_TRACE=$VFMG_TRACE} ${VFMG_STATS:+VFMG_STATS=$VFMG_STATS} nohup build/bin/vfm-vmm --kernel build/guest/Image --disk build/guest/system.img --vnc --dev-ssh "$@" \
   > build/logs/vm-desktop.log 2>&1 &
 for i in $(seq 120); do "$ssh" true >/dev/null 2>&1 && { echo "vm-restart: guest up"; exit 0; }; sleep 2; done
 echo "vm-restart: the guest did not come up (see build/logs/vm-desktop.log)" >&2

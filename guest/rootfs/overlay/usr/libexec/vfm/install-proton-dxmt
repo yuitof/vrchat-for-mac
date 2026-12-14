@@ -38,6 +38,12 @@ else
   echo "$ver" > "$dst/.vfm-source-version"
 fi
 put() { rm -f "$2"; cp "$1" "$2"; }
+update_module() {
+  if [ ! -f "$2" ] || [ "$(sha256sum < "$1")" != "$(sha256sum < "$2")" ]; then
+    cp "$1" "$2.new.$$"
+    mv -f "$2.new.$$" "$2"
+  fi
+}
 # Apply the matching audio pair only to this derived tool. Their Unix-call
 # calling convention is tied to the Valve build used for the source pin.
 audio=/usr/share/vfm/wine-audio
@@ -48,12 +54,17 @@ for file in x86_64-windows/mmdevapi.dll x86_64-unix/winepulse.so; do
   else
     from="$src/files/lib/wine/$file"
   fi
-  to="$dst/files/lib/wine/$file"
-  if [ ! -f "$to" ] || [ "$(sha256sum < "$from")" != "$(sha256sum < "$to")" ]; then
-    cp "$from" "$to.new.$$"
-    mv -f "$to.new.$$" "$to"
-  fi
+  update_module "$from" "$dst/files/lib/wine/$file"
 done
+camera=/usr/share/vfm/wine-camera
+file=x86_64-windows/qcap.dll
+if grep -Fqw vfm.camera /proc/cmdline &&
+   [ "$(cat "$camera/proton-version" 2>/dev/null || true)" = "$ver" ] && [ -f "$camera/qcap.dll" ]; then
+  from="$camera/qcap.dll"
+else
+  from="$src/files/lib/wine/$file"
+fi
+update_module "$from" "$dst/files/lib/wine/$file"
 lib="$dst/files/lib/wine"
 # Proton copies these into each prefix and loads them as native DLLs (n override)
 for f in d3d11 dxgi d3d10core; do

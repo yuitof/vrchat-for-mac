@@ -87,6 +87,8 @@ Press Shift-Command-Escape to release the pointer manually, then click the game 
 After rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into the running VM
 without rebuilding the image.
 
+See [webcam forwarding](docs/camera.md) for the optional Mac camera setup and compatibility checks.
+
 In VRChat's **Main Menu → Settings → Graphics**, set **FPS** to **VSync** to pace frames at
 the refresh rate of the Mac display showing the game window. The limit follows the window
 when it moves to another display. Use **Capped** and **FPS Limit** for a manual limit.

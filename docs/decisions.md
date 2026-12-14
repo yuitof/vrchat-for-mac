@@ -305,3 +305,18 @@ files, treatments and distribution channels before adding a branding exception.
 **Consequences.** A checkout can build the launcher without obtaining the Press Kit. Public source
 and binary releases can use original artwork. The local build can continue to use supplied artwork
 for previewing the chosen design.
+
+## ADR-0020: Forward the webcam through virtio-vsock and v4l2loopback (accepted)
+
+**Context.** Windows camera consumers in the guest need a Linux capture device that the
+Proton build can expose through Windows APIs. The audio bridge provides a host-to-guest
+transport that can carry camera data independently of guest networking.
+
+**Decision.** FFmpeg captures the selected Mac webcam and sends fixed-size BGR frames over
+virtio-vsock to a Linux receiver. The receiver uses v4l2loopback and its capture-usage
+event to open and close the stream on demand.
+
+**Consequences.** The guest kernel supports modules, and enabling forwarding requires the
+matching v4l2loopback module and FFmpeg on the Mac. The 320×240, 15 fps mode keeps the
+uncompressed stream at about 3.5 MB/s. See [camera forwarding](camera.md) for setup and
+compatibility checks.

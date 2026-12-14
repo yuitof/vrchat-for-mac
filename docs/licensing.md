@@ -43,6 +43,11 @@ including when we carry patches against it.
 
 ## 3. Implications by artifact
 
+Optional webcam forwarding uses the v4l2loopback module, licensed GPL-2.0-or-later
+(`external/v4l2loopback/v4l2loopback.c:11` at the pin) **[V]**. A distribution that includes
+the compiled module must provide its license and corresponding source. FFmpeg is supplied
+by the user as a separate macOS executable.
+
 1. **Source repository (MIT).** It contains only our code, documentation, manifests and patch files.
    Patch files against an upstream are derivative works of that upstream and carry that upstream's
    license. Each patch directory (`patches/<upstream>/`) will hold a `LICENSE-NOTE` naming it.

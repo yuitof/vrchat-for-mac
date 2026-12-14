@@ -18,5 +18,9 @@
     <string>15.0</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>VRChat can use your microphone for voice chat in the virtual machine.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Forward your Mac camera to VRChat for Selfie Expression when webcam forwarding is enabled.</string>
+    <key>NSCameraUseContinuityCameraDeviceType</key>
+    <true/>
 </dict>
 </plist>

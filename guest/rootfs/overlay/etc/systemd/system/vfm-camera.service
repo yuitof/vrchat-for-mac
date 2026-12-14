@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=VRChat for Mac webcam forwarding
+ConditionKernelCommandLine=vfm.camera
+Before=vfm-desktop.service
+
+[Service]
+User=vfm
+ExecStartPre=+/usr/sbin/modprobe v4l2loopback devices=1 video_nr=0 card_label="VFM Webcam" exclusive_caps=1
+ExecStartPre=+/usr/bin/udevadm settle --timeout=5
+ExecStart=/usr/libexec/vfm/vfm-camera
+Restart=always
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

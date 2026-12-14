@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import AppKit
+import AVFoundation
 import Darwin
 import Metal
 import SwiftUI
@@ -185,11 +186,31 @@ final class Runtime: ObservableObject {
     }
 
     private func boot(cpus: Int, memoryMiB: Int, share: String) {
+        let preferences = UserDefaults.standard
+        guard preferences.bool(forKey: "forwardCamera") else {
+            launchVM(cpus: cpus, memoryMiB: memoryMiB, share: share, camera: nil)
+            return
+        }
+        let cameraID = preferences.string(forKey: "forwardCameraID") ?? ""
+        Task {
+            let allowed = await AVCaptureDevice.requestAccess(for: .video)
+            guard busy, !stopping, vm == nil else { return }
+            guard allowed else {
+                failStartup("Allow camera access in System Settings or turn off webcam forwarding in Settings.")
+                return
+            }
+            launchVM(cpus: cpus, memoryMiB: memoryMiB, share: share,
+                     camera: cameraID.isEmpty ? "default" : "uid:\(cameraID)")
+        }
+    }
+
+    private func launchVM(cpus: Int, memoryMiB: Int, share: String, camera: String?) {
         setMilestone(.preparingVM)
         var arguments = ["--kernel", workspace.appending(path: "build/guest/Image").path,
                          "--disk", disk.path, "--cpus", String(cpus), "--ram-mib", String(memoryMiB),
                          "--dev-ssh", "--vnc"]
         if !share.isEmpty { arguments += ["--share", share] }
+        if let camera { arguments += ["--camera", camera] }
         do {
             let process = try command("build/bin/vfm-vmm", arguments, log: log)
             // The executor inherits these per-VM event names. They stay on the host.
@@ -687,6 +708,9 @@ struct RuntimeSettings: View {
     @AppStorage("cpus") private var cpus = Runtime.defaultCPUs
     @AppStorage("memoryGiB") private var memoryGiB = Runtime.defaultMemoryGiB
     @AppStorage("share") private var share = ""
+    @AppStorage("forwardCamera") private var forwardCamera = false
+    @AppStorage("forwardCameraID") private var forwardCameraID = ""
+    @State private var cameras: [AVCaptureDevice] = []
 
     var body: some View {
         Form {
@@ -710,6 +734,23 @@ struct RuntimeSettings: View {
                     .disabled(!runtime.canConfigure)
                 }
             }
+            Section("Webcam") {
+                Toggle("Forward Mac camera", isOn: $forwardCamera)
+                if forwardCamera {
+                    Picker("Camera", selection: $forwardCameraID) {
+                        Text("System Default").tag("")
+                        ForEach(cameras, id: \.uniqueID) { device in
+                            Text(device.localizedName).tag(device.uniqueID)
+                        }
+                        if !forwardCameraID.isEmpty && !cameras.contains(where: { $0.uniqueID == forwardCameraID }) {
+                            Text("Unavailable Camera").tag(forwardCameraID)
+                        }
+                    }
+                }
+                Text("Webcam settings apply the next time the virtual machine starts.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Section("Steam") {
                 Button("Open Steam Desktop", action: runtime.openDesktop)
                     .disabled(!runtime.running || runtime.busy)
@@ -730,6 +771,10 @@ struct RuntimeSettings: View {
         }
         .formStyle(.grouped)
         .frame(minWidth: 480, minHeight: 400)
+        .onAppear {
+            cameras = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera],
+                                                       mediaType: .video, position: .unspecified).devices
+        }
     }
 
     private func chooseShare() {

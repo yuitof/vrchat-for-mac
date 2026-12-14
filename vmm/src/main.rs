@@ -4,7 +4,7 @@
 //! launching terminal, virtio-net on user-mode NAT (libslirp; TSI is not used
 //! because Steam inspects its loopback TCP connections with lsof, which cannot
 //! see TSI sockets), a virtio-gpu device (2D scanout, plus the vfm-gpu context
-//! through the provider), a vsock audio service, and a virtio-balloon that only does free
+//! through the provider), vsock audio and webcam services, and a virtio-balloon that only does free
 //! page reporting (freed guest memory goes back to macOS).
 //!
 //! SPDX-License-Identifier: MIT
@@ -13,6 +13,8 @@ use krun::DeviceManager;
 use std::io;
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::process::{Command, exit};
+
+mod camera;
 
 struct Args {
     kernel: String,
@@ -25,6 +27,7 @@ struct Args {
     net: bool,
     gpu: bool,
     snd: bool,
+    camera: Option<String>,
     forwards: Vec<String>,
     vnc: bool,
     dev_ssh: bool,
@@ -35,13 +38,14 @@ struct Args {
 const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] [--ram-mib N]
                [--selftest] [--no-net] [--no-gpu] [--no-snd] [--cmdline 'extra kernel args']
                [--forward GUEST_PORT:HOST_PORT]... [--vnc] [--geometry WxH] [--dev-ssh]
-               [--share DIRECTORY]
+               [--share DIRECTORY] [--camera SOURCE]
 
   --vnc  start the development desktop; VNC on the Mac at 127.0.0.1:5905 with a
          random per-boot password (printed below)
   --geometry WxH  guest desktop size (default: fit the connected displays)
   --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
+  --camera SOURCE  Mac webcam (default, device index, or uid:<device ID>); test-pattern for development
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
   --no-snd  disable Mac audio forwarding";
@@ -62,6 +66,7 @@ fn parse_args() -> Args {
         net: true,
         gpu: true,
         snd: true,
+        camera: None,
         forwards: Vec::new(),
         vnc: false,
         dev_ssh: false,
@@ -87,6 +92,18 @@ fn parse_args() -> Args {
             "--no-net" => a.net = false,
             "--no-gpu" => a.gpu = false,
             "--no-snd" => a.snd = false,
+            "--camera" => {
+                let source = value("--camera");
+                let named = source.strip_prefix("uid:").is_some_and(|id| {
+                    !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)
+                });
+                let indexed = source.bytes().all(|byte| byte.is_ascii_digit())
+                    && source.parse::<i32>().is_ok();
+                if !named && !indexed && !matches!(source.as_str(), "default" | "test-pattern") {
+                    bad("--camera");
+                }
+                a.camera = Some(source);
+            }
             "--forward" => a.forwards.push(value("--forward")),
             "--vnc" => a.vnc = true,
             "--dev-ssh" => a.dev_ssh = true,
@@ -241,6 +258,9 @@ fn main() {
     if args.snd {
         cmdline.push("vfm.audio".into());
     }
+    if args.camera.is_some() {
+        cmdline.push("vfm.camera".into());
+    }
     let vnc_password = args.vnc.then(random_password);
     if let Some(pass) = &vnc_password {
         let geometry = args.geometry.as_deref().map(str::to_owned).unwrap_or_else(desktop_geometry);
@@ -325,16 +345,25 @@ fn main() {
         devices.add(gpu);
     }
 
-    let _audio = args.snd.then(|| {
-        let audio = vfm_audio::Bridge::start().unwrap_or_else(|e| fail("start audio service", e));
+    let audio_bridge = args.snd.then(|| {
+        vfm_audio::Bridge::start().unwrap_or_else(|e| fail("start audio service", e))
+    });
+    let camera_bridge = args.camera.map(|source| {
+        camera::Bridge::start(source).unwrap_or_else(|e| fail("start camera service", e))
+    });
+    if audio_bridge.is_some() || camera_bridge.is_some() {
         let mut vsock = krun::VsockDevice::new(3, krun::TsiFlags::empty())
-            .unwrap_or_else(|e| fail("audio vsock", e));
-        vsock.add_unix_port(vfm_audio::PORT, audio.path(), false);
+            .unwrap_or_else(|e| fail("media vsock", e));
+        if let Some(audio) = &audio_bridge {
+            vsock.add_unix_port(vfm_audio::PORT, audio.path(), false);
+        }
+        if let Some(camera) = &camera_bridge {
+            vsock.add_unix_port(camera::PORT, camera.path(), false);
+        }
         vsock.set_proxy_limit(40);
         vsock.set_send_queue_budget(512 * 1024);
         devices.add(vsock);
-        audio
-    });
+    }
 
     // Free page reporting (virtio-balloon): memory the guest frees goes back to macOS.
     // Without it, every page the guest ever touched stayed allocated in this process
