@@ -1,0 +1,92 @@
+# Display resolution specification
+
+This specification covers the main VRChat desktop window on macOS and the single virtual monitor
+seen by Wine in the Linux guest. The review should exercise both directions of each change.
+
+## Sizes and their owners
+
+| Size | Source of truth | Units |
+|---|---|---|
+| Mac window frame and content area | AppKit, using the screen assigned to the window | Points |
+| Requested Windows client size | Mac content area converted to backing pixels on its assigned screen | Pixels |
+| Guest monitor mode | Assigned Mac screen's bounds after subtracting screen safe-area insets, converted to backing pixels | Pixels |
+| Presented image | VRChat's DXGI swapchain, displayed by the executor's Metal drawable | Pixels |
+
+Window decorations count against the windowed size cap. In windowed mode the cap is the screen's
+visible frame, which accounts for desktop UI such as the Dock and menu bar. The guest monitor mode
+uses the screen's safe fullscreen area, so it can be larger than the windowed content limit.
+Backing pixels follow the active macOS display configuration, including scaling.
+
+## Expected behavior
+
+1. **Resize from macOS.** Dragging a window edge changes its content size. After the drag settles,
+   the new content size in backing pixels reaches the Windows client window. VRChat receives the
+   usual Windows size notification and can resize its swapchain. The guest monitor mode stays tied
+   to the assigned screen. Pointer motion and guest window geometry carry no authority to change
+   that mode.
+2. **Resize from VRChat.** In windowed mode, choosing a resolution in **Settings → Graphics →
+   Screen Resolution** requests a Mac content size. Convert the requested pixels to points on the
+   current screen. If the decorated window would exceed the usable area, fit it proportionally
+   and return the resulting backing-pixel size. If an existing window moves to a smaller screen,
+   shrink it as needed to fit. Moving to a larger screen raises the cap and preserves a window
+   size that already fits in points. A backing-scale change can still change its pixel size.
+3. **Move between screens or change the display setup.** Recompute the window cap, pixel size,
+   and guest monitor mode from AppKit's current screen. This applies in both directions and while
+   another app has keyboard focus. Connecting or disconnecting a display, changing macOS scaling,
+   and opening the built-in screen after clamshell use follow the same rule once AppKit assigns
+   the game window a screen. After the guest confirms the monitor mode, the Windows display modes
+   and the game's resolution choices should reflect that display's limit. Reopening Graphics
+   settings should show choices bounded by the new mode. This limit does not require selecting
+   the largest mode automatically. If the launcher restores a saved window frame, apply the
+   cap and monitor mode from the screen that actually contains the restored window.
+4. **Fullscreen.** Enter and leave native macOS fullscreen from either the green window button
+   or VRChat's fullscreen control. A Mac-initiated transition should update VRChat's toggle when
+   the game is focused in the guest. The fullscreen Mac window occupies the display area AppKit
+   assigns it. The rendered image is centered and scaled uniformly. Equal aspect ratios fill
+   the area, including at a lower render resolution. An image wider than the fullscreen area's
+   aspect ratio leaves bars above and below. A narrower image leaves bars on the sides. The
+   pointer maps to the displayed image rectangle.
+   Leaving fullscreen restores the windowed frame subject to the current display cap.
+5. **Settle and recover.** A host-driven resize should settle without repeatedly echoing the
+   resulting Windows size back as a new game request. If AppKit has no assigned screen, wait
+   for one before publishing geometry. If the guest cannot apply a display mode, retain the last
+   confirmed mode and retry. Once the window and display configuration stabilize, the latest
+   screen must determine the eventual mode, even after rapid moves or fullscreen transitions.
+
+## Implementation to inspect
+
+- **[V]** The executor's [`VfmView`](../gpu/executor/src/window.m) applies `visibleFrame` to
+  windowed sizing and uses backing conversions for requests and measurements. Screen and display
+  notifications update the window limit. A 250 ms main-thread timer samples geometry outside
+  live resize, minimization, and fullscreen transitions. `layoutDrawable` aspect-fits the Metal
+  layer over a black background. `position:` uses the same layer rectangle for input.
+- **[V]** `EV_DESKTOP` carries the screen dimensions over the input channel. The
+  [guest input agent](../guest/input-agent/vfm-input-agent.c) applies the mode with RandR on the
+  single Xvnc output and acknowledges the applied dimensions. The executor waits for the matching
+  acknowledgement before publishing the new window pixels. A failed acknowledgement schedules
+  a retry. On success the agent removes its previous temporary mode.
+- **[V]** [`WMTQueryDisplaySettingForLayer`](../gpu/executor/src/v1.rs) conveys the confirmed
+  guest mode, Mac backing dimensions, and fullscreen state to DXMT. The same call carries
+  game-originated size and fullscreen requests to AppKit. The executor checks each nonzero
+  requested width and height against `1…16384` pixels before applying it. In the
+  [local DXMT patch](../patches/dxmt/0006-d3d11-sync-remoted-window-controls.patch), Win32 display
+  synchronization precedes the client resize. That patch also observes Win32 client changes and
+  suppresses resize echoes after changes driven by the Mac.
+
+## Acceptance checks
+
+| Scenario | Evidence to collect |
+|---|---|
+| Drag a window edge, then select a resolution in VRChat | The Mac content size and Metal drawable settle in both directions. The guest monitor mode stays constant, including after moving the pointer to each corner. |
+| Move from 1080p to 4K or Retina and back, including with another Mac app focused | Record Mac screen and backing size, Xvnc mode, Win32 mode enumeration, and VRChat's maximum offered resolution at each stop. Reopen Graphics after each move. Also observe whether the list updates while it is already open. |
+| Move an oversized window to a smaller display, change macOS scaling, or open the Mac from clamshell | The window fits the assigned screen. Its cap, backing size, and guest monitor mode converge without restarting the VM. |
+| Enter and exit fullscreen from both controls | The Mac state and in-game toggle agree after settling. On a 16:9 output, a 1280×720 image fills the area and a 960×720 image shows black sides. Exiting restores the windowed geometry within the current limit. |
+| Move rapidly between displays or change fullscreen during a mode update | The final assigned screen wins. A delayed acknowledgement or a Windows resize echo cannot leave the desktop at the previous screen's mode. |
+
+**[V]** Previous runs verified 1280×720 → 2560×1440 drawable pixels for the same
+1280×720-point window moving from an external display to Retina. A Windows probe enumerated
+no modes above 1920×1080 on the 1080p display. Pixel samples verified fullscreen fill and black
+sides. Wine sometimes reported an X11 client rectangle that differed from the Metal drawable.
+Treat Win32 mode enumeration, the game's menu, and the final drawable as separate observations.
+The live refresh of an already-open Graphics menu remains unverified.
+[Recorded display tests](measurements/2026-12-13-f2-airconv.md)

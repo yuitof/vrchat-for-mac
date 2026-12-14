@@ -3,6 +3,7 @@
 | Document | Contents |
 |---|---|
 | [architecture.md](architecture.md) | System architecture (host processes, guest, graphics, storage, trust boundaries) |
+| [display-resolution.md](display-resolution.md) | Display sizing, resolution sync, fullscreen behavior, and acceptance checks |
 | [decisions.md](decisions.md) | Architecture decision records (ADR-0001 …) |
 | [roadmap.md](roadmap.md) | Milestones M1-M18 with success criteria and tests |
 | [risks.md](risks.md) | Unresolved technical, anti-cheat, platform and licensing risks |
