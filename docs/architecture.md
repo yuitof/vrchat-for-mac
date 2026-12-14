@@ -175,7 +175,9 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
   reports Wine's pointer confinement so the host can switch between relative gameplay input
   and absolute menu input. The host uses a transparent AppKit cursor over the game image and
   recenters the Mac pointer in response to relative motion delivered to the focused game view.
-  Guest cursor queries only update the input mode.
+  While the view is focused, the guest sends an initial cursor state and pushes changes on the
+  input connection. The agent watches the Wine clip window and XFixes display-cursor events.
+  The pre-subscription query protocol remains available for older installations.
 - **Audio:** virtio-snd is not in upstream libkrun **[V]**. Plan: implement a virtio-snd device with a
   CoreAudio backend, output plus microphone (VRChat voice). Separate work item, not on the GPU
   critical path.

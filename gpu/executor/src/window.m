@@ -18,6 +18,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #include <arpa/inet.h>
+#include <errno.h>
 #include <float.h>
 #include <math.h>
 #include <netinet/in.h>
@@ -37,43 +38,118 @@
 //   4 position absolute in the guest's focused window: a = x, b = y (0..65535 each)
 //   5 desktop  set the guest display to a by b pixels, with width and height in the reply
 //              down=1 requests feature flags in the high bits of the reply
-//   6 cursor   query confinement, native visibility and normalized cursor position
+//   6 cursor   down=1 requests a snapshot and subscribes to tagged change frames
 enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5, EV_CURSOR = 6 };
 #define INPUT_CURSOR_FEATURE (UINT64_C(1) << 63)
+#define INPUT_CURSOR_STREAM (UINT64_C(1) << 62)
+#define INPUT_CURSOR_EVENT (UINT64_C(1) << 61)
 enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4 };
 
+typedef void (^InputReply)(uint64_t);
+
+// Connection and frame state are owned by input_queue.
 static int input_fd = -1;
 static dispatch_queue_t input_queue;
+static dispatch_source_t input_read_source;
+static InputReply input_cursor_update;
+static uint8_t input_frame[8];
+static size_t input_frame_bytes;
 
-static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, void (^complete)(uint64_t)) {
+static void input_close(void) {
+    if (input_fd < 0) return;
+    shutdown(input_fd, SHUT_RDWR);
+    input_fd = -1;
+    input_frame_bytes = 0;
+    dispatch_source_cancel(input_read_source);
+    input_read_source = nil;
+    InputReply update = input_cursor_update;
+    input_cursor_update = nil;
+    if (update) dispatch_async(dispatch_get_main_queue(), ^{ update(0); });
+}
+
+// Returns 1 for a frame, 0 if the nonblocking read needs more data, and -1 on failure.
+static int input_read_frame(int flags, uint64_t *value) {
+    while (input_frame_bytes < sizeof input_frame) {
+        ssize_t count = recv(input_fd, input_frame + input_frame_bytes, sizeof input_frame - input_frame_bytes, flags);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0 && flags == MSG_DONTWAIT && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+        if (count <= 0) return -1;
+        input_frame_bytes += count;
+    }
+    *value = 0;
+    for (unsigned i = 0; i < sizeof input_frame; i++) *value |= (uint64_t)input_frame[i] << (8 * i);
+    input_frame_bytes = 0;
+    return 1;
+}
+
+static BOOL valid_cursor_flags(uint64_t flags) {
+    return flags == CURSOR_LOCKED || flags == CURSOR_FREE || flags == (CURSOR_FREE | CURSOR_VISIBLE);
+}
+
+static BOOL input_receive_cursor(uint64_t value) {
+    if (!input_cursor_update || !(value & INPUT_CURSOR_EVENT) ||
+        !valid_cursor_flags(value & ~INPUT_CURSOR_EVENT)) return NO;
+    InputReply update = input_cursor_update;
+    dispatch_async(dispatch_get_main_queue(), ^{ update(value); });
+    return YES;
+}
+
+static BOOL input_read_reply(uint64_t *value) {
+    for (unsigned i = 0; i < 64; i++) {
+        if (input_read_frame(0, value) != 1) return NO;
+        if (!(*value & INPUT_CURSOR_EVENT)) return YES;
+        if (!input_receive_cursor(*value)) return NO;
+    }
+    return NO;
+}
+
+static void input_connect(void) {
+    if (input_fd >= 0) return;
+    const char *p = getenv("VFM_INPUT_PORT");
+    int port = p ? atoi(p) : 7002;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return;
+    struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port),
+                              .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+    struct timeval timeout = { .tv_sec = 1 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+    if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
+        close(fd);
+        return;
+    }
+    input_fd = fd;
+    input_read_source = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, fd, 0, input_queue);
+    dispatch_source_set_cancel_handler(input_read_source, ^{ close(fd); });
+    dispatch_source_set_event_handler(input_read_source, ^{
+        if (fd != input_fd) return;
+        for (unsigned i = 0; i < 64; i++) {
+            uint64_t value;
+            int status = input_read_frame(MSG_DONTWAIT, &value);
+            if (!status) return;
+            if (status < 0 || !input_receive_cursor(value)) { input_close(); return; }
+        }
+    });
+    dispatch_resume(input_read_source);
+}
+
+static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, InputReply complete, InputReply cursor_update) {
     uint8_t m[8] = { type, down, (uint8_t)a, (uint8_t)(a >> 8), (uint8_t)b, (uint8_t)(b >> 8), (uint8_t)(b >> 16),
                      (uint8_t)(b >> 24) };
     NSData *msg = [NSData dataWithBytes:m length:8];
     dispatch_async(input_queue, ^{
-        if (input_fd < 0) {
-            const char *p = getenv("VFM_INPUT_PORT");
-            int port = p ? atoi(p) : 7002;
-            int fd = socket(AF_INET, SOCK_STREAM, 0);
-            struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port),
-                                      .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
-            int one = 1;
-            setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-            struct timeval timeout = { .tv_sec = 1 };
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
-            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
-            if (connect(fd, (struct sockaddr *)&sa, sizeof sa) == 0) input_fd = fd;
-            else close(fd);
-        }
+        input_connect();
         uint64_t value = 0;
         if (input_fd >= 0) {
-            uint8_t reply[8];
-            if (write(input_fd, msg.bytes, 8) != 8 ||
-                (complete && recv(input_fd, reply, sizeof reply, MSG_WAITALL) != sizeof reply)) {
-                close(input_fd);
-                input_fd = -1;
-            } else if (complete) {
-                for (unsigned i = 0; i < sizeof reply; i++) value |= (uint64_t)reply[i] << (8 * i);
+            if (write(input_fd, msg.bytes, 8) != 8 || (complete && !input_read_reply(&value))) {
+                input_close();
+                value = 0;
+            } else if (cursor_update && (value & (INPUT_CURSOR_FEATURE | INPUT_CURSOR_STREAM)) ==
+                       (INPUT_CURSOR_FEATURE | INPUT_CURSOR_STREAM)) {
+                input_cursor_update = cursor_update;
             }
         }
         if (complete) dispatch_async(dispatch_get_main_queue(), ^{ complete(value); });
@@ -81,14 +157,11 @@ static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, vo
 }
 
 static void input_send(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
-    input_request(type, down, a, b, nil);
+    input_request(type, down, a, b, nil, nil);
 }
 
 static void release_guest_input(void) {
-    dispatch_async(input_queue, ^{
-        if (input_fd >= 0) close(input_fd);
-        input_fd = -1;
-    });
+    dispatch_async(input_queue, ^{ input_close(); });
 }
 
 // macOS virtual key code -> X11 keysym (US layout positions)
@@ -167,11 +240,12 @@ static NSCursor *invisible_cursor(void) {
 @property(nonatomic) BOOL inputSuspended;
 @property(nonatomic) BOOL guestInputInUse;
 @property(nonatomic) BOOL supportsCursorState;
+@property(nonatomic) BOOL cursorUpdatesStarted;
 @property(nonatomic) BOOL cursorQueryPending;
 @property(nonatomic) uint8_t guestCursor;
 @property(nonatomic) uint16_t heldButtons;
 @property(nonatomic) NSUInteger inputEpoch;
-@property(nonatomic, strong) NSTimer *cursorTimer;
+@property(nonatomic, strong) NSTimer *legacyCursorTimer;
 @property(nonatomic, strong) CAMetalLayer *gameLayer;
 @property(nonatomic) CGSize lastDrawable;
 @property(nonatomic, strong) NSTimer *sizeTimer;
@@ -200,7 +274,7 @@ static NSCursor *invisible_cursor(void) {
 - (void)updateWindowPixels;
 - (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen;
 - (void)saveWindowState;
-- (void)pollCursorState;
+- (void)startCursorUpdates;
 - (void)stopGameInput;
 @end
 
@@ -339,6 +413,7 @@ static NSCursor *invisible_cursor(void) {
                 if (!v) return;
                 v.settingDesktop = NO;
                 v.supportsCursorState = (reply & INPUT_CURSOR_FEATURE) != 0;
+                [v startCursorUpdates];
                 uint64_t desktop = reply & ~INPUT_CURSOR_FEATURE;
                 if (desktop == mode) {
                     if (desktop != v.guestDesktop)
@@ -349,7 +424,7 @@ static NSCursor *invisible_cursor(void) {
                     v.needsDesktopSync = YES;
                     v.desktopRetry = CACurrentMediaTime() + 2;
                 }
-            });
+            }, nil);
         }
     } else {
         if (pixels != self.windowPixels) {
@@ -473,6 +548,10 @@ static NSCursor *invisible_cursor(void) {
 
 - (void)stopGameInput {
     self.inputEpoch++;
+    [self.legacyCursorTimer invalidate];
+    self.legacyCursorTimer = nil;
+    self.cursorUpdatesStarted = NO;
+    self.cursorQueryPending = NO;
     self.mouseArmed = NO;
     self.pointerInWindow = NO;
     self.heldButtons = 0;
@@ -488,36 +567,64 @@ static NSCursor *invisible_cursor(void) {
     input_send(type, down, a, b);
 }
 
-- (void)pollCursorState {
-    if (![self acceptsGameInput]) return;
-    if (!self.supportsCursorState || self.cursorQueryPending) return;
+- (void)cursorConnectionLost {
+    self.supportsCursorState = NO;
+    self.needsDesktopSync = YES;
+    [self stopGameInput];
+}
+
+- (void)applyCursorFlags:(uint8_t)flags {
+    uint8_t mode = flags & (CURSOR_LOCKED | CURSOR_FREE);
+    if ((mode == CURSOR_LOCKED || mode == CURSOR_FREE) &&
+        mode != (self.guestCursor & (CURSOR_LOCKED | CURSOR_FREE))) {
+        fprintf(stderr, "vfm-window: guest pointer %s\n", mode == CURSOR_LOCKED ? "confined" : "free");
+    }
+    self.guestCursor = valid_cursor_flags(flags) ? flags : 0;
+    if (mode != CURSOR_LOCKED) self.relativeMouse = NO;
+    [self updateCursorVisibility];
+}
+
+- (void)requestCursorState:(BOOL)subscribe {
+    if (![self acceptsGameInput] || self.cursorQueryPending) return;
     self.cursorQueryPending = YES;
     self.guestInputInUse = YES;
     NSUInteger epoch = self.inputEpoch;
     __weak VfmView *weak = self;
-    input_request(EV_CURSOR, 0, 0, 0, ^(uint64_t reply) {
+    InputReply update = nil;
+    if (subscribe) update = ^(uint64_t value) {
         VfmView *v = weak;
-        if (!v) return;
+        if (!v || v.inputEpoch != epoch) return;
+        if (!value) { [v cursorConnectionLost]; return; }
+        if ([v acceptsGameInput]) [v applyCursorFlags:(uint8_t)value];
+    };
+    input_request(EV_CURSOR, subscribe, 0, 0, ^(uint64_t reply) {
+        VfmView *v = weak;
+        if (!v || v.inputEpoch != epoch) return;
         v.cursorQueryPending = NO;
-        if (v.inputEpoch != epoch || ![v acceptsGameInput]) return;
+        if (![v acceptsGameInput]) return;
 
-        if (!(reply & INPUT_CURSOR_FEATURE)) {
-            v.supportsCursorState = NO;
-            v.needsDesktopSync = YES;
-            [v stopGameInput];
+        BOOL stream = (reply & INPUT_CURSOR_STREAM) != 0;
+        if (!(reply & INPUT_CURSOR_FEATURE) ||
+            (stream && !valid_cursor_flags(reply & ~(INPUT_CURSOR_FEATURE | INPUT_CURSOR_STREAM)))) {
+            [v cursorConnectionLost];
             return;
         }
-        uint8_t flags = (uint8_t)reply;
-        uint8_t mode = flags & (CURSOR_LOCKED | CURSOR_FREE);
-        if ((mode == CURSOR_LOCKED || mode == CURSOR_FREE) &&
-            mode != (v.guestCursor & (CURSOR_LOCKED | CURSOR_FREE))) {
-            fprintf(stderr, "vfm-window: guest pointer %s\n", mode == CURSOR_LOCKED ? "confined" : "free");
+        [v applyCursorFlags:(uint8_t)reply & (CURSOR_LOCKED | CURSOR_FREE | CURSOR_VISIBLE)];
+        if (subscribe && stream) fprintf(stderr, "vfm-window: subscribed to guest cursor changes\n");
+        if (subscribe && !stream) {
+            // Guests installed before cursor subscriptions still answer queries.
+            v.legacyCursorTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
+                VfmView *view = weak;
+                if (view) [view requestCursorState:NO]; else [timer invalidate];
+            }];
         }
-        v.guestCursor = flags;
-        if (mode != CURSOR_LOCKED) v.relativeMouse = NO;
-        if (mode != CURSOR_FREE && mode != CURSOR_LOCKED) v.guestCursor = 0;
-        [v updateCursorVisibility];
-    });
+    }, update);
+}
+
+- (void)startCursorUpdates {
+    if (!self.supportsCursorState || self.cursorUpdatesStarted || ![self acceptsGameInput]) return;
+    self.cursorUpdatesStarted = YES;
+    [self requestCursorState:YES];
 }
 
 - (BOOL)position:(NSEvent *)e {
@@ -664,6 +771,7 @@ static NSCursor *invisible_cursor(void) {
 - (void)windowDidBecomeKey:(NSNotification *)n {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
     v.needsDesktopSync = YES;
+    [v startCursorUpdates];
 }
 - (void)windowDidResignKey:(NSNotification *)n {
     [(VfmView *)((NSWindow *)n.object).contentView stopGameInput];
@@ -675,6 +783,11 @@ static NSCursor *invisible_cursor(void) {
             [(VfmView *)window.contentView stopGameInput];
         }
     }
+}
+- (void)applicationDidBecomeActive:(NSNotification *)n {
+    (void)n;
+    NSView *view = NSApp.keyWindow.contentView;
+    if ([view isKindOfClass:[VfmView class]]) [(VfmView *)view startCursorUpdates];
 }
 - (BOOL)windowShouldClose:(NSWindow *)w {
     const char *event = getenv("VFM_WINDOW_CLOSE_EVENT");
@@ -843,6 +956,8 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
                                                        name:NSApplicationDidChangeScreenParametersNotification object:NSApp];
             [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(applicationDidResignActive:)
                                                        name:NSApplicationDidResignActiveNotification object:NSApp];
+            [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(applicationDidBecomeActive:)
+                                                       name:NSApplicationDidBecomeActiveNotification object:NSApp];
             if (readyEvent) listen_for_game_activation(readyEvent);
         }
         if (!readyEvent) [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -896,10 +1011,6 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
             if (!weak) { [t invalidate]; return; }
             [weak updateWindowPixels];
             [weak saveWindowState];
-        }];
-        v.cursorTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *t) {
-            if (!weak) { [t invalidate]; return; }
-            [weak pollCursorState];
         }];
         [w makeKeyAndOrderFront:nil];
         [w makeFirstResponder:v];
@@ -978,7 +1089,6 @@ void vfmx_window_release(void *view, void *layer) {
         [v saveWindowState];
         l.delegate = nil;
         [v.sizeTimer invalidate];
-        [v.cursorTimer invalidate];
         v.inputSuspended = YES;
         [v stopGameInput];
         [v.window orderOut:nil];

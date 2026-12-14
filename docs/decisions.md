@@ -269,3 +269,8 @@ relative gameplay or absolute menu input.
 **Reason.** Mission Control can handle the pointer while the game window remains key. In the
 macOS 26.6 probe, the game view received no movement events during the overview, so recentering
 stopped automatically **[V]**. [Measurements](measurements/2026-12-13-m11-m18.md#mission-control-and-gameplay-pointer)
+
+**Confinement updates.** The focused view subscribes on its existing input connection. The guest
+sends a snapshot and subsequent changes based on X11 structure and cursor notifications. Closing
+the connection on focus loss releases guest input and ends the subscription. Refocusing gets a
+fresh snapshot. Pre-subscription agents use the legacy query protocol.

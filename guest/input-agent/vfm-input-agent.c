@@ -12,6 +12,8 @@
  *               actual width and height as two little-endian u32s, or zero on failure
  *               down=1 requests feature flags in the high bits of the reply
  *   6 cursor    query confinement, native visibility and normalized cursor position
+ *               down=1 subscribes: reply with STREAM and the current flags, then send
+ *               EVENT | flags whenever they change on this connection
  *
  * Every key or button pressed through a connection is released when it closes.
  * SPDX-License-Identifier: MIT
@@ -21,14 +23,18 @@
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/XTest.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 static Display *dpy;
@@ -36,12 +42,20 @@ static unsigned char held_keys[256], held_buttons[16];
 static int randr_event = -1;
 static RRMode managed_mode;
 static int randr_error;
-static int has_xfixes;
+static int xfixes_event = -1;
 static Atom active_window;
 static int (*previous_x_error)(Display *, XErrorEvent *);
 
 #define INPUT_CURSOR_FEATURE (UINT64_C(1) << 63)
+#define INPUT_CURSOR_STREAM (UINT64_C(1) << 62)
+#define INPUT_CURSOR_EVENT (UINT64_C(1) << 61)
 enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4, CURSOR_POSITION = 8 };
+
+struct cursor_stream {
+    bool subscribed;
+    Window clip;
+    uint8_t flags;
+};
 
 static int ignore_destroyed_window(Display *display, XErrorEvent *event) {
     if (event->error_code == BadWindow) return 0;
@@ -196,6 +210,27 @@ static int focus_rect(int *x, int *y, unsigned *w, unsigned *h) {
     return 0;
 }
 
+static bool is_clip_window(const XWindowAttributes *a) {
+    return a->class == InputOnly && a->override_redirect && a->map_state == IsViewable &&
+           a->width == 1 && a->height == 1;
+}
+
+static uint8_t free_cursor_flags(void) {
+    uint8_t flags = CURSOR_FREE | CURSOR_VISIBLE;
+    XFixesCursorImage *image = xfixes_event >= 0 ? XFixesGetCursorImage(dpy) : NULL;
+    if (image) {
+        size_t count = (size_t)image->width * image->height;
+        if (count <= 256 * 256) {
+            flags = CURSOR_FREE;
+            for (size_t i = 0; i < count; i++) {
+                if (image->pixels[i] & 0xff000000UL) { flags |= CURSOR_VISIBLE; break; }
+            }
+        }
+        XFree(image);
+    }
+    return flags;
+}
+
 static uint64_t cursor_state(void) {
     Window root = DefaultRootWindow(dpy), pointer_root, child;
     int px, py, local_x, local_y;
@@ -207,22 +242,10 @@ static uint64_t cursor_state(void) {
     // Wine confines Unity's locked pointer to a mapped 1x1 InputOnly window.
     // VRChat draws its menu cursor itself, so both modes can have a hidden X cursor.
     if (child != None && XGetWindowAttributes(dpy, child, &attributes) &&
-        attributes.class == InputOnly && attributes.override_redirect &&
-        attributes.width == 1 && attributes.height == 1)
+        is_clip_window(&attributes))
         return INPUT_CURSOR_FEATURE | CURSOR_LOCKED;
 
-    uint64_t reply = INPUT_CURSOR_FEATURE | CURSOR_FREE | CURSOR_VISIBLE;
-    XFixesCursorImage *image = has_xfixes ? XFixesGetCursorImage(dpy) : NULL;
-    if (image) {
-        size_t count = (size_t)image->width * image->height;
-        if (count <= 256 * 256) {
-            reply &= ~((uint64_t)CURSOR_VISIBLE);
-            for (size_t i = 0; i < count; i++) {
-                if (image->pixels[i] & 0xff000000UL) { reply |= CURSOR_VISIBLE; break; }
-            }
-        }
-        XFree(image);
-    }
+    uint64_t reply = INPUT_CURSOR_FEATURE | free_cursor_flags();
 
     int x, y;
     unsigned w, h;
@@ -235,10 +258,73 @@ static uint64_t cursor_state(void) {
     return reply;
 }
 
-static void reply_u64(int connection, uint64_t value) {
+static bool reply_u64(int connection, uint64_t value) {
     uint8_t reply[8];
     for (unsigned i = 0; i < sizeof reply; i++) reply[i] = value >> (8 * i);
-    (void)write(connection, reply, sizeof reply);
+    size_t written = 0;
+    while (written < sizeof reply) {
+        ssize_t count = write(connection, reply + written, sizeof reply - written);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return false;
+        written += count;
+    }
+    return true;
+}
+
+static void watch_cursor(bool enabled) {
+    Window root = DefaultRootWindow(dpy);
+    XSelectInput(dpy, root, enabled ? SubstructureNotifyMask : 0);
+    if (xfixes_event >= 0) XFixesSelectCursorInput(dpy, root, enabled ? XFixesDisplayCursorNotifyMask : 0);
+    XFlush(dpy);
+}
+
+static Window find_clip_window(void) {
+    Window root, parent, *children;
+    unsigned count;
+    if (!XQueryTree(dpy, DefaultRootWindow(dpy), &root, &parent, &children, &count)) return None;
+    Window clip = None;
+    // Inspect the mapped clip window even when the pointer has not reached it yet.
+    for (unsigned i = count; i > 0; i--) {
+        XWindowAttributes a;
+        if (XGetWindowAttributes(dpy, children[i - 1], &a) && is_clip_window(&a)) {
+            clip = children[i - 1];
+            break;
+        }
+    }
+    if (children) XFree(children);
+    return clip;
+}
+
+static bool cursor_geometry_changed(const XEvent *event, Window clip) {
+    switch (event->type) {
+    case MapNotify: return event->xmap.override_redirect;
+    case UnmapNotify: return clip != None && event->xunmap.window == clip;
+    case DestroyNotify: return clip != None && event->xdestroywindow.window == clip;
+    case ConfigureNotify:
+        return event->xconfigure.override_redirect && (event->xconfigure.window == clip ||
+            (event->xconfigure.width == 1 && event->xconfigure.height == 1));
+    case ReparentNotify: return event->xreparent.override_redirect;
+    default: return false;
+    }
+}
+
+static bool send_cursor_changes(int connection, struct cursor_stream *stream) {
+    bool geometry = false, visibility = false;
+    for (int pending = XPending(dpy); pending > 0; pending--) {
+        XEvent event;
+        XNextEvent(dpy, &event);
+        if (randr_event >= 0 && event.type == randr_event + RRScreenChangeNotify)
+            XRRUpdateConfiguration(&event);
+        if (!stream->subscribed) continue;
+        geometry |= cursor_geometry_changed(&event, stream->clip);
+        visibility |= xfixes_event >= 0 && event.type == xfixes_event + XFixesCursorNotify;
+    }
+    if (geometry) stream->clip = find_clip_window();
+    if (!geometry && !visibility) return true;
+    uint8_t flags = stream->clip != None ? CURSOR_LOCKED : free_cursor_flags();
+    if (stream->flags == flags) return true;
+    stream->flags = flags;
+    return reply_u64(connection, INPUT_CURSOR_EVENT | flags);
 }
 
 static void release_all(void) {
@@ -247,19 +333,19 @@ static void release_all(void) {
     XFlush(dpy);
 }
 
-static void handle(int connection, const uint8_t m[8]) {
+static bool handle(int connection, struct cursor_stream *stream, const uint8_t m[8]) {
     uint16_t a = m[2] | m[3] << 8;
     uint32_t b = m[4] | m[5] << 8 | m[6] << 16 | (uint32_t)m[7] << 24;
     switch (m[0]) {
     case 1: {
         KeyCode kc = XKeysymToKeycode(dpy, (KeySym)b);
-        if (!kc) return;
+        if (!kc) return true;
         XTestFakeKeyEvent(dpy, kc, m[1] != 0, 0);
         held_keys[kc] = m[1] != 0;
         break;
     }
     case 2:
-        if (a == 0 || a >= 16) return;
+        if (a == 0 || a >= 16) return true;
         XTestFakeButtonEvent(dpy, a, m[1] != 0, 0);
         held_buttons[a] = m[1] != 0;
         break;
@@ -278,16 +364,42 @@ static void handle(int connection, const uint8_t m[8]) {
     }
     case 5: {
         uint64_t desktop = set_desktop(a, b);
-        reply_u64(connection, desktop | (m[1] == 1 ? INPUT_CURSOR_FEATURE : 0));
-        break;
+        return reply_u64(connection, desktop | (m[1] == 1 ? INPUT_CURSOR_FEATURE : 0));
     }
     case 6:
-        reply_u64(connection, cursor_state());
-        break;
+        if (m[1] != 1) return reply_u64(connection, cursor_state());
+        if (!stream->subscribed) watch_cursor(true);
+        stream->subscribed = true;
+        stream->clip = find_clip_window();
+        stream->flags = stream->clip != None ? CURSOR_LOCKED : free_cursor_flags();
+        return reply_u64(connection, INPUT_CURSOR_FEATURE | INPUT_CURSOR_STREAM | stream->flags);
     default:
-        return;
+        return true;
     }
     XFlush(dpy);
+    return true;
+}
+
+static void serve(int connection) {
+    uint8_t message[8];
+    size_t have = 0;
+    struct cursor_stream stream = {0};
+    struct pollfd fds[] = {{ .fd = connection, .events = POLLIN },
+                           { .fd = ConnectionNumber(dpy), .events = POLLIN }};
+    while (send_cursor_changes(connection, &stream)) {
+        int ready = poll(fds, 2, XEventsQueued(dpy, QueuedAlready) ? 0 : -1);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0 || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+        if (!fds[0].revents) continue;
+        ssize_t count = read(connection, message + have, sizeof message - have);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) break;
+        have += count;
+        if (have < sizeof message) continue;
+        if (!handle(connection, &stream, message)) break;
+        have = 0;
+    }
+    if (stream.subscribed) watch_cursor(false);
 }
 
 int main(int argc, char **argv) {
@@ -297,7 +409,8 @@ int main(int argc, char **argv) {
     previous_x_error = XSetErrorHandler(ignore_destroyed_window);
     active_window = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
     int ev, er, maj, min;
-    has_xfixes = XFixesQueryExtension(dpy, &ev, &er);
+    if (XFixesQueryExtension(dpy, &ev, &er) && XFixesQueryVersion(dpy, &maj, &min) && maj >= 2)
+        xfixes_event = ev;
     if (!XTestQueryExtension(dpy, &ev, &er, &maj, &min)) { fprintf(stderr, "vfm-input-agent: no XTest\n"); return 1; }
     if (XRRQueryExtension(dpy, &ev, &er) && XRRQueryVersion(dpy, &maj, &min) && (maj > 1 || (maj == 1 && min >= 2))) {
         randr_event = ev;
@@ -311,14 +424,9 @@ int main(int argc, char **argv) {
         int c = accept(ls, NULL, NULL);
         if (c < 0) continue;
         setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-        uint8_t m[8];
-        size_t have = 0;
-        for (;;) {
-            ssize_t r = read(c, m + have, sizeof m - have);
-            if (r <= 0) break;
-            have += r;
-            if (have == sizeof m) { handle(c, m); have = 0; }
-        }
+        struct timeval timeout = { .tv_sec = 1 };
+        setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+        serve(c);
         close(c);
         release_all();
     }
