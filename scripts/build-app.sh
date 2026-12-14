@@ -109,7 +109,7 @@ fi
 mkdir -p "$app/Contents/MacOS"
 swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \
-    "$root/app/VRChatForMac.swift" -o "$app/Contents/MacOS/VRChatForMac"
+    "$root/app/VRChatForMac.swift" "$root/app/CameraPermission.swift" -o "$app/Contents/MacOS/VRChatForMac"
 plist="$app/Contents/Info.plist"
 cp "$root/app/Info.plist" "$plist"
 resources="$app/Contents/Resources"

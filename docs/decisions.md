@@ -314,7 +314,8 @@ transport that can carry camera data independently of guest networking.
 
 **Decision.** FFmpeg captures the selected Mac webcam and sends fixed-size BGR frames over
 virtio-vsock to a Linux receiver. The receiver uses v4l2loopback and its capture-usage
-event to open and close the stream on demand.
+event to open and close the stream on demand. The launcher exposes the guest webcam at boot
+and asks macOS for camera permission when the VMM receives the first capture request.
 
 **Consequences.** The guest kernel supports modules, and enabling forwarding requires the
 matching v4l2loopback module and FFmpeg on the Mac. The 320×240, 15 fps mode keeps the

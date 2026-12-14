@@ -1,13 +1,14 @@
 # Webcam forwarding
 
-The development launcher can forward a Mac webcam for Windows camera consumers. The launcher
-defaults to camera forwarding off. When it is enabled, the guest publishes **VFM Webcam**
-and opens the Mac camera when a guest application starts reading video.
+The development launcher makes **VFM Webcam** available to Windows camera consumers on each
+launch. The first time VRChat starts reading the webcam, the launcher asks macOS for permission
+to access the camera. It starts physical capture once macOS grants access and stops capture
+when VRChat closes the stream.
 
 ## Install into an existing development guest
 
 Install FFmpeg on the Mac, build the VMM and kernel, and boot the existing guest with dev SSH.
-Install the receiver and the matching kernel module before enabling the camera. The installer
+Install the receiver and the matching kernel module to make the camera available. The installer
 updates files over SSH in the existing guest.
 
 ```sh
@@ -18,22 +19,28 @@ scripts/vm-restart.sh
 scripts/guest-install-camera.sh
 ```
 
-In the rebuilt launcher's settings, enable **Webcam → Forward Mac camera** and choose a camera.
-The launcher applies the change on the next VM start, when macOS may ask for camera permission.
-Selecting a specific device by its stable ID in the launcher requires FFmpeg 9.1. For command-line
-development, use `scripts/vm-restart.sh --camera default` or pass an FFmpeg video device index.
+In VRChat, go to **Settings → Tracking & IK**, choose **VFM Webcam**, and enable **Selfie Expression**.
+Grant the launcher camera access when macOS prompts. To revisit a denial, use **System Settings →
+Privacy & Security → Camera**. The feed's format matches VRChat's **Balanced** quality setting.
+
+The launcher's **Webcam** settings can select a specific Mac camera for the next VM start.
+Stable camera IDs require FFmpeg 9.1. For command-line development, use
+`scripts/vm-restart.sh --camera default` or pass an FFmpeg video device index.
 
 ```sh
 ffmpeg -hide_banner -f avfoundation -list_devices true -i ""
 ```
 
-In VRChat, go to **Settings → Tracking & IK**, choose **VFM Webcam**, and enable **Selfie Expression**.
-The camera's format matches the **Balanced** quality setting. See
-[Selfie Expression](https://wiki.vrchat.com/wiki/Selfie_Expression).
+See [Selfie Expression](https://wiki.vrchat.com/wiki/Selfie_Expression) and
+[macOS Camera authorization](https://developer.apple.com/documentation/bundleresources/requesting-authorization-for-media-capture-on-macos).
 
 ## Host and guest
 
 The VMM maps guest vsock port 4109 to a private host Unix socket when `--camera` is present.
+The launcher also passes a separate private host socket to the VMM. When the guest starts a
+video stream, the VMM asks the launcher for the camera permission decision over that socket.
+The guest receives black frames while the macOS prompt is pending and physical capture begins
+after approval. A denial closes the stream.
 The FFmpeg process captures through AVFoundation and streams 320×240 BGR frames at up to 15
 frames per second. The guest receiver reads exactly 230,400 bytes before publishing each frame.
 The receiver uses a pinned v4l2loopback module and subscribes to its capture-usage event. It
@@ -75,3 +82,8 @@ ffmpeg -f v4l2 -video_size 320x240 -framerate 15 -i /dev/video0 -frames:v 45 -f 
   with Selfie Expression enabled at both Balanced and Best Quality. Disabling Selfie Expression
   closed VRChat's V4L2 handle and stopped the Mac capture process. The transport used 320×240
   at 15 frames per second in both modes **[V]**.
+- A host bridge probe verified that the launcher is contacted only on a capture connection.
+  The bridge continued delivering black frames during an eight-second simulated approval
+  delay, started FFmpeg on approval, and kept it stopped on denial or a pending-stream
+  disconnect. A previously authorized process also exercised the Swift permission listener
+  with the same bridge **[V]**.

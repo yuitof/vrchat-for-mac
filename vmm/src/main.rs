@@ -28,6 +28,7 @@ struct Args {
     gpu: bool,
     snd: bool,
     camera: Option<String>,
+    camera_permission: Option<String>,
     forwards: Vec<String>,
     vnc: bool,
     dev_ssh: bool,
@@ -46,6 +47,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
   --camera SOURCE  Mac webcam (default, device index, or uid:<device ID>); test-pattern for development
+  --camera-permission SOCKET  request camera authorization from the macOS launcher
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
   --no-snd  disable Mac audio forwarding";
@@ -67,6 +69,7 @@ fn parse_args() -> Args {
         gpu: true,
         snd: true,
         camera: None,
+        camera_permission: None,
         forwards: Vec::new(),
         vnc: false,
         dev_ssh: false,
@@ -104,6 +107,7 @@ fn parse_args() -> Args {
                 }
                 a.camera = Some(source);
             }
+            "--camera-permission" => a.camera_permission = Some(value("--camera-permission")),
             "--forward" => a.forwards.push(value("--forward")),
             "--vnc" => a.vnc = true,
             "--dev-ssh" => a.dev_ssh = true,
@@ -349,7 +353,8 @@ fn main() {
         vfm_audio::Bridge::start().unwrap_or_else(|e| fail("start audio service", e))
     });
     let camera_bridge = args.camera.map(|source| {
-        camera::Bridge::start(source).unwrap_or_else(|e| fail("start camera service", e))
+        camera::Bridge::start(source, args.camera_permission.map(Into::into))
+            .unwrap_or_else(|e| fail("start camera service", e))
     });
     if audio_bridge.is_some() || camera_bridge.is_some() {
         let mut vsock = krun::VsockDevice::new(3, krun::TsiFlags::empty())
