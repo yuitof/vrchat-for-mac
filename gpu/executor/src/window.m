@@ -269,23 +269,6 @@ static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     window.titleVisibility = windowed ? NSWindowTitleHidden : NSWindowTitleVisible;
 }
 
-static BOOL fullscreen_uses_native_toolbar(NSWindow *window) {
-    return !window.screen || window.screen.safeAreaInsets.top > 0;
-}
-
-static void configure_fullscreen_toolbar(NSWindow *window) {
-    if (fullscreen_uses_native_toolbar(window)) {
-        if (window.toolbar) return;
-        window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
-        window.toolbar = [[NSToolbar alloc] initWithIdentifier:@"VfmFullscreenControls"];
-    } else {
-        window.toolbar = nil;
-    }
-}
-
-static const CGFloat FullscreenRevealHeight = 16;
-static const CGFloat FullscreenControlsHeight = 40;
-
 static NSCursor *invisible_cursor(void) {
     static NSCursor *cursor;
     if (!cursor) {
@@ -326,7 +309,6 @@ static NSCursor *invisible_cursor(void) {
 @property(nonatomic) uint32_t fullscreenState; // 1 windowed, 2 fullscreen
 @property(atomic) uint32_t reportedFullscreenState;
 @property(nonatomic) BOOL changingFullscreen;
-@property(nonatomic, strong) NSVisualEffectView *fullscreenControls;
 @property(nonatomic) BOOL settingDesktop;
 @property(nonatomic) BOOL needsDesktopSync;
 @property(atomic) uint64_t guestDesktop;
@@ -348,7 +330,6 @@ static NSCursor *invisible_cursor(void) {
 - (void)saveWindowState;
 - (void)startCursorUpdates;
 - (void)stopGameInput;
-- (void)setFullscreenControlsVisible:(BOOL)visible;
 @end
 
 @interface VfmMetalLayer : CAMetalLayer
@@ -567,45 +548,11 @@ static NSCursor *invisible_cursor(void) {
     return !self.inputSuspended && self.window.isKeyWindow && NSApp.isActive;
 }
 
-- (void)setFullscreenControlsVisible:(BOOL)visible {
-    NSVisualEffectView *bar = self.fullscreenControls;
-    if (!bar && !visible) return;
-    if (!bar) {
-        NSRect bounds = self.bounds;
-        bar = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(NSMinX(bounds), NSMaxY(bounds) - FullscreenControlsHeight,
-                                                                  NSWidth(bounds), FullscreenControlsHeight)];
-        bar.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
-        bar.material = NSVisualEffectMaterialTitlebar;
-        bar.blendingMode = NSVisualEffectBlendingModeWithinWindow;
-
-        NSButton *exit = [NSButton buttonWithTitle:@"Exit Full Screen" target:self.window action:@selector(toggleFullScreen:)];
-        NSButton *close = [NSButton buttonWithTitle:@"Close Window" target:self.window action:@selector(performClose:)];
-        NSStackView *buttons = [NSStackView stackViewWithViews:@[exit, close]];
-        buttons.translatesAutoresizingMaskIntoConstraints = NO;
-        [bar addSubview:buttons];
-        [NSLayoutConstraint activateConstraints:@[
-            [buttons.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:12],
-            [buttons.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
-        ]];
-        bar.hidden = YES;
-        [self addSubview:bar];
-        self.fullscreenControls = bar;
-    }
-    if (bar.isHidden == !visible) return;
-    bar.hidden = !visible;
-    [self.window invalidateCursorRectsForView:self];
-}
-
-- (CGFloat)fullscreenControlsInputHeight {
-    return self.fullscreenControls && !self.fullscreenControls.isHidden ? FullscreenControlsHeight : FullscreenRevealHeight;
-}
-
 - (CGFloat)windowControlsBottom {
     NSWindow *window = self.window;
     NSRect content = [self convertRect:self.bounds toView:nil];
     CGFloat bottom = NSMaxY(window.contentLayoutRect);
     if (self.fullscreenState == 2) {
-        if (!fullscreen_uses_native_toolbar(window)) return NSMaxY(content) - [self fullscreenControlsInputHeight];
         // The fullscreen title bar can overlay content without reducing its layout rect.
         NSWindowStyleMask style = window.styleMask & ~(NSWindowStyleMaskFullSizeContentView | NSWindowStyleMaskFullScreen);
         CGFloat titleHeight = NSHeight([NSWindow frameRectForContentRect:NSZeroRect styleMask:style]);
@@ -653,28 +600,14 @@ static NSCursor *invisible_cursor(void) {
     [self updateCursorVisibility];
 }
 
-- (void)updateFullscreenEdgeControlsAtPoint:(NSPoint)point {
-    if (self.fullscreenState == 2 && !self.changingFullscreen && !fullscreen_uses_native_toolbar(self.window)) {
-        NSPoint local = [self convertPoint:point fromView:nil];
-        NSRect bounds = self.bounds;
-        // Include the physical top edge as well as the strip immediately below it.
-        BOOL visible = local.x >= NSMinX(bounds) && local.x < NSMaxX(bounds) && local.y <= NSMaxY(bounds) &&
-            local.y >= NSMaxY(bounds) - [self fullscreenControlsInputHeight];
-        [self setFullscreenControlsVisible:visible];
-    }
-}
-
 - (BOOL)releaseMouseAtWindowControls:(NSPoint)point {
-    [self updateFullscreenEdgeControlsAtPoint:point];
     if (![self pointInWindowControls:point]) return NO;
     self.mouseArmed = NO;
     self.relativeMouse = NO;
-    if (self.fullscreenState == 2) [NSCursor.arrowCursor set];
     return YES;
 }
 
 - (void)stopGameInput {
-    [self setFullscreenControlsVisible:NO];
     self.inputEpoch++;
     [self.legacyCursorTimer invalidate];
     self.legacyCursorTimer = nil;
@@ -771,9 +704,6 @@ static NSCursor *invisible_cursor(void) {
     CGFloat marginX = MIN(48, NSWidth(image) / 4);
     CGFloat marginY = MIN(48, NSHeight(image) / 4);
     NSPoint center = NSMakePoint(NSMidX(image), NSMidY(image));
-    // In fullscreen, leave the upward path to the macOS reveal edge open.
-    // Horizontal recentering still works while the pointer travels there.
-    if (self.fullscreenState == 2) center.y = MAX(center.y, point.y);
     if (fabs(point.x - center.x) < marginX && fabs(point.y - center.y) < marginY) return;
     NSWindow *window = self.window;
     NSScreen *screen = window.screen;
@@ -822,9 +752,9 @@ static NSCursor *invisible_cursor(void) {
 }
 - (void)mouseEntered:(NSEvent *)e { (void)e; self.pointerInWindow = YES; }
 - (void)mouseExited:(NSEvent *)e {
+    (void)e;
     self.pointerInWindow = NO;
     self.recenterOffset = NSZeroSize;
-    [self updateFullscreenEdgeControlsAtPoint:e.locationInWindow];
 }
 - (void)mouseMoved:(NSEvent *)e { [self motion:e]; }
 - (void)mouseDragged:(NSEvent *)e { [self motion:e]; }
@@ -949,10 +879,7 @@ static NSCursor *invisible_cursor(void) {
     return NO;
 }
 - (void)windowDidChangeScreen:(NSNotification *)n {
-    NSWindow *window = n.object;
-    VfmView *v = (VfmView *)window.contentView;
-    [v setFullscreenControlsVisible:NO];
-    if (v.fullscreenState == 2 && !v.changingFullscreen) configure_fullscreen_toolbar(window);
+    VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
     [v updateDisplayPacing];
     [v updateWindowLimit];
 }
@@ -962,7 +889,6 @@ static NSCursor *invisible_cursor(void) {
 }
 - (void)beginFullscreenChange:(NSWindow *)window {
     VfmView *v = (VfmView *)window.contentView;
-    [v setFullscreenControlsVisible:NO];
     v.changingFullscreen = YES;
     window.maxSize = NSMakeSize(FLT_MAX, FLT_MAX);
     [v layoutDrawable];
@@ -973,14 +899,6 @@ static NSCursor *invisible_cursor(void) {
     if (v.remembersWindow) v.windowedFrame = window.stringWithSavedFrame;
     [self beginFullscreenChange:window];
     set_windowed_titlebar(window, NO);
-    configure_fullscreen_toolbar(window);
-}
-- (NSApplicationPresentationOptions)window:(NSWindow *)window
-      willUseFullScreenPresentationOptions:(NSApplicationPresentationOptions)proposedOptions {
-    (void)window;
-    proposedOptions &= ~(NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar);
-    return proposedOptions | NSApplicationPresentationFullScreen | NSApplicationPresentationAutoHideDock |
-           NSApplicationPresentationAutoHideMenuBar | NSApplicationPresentationAutoHideToolbar;
 }
 - (void)windowWillExitFullScreen:(NSNotification *)n { [self beginFullscreenChange:n.object]; }
 - (void)finishFullscreenChange:(NSWindow *)window {
@@ -988,9 +906,7 @@ static NSCursor *invisible_cursor(void) {
     v.changingFullscreen = NO;
     v.fullscreenState = (window.styleMask & NSWindowStyleMaskFullScreen) ? 2 : 1;
     fprintf(stderr, "vfm-window: now %s\n", v.fullscreenState == 2 ? "fullscreen" : "windowed");
-    if (v.fullscreenState == 1) window.toolbar = nil;
     set_windowed_titlebar(window, v.fullscreenState == 1);
-    [window invalidateCursorRectsForView:v];
     [v layoutDrawable];
     [v updateWindowLimit];
     [v updateWindowPixels];
