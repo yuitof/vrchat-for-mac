@@ -35,7 +35,8 @@ the current milestone below it as the app boots the VM and launches VRChat throu
 splash cycles through its three images every eight seconds independently of the milestone.
 Startup milestones report the disk check, Linux guest readiness, Steam startup and sign-in,
 desktop mode selection when prompted, and VRChat startup through the game window handoff.
-The native game window replaces the splash as soon as it is ready to appear.
+The native game window replaces the splash as soon as it is ready to appear. The splash
+launcher runs as an accessory app, and the game owns the Dock entry and app menu.
 
 The standard app build uses Python 3 and Xcode 26 to create the gradient icon and illustrated
 splash. It downloads four files from the official [VRChat Press Kit](https://hello.vrchat.com/press),
@@ -68,12 +69,13 @@ the files in the supplied folder. See
 resulting bundle. The script also accepts a custom `fallback.icns` and optional `app-icon.icon`
 after the output app path. For custom icon builds, `VFM_SPLASH_ART_DIR` supplies the three splash images.
 
-Click **VRChat** in the Dock to bring the game forward.
+Click the game in the Dock to bring its window forward.
 The game window remembers its size, position, and fullscreen mode between launches.
-Quit from inside VRChat or click the game window’s red close button to shut down the game,
-Steam, and the VM. Press Command-Q during startup to cancel and shut down the VM.
+Quit from inside VRChat, press Command-Q, or click the game window’s red close button
+to shut down the game, Steam, and the VM. Click **Cancel** on the splash to stop startup.
 
-For first-time setup, open **VRChat → Settings** and choose **Open Steam Desktop**.
+For first-time setup, open **Settings** from the splash or the game’s app menu, then
+choose **Open Steam Desktop**.
 Use **Copy Desktop Password** for Screen Sharing (`vnc://127.0.0.1:5905`). Sign in to Steam,
 install VRChat, and pin it to the `proton-dxmt` compatibility tool with Steam stopped:
 `/usr/libexec/vfm/steam-set-compat-tool 438100 proton-dxmt`. If startup needs attention, the

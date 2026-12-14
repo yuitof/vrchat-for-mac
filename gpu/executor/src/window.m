@@ -840,9 +840,49 @@ static NSCursor *invisible_cursor(void) {
 }
 @end
 
-@interface VfmWindowDelegate : NSObject <NSWindowDelegate>
+static BOOL focus_game_window(void) {
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.contentView isKindOfClass:[VfmView class]]) continue;
+        VfmView *view = (VfmView *)window.contentView;
+        if (view.gameLayer.delegate != view) continue;  // the guest has released this swapchain
+        if (window.isMiniaturized) [window deminiaturize:nil];
+        if (!window.isVisible) continue;
+        [window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        return YES;
+    }
+    return NO;
+}
+
+static void request_game_shutdown(NSWindow *window, const char *event) {
+    if ([window.contentView isKindOfClass:[VfmView class]]) {
+        VfmView *view = (VfmView *)window.contentView;
+        [view saveWindowState];
+        [view stopGameInput];
+    }
+    uint32_t result = notify_post(event);
+    if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: close request failed (%u)\n", result);
+}
+
+@interface VfmWindowDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate>
 @end
 @implementation VfmWindowDelegate
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    (void)app;
+    (void)visible;
+    return !focus_game_window();
+}
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app {
+    const char *event = getenv("VFM_WINDOW_CLOSE_EVENT");
+    if (!event) return NSTerminateNow;
+    request_game_shutdown(app.mainWindow, event);
+    return NSTerminateCancel;  // The launcher shuts down the guest before the executor exits.
+}
+- (void)openLauncherSettings:(id)sender {
+    (void)sender;
+    NSString *event = [NSString stringWithFormat:@"%s.settings", getenv("VFM_WINDOW_READY_EVENT")];
+    if (notify_post(event.UTF8String) != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: settings request failed\n");
+}
 - (void)windowDidBecomeKey:(NSNotification *)n {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
     v.needsDesktopSync = YES;
@@ -870,11 +910,7 @@ static NSCursor *invisible_cursor(void) {
         [w miniaturize:nil];
         return NO;
     }
-    VfmView *v = (VfmView *)w.contentView;
-    [v saveWindowState];
-    [v stopGameInput];
-    uint32_t result = notify_post(event);
-    if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: close request failed (%u)\n", result);
+    request_game_shutdown(w, event);
     // Keep the window until the game exits and releases its swapchain.
     return NO;
 }
@@ -969,22 +1005,13 @@ static BOOL restore_game_window(NSWindow *window, VfmView *view) {
     return fullscreen.boolValue;
 }
 
-// The packaged app owns the Dock entry and forwards requests to show the game.
+// Opening the launcher again can forward focus to the existing game window.
 static void listen_for_game_activation(const char *readyEvent) {
     NSString *event = [NSString stringWithFormat:@"%s.activate", readyEvent];
     int token;
     if (notify_register_dispatch(event.UTF8String, &token, dispatch_get_main_queue(), ^(int unused) {
         (void)unused;
-        for (NSWindow *window in NSApp.windows) {
-            if (![window.contentView isKindOfClass:[VfmView class]]) continue;
-            VfmView *view = (VfmView *)window.contentView;
-            if (view.gameLayer.delegate != view) continue;  // the guest has released this swapchain
-            if (window.isMiniaturized) [window deminiaturize:nil];
-            if (!window.isVisible) continue;
-            [window makeKeyAndOrderFront:nil];
-            [NSApp activateIgnoringOtherApps:YES];
-            break;
-        }
+        focus_game_window();
     }) != NOTIFY_STATUS_OK) {
         fprintf(stderr, "vfm-window: could not listen for app activation\n");
     }
@@ -1013,6 +1040,13 @@ static BOOL wait_for_splash_handoff(void) {
     return ready;
 }
 
+static dispatch_semaphore_t game_window_requested(void) {
+    static dispatch_semaphore_t requested;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ requested = dispatch_semaphore_create(0); });
+    return requested;
+}
+
 // Create a window for a guest swapchain. Returns 0 and retained view/layer, or -1.
 int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer_out) {
     const char *loop = getenv("VFM_APP_LOOP");
@@ -1020,13 +1054,14 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         fprintf(stderr, "vfm-window: no window: %s\n", [NSThread isMainThread] ? "called on the main thread" : "no AppKit loop");
         return -1;
     }
+    static dispatch_once_t firstWindow;
+    dispatch_once(&firstWindow, ^{ dispatch_semaphore_signal(game_window_requested()); });
     const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
     __block NSWindow *window;
     __block BOOL restoreFullscreen = NO;
     dispatch_sync(dispatch_get_main_queue(), ^{
         if (!input_queue) {
             input_queue = dispatch_queue_create("vfm.input", DISPATCH_QUEUE_SERIAL);
-            delegate = [VfmWindowDelegate new];
             [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(displayParametersChanged:)
                                                        name:NSApplicationDidChangeScreenParametersNotification object:NSApp];
             [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(applicationDidResignActive:)
@@ -1035,7 +1070,6 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
                                                        name:NSApplicationDidBecomeActiveNotification object:NSApp];
             if (readyEvent) listen_for_game_activation(readyEvent);
         }
-        if (!readyEvent) [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 720)
                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                                             NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
@@ -1172,8 +1206,25 @@ void vfmx_window_release(void *view, void *layer) {
 
 // Main-thread application loop for the executor.
 void vfmx_app_run(void) {
-    setenv("VFM_APP_LOOP", "1", 1);
+    // Compute-only GPU contexts never create an app or a Dock entry.
+    dispatch_semaphore_wait(game_window_requested(), DISPATCH_TIME_FOREVER);
+    BOOL packaged = getenv("VFM_WINDOW_READY_EVENT") != NULL;
+    if (packaged) NSProcessInfo.processInfo.processName = @"VRChat";
     [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+    delegate = [VfmWindowDelegate new];
+    NSApp.delegate = delegate;
+    if (packaged) {
+        NSMenu *menu = [NSMenu new];
+        NSMenuItem *appItem = [NSMenuItem new];
+        NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"VRChat"];
+        NSMenuItem *settings = [appMenu addItemWithTitle:@"Settings…" action:@selector(openLauncherSettings:) keyEquivalent:@","];
+        settings.target = delegate;
+        [appMenu addItem:NSMenuItem.separatorItem];
+        [appMenu addItemWithTitle:@"Quit VRChat" action:@selector(terminate:) keyEquivalent:@"q"];
+        appItem.submenu = appMenu;
+        [menu addItem:appItem];
+        NSApp.mainMenu = menu;
+    }
     [NSApp run];
 }

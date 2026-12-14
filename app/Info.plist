@@ -16,6 +16,8 @@
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
+    <key>LSUIElement</key>
+    <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>VRChat can use your microphone for voice chat in the virtual machine.</string>
     <key>NSCameraUsageDescription</key>

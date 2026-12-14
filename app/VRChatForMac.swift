@@ -91,8 +91,10 @@ final class Runtime: ObservableObject {
     private var gameExitWatch: Task<Void, Never>?
     private var closeToken: Int32?
     private var windowReadyToken: Int32?
+    private var settingsToken: Int32?
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow?
+    private var settingsWindow: NSWindow?
     private var shareMountFailed = false
     private var stopping = false
     private var quitPending = false
@@ -125,6 +127,28 @@ final class Runtime: ObservableObject {
             workspace = url
             savedWorkspace = url.path
         }
+    }
+
+    func showSettings() {
+        let window: NSWindow
+        if let settingsWindow {
+            window = settingsWindow
+        } else {
+            window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 530, height: 500),
+                styleMask: [.titled, .closable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "VRChat Settings"
+            window.isReleasedWhenClosed = false
+            window.contentMinSize = NSSize(width: 480, height: 400)
+            window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self))
+            window.center()
+            settingsWindow = window
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
     }
 
     func play() {
@@ -239,6 +263,18 @@ final class Runtime: ObservableObject {
             }
             windowReadyToken = token
             gameActivationEvent = "\(windowReadyEvent).activate"
+            let settingsResult = notify_register_dispatch("\(windowReadyEvent).settings", &token, .main) { [weak self] token in
+                MainActor.assumeIsolated {
+                    guard let self, self.settingsToken == token, !self.stopping else { return }
+                    self.showSettings()
+                }
+            }
+            guard settingsResult == NOTIFY_STATUS_OK else {
+                cancelWindowEvents()
+                failStartup("Could not listen for game settings requests.")
+                return
+            }
+            settingsToken = token
             var environment = ProcessInfo.processInfo.environment
             environment["VFM_WINDOW_CLOSE_EVENT"] = closeEvent
             environment["VFM_WINDOW_READY_EVENT"] = windowReadyEvent
@@ -395,8 +431,10 @@ final class Runtime: ObservableObject {
     private func cancelWindowEvents() {
         if let closeToken { notify_cancel(closeToken) }
         if let windowReadyToken { notify_cancel(windowReadyToken) }
+        if let settingsToken { notify_cancel(settingsToken) }
         closeToken = nil
         windowReadyToken = nil
+        settingsToken = nil
         gameActivationEvent = nil
     }
 
@@ -631,6 +669,13 @@ struct StartupSplash: View {
                         .foregroundStyle(Color(red: 0.66, green: 0.73, blue: 0.80))
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.updatesFrequently)
+                    HStack {
+                        Button("Settings…", action: runtime.showSettings)
+                            .keyboardShortcut(",", modifiers: .command)
+                        Button("Cancel", action: runtime.closeSession)
+                            .keyboardShortcut("q", modifiers: .command)
+                    }
+                    .controlSize(.small)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, size.height * 0.068)
@@ -691,14 +736,15 @@ struct StartupSplash: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently)
             HStack {
-                SettingsLink {
-                    Text("Settings…")
-                }
+                Button("Settings…", action: runtime.showSettings)
+                    .keyboardShortcut(",", modifiers: .command)
                 if runtime.running {
                     Button("Open Steam Desktop", action: runtime.openDesktop)
                 }
                 Button("Try Again", action: runtime.play)
                     .keyboardShortcut(.defaultAction)
+                Button("Quit", action: runtime.closeSession)
+                    .keyboardShortcut("q", modifiers: .command)
             }
             .controlSize(.large)
         }
@@ -799,10 +845,6 @@ struct VRChatForMacApp: App {
                 CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2),
                 size: size
             )
-        }
-
-        Settings {
-            RuntimeSettings(runtime: .shared)
         }
     }
 }
