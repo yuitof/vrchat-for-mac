@@ -91,10 +91,11 @@ Backing pixels follow the active macOS display configuration, including scaling.
    assigns it. The rendered image is centered and scaled uniformly. Equal aspect ratios fill
    the area, including at a lower render resolution. An image wider than the fullscreen area's
    aspect ratio leaves bars above and below. A narrower image leaves bars on the sides. The
-   pointer maps to the displayed image rectangle. In fullscreen, the native toolbar reveals at
-   the top edge of the display. Relative mouse capture leaves that upward path open while still
-   recentering horizontally. Entering the native title area releases the pointer for the window
-   buttons in either mode.
+   pointer maps to the displayed image rectangle. A display with a top safe-area inset uses the
+   native fullscreen toolbar. On a display without an inset, moving the pointer into the top 16
+   points of the fullscreen window reveals in-window **Exit Full Screen** and **Close Window**
+   controls. Relative mouse capture leaves that upward path open while still recentering
+   horizontally. The title area releases the pointer for the window controls.
    Leaving fullscreen restores the windowed frame subject to the current display cap.
 5. **Settle and recover.** A host-driven resize should settle without repeatedly echoing the
    resulting Windows size back as a new game request. If AppKit has no assigned screen, wait
@@ -129,7 +130,7 @@ Backing pixels follow the active macOS display configuration, including scaling.
 |---|---|
 | Open the game window and leave fullscreen | The image reaches the top and side edges in windowed mode. The close, minimize, and fullscreen buttons remain visible over the image. |
 | Move the pointer from a game menu to the fullscreen button in either mode | The Mac pointer becomes visible at the title area and can click the control. Moving back into the game menu restores its cursor behavior. |
-| Move the pointer up during captured fullscreen play | The pointer can reach the display's top edge and the native controls can receive input. |
+| Move the pointer up during captured fullscreen play | The pointer can reach the top edge. On an external display without a top inset, the controls appear just inside the window, stay visible over the bar, and hide below it. |
 | Drag a window edge, then select a resolution in VRChat | The Mac content size and Metal drawable settle in both directions. The guest monitor mode stays constant, including after moving the pointer to each corner. |
 | Move from 1080p to 4K or Retina and back, including with another Mac app focused | Record Mac screen and backing size, Xvnc mode, Win32 mode enumeration, and VRChat's maximum offered resolution at each stop. Reopen Graphics after each move. Also observe whether the list updates while it is already open. |
 | Move an oversized window to a smaller display, change macOS scaling, or open the Mac from clamshell | The window fits the assigned screen. Its cap, backing size, and guest monitor mode converge without restarting the VM. |
@@ -160,3 +161,7 @@ image on Retina while the available resolution limit follows the guest monitor m
 on exit. With horizontal pointer warps intercepted by the probe, an upward movement stayed free
 of vertical recentering and reaching the title area released capture. The P2 Proton sample
 also presented successfully through fullscreen entry and exit with the updated executor.
+
+**[V]** A subsequent AppKit probe on the BenQ external display verified the in-window reveal
+at and just below the top edge. The controls retained hover inside the bar, hid below it, and
+the **Exit Full Screen** action restored the windowed title bar.
