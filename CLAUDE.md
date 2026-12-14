@@ -26,8 +26,11 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
 - **Primary rendering path:** no Vulkan intermediate. No DXVK, Venus, MoltenVK or virglrenderer.
 - **Independent remoting:** do not use code, headers or protocol definitions from SteamAC's `wmtr`.
   Studying it is fine. Record lessons in `docs/research/steamac-study.md`.
-- **No proprietary files** (Steam, VRChat, EAC) in the repo, images or caches. **No credentials or
-  personal data** in commits.
+- **Third-party files:** Keep proprietary Steam, VRChat and EAC runtime files out of the repo, guest
+  images and build caches. Keep VRChat Press Kit artwork and marks outside the checkout for local
+  previews. Commit or distribute them only after documenting permission covering the exact assets,
+  edits, launcher use and distribution channels in `docs/licensing.md`. This applies to derived
+  icons and packaged resources too. **No credentials or personal data** in commits.
 - **DXMT:** LGPL-2.1+. Keep changes as local patch files. Never submit AI-generated patches upstream
   (DXMT `AGENTS.md`). libkrun accepts AI-assisted contributions only with an `Assisted-by:` trailer.
 
