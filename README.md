@@ -11,7 +11,7 @@ Windows build of VRChat on Apple Silicon Macs.
 Development builds only ([roadmap](docs/roadmap.md), [latest results](docs/measurements/2026-12-13-m11-m18.md)).
 VRChat's Windows build starts from Steam inside the VM with genuine Easy Anti-Cheat and renders
 on the Mac's GPU in a native window (Direct3D 11 through DXMT and our own remoting protocol).
-VRChat's sound plays on the Mac. The development launcher manages the VM, and Steam sign-in
+VRChat's sound plays on the Mac. The development app starts the VM and VRChat, and Steam sign-in
 uses macOS Screen Sharing. The microphone needs macOS permission for the app that starts the VM (System Settings →
 Privacy & Security → Microphone).
 Start with the [documentation index](docs/README.md).
@@ -27,20 +27,27 @@ scripts/build-dxmt-host.sh && scripts/build-wine-pieces.sh && scripts/build-dxmt
 gpu/client/guest/build.sh && guest/input-agent/build.sh
 scripts/build-rootfs.sh            # once: creates build/guest/system.img (your Steam data lives there)
 scripts/build-vmm.sh
-scripts/vm-restart.sh              # starts the VM; the VNC address and password are in build/logs/vm-desktop.log
+scripts/build-app.sh
 ```
 
-Open the guest desktop with Screen Sharing (`vnc://127.0.0.1:5905`), sign in to Steam, install
-VRChat, and pin it to the `proton-dxmt` compatibility tool (Steam stopped):
-`/usr/libexec/vfm/steam-set-compat-tool 438100 proton-dxmt`. Start VRChat from Steam in desktop
-mode; it opens in its own Mac window. Click the window to capture the mouse, Command-Escape to
-release it. After rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into
-the running VM without rebuilding the image.
+Double-click `build/VRChat for Mac.app` in Finder. A borderless splash shows startup progress as the
+app boots the VM from the existing guest disk and launches VRChat in desktop mode through
+Steam. The native game window replaces the splash as soon as it is ready to appear.
+Click **VRChat for Mac** in the Dock to bring the game forward.
+The game window remembers its size, position, and fullscreen mode between launches.
+Quit from inside VRChat or click the game window’s red close button to shut down the game,
+Steam, and the VM. Press Command-Q during startup to cancel and shut down the VM.
 
-After building the VM and guest, run `scripts/build-app.sh` and open
-`build/VRChat for Mac.app`. Use **Start VM**, then **Open Steam Desktop** to sign in or
-**Launch VRChat** if Steam is signed in. The launcher uses the existing guest disk. Its
-optional shared folder is mounted at `/mnt/vfm-share` in the guest.
+For first-time setup, open **VRChat for Mac → Settings** and choose **Open Steam Desktop**.
+Use **Copy Desktop Password** for Screen Sharing (`vnc://127.0.0.1:5905`). Sign in to Steam,
+install VRChat, and pin it to the `proton-dxmt` compatibility tool with Steam stopped:
+`/usr/libexec/vfm/steam-set-compat-tool 438100 proton-dxmt`. If startup needs attention, the
+splash offers **Try Again** and **Settings** has both logs. The optional shared folder is
+mounted at `/mnt/vfm-share` in the guest.
+
+Click the game window to capture the mouse and press Command-Escape to release it. After
+rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into the running VM
+without rebuilding the image.
 
 In VRChat's **Main Menu → Settings → Graphics**, set **FPS** to **VSync** to pace frames at
 the refresh rate of the Mac display showing the game window. The limit follows the window

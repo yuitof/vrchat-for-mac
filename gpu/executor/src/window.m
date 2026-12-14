@@ -10,8 +10,7 @@
 // (click to capture, Command-Escape to release). The agent also acknowledges
 // requests to match the guest desktop to the host display.
 //
-// Requires the host process to run AppKit on its main thread (vfm-vmm does; it
-// sets VFM_APP_LOOP=1). Elsewhere windows are refused.
+// Requires the executor to run AppKit on its main thread (VFM_APP_LOOP=1).
 //
 // SPDX-License-Identifier: MIT
 #import <AppKit/AppKit.h>
@@ -23,6 +22,7 @@
 #include <math.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <notify.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -123,6 +123,11 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
 }
 
+static NSURL *game_window_state_url(void) {
+    const char *path = getenv("VFM_GAME_WINDOW_STATE_PATH");
+    return path ? [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil] : nil;
+}
+
 @interface VfmView : NSView <CALayerDelegate>
 @property(nonatomic) BOOL captured;
 @property(nonatomic, strong) CAMetalLayer *gameLayer;
@@ -143,11 +148,16 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 @property(nonatomic) uint32_t deferredGuestFullscreen;
 @property(nonatomic) CGDirectDisplayID lastDisplay; // main thread only
 @property(nonatomic) double lastFrame;    // executor thread only
+@property(nonatomic) BOOL remembersWindow;
+@property(nonatomic) BOOL restoringWindow;
+@property(nonatomic, copy) NSString *windowedFrame;
+@property(nonatomic, copy) NSDictionary *savedWindowState;
 - (void)updateDisplayPacing;
 - (void)layoutDrawable;
 - (void)updateWindowLimit;
 - (void)updateWindowPixels;
 - (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen;
+- (void)saveWindowState;
 @end
 
 @interface VfmMetalLayer : CAMetalLayer
@@ -300,6 +310,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
             fprintf(stderr, "vfm-window: requested %ux%u backing pixels\n", width, height);
         }
         self.reportedFullscreenState = self.fullscreenState;
+        self.restoringWindow = NO;
     }
     CGSize drawable = self.gameLayer.drawableSize;
     if (!CGSizeEqualToSize(drawable, _lastDrawable)) {
@@ -310,6 +321,8 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 }
 
 - (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen {
+    // Publish the restored host geometry before accepting guest startup defaults.
+    if (self.restoringWindow) return;
     NSWindow *window = self.window;
     if (!window.screen || window.miniaturized || self.changingFullscreen || self.inLiveResize) {
         if (pixels) self.deferredGuestSize = pixels;
@@ -329,6 +342,23 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     [self fitWindowContent:requested];
     [self updateWindowPixels];
 }
+
+- (void)saveWindowState {
+    NSWindow *window = self.window;
+    if (!self.remembersWindow || !window.screen || self.changingFullscreen || self.inLiveResize) return;
+
+    BOOL fullscreen = self.fullscreenState == 2;
+    if (!fullscreen && !window.isMiniaturized) self.windowedFrame = window.stringWithSavedFrame;
+    if (!self.windowedFrame) return;
+    NSDictionary *state = @{
+        @"frame": self.windowedFrame,
+        @"fullscreen": @(fullscreen),
+        @"fullscreenDisplay": @(fullscreen ? screen_id(window.screen) : 0),
+    };
+    if ([state isEqualToDictionary:self.savedWindowState]) return;
+    if ([state writeToURL:game_window_state_url() atomically:YES]) self.savedWindowState = state;
+}
+
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 
 - (void)setCaptured:(BOOL)c {
@@ -403,7 +433,20 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     v.needsDesktopSync = YES;
 }
 - (void)windowDidResignKey:(NSNotification *)n { ((VfmView *)((NSWindow *)n.object).contentView).captured = NO; }
-- (BOOL)windowShouldClose:(NSWindow *)w { [w miniaturize:nil]; return NO; }   // the guest owns the window's life
+- (BOOL)windowShouldClose:(NSWindow *)w {
+    const char *event = getenv("VFM_WINDOW_CLOSE_EVENT");
+    if (!event) {
+        [w miniaturize:nil];
+        return NO;
+    }
+    VfmView *v = (VfmView *)w.contentView;
+    [v saveWindowState];
+    v.captured = NO;
+    uint32_t result = notify_post(event);
+    if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: close request failed (%u)\n", result);
+    // Keep the window until the game exits and releases its swapchain.
+    return NO;
+}
 - (void)windowDidChangeScreen:(NSNotification *)n {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
     [v updateDisplayPacing];
@@ -413,13 +456,18 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
     [v updateWindowLimit];
 }
-- (void)windowWillEnterFullScreen:(NSNotification *)n {
-    NSWindow *window = n.object;
+- (void)beginFullscreenChange:(NSWindow *)window {
     VfmView *v = (VfmView *)window.contentView;
     v.changingFullscreen = YES;
     window.maxSize = NSMakeSize(FLT_MAX, FLT_MAX);
 }
-- (void)windowWillExitFullScreen:(NSNotification *)n { [self windowWillEnterFullScreen:n]; }
+- (void)windowWillEnterFullScreen:(NSNotification *)n {
+    NSWindow *window = n.object;
+    VfmView *v = (VfmView *)window.contentView;
+    if (v.remembersWindow) v.windowedFrame = window.stringWithSavedFrame;
+    [self beginFullscreenChange:window];
+}
+- (void)windowWillExitFullScreen:(NSNotification *)n { [self beginFullscreenChange:n.object]; }
 - (void)finishFullscreenChange:(NSWindow *)window {
     VfmView *v = (VfmView *)window.contentView;
     v.changingFullscreen = NO;
@@ -427,6 +475,7 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
     fprintf(stderr, "vfm-window: now %s\n", v.fullscreenState == 2 ? "fullscreen" : "windowed");
     [v updateWindowLimit];
     [v updateWindowPixels];
+    [v saveWindowState];
 }
 - (void)windowDidEnterFullScreen:(NSNotification *)n { [self finishFullscreenChange:n.object]; }
 - (void)windowDidExitFullScreen:(NSNotification *)n { [self finishFullscreenChange:n.object]; }
@@ -456,6 +505,79 @@ static CGDirectDisplayID screen_id(NSScreen *screen) {
 
 static VfmWindowDelegate *delegate;
 
+static BOOL restore_game_window(NSWindow *window, VfmView *view) {
+    NSDictionary *state = [NSDictionary dictionaryWithContentsOfURL:game_window_state_url()];
+    NSString *descriptor = state[@"frame"];
+    NSNumber *fullscreen = state[@"fullscreen"];
+    if (![descriptor isKindOfClass:NSString.class] || !descriptor.length ||
+        ![fullscreen isKindOfClass:NSNumber.class]) return NO;
+
+    [window setFrameFromString:descriptor];
+    if (!window.screen || !NSIntersectsRect(window.frame, window.screen.visibleFrame)) [window center];
+    NSNumber *display = state[@"fullscreenDisplay"];
+    if (fullscreen.boolValue && [display isKindOfClass:NSNumber.class]) {
+        NSScreen *source = window.screen;
+        for (NSScreen *target in NSScreen.screens) {
+            if (screen_id(target) != display.unsignedIntValue || source == target) continue;
+            NSRect targetFrame = target.visibleFrame;
+            NSRect sourceFrame = source.visibleFrame;
+            NSRect frame = window.frame;
+            frame.origin.x += NSMinX(targetFrame) - NSMinX(sourceFrame);
+            frame.origin.y += NSMaxY(targetFrame) - NSMaxY(sourceFrame);
+            [window setFrame:[window constrainFrameRect:frame toScreen:target] display:NO];
+            break;
+        }
+    }
+    view.windowedFrame = window.stringWithSavedFrame;
+    view.savedWindowState = state;
+    view.restoringWindow = YES;
+    return fullscreen.boolValue;
+}
+
+// The packaged app owns the Dock entry and forwards requests to show the game.
+static void listen_for_game_activation(const char *readyEvent) {
+    NSString *event = [NSString stringWithFormat:@"%s.activate", readyEvent];
+    int token;
+    if (notify_register_dispatch(event.UTF8String, &token, dispatch_get_main_queue(), ^(int unused) {
+        (void)unused;
+        for (NSWindow *window in NSApp.windows) {
+            if (![window.contentView isKindOfClass:[VfmView class]]) continue;
+            VfmView *view = (VfmView *)window.contentView;
+            if (view.gameLayer.delegate != view) continue;  // the guest has released this swapchain
+            if (window.isMiniaturized) [window deminiaturize:nil];
+            if (!window.isVisible) continue;
+            [window makeKeyAndOrderFront:nil];
+            [NSApp activateIgnoringOtherApps:YES];
+            break;
+        }
+    }) != NOTIFY_STATUS_OK) {
+        fprintf(stderr, "vfm-window: could not listen for app activation\n");
+    }
+}
+
+// The packaged app orders the splash out before acknowledging the handoff.
+// This runs on the executor thread so AppKit can keep servicing existing windows.
+static BOOL wait_for_splash_handoff(void) {
+    const char *event = getenv("VFM_WINDOW_READY_EVENT");
+    if (!event) return YES;
+
+    NSString *showEvent = [NSString stringWithFormat:@"%s.show", event];
+    dispatch_semaphore_t acknowledged = dispatch_semaphore_create(0);
+    int token;
+    if (notify_register_dispatch(showEvent.UTF8String, &token,
+                                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
+                                 ^(int unused) { (void)unused; dispatch_semaphore_signal(acknowledged); })
+        != NOTIFY_STATUS_OK) {
+        fprintf(stderr, "vfm-window: could not listen for splash handoff\n");
+        return NO;
+    }
+    BOOL ready = notify_post(event) == NOTIFY_STATUS_OK &&
+                 dispatch_semaphore_wait(acknowledged, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0;
+    notify_cancel(token);
+    if (!ready) fprintf(stderr, "vfm-window: splash handoff was not acknowledged\n");
+    return ready;
+}
+
 // Create a window for a guest swapchain. Returns 0 and retained view/layer, or -1.
 int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer_out) {
     const char *loop = getenv("VFM_APP_LOOP");
@@ -463,15 +585,18 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         fprintf(stderr, "vfm-window: no window: %s\n", [NSThread isMainThread] ? "called on the main thread" : "no AppKit loop");
         return -1;
     }
-    __block void *view = NULL, *layer = NULL;
+    const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
+    __block NSWindow *window;
+    __block BOOL restoreFullscreen = NO;
     dispatch_sync(dispatch_get_main_queue(), ^{
         if (!input_queue) {
             input_queue = dispatch_queue_create("vfm.input", DISPATCH_QUEUE_SERIAL);
             delegate = [VfmWindowDelegate new];
             [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(displayParametersChanged:)
                                                        name:NSApplicationDidChangeScreenParametersNotification object:NSApp];
+            if (readyEvent) listen_for_game_activation(readyEvent);
         }
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        if (!readyEvent) [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 720)
                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                                             NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
@@ -493,17 +618,41 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         [v layoutDrawable];
         w.contentView = v;
         w.delegate = delegate;
-        w.title = @"vfm (click to capture the mouse)";
+        w.title = readyEvent ? @"VRChat for Mac" : @"vfm (click to capture the mouse)";
         (void)tag;   // Wine reuses HWND values: no per-HWND frame memory
+        [w center];
+        v.remembersWindow = readyEvent && game_window_state_url() != nil;
+        if (v.remembersWindow) restoreFullscreen = restore_game_window(w, v);
+        [v updateWindowLimit];
+        window = w;
+    });
+    if (!wait_for_splash_handoff()) {
+        dispatch_sync(dispatch_get_main_queue(), ^{ [window close]; });
+        return -1;
+    }
+
+    __block void *view = NULL, *layer = NULL;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        NSWindow *w = window;
+        VfmView *v = (VfmView *)w.contentView;
+        NSRect restoredFrame = w.frame;
         __weak VfmView *weak = v;
         v.sizeTimer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) {
             if (!weak) { [t invalidate]; return; }
             [weak updateWindowPixels];
+            [weak saveWindowState];
         }];
-        [w center];
         [w makeKeyAndOrderFront:nil];
         [w makeFirstResponder:v];
         [NSApp activateIgnoringOtherApps:YES];
+        // Stage Manager can offset a window as it first joins the stage.
+        if (v.restoringWindow && !NSEqualRects(w.frame, restoredFrame)) {
+            [w setFrame:restoredFrame display:NO];
+        }
+        if (restoreFullscreen) {
+            v.changingFullscreen = YES;
+            [w toggleFullScreen:nil];
+        }
         [v updateDisplayPacing];
         [v updateWindowLimit];
         [v updateWindowPixels];
@@ -512,7 +661,7 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
                     !!(w.occlusionState & NSWindowOcclusionStateVisible));
         });
         view = (__bridge_retained void *)v;
-        layer = (__bridge_retained void *)l;
+        layer = (__bridge_retained void *)v.gameLayer;
     });
     *view_out = view;
     *layer_out = layer;
@@ -565,19 +714,20 @@ void vfmx_layer_pace(void *layer) {
 // Close the window of a view created above and drop the references it holds.
 void vfmx_window_release(void *view, void *layer) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        NSView *v = (__bridge_transfer NSView *)view;
+        VfmView *v = (__bridge_transfer VfmView *)view;
         CALayer *l = (__bridge_transfer CALayer *)layer;
+        [v saveWindowState];
         l.delegate = nil;
-        [((VfmView *)v).sizeTimer invalidate];
+        [v.sizeTimer invalidate];
         [v.window orderOut:nil];
-        ((VfmView *)v).captured = NO;
+        v.captured = NO;
     });
 }
 
-// Main-thread application loop for processes that host windows (vfm-vmm).
+// Main-thread application loop for the executor.
 void vfmx_app_run(void) {
     setenv("VFM_APP_LOOP", "1", 1);
     [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];   // no Dock icon until a window opens
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     [NSApp run];
 }

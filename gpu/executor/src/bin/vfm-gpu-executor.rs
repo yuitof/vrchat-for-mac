@@ -277,8 +277,8 @@ fn start(blobs: &LinkBlobs, wake_w: i32) -> Option<Context<LinkBlobs>> {
 /// compromised executor could misuse:
 /// - the user's files: nothing in the home folder (documents, keychains, this
 ///   repository with the VM's disk image and Steam login) except preferences and
-///   fonts AppKit reads, its own binaries and DXMT, and the shader cache;
-/// - writes outside the shader cache and the system's temporary/cache folders;
+///   fonts AppKit reads, its own binaries and DXMT, the shader cache and window state;
+/// - writes outside the shader cache, window state and the system's temporary/cache folders;
 /// - starting programs, and the network, except the input port on loopback.
 ///
 /// VFM_GPU_NO_SANDBOX=1 runs without it (debugging).
@@ -286,12 +286,27 @@ fn enter_sandbox() {
     unsafe extern "C" {
         fn sandbox_init(profile: *const std::ffi::c_char, flags: u64, errorbuf: *mut *mut std::ffi::c_char) -> i32;
     }
+    let canon = |p: std::path::PathBuf| p.canonicalize().unwrap_or(p);
+    let home = canon(std::env::var("HOME").unwrap_or_default().into());
+    // SBPL string literals: these paths come from this process's own environment.
+    let q = |p: &std::path::Path| format!("{:?}", p.to_string_lossy());
+    let mut window_state_rule = String::new();
+    if std::env::var_os("VFM_WINDOW_READY_EVENT").is_some() {
+        let directory = home.join("Library/Application Support/VRChat for Mac/Window State");
+        match std::fs::create_dir_all(&directory) {
+            Ok(()) => {
+                // SAFETY: this runs before the executor starts its AppKit or rendering threads.
+                unsafe { std::env::set_var("VFM_GAME_WINDOW_STATE_PATH", directory.join("game.plist")) };
+                let directory = q(&directory);
+                window_state_rule = format!("(allow file-read* file-write* (subpath {directory}))");
+            }
+            Err(error) => eprintln!("vfm-gpu-executor: cannot create the window state directory: {error}"),
+        }
+    }
     if std::env::var_os("VFM_GPU_NO_SANDBOX").is_some() {
         eprintln!("vfm-gpu-executor: running without a sandbox (VFM_GPU_NO_SANDBOX)");
         return;
     }
-    let canon = |p: std::path::PathBuf| p.canonicalize().unwrap_or(p);
-    let home = canon(std::env::var("HOME").unwrap_or_default().into());
     let exe_dir = canon(std::env::current_exe().expect("executable").parent().unwrap().to_path_buf());
     let dxmt_dir = std::env::var("VFM_DXMT_LIB")
         .ok()
@@ -301,8 +316,6 @@ fn enter_sandbox() {
     let cache = home.join("Library/Caches/vfm");
     let _ = std::fs::create_dir_all(&cache);
     let port: u16 = std::env::var("VFM_INPUT_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7002);
-    // SBPL string literals: these paths come from this process's own environment
-    let q = |p: &std::path::Path| format!("{:?}", p.to_string_lossy());
     let profile = format!(
         r#"(version 1)
 (allow default)
@@ -311,6 +324,7 @@ fn enter_sandbox() {
 (allow file-read* file-write* (subpath {cache}))
 (deny file-write* (subpath "/"))
 (allow file-write* (subpath {cache}) (subpath "/private/var/folders") (literal "/dev/null"))
+{window_state_rule}
 (deny process-exec* process-fork)
 (deny network*)
 (allow network-outbound (remote tcp "localhost:{port}"))
