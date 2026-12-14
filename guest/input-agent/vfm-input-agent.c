@@ -10,11 +10,15 @@
  *   4 position  absolute in the focused toplevel window: x = a / 65535, y = b / 65535
  *   5 desktop   set the output and desktop to a by b pixels; reply with the
  *               actual width and height as two little-endian u32s, or zero on failure
+ *               down=1 requests feature flags in the high bits of the reply
+ *   6 cursor    query confinement, native visibility and normalized cursor position
  *
  * Every key or button pressed through a connection is released when it closes.
  * SPDX-License-Identifier: MIT
  */
 #include <X11/Xlib.h>
+#include <X11/Xatom.h>
+#include <X11/extensions/Xfixes.h>
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/XTest.h>
 #include <netinet/in.h>
@@ -32,6 +36,17 @@ static unsigned char held_keys[256], held_buttons[16];
 static int randr_event = -1;
 static RRMode managed_mode;
 static int randr_error;
+static int has_xfixes;
+static Atom active_window;
+static int (*previous_x_error)(Display *, XErrorEvent *);
+
+#define INPUT_CURSOR_FEATURE (UINT64_C(1) << 63)
+enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4, CURSOR_POSITION = 8 };
+
+static int ignore_destroyed_window(Display *display, XErrorEvent *event) {
+    if (event->error_code == BadWindow) return 0;
+    return previous_x_error(display, event);
+}
 
 static int record_randr_error(Display *display, XErrorEvent *event) {
     (void)display;
@@ -145,18 +160,32 @@ static uint64_t set_desktop(uint32_t width, uint32_t height) {
     return success ? width | ((uint64_t)height << 32) : 0;
 }
 
-/* The focused window's toplevel (child of the root) and its rectangle on the root. */
+/* Openbox identifies the focused client separately from its decorations. */
 static int focus_rect(int *x, int *y, unsigned *w, unsigned *h) {
-    Window focus, root = DefaultRootWindow(dpy), parent, *children;
-    int revert;
-    unsigned n;
-    XGetInputFocus(dpy, &focus, &revert);
-    if (focus == None || focus == PointerRoot || focus == root) return -1;
-    for (Window win = focus;;) {
-        if (!XQueryTree(dpy, win, &root, &parent, &children, &n)) return -1;
-        if (children) XFree(children);
-        if (parent == root || parent == None) { focus = win; break; }
-        win = parent;
+    Window focus = None, root = DefaultRootWindow(dpy);
+    Atom type;
+    int format;
+    unsigned long count, remaining;
+    unsigned char *value = NULL;
+    if (XGetWindowProperty(dpy, root, active_window, 0, 1, False, XA_WINDOW,
+                           &type, &format, &count, &remaining, &value) == Success &&
+        type == XA_WINDOW && format == 32 && count == 1) {
+        focus = *(Window *)value;
+    }
+    if (value) XFree(value);
+
+    if (focus == None) {
+        Window parent, *children;
+        int revert;
+        unsigned n;
+        XGetInputFocus(dpy, &focus, &revert);
+        if (focus == None || focus == PointerRoot || focus == root) return -1;
+        for (Window win = focus;;) {
+            if (!XQueryTree(dpy, win, &root, &parent, &children, &n)) return -1;
+            if (children) XFree(children);
+            if (parent == root || parent == None) { focus = win; break; }
+            win = parent;
+        }
     }
     XWindowAttributes a;
     Window child;
@@ -165,6 +194,51 @@ static int focus_rect(int *x, int *y, unsigned *w, unsigned *h) {
     *w = a.width;
     *h = a.height;
     return 0;
+}
+
+static uint64_t cursor_state(void) {
+    Window root = DefaultRootWindow(dpy), pointer_root, child;
+    int px, py, local_x, local_y;
+    unsigned mask;
+    if (!XQueryPointer(dpy, root, &pointer_root, &child, &px, &py, &local_x, &local_y, &mask))
+        return INPUT_CURSOR_FEATURE;
+
+    XWindowAttributes attributes;
+    // Wine confines Unity's locked pointer to a mapped 1x1 InputOnly window.
+    // VRChat draws its menu cursor itself, so both modes can have a hidden X cursor.
+    if (child != None && XGetWindowAttributes(dpy, child, &attributes) &&
+        attributes.class == InputOnly && attributes.override_redirect &&
+        attributes.width == 1 && attributes.height == 1)
+        return INPUT_CURSOR_FEATURE | CURSOR_LOCKED;
+
+    uint64_t reply = INPUT_CURSOR_FEATURE | CURSOR_FREE | CURSOR_VISIBLE;
+    XFixesCursorImage *image = has_xfixes ? XFixesGetCursorImage(dpy) : NULL;
+    if (image) {
+        size_t count = (size_t)image->width * image->height;
+        if (count <= 256 * 256) {
+            reply &= ~((uint64_t)CURSOR_VISIBLE);
+            for (size_t i = 0; i < count; i++) {
+                if (image->pixels[i] & 0xff000000UL) { reply |= CURSOR_VISIBLE; break; }
+            }
+        }
+        XFree(image);
+    }
+
+    int x, y;
+    unsigned w, h;
+    if (!focus_rect(&x, &y, &w, &h) && px >= x && py >= y &&
+        (unsigned)(px - x) < w && (unsigned)(py - y) < h) {
+        uint64_t normalized_x = (uint64_t)(px - x) * 65536 / w;
+        uint64_t normalized_y = (uint64_t)(py - y) * 65536 / h;
+        reply |= CURSOR_POSITION | (normalized_x << 16) | (normalized_y << 32);
+    }
+    return reply;
+}
+
+static void reply_u64(int connection, uint64_t value) {
+    uint8_t reply[8];
+    for (unsigned i = 0; i < sizeof reply; i++) reply[i] = value >> (8 * i);
+    (void)write(connection, reply, sizeof reply);
 }
 
 static void release_all(void) {
@@ -204,11 +278,12 @@ static void handle(int connection, const uint8_t m[8]) {
     }
     case 5: {
         uint64_t desktop = set_desktop(a, b);
-        uint8_t reply[8];
-        for (unsigned i = 0; i < sizeof reply; i++) reply[i] = desktop >> (8 * i);
-        (void)write(connection, reply, sizeof reply);
+        reply_u64(connection, desktop | (m[1] == 1 ? INPUT_CURSOR_FEATURE : 0));
         break;
     }
+    case 6:
+        reply_u64(connection, cursor_state());
+        break;
     default:
         return;
     }
@@ -219,7 +294,10 @@ int main(int argc, char **argv) {
     int port = argc > 1 ? atoi(argv[1]) : 7002;
     signal(SIGPIPE, SIG_IGN);
     if (!(dpy = XOpenDisplay(NULL))) { fprintf(stderr, "vfm-input-agent: cannot open display\n"); return 1; }
+    previous_x_error = XSetErrorHandler(ignore_destroyed_window);
+    active_window = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
     int ev, er, maj, min;
+    has_xfixes = XFixesQueryExtension(dpy, &ev, &er);
     if (!XTestQueryExtension(dpy, &ev, &er, &maj, &min)) { fprintf(stderr, "vfm-input-agent: no XTest\n"); return 1; }
     if (XRRQueryExtension(dpy, &ev, &er) && XRRQueryVersion(dpy, &maj, &min) && (maj > 1 || (maj == 1 && min >= 2))) {
         randr_event = ev;

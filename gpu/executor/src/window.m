@@ -5,10 +5,9 @@
 // drawable and present functions then run unchanged on that layer.
 //
 // Input in the window goes to the guest's input agent (guest/input-agent), which
-// injects it into the guest X server: absolute pointer positions normalized to
-// the guest's focused window, or relative motion while the mouse is captured
-// (click to capture, Command-Escape to release). The agent also acknowledges
-// requests to match the guest desktop to the host display.
+// injects it into the guest X server. Click to engage relative gameplay input.
+// When Wine releases confinement, use absolute positions over the game image
+// and let the Mac cursor cross the window edge. Command-Escape releases capture.
 //
 // Requires the executor to run AppKit on its main thread (VFM_APP_LOOP=1).
 //
@@ -36,7 +35,11 @@
 //   3 motion   relative: a = (int16) dx, b = (int16) dy
 //   4 position absolute in the guest's focused window: a = x, b = y (0..65535 each)
 //   5 desktop  set the guest display to a by b pixels, with width and height in the reply
-enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5 };
+//              down=1 requests feature flags in the high bits of the reply
+//   6 cursor   query confinement, native visibility and normalized cursor position
+enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5, EV_CURSOR = 6 };
+#define INPUT_CURSOR_FEATURE (UINT64_C(1) << 63)
+enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4, CURSOR_POSITION = 8 };
 
 static int input_fd = -1;
 static dispatch_queue_t input_queue;
@@ -61,7 +64,7 @@ static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, vo
             if (connect(fd, (struct sockaddr *)&sa, sizeof sa) == 0) input_fd = fd;
             else close(fd);
         }
-        uint64_t desktop = 0;
+        uint64_t value = 0;
         if (input_fd >= 0) {
             uint8_t reply[8];
             if (write(input_fd, msg.bytes, 8) != 8 ||
@@ -69,15 +72,22 @@ static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, vo
                 close(input_fd);
                 input_fd = -1;
             } else if (complete) {
-                for (unsigned i = 0; i < sizeof reply; i++) desktop |= (uint64_t)reply[i] << (8 * i);
+                for (unsigned i = 0; i < sizeof reply; i++) value |= (uint64_t)reply[i] << (8 * i);
             }
         }
-        if (complete) dispatch_async(dispatch_get_main_queue(), ^{ complete(desktop); });
+        if (complete) dispatch_async(dispatch_get_main_queue(), ^{ complete(value); });
     });
 }
 
 static void input_send(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
     input_request(type, down, a, b, nil);
+}
+
+static void release_guest_input(void) {
+    dispatch_async(input_queue, ^{
+        if (input_fd >= 0) close(input_fd);
+        input_fd = -1;
+    });
 }
 
 // macOS virtual key code -> X11 keysym (US layout positions)
@@ -130,6 +140,17 @@ static NSURL *game_window_state_url(void) {
 
 @interface VfmView : NSView <CALayerDelegate>
 @property(nonatomic) BOOL captured;
+@property(nonatomic) BOOL mouseArmed;
+@property(nonatomic) BOOL pointerInWindow;
+@property(nonatomic) BOOL nativeCursorHidden;
+@property(nonatomic) BOOL inputSuspended;
+@property(nonatomic) BOOL guestInputInUse;
+@property(nonatomic) BOOL supportsCursorState;
+@property(nonatomic) BOOL cursorQueryPending;
+@property(nonatomic) uint8_t guestCursor;
+@property(nonatomic) uint16_t heldButtons;
+@property(nonatomic) NSUInteger inputEpoch;
+@property(nonatomic, strong) NSTimer *cursorTimer;
 @property(nonatomic, strong) CAMetalLayer *gameLayer;
 @property(nonatomic) CGSize lastDrawable;
 @property(nonatomic, strong) NSTimer *sizeTimer;
@@ -158,6 +179,8 @@ static NSURL *game_window_state_url(void) {
 - (void)updateWindowPixels;
 - (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen;
 - (void)saveWindowState;
+- (void)pollCursorState;
+- (void)stopGameInput;
 @end
 
 @interface VfmMetalLayer : CAMetalLayer
@@ -289,10 +312,12 @@ static NSURL *game_window_state_url(void) {
             self.settingDesktop = YES;
             self.needsDesktopSync = NO;
             __weak VfmView *weak = self;
-            input_request(EV_DESKTOP, 0, (uint16_t)displayWidth, displayHeight, ^(uint64_t desktop) {
+            input_request(EV_DESKTOP, 1, (uint16_t)displayWidth, displayHeight, ^(uint64_t reply) {
                 VfmView *v = weak;
                 if (!v) return;
                 v.settingDesktop = NO;
+                v.supportsCursorState = (reply & INPUT_CURSOR_FEATURE) != 0;
+                uint64_t desktop = reply & ~INPUT_CURSOR_FEATURE;
                 if (desktop == mode) {
                     if (desktop != v.guestDesktop)
                         fprintf(stderr, "vfm-window: guest desktop %ux%u\n", displayWidth, displayHeight);
@@ -361,59 +386,185 @@ static NSURL *game_window_state_url(void) {
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 
+- (BOOL)acceptsGameInput {
+    return !self.inputSuspended && self.window.isKeyWindow && NSApp.isActive;
+}
+
+- (BOOL)pointerInsideImage {
+    NSPoint point = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
+    return self.pointerInWindow && NSPointInRect(point, self.gameLayer.frame);
+}
+
+- (void)updateCursorVisibility {
+    BOOL softwareCursor = (self.guestCursor & CURSOR_FREE) && !(self.guestCursor & CURSOR_VISIBLE);
+    BOOL hide = [self acceptsGameInput] && (self.captured || (softwareCursor && [self pointerInsideImage]));
+    if (hide == self.nativeCursorHidden) return;
+    self.nativeCursorHidden = hide;
+    if (hide) [NSCursor hide]; else [NSCursor unhide];
+}
+
 - (void)setCaptured:(BOOL)c {
     if (c == _captured) return;
     _captured = c;
     CGAssociateMouseAndMouseCursorPosition(!c);
-    if (c) [NSCursor hide]; else [NSCursor unhide];
-    self.window.title = c ? @"vfm (mouse captured: Command-Escape releases)" : @"vfm (click to capture the mouse)";
+    [self updateCursorVisibility];
 }
 
-- (void)position:(NSEvent *)e {
+- (void)stopGameInput {
+    self.inputEpoch++;
+    self.mouseArmed = NO;
+    self.pointerInWindow = NO;
+    self.heldButtons = 0;
+    self.guestCursor = 0;
+    self.captured = NO;
+    [self updateCursorVisibility];
+    if (self.guestInputInUse) release_guest_input();
+    self.guestInputInUse = NO;
+}
+
+- (void)sendGameInput:(uint8_t)type down:(uint8_t)down value:(uint16_t)a payload:(uint32_t)b {
+    self.guestInputInUse = YES;
+    input_send(type, down, a, b);
+}
+
+- (void)moveCursorToGuestPosition:(uint64_t)reply {
+    NSScreen *screen = self.window.screen;
+    NSRect image = self.gameLayer.frame;
+    if (!(reply & CURSOR_POSITION) || !screen || NSIsEmptyRect(image)) return;
+    double x = (uint16_t)(reply >> 16) / 65536.0;
+    double y = (uint16_t)(reply >> 32) / 65536.0;
+    NSPoint point = NSMakePoint(NSMinX(image) + x * image.size.width,
+                               NSMaxY(image) - y * image.size.height);
+    point = [self.window convertPointToScreen:[self convertPoint:point toView:nil]];
+    if (!NSPointInRect(point, screen.frame)) return;
+    CGDisplayMoveCursorToPoint(screen_id(screen),
+                               CGPointMake(point.x - NSMinX(screen.frame), NSMaxY(screen.frame) - point.y));
+    self.pointerInWindow = YES;
+}
+
+- (void)pollCursorState {
+    if (!self.supportsCursorState || self.cursorQueryPending || ![self acceptsGameInput]) return;
+    self.cursorQueryPending = YES;
+    self.guestInputInUse = YES;
+    NSUInteger epoch = self.inputEpoch;
+    __weak VfmView *weak = self;
+    input_request(EV_CURSOR, 0, 0, 0, ^(uint64_t reply) {
+        VfmView *v = weak;
+        if (!v) return;
+        v.cursorQueryPending = NO;
+        if (v.inputEpoch != epoch || ![v acceptsGameInput]) return;
+
+        if (!(reply & INPUT_CURSOR_FEATURE)) {
+            v.supportsCursorState = NO;
+            v.needsDesktopSync = YES;
+            [v stopGameInput];
+            return;
+        }
+        uint8_t flags = (uint8_t)reply;
+        uint8_t mode = flags & (CURSOR_LOCKED | CURSOR_FREE);
+        if ((mode == CURSOR_LOCKED || mode == CURSOR_FREE) &&
+            mode != (v.guestCursor & (CURSOR_LOCKED | CURSOR_FREE))) {
+            fprintf(stderr, "vfm-window: guest pointer %s\n", mode == CURSOR_LOCKED ? "confined" : "free");
+        }
+        v.guestCursor = flags;
+        if (mode == CURSOR_FREE) {
+            if (v.captured) [v moveCursorToGuestPosition:reply];
+            v.captured = NO;
+        } else if (mode == CURSOR_LOCKED) {
+            if (v.mouseArmed && [v pointerInsideImage]) v.captured = YES;
+        } else {
+            v.guestCursor = 0;
+            v.captured = NO;
+        }
+        [v updateCursorVisibility];
+    });
+}
+
+- (BOOL)position:(NSEvent *)e {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     NSRect b = self.gameLayer.frame;
-    if (NSIsEmptyRect(b)) return;
+    if (NSIsEmptyRect(b)) return NO;
     double x = (p.x - b.origin.x) / b.size.width, y = 1.0 - (p.y - b.origin.y) / b.size.height;
-    if (x < 0 || x > 1 || y < 0 || y > 1) return;
-    input_send(EV_ABS, 0, (uint16_t)(x * 65535), (uint32_t)(y * 65535));
+    if (x < 0 || x > 1 || y < 0 || y > 1) return NO;
+    [self sendGameInput:EV_ABS down:0 value:(uint16_t)(x * 65535) payload:(uint32_t)(y * 65535)];
+    return YES;
 }
+
 - (void)motion:(NSEvent *)e {
-    if (_captured) {
+    if (![self acceptsGameInput]) return;
+    self.pointerInWindow = NSPointInRect([self convertPoint:e.locationInWindow fromView:nil], self.bounds);
+    if (self.captured) {
         int dx = (int)lround(e.deltaX), dy = (int)lround(e.deltaY);
-        if (dx || dy) input_send(EV_REL, 0, (uint16_t)(int16_t)dx, (uint32_t)(uint16_t)(int16_t)dy);
-    } else {
+        if (dx || dy)
+            [self sendGameInput:EV_REL down:0 value:(uint16_t)(int16_t)dx payload:(uint16_t)(int16_t)dy];
+    } else if (self.guestCursor & CURSOR_FREE) {
         [self position:e];
+    } else if (self.mouseArmed && (self.guestCursor & CURSOR_LOCKED) && [self pointerInsideImage]) {
+        self.captured = YES;
     }
+    [self updateCursorVisibility];
 }
+- (void)mouseEntered:(NSEvent *)e { (void)e; self.pointerInWindow = YES; [self updateCursorVisibility]; }
+- (void)mouseExited:(NSEvent *)e { (void)e; self.pointerInWindow = NO; [self updateCursorVisibility]; }
 - (void)mouseMoved:(NSEvent *)e { [self motion:e]; }
 - (void)mouseDragged:(NSEvent *)e { [self motion:e]; }
 - (void)rightMouseDragged:(NSEvent *)e { [self motion:e]; }
 - (void)otherMouseDragged:(NSEvent *)e { [self motion:e]; }
-- (void)mouseDown:(NSEvent *)e {
-    if (!_captured) { [self position:e]; self.captured = YES; return; }   // the first click only captures
-    input_send(EV_BUTTON, 1, 1, 0);
+
+- (void)buttonDown:(uint16_t)button event:(NSEvent *)e {
+    if (![self acceptsGameInput]) return;
+    self.pointerInWindow = YES;
+    if (!self.captured) {
+        if (![self position:e]) return;
+        self.mouseArmed = YES;
+        if (!(self.guestCursor & CURSOR_FREE)) {
+            self.captured = YES;
+            return;  // the first gameplay click engages the mouse
+        }
+    }
+    self.heldButtons |= 1 << button;
+    [self sendGameInput:EV_BUTTON down:1 value:button payload:0];
 }
-- (void)mouseUp:(NSEvent *)e { (void)e; if (_captured) input_send(EV_BUTTON, 0, 1, 0); }
-- (void)rightMouseDown:(NSEvent *)e { (void)e; input_send(EV_BUTTON, 1, 3, 0); }
-- (void)rightMouseUp:(NSEvent *)e { (void)e; input_send(EV_BUTTON, 0, 3, 0); }
-- (void)otherMouseDown:(NSEvent *)e { (void)e; input_send(EV_BUTTON, 1, 2, 0); }
-- (void)otherMouseUp:(NSEvent *)e { (void)e; input_send(EV_BUTTON, 0, 2, 0); }
+
+- (void)buttonUp:(uint16_t)button {
+    if (![self acceptsGameInput] || !(self.heldButtons & (1 << button))) return;
+    self.heldButtons &= ~(1 << button);
+    [self sendGameInput:EV_BUTTON down:0 value:button payload:0];
+}
+
+- (void)mouseDown:(NSEvent *)e { [self buttonDown:1 event:e]; }
+- (void)mouseUp:(NSEvent *)e { (void)e; [self buttonUp:1]; }
+- (void)rightMouseDown:(NSEvent *)e { [self buttonDown:3 event:e]; }
+- (void)rightMouseUp:(NSEvent *)e { (void)e; [self buttonUp:3]; }
+- (void)otherMouseDown:(NSEvent *)e { [self buttonDown:2 event:e]; }
+- (void)otherMouseUp:(NSEvent *)e { (void)e; [self buttonUp:2]; }
 - (void)scrollWheel:(NSEvent *)e {
+    if (![self acceptsGameInput] || (!self.captured && ![self pointerInsideImage])) return;
     int b = e.scrollingDeltaY > 0 ? 4 : e.scrollingDeltaY < 0 ? 5 : e.scrollingDeltaX > 0 ? 6 : e.scrollingDeltaX < 0 ? 7 : 0;
-    if (b) { input_send(EV_BUTTON, 1, (uint16_t)b, 0); input_send(EV_BUTTON, 0, (uint16_t)b, 0); }
+    if (b) {
+        [self sendGameInput:EV_BUTTON down:1 value:(uint16_t)b payload:0];
+        [self sendGameInput:EV_BUTTON down:0 value:(uint16_t)b payload:0];
+    }
 }
 - (void)keyDown:(NSEvent *)e {
-    if (e.keyCode == kVK_Escape && (e.modifierFlags & NSEventModifierFlagCommand)) { self.captured = NO; return; }
+    if (![self acceptsGameInput]) return;
+    if (e.keyCode == kVK_Escape && (e.modifierFlags & NSEventModifierFlagCommand)) {
+        self.mouseArmed = NO;
+        self.captured = NO;
+        return;
+    }
     if (e.modifierFlags & NSEventModifierFlagCommand) { [super keyDown:e]; return; }   // keep macOS shortcuts
     if (e.isARepeat) return;                                                        // the guest repeats keys itself
     uint32_t ks = keysym_of(e.keyCode);
-    if (ks) input_send(EV_KEY, 1, 0, ks);
+    if (ks) [self sendGameInput:EV_KEY down:1 value:0 payload:ks];
 }
 - (void)keyUp:(NSEvent *)e {
+    if (![self acceptsGameInput]) return;
     uint32_t ks = keysym_of(e.keyCode);
-    if (ks) input_send(EV_KEY, 0, 0, ks);
+    if (ks) [self sendGameInput:EV_KEY down:0 value:0 payload:ks];
 }
 - (void)flagsChanged:(NSEvent *)e {
+    if (![self acceptsGameInput]) return;
     uint32_t ks = keysym_of(e.keyCode);
     if (!ks) return;
     NSEventModifierFlags f = e.modifierFlags;
@@ -421,7 +572,7 @@ static NSURL *game_window_state_url(void) {
               : (ks == 0xffe3 || ks == 0xffe4) ? !!(f & NSEventModifierFlagControl)
               : (ks == 0xffe9 || ks == 0xffea) ? !!(f & NSEventModifierFlagOption)
               : !!(f & NSEventModifierFlagCapsLock);
-    input_send(EV_KEY, down, 0, ks);
+    [self sendGameInput:EV_KEY down:down value:0 payload:ks];
 }
 @end
 
@@ -432,7 +583,17 @@ static NSURL *game_window_state_url(void) {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
     v.needsDesktopSync = YES;
 }
-- (void)windowDidResignKey:(NSNotification *)n { ((VfmView *)((NSWindow *)n.object).contentView).captured = NO; }
+- (void)windowDidResignKey:(NSNotification *)n {
+    [(VfmView *)((NSWindow *)n.object).contentView stopGameInput];
+}
+- (void)applicationDidResignActive:(NSNotification *)n {
+    (void)n;
+    for (NSWindow *window in NSApp.windows) {
+        if ([window.contentView isKindOfClass:[VfmView class]]) {
+            [(VfmView *)window.contentView stopGameInput];
+        }
+    }
+}
 - (BOOL)windowShouldClose:(NSWindow *)w {
     const char *event = getenv("VFM_WINDOW_CLOSE_EVENT");
     if (!event) {
@@ -441,7 +602,7 @@ static NSURL *game_window_state_url(void) {
     }
     VfmView *v = (VfmView *)w.contentView;
     [v saveWindowState];
-    v.captured = NO;
+    [v stopGameInput];
     uint32_t result = notify_post(event);
     if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: close request failed (%u)\n", result);
     // Keep the window until the game exits and releases its swapchain.
@@ -594,6 +755,8 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
             delegate = [VfmWindowDelegate new];
             [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(displayParametersChanged:)
                                                        name:NSApplicationDidChangeScreenParametersNotification object:NSApp];
+            [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(applicationDidResignActive:)
+                                                       name:NSApplicationDidResignActiveNotification object:NSApp];
             if (readyEvent) listen_for_game_activation(readyEvent);
         }
         if (!readyEvent) [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -614,6 +777,10 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         v.gameLayer = l;
         l.delegate = v;
         l.device = (__bridge id<MTLDevice>)device;
+        [v addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                      options:NSTrackingInVisibleRect | NSTrackingActiveInKeyWindow |
+                                                              NSTrackingMouseEnteredAndExited
+                                                        owner:v userInfo:nil]];
         [v.layer addSublayer:l];
         [v layoutDrawable];
         w.contentView = v;
@@ -641,6 +808,10 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
             if (!weak) { [t invalidate]; return; }
             [weak updateWindowPixels];
             [weak saveWindowState];
+        }];
+        v.cursorTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *t) {
+            if (!weak) { [t invalidate]; return; }
+            [weak pollCursorState];
         }];
         [w makeKeyAndOrderFront:nil];
         [w makeFirstResponder:v];
@@ -719,8 +890,10 @@ void vfmx_window_release(void *view, void *layer) {
         [v saveWindowState];
         l.delegate = nil;
         [v.sizeTimer invalidate];
+        [v.cursorTimer invalidate];
+        v.inputSuspended = YES;
+        [v stopGameInput];
         [v.window orderOut:nil];
-        v.captured = NO;
     });
 }
 

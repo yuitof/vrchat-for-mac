@@ -170,9 +170,10 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
 
 ## 6. Input, audio, networking
 
-- **Input:** AppKit and GameController events in the app become virtio-input devices (keyboard,
-  relative mouse when captured, absolute tablet otherwise, gamepad), then the guest compositor, then
-  Wine (`include/libkrun_input.h` **[V]**).
+- **Input [V]:** The desktop runtime forwards keyboard and mouse events from the focused AppKit
+  game window to the guest input agent, which injects them into Xvnc using XTest. The agent
+  reports Wine's pointer confinement so the host can switch between relative gameplay input
+  and absolute menu input.
 - **Audio:** virtio-snd is not in upstream libkrun **[V]**. Plan: implement a virtio-snd device with a
   CoreAudio backend, output plus microphone (VRChat voice). Separate work item, not on the GPU
   critical path.

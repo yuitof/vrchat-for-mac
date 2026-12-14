@@ -49,7 +49,7 @@ docker run --rm --platform linux/arm64 \
       tigervnc-server-minimal openbox xterm xorg-x11-xauth xdpyinfo \
       mesa-dri-drivers mesa-libGL mesa-libEGL libglvnd-glx \
       gtk2 gtk3 libvpx SDL2 openal-soft alsa-lib pulseaudio-libs nss nspr libXScrnSaver \
-      libXtst libXrandr libXcomposite libXdamage libXi libxkbcommon libdrm \
+      libXtst libXrandr libXfixes libXcomposite libXdamage libXi libxkbcommon libdrm \
       dejavu-sans-fonts liberation-sans-fonts xdg-utils zenity openssh-server ImageMagick xdotool alsa-utils pipewire-libs ibus-libs NetworkManager-libnm libvdpau bzip2-libs \
       >/dev/null
     cp -a /in/overlay/. $R/

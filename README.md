@@ -45,7 +45,8 @@ install VRChat, and pin it to the `proton-dxmt` compatibility tool with Steam st
 splash offers **Try Again** and **Settings** has both logs. The optional shared folder is
 mounted at `/mnt/vfm-share` in the guest.
 
-Click the game window to capture the mouse and press Command-Escape to release it. After
+Click the focused game window to engage the mouse for gameplay. Menus let the cursor move
+outside the window. Press Command-Escape to release capture manually. After
 rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into the running VM
 without rebuilding the image.
 
