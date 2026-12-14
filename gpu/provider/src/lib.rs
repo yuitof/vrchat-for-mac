@@ -2,7 +2,7 @@
 //!
 //! libkrun (patches/libkrun/0001) loads this library from
 //! `KRUN_GPU_CONTEXT_PROVIDER` and routes contexts of capset 29 here. Each guest
-//! context gets its own executor process (`vfm-gpu-executor --link`, ADR-0015),
+//! context gets its own executor process (`VRChat --link`, ADR-0015),
 //! with a separate host address space for DXMT and Metal. The provider:
 //!
 //! - allocates the context's blobs (shared memory with no name, 16 KiB aligned),
@@ -218,13 +218,13 @@ fn signal(ctx_id: u32, ring: u32, fence_id: u64) {
     }
 }
 
-/// The executor binary: VFM_GPU_EXECUTOR, or vfm-gpu-executor next to the VMM.
+/// The executor binary: VFM_GPU_EXECUTOR, or VRChat next to the VMM.
 fn executor_path() -> Option<String> {
     if let Ok(p) = std::env::var("VFM_GPU_EXECUTOR") {
         return Some(p);
     }
     let exe = std::env::current_exe().ok()?;
-    Some(exe.parent()?.join("vfm-gpu-executor").to_str()?.to_string())
+    Some(exe.parent()?.join("VRChat").to_str()?.to_string())
 }
 
 unsafe extern "C" {

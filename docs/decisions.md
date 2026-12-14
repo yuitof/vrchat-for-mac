@@ -214,7 +214,7 @@ picture until it was restarted, and guest-controlled GPU work and executor bugs 
 with the VM, its disk images and the network.
 
 **Decision.** The vfm-gpu provider stays in `vfm-vmm` (libkrun calls it), but each guest context
-gets its own `vfm-gpu-executor --link` process. `gpu/link/` provides shared-memory and IPC
+gets its own `VRChat --link` process. `gpu/link/` provides shared-memory and IPC
 support to both processes without linking the VMM provider to Metal or AppKit.
 
 - The provider allocates blobs as shared memory with no name, maps them for libkrun, and passes each

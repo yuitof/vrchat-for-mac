@@ -9,7 +9,7 @@ See the [roadmap](roadmap.md) for implementation status and [decisions.md](decis
 ```
 ┌──────────────────────────────────────── macOS host (Apple silicon) ─────────────────────────────────────────┐
 │                                                                                                             │
-│  VRChat.app (Swift/AppKit)                      vfm-vmm (Rust, libkrun)               vfm-gpu-executor      │
+│  VRChat.app (Swift/AppKit)                      vfm-vmm (Rust, libkrun)               VRChat (GPU executor) │
 │  ┌───────────────────────────────┐   control    ┌─────────────────────────────┐       (Rust + C/ObjC, own   │
 │  │ UI, settings, lifecycle       │◀────────────▶│ HVF vCPUs, guest RAM        │       sandboxed process)   │
 │  │ hardware detection            │  (socket)    │ virtio: blk, fs, net, input,│      ┌───────────────────┐ │
@@ -36,7 +36,9 @@ Processes on the host:
 |---|---|---|---|
 | `VRChat.app` | Swift | UI, settings, hardware detection, window, compositing, input capture, audio I/O, storage management, starting and stopping the other processes | The user-facing process must survive VM and GPU failures |
 | `vfm-vmm` | Rust | libkrun VM: vCPUs (HVF), guest RAM, virtio devices, the vfm-gpu **context proxy** (rings, blobs, doorbells, fences) | libkrun takes over its process (`krun_start_enter`-style lifecycle). Needs the hypervisor entitlement; crash containment |
-| `vfm-gpu-executor` | Rust core; C/ObjC for DXMT glue | Protocol decoding and validation, handle tables, Metal execution via DXMT's Unix-side functions, shader caching (translation runs in the guest, ADR-0014), swapchain | One sandboxed process per guest GPU context, with its own host address space. The provider in `vfm-vmm` handles IPC and fences (ADR-0015) |
+| `VRChat` (GPU executor) | Rust core; C/ObjC for DXMT glue | Protocol decoding and validation, handle tables, Metal execution via DXMT's Unix-side functions, shader caching (translation runs in the guest, ADR-0014), swapchain | One sandboxed process per guest GPU context, with its own host address space. The provider in `vfm-vmm` handles IPC and fences (ADR-0015) |
+
+`scripts/build-vmm.sh` installs the `vfm-gpu-executor` Cargo binary as `build/bin/VRChat`.
 
 ## 2. CPU execution
 

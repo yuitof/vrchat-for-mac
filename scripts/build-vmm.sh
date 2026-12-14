@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build libkrun (pinned) and vfm-vmm, then sign vfm-vmm for Hypervisor.framework.
 #
-#   scripts/build-vmm.sh       -> build/bin/vfm-vmm, build/bin/libkrun.2.dylib
+#   scripts/build-vmm.sh       -> build/bin/ (including vfm-vmm and VRChat)
 #
 # SPDX-License-Identifier: MIT
 set -eu
@@ -36,9 +36,10 @@ install_name_tool -change libkrun.2.dylib @rpath/libkrun.2.dylib "$stage/vfm-vmm
 install_name_tool -add_rpath @executable_path "$stage/vfm-vmm" 2>/dev/null || true
 cp "$root/target/release/libvfm_gpu_provider.dylib" "$stage/libvfm_gpu_provider.dylib"
 codesign -f -s - "$stage/libvfm_gpu_provider.dylib"
-# one executor process per guest GPU context (ADR-0015), started by the provider
-cp "$root/target/release/vfm-gpu-executor" "$stage/vfm-gpu-executor"
-codesign -f -s - "$stage/vfm-gpu-executor"
+# One executor process per guest GPU context (ADR-0015). macOS uses the
+# installed executable's basename as the process name.
+cp "$root/target/release/vfm-gpu-executor" "$stage/VRChat"
+codesign -f -s - "$stage/VRChat"
 # DXMT's unix side for protocol v1, without the shader compiler (it runs in the guest,
 # ADR-0014; patches/dxmt/0003). Optional: without it the executor serves the PoC only.
 rm -f "$bin/winemetal.dylib"   # the earlier build, with airconv and LLVM
@@ -48,6 +49,8 @@ if [ -f "$root/build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib" ]; the
 fi
 codesign -f -s - "$stage/libkrun.2.dylib"
 codesign -f -s - --entitlements "$root/vmm/vfm-vmm.entitlements" "$stage/vfm-vmm"
+# Publish the executor before the provider that launches it.
+mv -f "$stage/VRChat" "$bin/"
 for f in "$stage"/*; do mv -f "$f" "$bin/"; done
 rmdir "$stage"
 echo "vmm: $bin/vfm-vmm"
