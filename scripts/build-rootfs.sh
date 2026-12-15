@@ -2,7 +2,7 @@
 # Build the baseline guest root file system (Fedora aarch64, ADR-0006) as a
 # sparse ext4 image.
 #
-#   scripts/build-rootfs.sh [size]     -> build/guest/system.img (default 64G, sparse)
+#   scripts/build-rootfs.sh [size]     -> Application Support guest disk (default 64G, sparse)
 #
 # Runs in a pinned Fedora container. The tree is assembled inside the container
 # (case-sensitive) and written into the image with mkfs.ext4 -d, so nothing is
@@ -13,6 +13,20 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 size=${1:-64G}
 out="$root/build/guest"
+disk=$("$root/scripts/guest-disk.sh")
+disk_dir=${disk%/*}
+if [ -e "$disk" ] || [ -L "$disk" ]; then
+  printf 'Guest disk already exists at %s.\n' "$disk" >&2
+  exit 1
+fi
+if [ -e "$out/system.img" ] || [ -L "$out/system.img" ]; then
+  printf 'Move the existing guest disk with scripts/guest-disk.sh --migrate.\n' >&2
+  exit 1
+fi
+mkdir -p -m 700 "$disk_dir"
+stage=$(mktemp -d "$disk_dir/.rootfs-build.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
 # Stage the GPU path for the image when it has been built (scripts/build-dxmt-pe.sh,
 # gpu/client/guest/build.sh).
 if [ -f "$root/build/dxmt-pe/x86_64-windows/d3d11.dll" ] && [ -f "$root/build/guest-client/x86_64/winemetal.so" ]; then
@@ -32,7 +46,7 @@ image=${ROOTFS_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450
 
 docker run --rm --platform linux/arm64 \
   -v "$root/guest:/in:ro" \
-  -v "$out:/out" -v "$wine_audio:/wine-audio:ro" \
+  -v "$out:/out:ro" -v "$stage:/disk" -v "$wine_audio:/wine-audio:ro" \
   -e SIZE="$size" \
   -e DEV_KEY="$(cat "$out/dev_ssh_key.pub" 2>/dev/null || true)" \
   "$image" sh -euc '
@@ -98,11 +112,13 @@ docker run --rm --platform linux/arm64 \
     chroot $R systemctl enable systemd-networkd.service vfm-dns.service vfm-selftest.service vfm-desktop.service vfm-zram.service vfm-cache-trim.service >/dev/null 2>&1
     chroot $R systemctl mask systemd-firstboot.service >/dev/null 2>&1 || true
     dnf -q --installroot=$R clean all >/dev/null
-    rm -f /out/system.img.part
     chown -R 1000:1000 $R/home/vfm
-    truncate -s "$SIZE" /out/system.img.part
-    mkfs.ext4 -q -F -L vfm-root -d $R /out/system.img.part
-    mv /out/system.img.part /out/system.img
-    du -sh $R | cut -f1 > /out/rootfs.size
+    umask 077
+    truncate -s "$SIZE" /disk/system.img
+    mkfs.ext4 -q -F -L vfm-root -d $R /disk/system.img
+    du -sh $R | cut -f1 > /disk/rootfs.size
   '
-echo "rootfs: $out/system.img (logical $(du -h -A "$out/system.img" 2>/dev/null | cut -f1 || echo "$size"), allocated $(du -h "$out/system.img" | cut -f1), tree $(cat "$out/rootfs.size"))"
+# Publish the finished image without replacing a disk created by another invocation.
+ln -h "$stage/system.img" "$disk_dir/"
+mv "$stage/rootfs.size" "$out/rootfs.size"
+echo "rootfs: $disk (logical $(du -h -A "$disk" 2>/dev/null | cut -f1 || echo "$size"), allocated $(du -h "$disk" | cut -f1), tree $(cat "$out/rootfs.size"))"

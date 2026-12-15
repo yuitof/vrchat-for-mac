@@ -75,7 +75,8 @@ See `docs/roadmap.md`, `docs/measurements/2026-12-12-m10-m13.md` and `2026-12-13
 M4-M10 done; VRChat runs on the GPU path at 60 fps in the home world, with sound (virtio-snd +
 CoreAudio); shaders are translated in the guest (`vfm-airconv`, ADR-0014). Next: microphone
 permission and the macOS app (M15), heavier worlds and long sessions (M13/M18).
-- The running VM holds the user's Steam login and VRChat: never rebuild `build/guest/system.img`;
+- The VM disk holds the user's Steam login and VRChat. Preserve the live `system.img` in
+  `~/Library/Application Support/VRChat for Mac/` or a legacy copy in `build/guest/`;
   use `scripts/guest-install-dev.sh` and `scripts/vm-restart.sh` (stops Steam cleanly first).
 - Fuzz the executor after validation changes: `target/release/vfm-gpu-fuzz
   build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib [sessions] [calls] [seed]` (F2).

@@ -3,19 +3,32 @@
 #
 #   scripts/test-vm-boot.sh [extra vfm-vmm args]
 #
-# Uses an APFS clone of build/guest/system.img so the test never changes the
+# Uses an APFS clone of the Application Support disk so the test never changes the
 # real image. Prints the guest's VFM-SELFTEST lines; exits non-zero on failure.
 #
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 g="$root/build/guest"
+disk=$("$root/scripts/guest-disk.sh" --require)
 log="$root/build/logs/test-vm-boot.log"
 mkdir -p "$root/build/logs"
-rm -f "$g/test-system.img"
-cp -c "$g/system.img" "$g/test-system.img"
+scratch=$(mktemp -d "${disk%/*}/.boot-test.XXXXXX")
+pid=
+sleeper=
+cleanup() {
+  [ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null || true
+  if [ -n "$pid" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+cp -c "$disk" "$scratch/test-system.img"
 start=$(date +%s)
-"$root/build/bin/vfm-vmm" --kernel "$g/Image" --disk "$g/test-system.img" --selftest "$@" \
+"$root/build/bin/vfm-vmm" --kernel "$g/Image" --disk "$scratch/test-system.img" --selftest "$@" \
   </dev/null >"$log" 2>&1 &
 pid=$!
 # watchdog: 300 s
@@ -23,9 +36,10 @@ pid=$!
 sleeper=$!
 ( wait_for() { while kill -0 "$sleeper" 2>/dev/null; do sleep 1; done; }; wait_for; kill "$pid" 2>/dev/null ) &
 wait "$pid" || true
+pid=
 kill "$sleeper" 2>/dev/null || true
+sleeper=
 end=$(date +%s)
-rm -f "$g/test-system.img"
 grep -a "VFM-SELFTEST\|vfm-vmm:" "$log" || true
 echo "wall time: $((end - start)) s (VM start to power-off)"
 grep -aq "VFM-SELFTEST RESULT PASS" "$log"

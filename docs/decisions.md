@@ -374,6 +374,17 @@ paths and signs the nested code before signing the app. The launcher starts the 
 with the bundled GPU provider. The provider finds the executor beside the VMM, and the VMM
 finds the host DXMT library beside the provider.
 
-**Consequences.** A launcher build carries its own host runtime. The development checkout still
-supplies the guest kernel, disk, SSH key and scripts. The terminal runner can continue to use
-the separate runtime in `build/bin`.
+**Consequences.** A launcher build carries its own host runtime. The development checkout supplies
+the guest kernel, SSH key and scripts. The terminal runner can continue to use the separate runtime
+in `build/bin`. See ADR-0023 for the current disk location.
+
+## ADR-0023: Store the live guest disk in Application Support
+
+**Decision.** The launcher, rootfs builder and CLI use
+`~/Library/Application Support/VRChat for Mac/system.img`. Creation publishes the finished
+sparse image only when the destination is free. Migration takes the same exclusive disk
+lock as the VMM and moves an existing checkout image on the same volume without replacing
+another disk.
+
+**Consequences.** The disk survives app replacement and changes to build outputs. A development
+checkout still needs the SSH key the guest authorizes.

@@ -152,18 +152,18 @@ image, GRUB, or development tools at runtime.
 ## 5. Storage (ADR-0007, M14)
 
 ```
-~/Library/Application Support/VRChatForMac/
+~/Library/Application Support/VRChat for Mac/
 ├── system.img        sparse raw image, virtio-blk, discard→punch-hole: rootfs, Steam, Proton, prefixes, FEX, EAC runtime
-├── Games/            virtio-fs (candidate: VRChat game files)       ┐
-├── Cache/            virtio-fs (avatar/world cache), host shader cache │ relocation only after
-├── Screenshots/      virtio-fs                                         │ compatibility tests
-├── Logs/             virtio-fs + host logs                             │ (case sensitivity, symlinks,
-└── Configuration/    app settings (host); guest config via virtio-fs   ┘  locks, permissions, perf)
+└── Window State/     game window position, size and fullscreen preference
 ```
 
 The image is created sparse and grows on demand. Nothing is preallocated. TRIM in the guest becomes
 discard on the host (`krun_block_device_*` handles discards **[V]**). Reclaim and compaction policy
 is defined in M14.
+
+The development checkout supplies the guest kernel, SSH key and helper scripts.
+A shared folder for games, caches or screenshots remains subject to the compatibility tests
+in ADR-0007.
 
 `vfm-vmm --share DIRECTORY` exposes the selected folder through the `vfm-share` tag.
 The launcher mounts it with `nodev,nosuid`. **[V]** A default case-insensitive APFS
@@ -203,9 +203,9 @@ policy).
 
 1. The app probes the hardware and sizes the VM: vCPUs from P/E core counts, RAM from physical memory
    minus host reserve, and render resolution from the display.
-2. The app starts the bundled VMM with the workspace kernel and disk. The VMM's provider starts
-   a bundled executor for each guest GPU context and exchanges descriptors over a Unix socket
-   (ADR-0015).
+2. The app starts the bundled VMM with the workspace kernel and the guest disk in Application
+   Support. The VMM's provider starts a bundled executor for each guest GPU context and
+   exchanges descriptors over a Unix socket (ADR-0015).
 3. The guest boots, the guest agent reports readiness, and Steam starts.
 4. The user signs in through Steam's own UI. Steam installs and updates VRChat.
 5. The app launches VRChat through Steam (`steam -applaunch 438100` with the compatibility tool set

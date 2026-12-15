@@ -25,13 +25,19 @@ Needs Xcode (with its Metal toolchain), Docker Desktop, Rust and Homebrew (`libs
 scripts/build-kernel.sh && scripts/build-fex-rootfs.sh && scripts/build-fex-eac.sh
 scripts/build-dxmt-host.sh && scripts/build-wine-pieces.sh && scripts/build-dxmt-pe.sh
 gpu/client/guest/build.sh && guest/input-agent/build.sh
-scripts/build-rootfs.sh            # once: creates build/guest/system.img (your Steam data lives there)
+scripts/build-rootfs.sh            # once: creates the guest disk in Application Support
 scripts/build-app.sh
 ```
 
 `build-app.sh` calls `build-vmm.sh` and embeds the VM executable, GPU executor and host libraries
-in `VRChat.app`. The app uses the checkout for the guest kernel, disk, SSH key and helper scripts.
+in `VRChat.app`. The app uses the checkout for the guest kernel, SSH key and helper scripts.
 Run `scripts/build-vmm.sh` on its own to build the runtime for `scripts/run-vm.sh`.
+
+The launcher and development scripts use
+`~/Library/Application Support/VRChat for Mac/system.img` for the guest filesystem, Steam
+session and VRChat installation. If an older checkout has `build/guest/system.img`, quit VRChat
+and stop the VM, then run `scripts/guest-disk.sh --migrate` from that checkout on the same
+volume. Use the checkout with the matching `build/guest/dev_ssh_key` when opening this guest.
 
 Open **VRChat** from `/Applications` in Finder. A borderless splash shows a short progress bar with
 the current milestone below it as the app boots the VM and launches VRChat through Steam.

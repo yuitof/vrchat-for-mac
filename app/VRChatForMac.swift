@@ -154,7 +154,10 @@ final class Runtime: ObservableObject {
 
     var log: URL { workspace.appending(path: "build/logs/app-vm.log") }
     private var launchLog: URL { workspace.appending(path: "build/logs/app-launch.log") }
-    private var disk: URL { workspace.appending(path: "build/guest/system.img") }
+    private var disk: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Library/Application Support/VRChat for Mac/system.img")
+    }
     private var vmExecutable: URL { Bundle.main.bundleURL.appending(path: "Contents/MacOS/vfm-vmm") }
     private var gpuProvider: URL {
         Bundle.main.bundleURL.appending(path: "Contents/Frameworks/libvfm_gpu_provider.dylib")
@@ -227,7 +230,16 @@ final class Runtime: ObservableObject {
             failStartup("The app is missing its VM runtime. Rebuild VRChat.app.")
             return
         }
-        let required = ["build/guest/Image", "build/guest/system.img",
+        var isDirectory: ObjCBool = false
+        guard files.fileExists(atPath: disk.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+            if files.fileExists(atPath: workspace.appending(path: "build/guest/system.img").path) {
+                failStartup("Move the existing guest disk with scripts/guest-disk.sh --migrate.")
+            } else {
+                failStartup("Could not find the guest disk in Application Support. Run scripts/build-rootfs.sh.")
+            }
+            return
+        }
+        let required = ["build/guest/Image",
                         "build/guest/dev_ssh_key", "scripts/guest-ssh.sh", "scripts/guest-poweroff.sh",
                         "scripts/guest-launch-vrchat.sh"]
         if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {

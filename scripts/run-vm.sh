@@ -8,7 +8,8 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 g="$root/build/guest"
-for f in "$root/build/bin/vfm-vmm" "$g/Image" "$g/system.img"; do
-  [ -e "$f" ] || { echo "missing $f; run scripts/build-vmm.sh, build-kernel.sh, build-rootfs.sh" >&2; exit 1; }
+disk=$("$root/scripts/guest-disk.sh" --require)
+for f in "$root/build/bin/vfm-vmm" "$g/Image"; do
+  [ -e "$f" ] || { echo "missing $f; run scripts/build-vmm.sh and build-kernel.sh" >&2; exit 1; }
 done
-exec "$root/build/bin/vfm-vmm" --kernel "$g/Image" --disk "$g/system.img" "$@"
+exec "$root/build/bin/vfm-vmm" --kernel "$g/Image" --disk "$disk" "$@"
