@@ -12,7 +12,7 @@ final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
     init(makeProcess: @escaping () throws -> Process, cancelled: @escaping () -> Void) {
         self.cancelled = cancelled
         model = SteamSignIn(makeProcess: makeProcess)
-        let rect = NSRect(x: 0, y: 0, width: 410, height: 470)
+        let rect = NSRect(origin: .zero, size: SteamSignInView.contentSize)
         let window = NSWindow(contentRect: rect,
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: window)
@@ -245,6 +245,15 @@ private final class SteamSignIn: ObservableObject {
 }
 
 private struct SteamSignInView: View {
+    private static let sectionHeight: CGFloat = 208
+    private static let dividerHeight: CGFloat = 16
+    private static let sectionSpacing: CGFloat = 12
+    private static let inset: CGFloat = 28
+
+    static var contentSize: NSSize {
+        NSSize(width: 410, height: 2 * (sectionHeight + sectionSpacing + inset) + dividerHeight)
+    }
+
     @ObservedObject var model: SteamSignIn
 
     var body: some View {
@@ -277,12 +286,12 @@ private struct SteamSignInView: View {
                 signInOptions
             }
         }
-        .padding(28)
-        .frame(width: 410, height: 470)
+        .padding(Self.inset)
+        .frame(width: Self.contentSize.width, height: Self.contentSize.height)
     }
 
     private var signInOptions: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Self.sectionSpacing) {
             VStack(alignment: .leading, spacing: 10) {
                 TextField("Steam account name", text: $model.username)
                 SecureField("Password", text: $model.password)
@@ -298,27 +307,34 @@ private struct SteamSignInView: View {
                 }
                 if model.signInError { signInError("Steam couldn’t sign you in. Try again.") }
             }
+            .frame(height: Self.sectionHeight)
+
             HStack(spacing: 10) {
                 Rectangle().fill(.separator).frame(height: 1).accessibilityHidden(true)
                 Text("or").font(.caption).foregroundStyle(.secondary)
                 Rectangle().fill(.separator).frame(height: 1).accessibilityHidden(true)
             }
-            Group {
-                if let qr = model.qr {
-                    Image(nsImage: qr)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(8)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 6))
-                        .accessibilityLabel("Steam sign-in QR code")
-                } else {
-                    ProgressView("Waiting for Steam’s QR code…")
+            .frame(height: Self.dividerHeight)
+
+            VStack(spacing: 8) {
+                Group {
+                    if let qr = model.qr {
+                        Image(nsImage: qr)
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(8)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 6))
+                            .accessibilityLabel("Steam sign-in QR code")
+                    } else {
+                        ProgressView("Waiting for Steam’s QR code…")
+                    }
                 }
+                .frame(width: 184, height: 184)
+                Text("Scan with Steam Mobile and approve the sign-in.")
+                    .foregroundStyle(.secondary)
             }
-            .frame(width: 184, height: 184)
-            Text("Scan with Steam Mobile and approve the sign-in.")
-                .foregroundStyle(.secondary)
+            .frame(height: Self.sectionHeight)
         }
     }
 
