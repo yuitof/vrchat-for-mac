@@ -51,7 +51,11 @@ start_steam() {
     done
     helper=/usr/libexec/vfm/steam-startup
     tool=proton_experimental
-    if "$helper" proton-installed && [ -f /usr/share/vfm/dxmt/d3d11.dll ]; then
+    if [ -f /usr/share/vfm/dxmt/d3d11.dll ]; then
+      # Steam reads compatibilitytools.d only when it starts. Register proton-dxmt
+      # now (a placeholder until Proton Experimental is installed) and map VRChat
+      # to it, so the first session never restarts to change tools.
+      /usr/libexec/vfm/install-proton-dxmt >/dev/null
       tool=proton-dxmt
     fi
     if [ "$("$helper" compat-tool)" != "$tool" ]; then
@@ -225,10 +229,27 @@ for i in $(seq 900); do
   if [ "$i" -eq 900 ]; then exit 14; fi
   sleep 2
 done
+if [ "$(steam_check compat-tool)" = proton-dxmt ]; then
+  # Fill the registered tool from Proton Experimental in this session.
+  "$ssh" /usr/libexec/vfm/install-proton-dxmt >&2 || exit 14
+  steam_check tool-ready || exit 14
+  # Request the runtime the tool's manifest names before the game needs it.
+  if ! steam_check runtime-installed; then
+    steam_check install-runtime || exit 14
+  fi
+  for i in $(seq 900); do
+    if steam_check runtime-installed; then break; fi
+    if [ "$i" -eq 900 ]; then exit 14; fi
+    sleep 2
+  done
+fi
+# The Steam wrapper applies the Linux-fidelity FEX (ADR-0013) when Steam starts.
+# A first session installs FEX later, so apply it before the game uses it.
+"$ssh" '[ ! -f /usr/share/vfm/fex-eac.tar ] || /usr/libexec/vfm/install-fex-eac' >&2 || exit 14
 
 if steam_check transient-session; then
-  # Restarting discards a session signed in without Remember me. Preserve it
-  # unless the first Proton installation still needs the compatibility mapping.
+  # Restarting discards a session signed in without Remember me. Preserve it;
+  # the mapping is set before Steam starts, so this restart is a fallback only.
   if [ "$(steam_check compat-tool)" != proton-dxmt ]; then
     restart_steam || exit 10
   fi

@@ -15,6 +15,8 @@ from steam_vdf import parse
 STEAM = Path.home() / ".local/share/Steam"
 CLIENT = STEAM / "steamrtarm64/steam"
 PROTON = STEAM / "steamapps/common/Proton - Experimental/proton"
+TOOL = STEAM / "compatibilitytools.d/proton-dxmt"
+FEX_APPID = "3127680"
 CONFIG = STEAM / "config/config.vdf"
 TRANSIENT_LOGIN = Path.home() / ".local/state/vfm/transient-steam-login"
 APPID = 438100
@@ -53,6 +55,22 @@ def read_pe_x64(path):
             return executable.read(6) == b"PE\0\0\x64\x86"
     except OSError:
         return False
+
+
+def app_installed(appid):
+    """Steam has finished installing or updating this app in one of its libraries."""
+    for library in libraries():
+        app = state(library / f"appmanifest_{appid}.acf").get("AppState", {})
+        if isinstance(app, dict) and app.get("appid") == appid and app.get("StateFlags") == "4":
+            return True
+    return False
+
+
+def runtime_appid():
+    """The Steam Linux Runtime app that proton-dxmt's manifest asks Steam to provide."""
+    manifest = state(TOOL / "toolmanifest.vdf").get("manifest", {})
+    appid = manifest.get("require_tool_appid", "") if isinstance(manifest, dict) else ""
+    return appid if isinstance(appid, str) and re.fullmatch(r"[0-9]{1,10}", appid) else None
 
 
 def game_manifests():
@@ -298,7 +316,17 @@ def main():
     if action == "proton-installed":
         return 0 if os.access(PROTON, os.X_OK) else 1
     if action == "fex-installed":
-        return 0 if (STEAM / "steamapps/common/FEX-Emu/usr/bin").is_dir() else 1
+        return 0 if app_installed(FEX_APPID) and (STEAM / "steamapps/common/FEX-Emu/usr/bin").is_dir() else 1
+    if action == "tool-ready":
+        # Filled from Proton Experimental, not the placeholder registered before Steam started.
+        return 0 if os.access(TOOL / "proton", os.X_OK) and not (TOOL / ".vfm-placeholder").exists() else 1
+    if action in ("install-runtime", "runtime-installed"):
+        appid = runtime_appid()
+        if appid is None:
+            return 1
+        if action == "install-runtime":
+            return client_command(["+app_install", appid])
+        return 0 if app_installed(appid) else 1
     if action == "compat-tool":
         # Only the two names the launcher uses leave the guest.
         selected = tool_name()

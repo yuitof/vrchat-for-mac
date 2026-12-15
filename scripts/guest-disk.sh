@@ -3,7 +3,13 @@
 # SPDX-License-Identifier: MIT
 set -eu
 support="$HOME/Library/Application Support/VRChat for Mac"
-instance="$support/Instances/default"
+# VFM_INSTANCE selects another instance for development, e.g. a disposable
+# first-run guest; the launcher always uses "default".
+name=${VFM_INSTANCE:-default}
+case "$name" in
+  ''|*[!a-z0-9-]*) printf 'Invalid VFM_INSTANCE: %s\n' "$name" >&2; exit 2 ;;
+esac
+instance="$support/Instances/$name"
 disk="$instance/system.img"
 key="$instance/ssh/id_ed25519"
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -19,7 +25,9 @@ case "${1:-}" in
   --ssh-key) printf '%s\n' "$key"; exit ;;
   --require)
     if [ ! -f "$disk" ]; then
-      if [ -f "$support/system.img" ] || [ -f "$legacy/system.img" ]; then migration_needed; fi
+      if [ "$name" = default ] && { [ -f "$support/system.img" ] || [ -f "$legacy/system.img" ]; }; then
+        migration_needed
+      fi
       printf 'Missing %s. Create it with scripts/build-rootfs.sh.\n' "$disk" >&2
       exit 1
     fi
@@ -29,14 +37,15 @@ case "${1:-}" in
       printf 'Guest disk already exists at %s.\n' "$disk" >&2
       exit 1
     fi
-    if [ -e "$support/system.img" ] || [ -L "$support/system.img" ] ||
+    if [ "$name" = default ] && { [ -e "$support/system.img" ] || [ -L "$support/system.img" ] ||
        [ -e "$legacy/system.img" ] || [ -L "$legacy/system.img" ] ||
        [ -e "$legacy/dev_ssh_key" ] || [ -L "$legacy/dev_ssh_key" ] ||
-       [ -e "$legacy/dev_ssh_key.pub" ] || [ -L "$legacy/dev_ssh_key.pub" ]; then
+       [ -e "$legacy/dev_ssh_key.pub" ] || [ -L "$legacy/dev_ssh_key.pub" ]; }; then
       migration_needed
     fi
     ;;
   --migrate)
+    [ "$name" = default ] || { printf 'Only the default instance has older layouts.\n' >&2; exit 2; }
     python3 - "$support" "$legacy" "$disk" "$key" <<'PY'
 from contextlib import nullcontext
 import fcntl

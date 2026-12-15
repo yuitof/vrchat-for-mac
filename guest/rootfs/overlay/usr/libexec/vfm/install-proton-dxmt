@@ -6,6 +6,12 @@
 # modified: every file we change is unlinked and written anew. Re-run after
 # Proton Experimental updates (the steam launcher does this automatically).
 #
+# Before Proton Experimental is installed, the tool is registered as a
+# placeholder (its Steam manifests only) so that Steam, which reads
+# compatibilitytools.d when it starts, already knows proton-dxmt in its first
+# session. Running this again once Proton is installed fills the same
+# directory, and Steam uses the files only when the game starts.
+#
 #   install-proton-dxmt [DXMT_DIR]   DXMT_DIR holds d3d11.dll dxgi.dll
 #                                    d3d10core.dll winemetal.dll winemetal.so
 #                                    vfm-airconv (shader compiler helper)
@@ -16,7 +22,50 @@ dxmt=${1:-/usr/share/vfm/dxmt}
 steam="$HOME/.local/share/Steam"
 src="$steam/steamapps/common/Proton - Experimental"
 dst="$steam/compatibilitytools.d/proton-dxmt"
-[ -f "$src/proton" ] || { echo "install-proton-dxmt: Proton Experimental is not installed" >&2; exit 1; }
+tool_vdf() {
+  cat > "$dst/compatibilitytool.vdf" <<VDF
+"compatibilitytools"
+{
+  "compat_tools"
+  {
+    "proton-dxmt"
+    {
+      "install_path" "."
+      "display_name" "Proton Experimental + DXMT (vfm-gpu, $1)"
+      "from_oslist" "windows"
+      "to_oslist" "linux"
+    }
+  }
+}
+VDF
+}
+if [ ! -f "$src/proton" ]; then
+  if [ -f "$dst/proton" ]; then
+    echo "install-proton-dxmt: Proton Experimental is not installed; keeping $dst" >&2
+    exit 0
+  fi
+  mkdir -p "$dst"
+  # Proton 11's x86-64 manifest (external/Proton/toolmanifest_x86_64.vdf at the
+  # pin); the copy of Steam's Proton replaces it.
+  cat > "$dst/toolmanifest.vdf" <<'VDF'
+"manifest"
+{
+  "version" "2"
+  "commandline" "/proton %verb%"
+  "require_tool_appid" "4183110"
+  "use_sessions" "1"
+  "compatmanager_layer_name" "proton"
+}
+VDF
+  tool_vdf pending
+  touch "$dst/.vfm-placeholder"
+  echo "install-proton-dxmt: registered $dst until Proton Experimental is installed"
+  exit 0
+fi
+if pgrep -x VRChat.exe >/dev/null && [ "$(cat "$dst/.vfm-source-version" 2>/dev/null || true)" != "$(cat "$src/version")" ]; then
+  echo "install-proton-dxmt: VRChat is running; not replacing its tool" >&2
+  exit 1
+fi
 for f in d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so vfm-airconv; do
   [ -f "$dxmt/$f" ] || { echo "install-proton-dxmt: $dxmt/$f missing" >&2; exit 1; }
 done
@@ -25,6 +74,7 @@ if [ "$(cat "$dst/.vfm-source-version" 2>/dev/null || true)" != "$ver" ]; then
   mkdir -p "$steam/compatibilitytools.d"
   rm -rf "$dst.new"
   cp -al "$src" "$dst.new"
+  echo "$ver" > "$dst.new/.vfm-source-version"
   rm -rf "$dst"
   mv "$dst.new" "$dst"
 else
@@ -79,19 +129,5 @@ put "$dxmt/winemetal.so" "$lib/x86_64-unix/winemetal.so"
 # the client starts its shader compiler helper from its own directory (ADR-0014)
 put "$dxmt/vfm-airconv" "$lib/x86_64-unix/vfm-airconv"
 chmod 755 "$lib/x86_64-unix/vfm-airconv"
-cat > "$dst/compatibilitytool.vdf" <<VDF
-"compatibilitytools"
-{
-  "compat_tools"
-  {
-    "proton-dxmt"
-    {
-      "install_path" "."
-      "display_name" "Proton Experimental + DXMT (vfm-gpu, $ver)"
-      "from_oslist" "windows"
-      "to_oslist" "linux"
-    }
-  }
-}
-VDF
+tool_vdf "$ver"
 echo "install-proton-dxmt: $dst ($ver)"
