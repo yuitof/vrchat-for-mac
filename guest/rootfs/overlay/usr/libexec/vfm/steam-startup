@@ -1,0 +1,278 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Readiness checks for the desktop Steam client and its VRChat installation."""
+from datetime import datetime
+from pathlib import Path
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+
+from steam_vdf import parse
+
+STEAM = Path.home() / ".local/share/Steam"
+CLIENT = STEAM / "steamrtarm64/steam"
+PROTON = STEAM / "steamapps/common/Proton - Experimental/proton"
+CONFIG = STEAM / "config/config.vdf"
+APPID = 438100
+WINDOWS_DEPOT = "438101"
+MANIFEST_URL = "https://client-update.steamstatic.com/steam_client_publicbeta_linuxarm64"
+CLIENT_PACKAGE = STEAM / "package/steam_client_publicbeta_linuxarm64"
+
+
+def state(path):
+    try:
+        return parse(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def libraries():
+    yield STEAM / "steamapps"
+    folders = state(STEAM / "steamapps/libraryfolders.vdf").get("libraryfolders", {})
+    if isinstance(folders, dict):
+        for entry in folders.values():
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                continue
+            location = Path(entry["path"].replace("\\\\", "\\").replace('\\"', '"')) / "steamapps"
+            if location.is_absolute() and location != STEAM / "steamapps":
+                yield location
+
+
+def read_pe_x64(path):
+    try:
+        with path.open("rb") as executable:
+            header = executable.read(64)
+            if len(header) < 64 or header[:2] != b"MZ":
+                return False
+            offset = struct.unpack_from("<I", header, 60)[0]
+            executable.seek(offset)
+            return executable.read(6) == b"PE\0\0\x64\x86"
+    except OSError:
+        return False
+
+
+def game_manifests():
+    for library in libraries():
+        app = state(library / f"appmanifest_{APPID}.acf").get("AppState", {})
+        if isinstance(app, dict) and app.get("appid") == str(APPID):
+            yield library, app
+
+
+def game_state(expected_build):
+    # Steam may publish a manifest before it has committed any files.
+    for library, app in game_manifests():
+        try:
+            flags = int(app["StateFlags"])
+        except (ValueError, KeyError, TypeError):
+            return "checking"
+        if not flags & 4:
+            return "installing"
+        installed = app.get("InstalledDepots", {})
+        directory = app.get("installdir", "")
+        if not isinstance(directory, str) or Path(directory).name != directory or directory == "..":
+            return "wrong-build"
+        binary = library / "common" / directory / "VRChat.exe"
+        if not isinstance(installed, dict) or WINDOWS_DEPOT not in installed or not read_pe_x64(binary):
+            return "wrong-build"
+        if (flags != 4 or app.get("buildid") != expected_build or
+                app.get("TargetBuildID", "0") not in ("0", expected_build)):
+            return "updating"
+        return "ready"
+    return "missing"
+
+
+def steam_pid():
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            if os.readlink(proc / "exe") == str(CLIENT):
+                return proc.name
+        except OSError:
+            pass
+    return None
+
+
+def online():
+    pid = steam_pid()
+    if pid is None:
+        return False
+    try:
+        started = subprocess.check_output(["ps", "-p", pid, "-o", "lstart="], text=True,
+                                          env={**os.environ, "LC_ALL": "C"}).strip()
+        stamp = datetime.strptime(started, "%a %b %d %H:%M:%S %Y").strftime("%Y-%m-%d %H:%M:%S")
+        last = None
+        with (STEAM / "logs/connection_log.txt").open(errors="replace") as log:
+            for line in log:
+                if (line[0:1] == "[" and line[1:20] >= stamp and
+                        line[21:].startswith((" [Logged On,", " [Logged Off,"))):
+                    last = line[21:].startswith(" [Logged On,")
+        return last is True and os.readlink(f"/proc/{pid}/exe") == str(CLIENT)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return False
+
+
+def network():
+    checked = subprocess.run(["curl", "-fsS", "--connect-timeout", "4", "--max-time", "10",
+                              "--retry", "2", "--retry-max-time", "20",
+                              "--max-filesize", "262144", MANIFEST_URL], stdout=subprocess.PIPE)
+    if checked.returncode:
+        return checked.returncode
+    try:
+        version = parse(checked.stdout.decode("utf-8")).get("linuxarm64", {}).get("version", "")
+    except (AttributeError, ValueError):
+        return 1
+    if not isinstance(version, str) or re.fullmatch(r"[0-9]{1,12}", version) is None:
+        return 1
+    print(version)
+    return 0
+
+
+def tool_name():
+    nodes = ("InstallConfigStore", "Software", "Valve", "Steam", "CompatToolMapping", str(APPID))
+    item = state(CONFIG)
+    for key in nodes:
+        if not isinstance(item, dict):
+            return ""
+        item = next((value for name, value in item.items() if name.casefold() == key.casefold()), {})
+    return item.get("name", "") if isinstance(item, dict) else ""
+
+
+def client_command(arguments):
+    environment = os.environ.copy()
+    environment.update(DISPLAY=":0", LD_LIBRARY_PATH=str(CLIENT.parent))
+    try:
+        return subprocess.run([CLIENT, "-ifrunning", *arguments], env=environment,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=15).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+
+
+def close_sign_in():
+    if online():
+        return 1
+    # Steam ignores -shutdown while the standalone sign-in window is active.
+    environment = {**os.environ, "DISPLAY": ":0"}
+    try:
+        search = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", "steam"],
+                                capture_output=True, text=True, env=environment, timeout=3)
+        for window in search.stdout.splitlines():
+            if not window.isascii() or not window.isdecimal():
+                continue
+            title = subprocess.run(["xdotool", "getwindowname", window], capture_output=True,
+                                   text=True, env=environment, timeout=3)
+            if title.stdout.strip() == "Sign in to Steam" and not online():
+                return subprocess.run(["xdotool", "windowquit", window],
+                                      env=environment, timeout=3).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return 1
+
+
+def console_reply(log_name, arguments, read_reply):
+    log = STEAM / "logs" / log_name
+    offset = log.stat().st_size if log.exists() else 0
+    if client_command(arguments):
+        return None
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        if log.exists():
+            with log.open("rb") as stream:
+                if log.stat().st_size >= offset:
+                    stream.seek(offset)
+                output = stream.read(262145)
+            if len(output) > 262144:
+                return None
+            result = read_reply(output.decode("utf-8", "replace").replace("\r\n", "\n"))
+            if result is not None:
+                return result
+        time.sleep(0.25)
+    return None
+
+
+def current_build():
+    refreshed = console_reply("appinfo_log.txt", ["+app_info_update", "1"],
+                              lambda output: True if "UpdatesJob: finished OK" in output else None)
+    if not refreshed:
+        print("steam-startup: Steam did not confirm its app metadata refresh", file=sys.stderr)
+        return 1
+
+    def read_appinfo(output):
+        # The console prefixes the first line of this KeyValues block with a timestamp.
+        match = re.search(rf'^\[[^\n]+\] "{APPID}"[ \t]*\n\{{\n.*?^\}}\r?$', output, re.M | re.S)
+        return parse(match[0][match[0].index("]") + 1:]) if match else None
+
+    info = console_reply("console_log.txt", ["+app_info_print", str(APPID)], read_appinfo)
+    branch = "public"
+    for _, app in game_manifests():
+        config = app.get("UserConfig", {})
+        if isinstance(config, dict):
+            branch = config.get("BetaKey") or branch
+        break
+    try:
+        build = info[str(APPID)]["depots"]["branches"][branch]["buildid"]
+        if not re.fullmatch(r"[0-9]{1,12}", build):
+            raise ValueError("Invalid build ID")
+    except (KeyError, TypeError, ValueError):
+        print("steam-startup: Steam did not report the VRChat branch build", file=sys.stderr)
+        return 1
+    print(build)
+    return 0
+
+
+def main():
+    action, *arguments = sys.argv[1:] or [""]
+    if action == "install" and len(arguments) == 1 and arguments[0] in ("438100", "1493710", "3127680"):
+        return client_command(["+app_install", arguments[0]])
+    if action == "client-current" and len(arguments) == 1 and re.fullmatch(r"[0-9]{1,12}", arguments[0]):
+        # Steam keeps the file inventory in .installed and the applied version in .manifest.
+        if not CLIENT_PACKAGE.with_suffix(".installed").is_file():
+            return 1
+        package = state(CLIENT_PACKAGE.with_suffix(".manifest")).get("linuxarm64", {})
+        version = package.get("version", "") if isinstance(package, dict) else ""
+        valid_version = isinstance(version, str) and re.fullmatch(r"[0-9]{1,12}", version)
+        return 0 if valid_version and int(version) >= int(arguments[0]) else 1
+    if action == "game-state" and len(arguments) == 1 and re.fullmatch(r"[0-9]{1,12}", arguments[0]):
+        print(game_state(arguments[0]))
+        return 0
+    if arguments:
+        return 2
+    if action == "refresh":
+        return current_build()
+    if action == "license":
+        return client_command(["+app_license_request", str(APPID)])
+    if action == "shutdown":
+        return close_sign_in() and client_command(["-shutdown"])
+    if action == "close-sign-in":
+        return close_sign_in()
+    if action == "debugging":
+        pid = steam_pid()
+        try:
+            return 0 if pid and b"-cef-enable-debugging" in Path(
+                f"/proc/{pid}/cmdline").read_bytes().split(b"\0") else 1
+        except OSError:
+            return 1
+    if action == "network":
+        return network()
+    if action == "online":
+        return 0 if online() else 1
+    if action == "client-installed":
+        installed = os.access(CLIENT, os.X_OK) and (STEAM / ".steam-enable-steamrt64-client").is_file()
+        return 0 if installed else 1
+    if action == "proton-installed":
+        return 0 if os.access(PROTON, os.X_OK) else 1
+    if action == "fex-installed":
+        return 0 if (STEAM / "steamapps/common/FEX-Emu/usr/bin").is_dir() else 1
+    if action == "compat-tool":
+        # Only the two names the launcher uses leave the guest.
+        selected = tool_name()
+        print(selected if selected in ("proton-dxmt", "proton_experimental") else "other")
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

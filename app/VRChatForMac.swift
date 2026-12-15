@@ -13,18 +13,32 @@ final class Runtime: ObservableObject {
 
     enum Milestone: Int, Comparable {
         case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, mountingShare
-        case waitingForSteam, waitingForSteamSignIn, requestingGame, waitingForLaunchOptions
-        case choosingDesktopMode, waitingForGameProcess, initializingGame, waitingForWindow, ready
+        case checkingInternet, installingSteam, waitingForSteam, waitingForSteamSignIn
+        case restartingSteam, restoringSteamSignIn
+        case checkingGame, installingGame, updatingGame, preparingRuntime, signingInAfterRestart
+        case requestingGame, waitingForLaunchOptions
+        case choosingDesktopMode, waitingForGameProcess, waitingForAgreement, initializingGame, waitingForWindow, ready
 
         static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 
         init?(launchProgress byte: UInt8) {
             switch byte {
+            case UInt8(ascii: "N"): self = .checkingInternet
+            case UInt8(ascii: "I"): self = .installingSteam
+            case UInt8(ascii: "U"): self = .waitingForSteam
             case UInt8(ascii: "S"): self = .waitingForSteamSignIn
+            case UInt8(ascii: "Q"): self = .restartingSteam
+            case UInt8(ascii: "A"): self = .restoringSteamSignIn
+            case UInt8(ascii: "C"): self = .checkingGame
+            case UInt8(ascii: "H"): self = .installingGame
+            case UInt8(ascii: "J"): self = .updatingGame
+            case UInt8(ascii: "T"): self = .preparingRuntime
+            case UInt8(ascii: "X"): self = .signingInAfterRestart
             case UInt8(ascii: "R"): self = .requestingGame
             case UInt8(ascii: "L"): self = .waitingForLaunchOptions
             case UInt8(ascii: "D"): self = .choosingDesktopMode
             case UInt8(ascii: "P"): self = .waitingForGameProcess
+            case UInt8(ascii: "E"): self = .waitingForAgreement
             case UInt8(ascii: "W"): self = .initializingGame
             case UInt8(ascii: "F"): self = .waitingForWindow
             default: return nil
@@ -38,12 +52,21 @@ final class Runtime: ObservableObject {
             case .preparingVM: 0.16
             case .bootingVM: 0.25
             case .mountingShare: 0.35
+            case .checkingInternet: 0.38
+            case .installingSteam: 0.41
             case .waitingForSteam: 0.43
-            case .waitingForSteamSignIn: 0.51
-            case .requestingGame: 0.59
+            case .waitingForSteamSignIn: 0.48
+            case .restartingSteam: 0.49
+            case .restoringSteamSignIn: 0.50
+            case .checkingGame: 0.51
+            case .installingGame, .updatingGame: 0.54
+            case .preparingRuntime: 0.57
+            case .signingInAfterRestart: 0.59
+            case .requestingGame: 0.62
             case .waitingForLaunchOptions: 0.65
             case .choosingDesktopMode: 0.71
             case .waitingForGameProcess: 0.77
+            case .waitingForAgreement: 0.80
             case .initializingGame: 0.84
             case .waitingForWindow: 0.93
             case .ready: 1
@@ -57,16 +80,29 @@ final class Runtime: ObservableObject {
             case .preparingVM: "Starting the virtual machine…"
             case .bootingVM: "Waiting for the Linux guest…"
             case .mountingShare: "Mounting the shared folder…"
-            case .waitingForSteam: "Waiting for Steam to start…"
-            case .waitingForSteamSignIn: "Sign in to Steam to continue."
+            case .checkingInternet: "Checking the VM’s connection to Steam…"
+            case .installingSteam: "Installing Steam…"
+            case .waitingForSteam: "Starting Steam and checking for client updates…"
+            case .waitingForSteamSignIn, .restoringSteamSignIn, .signingInAfterRestart:
+                "Sign in to Steam to continue."
+            case .restartingSteam: "Restoring your Steam session…"
+            case .checkingGame: "Checking the Windows build of VRChat…"
+            case .installingGame: "Installing VRChat through Steam…"
+            case .updatingGame: "Updating VRChat through Steam…"
+            case .preparingRuntime: "Preparing Proton and FEX…"
             case .requestingGame: "Requesting VRChat through Steam…"
             case .waitingForLaunchOptions: "Waiting for Steam launch options…"
             case .choosingDesktopMode: "Selecting desktop mode…"
             case .waitingForGameProcess: "Waiting for VRChat to start…"
+            case .waitingForAgreement: "Review VRChat’s agreement in Steam to continue."
             case .initializingGame: "Initializing VRChat…"
             case .waitingForWindow: "Waiting for the VRChat window…"
             case .ready: "VRChat window ready"
             }
+        }
+
+        var needsSignIn: Bool {
+            self == .waitingForSteamSignIn || self == .restoringSteamSignIn || self == .signingInAfterRestart
         }
     }
 
@@ -95,9 +131,11 @@ final class Runtime: ObservableObject {
     weak var splashWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var desktopWindow: SteamDesktopWindow?
+    private var nativeSignInWindow: SteamSignInWindow?
     private var desktopPassword: String?
     private var signInPresentation: Task<Void, Never>?
     private var showingSignIn = false
+    private var showingAgreement = false
     private var shareMountFailed = false
     private var stopping = false
     private var quitPending = false
@@ -217,7 +255,7 @@ final class Runtime: ObservableObject {
         setMilestone(.preparingVM)
         var arguments = ["--kernel", workspace.appending(path: "build/guest/Image").path,
                          "--disk", disk.path, "--cpus", String(cpus), "--ram-mib", String(memoryMiB),
-                         "--dev-ssh", "--vnc"]
+                         "--dev-ssh", "--vnc", "--cmdline", "vfm.launcher"]
         if !share.isEmpty { arguments += ["--share", share] }
         do {
             let cameras = AVCaptureDevice.DiscoverySession(
@@ -346,18 +384,24 @@ final class Runtime: ObservableObject {
     private func setMilestone(_ next: Milestone) {
         milestone = next
         status = next.message
-        if next == .waitingForSteamSignIn {
+        if next.needsSignIn {
             signInPresentation = Task { [weak self] in
                 // Steam can show its sign-in window during session restoration.
                 try? await Task.sleep(for: .seconds(12))
                 guard !Task.isCancelled, let self, self.startup == .inProgress,
-                      self.milestone == .waitingForSteamSignIn else { return }
-                self.openDesktop()
+                      self.milestone == next else { return }
+                self.openSteam()
             }
-        } else if next >= .requestingGame {
+        } else if next >= .restartingSteam {
             signInPresentation?.cancel()
             signInPresentation = nil
+            closeNativeSignIn()
             if showingSignIn { closeDesktop() }
+            if next == .waitingForAgreement {
+                openDesktop()
+            } else if next >= .initializingGame, showingAgreement {
+                closeDesktop()
+            }
         }
     }
 
@@ -373,6 +417,7 @@ final class Runtime: ObservableObject {
         guard let process = vm, !stopping else { return }
         readiness?.cancel()
         cancelGameLaunch()
+        closeNativeSignIn()
         closeDesktop()
         stopping = true
         busy = true
@@ -411,6 +456,7 @@ final class Runtime: ObservableObject {
         ProcessInfo.processInfo.enableAutomaticTermination("The virtual machine is running.")
         running = false
         stopping = false
+        closeNativeSignIn()
         closeDesktop()
         desktopPassword = nil
         failStartup(result == 0 ? "The virtual machine stopped."
@@ -503,6 +549,22 @@ final class Runtime: ObservableObject {
                         self.failStartup("VRChat's window did not open. Check the VM log in Settings.")
                     } else if result == 10 {
                         self.failStartup("Steam did not come online. Open Steam to finish signing in, then try again.")
+                    } else if result == 11 {
+                        self.failStartup("The virtual machine could not reach Steam. Check the connection and try again.")
+                    } else if result == 12 {
+                        self.failStartup("Steam could not start or finish installing. Check the launch log in Settings.")
+                    } else if result == 13 {
+                        self.failStartup("Steam could not prepare the Windows build of VRChat. Check Steam Downloads or the launch log.")
+                    } else if result == 14 {
+                        self.failStartup("Steam could not prepare Proton or FEX. Check Steam Downloads or the launch log.")
+                    } else if result == 15 {
+                        self.failStartup("The virtual machine could not resolve Steam’s update server. Check DNS and try again.")
+                    } else if result == 16 {
+                        self.failStartup("The virtual machine’s connection to Steam timed out. Try again.")
+                    } else if result == 17 {
+                        self.failStartup("The virtual machine could not verify Steam’s secure connection. Check the launch log.")
+                    } else if result == 18 {
+                        self.failStartup("The guest needs a launcher update. Check the launch log in Settings.")
                     } else if self.startup == .ready {
                         self.status = "VRChat did not reach a world. Check the launch log in Settings."
                     } else {
@@ -516,7 +578,7 @@ final class Runtime: ObservableObject {
             }
             gameLaunch = process
             launchProgress = reader
-            setMilestone(.waitingForSteam)
+            setMilestone(.checkingInternet)
         } catch { failStartup("Could not start VRChat. \(error.localizedDescription)") }
     }
 
@@ -546,15 +608,50 @@ final class Runtime: ObservableObject {
         }
     }
 
+    func openSteam() {
+        guard running, !stopping else { return }
+        guard startup == .inProgress, milestone == .waitingForSteamSignIn else {
+            openDesktop()
+            return
+        }
+        signInPresentation?.cancel()
+        signInPresentation = nil
+        if let nativeSignInWindow, nativeSignInWindow.window?.isVisible == true {
+            nativeSignInWindow.showWindow(nil)
+            return
+        }
+        if showingSignIn, desktopWindow?.window?.isVisible == true {
+            openDesktop()
+            return
+        }
+        do {
+            let process = try command("scripts/guest-ssh.sh", ["/usr/libexec/vfm/steam-sign-in"])
+            let window = try SteamSignInWindow(process: process) { [weak self] in
+                self?.openDesktop()
+            }
+            nativeSignInWindow = window
+            window.showWindow(nil)
+        } catch {
+            openDesktop()
+        }
+    }
+
+    private func closeNativeSignIn() {
+        nativeSignInWindow?.close()
+        nativeSignInWindow = nil
+    }
+
     func openDesktop() {
         guard running, !stopping, let desktopPassword else { return }
+        closeNativeSignIn()
         signInPresentation?.cancel()
         signInPresentation = nil
         if desktopWindow == nil { desktopWindow = SteamDesktopWindow(password: desktopPassword) }
-        showingSignIn = startup == .inProgress && milestone <= .waitingForSteamSignIn
+        showingSignIn = startup == .inProgress && milestone.needsSignIn
+        showingAgreement = startup == .inProgress && milestone == .waitingForAgreement
         guard let desktopWindow else { return }
         desktopWindow.show(signIn: showingSignIn)
-        if milestone == .waitingForSteamSignIn, showingSignIn {
+        if showingSignIn {
             focusSteamSignIn(in: desktopWindow)
         }
     }
@@ -578,6 +675,7 @@ final class Runtime: ObservableObject {
         desktopWindow?.close()
         desktopWindow = nil
         showingSignIn = false
+        showingAgreement = false
     }
 
     func openLog(launch: Bool) {
@@ -721,9 +819,9 @@ struct StartupSplash: View {
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.updatesFrequently)
                     HStack {
-                        if runtime.running && runtime.milestone <= .waitingForSteamSignIn {
-                            Button(runtime.milestone == .waitingForSteamSignIn ? "Open Steam Sign-In" : "Open Steam Desktop",
-                                   action: runtime.openDesktop)
+                        if runtime.running && runtime.milestone >= .waitingForSteam {
+                            Button(runtime.milestone.needsSignIn ? "Open Steam Sign-In" : "Open Steam Desktop",
+                                   action: runtime.openSteam)
                         }
                         Button("Settings…", action: runtime.showSettings)
                             .keyboardShortcut(",", modifiers: .command)

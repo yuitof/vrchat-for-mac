@@ -14,44 +14,9 @@ SPDX-License-Identifier: MIT
 """
 import os, re, shutil, subprocess, sys
 
+from steam_vdf import child, dump, parse
+
 CONFIG = os.path.expanduser("~/.local/share/Steam/config/config.vdf")
-TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])')
-
-
-def parse(text):
-    tokens = TOKEN.findall(text)
-    def block(i):
-        out = {}
-        while i < len(tokens):
-            s, brace = tokens[i]
-            if brace == "}":
-                return out, i + 1
-            s2, brace2 = tokens[i + 1]
-            if brace2 == "{":
-                out[s], i = block(i + 2)
-            else:
-                out[s], i = s2, i + 2
-        return out, i
-    return block(0)[0]
-
-
-def dump(node, depth=0):
-    tab = "\t" * depth
-    lines = []
-    for key, value in node.items():
-        if isinstance(value, dict):
-            lines += [f'{tab}"{key}"', f"{tab}{{", *dump(value, depth + 1), f"{tab}}}"]
-        else:
-            lines.append(f'{tab}"{key}"\t\t"{value}"')
-    return lines
-
-
-def child(node, key):
-    for k in node:                      # Steam's VDF keys are case-insensitive
-        if k.lower() == key.lower() and isinstance(node[k], dict):
-            return node[k]
-    node[key] = {}
-    return node[key]
 
 
 def main():
@@ -60,11 +25,17 @@ def main():
     appid, tool = sys.argv[1], sys.argv[2]
     if subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode == 0:
         sys.exit("Steam is running; shut it down first (steam -shutdown)")
-    tree = parse(open(CONFIG, encoding="utf-8").read())
+    try:
+        with open(CONFIG, encoding="utf-8") as source:
+            tree = parse(source.read())
+    except FileNotFoundError:
+        tree = {}
     steam = child(child(child(child(tree, "InstallConfigStore"), "Software"), "Valve"), "Steam")
     mapping = child(steam, "CompatToolMapping")
     mapping[appid] = {"name": tool, "config": "", "priority": "250"}
-    shutil.copy2(CONFIG, CONFIG + ".vfm-backup")
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    if os.path.isfile(CONFIG):
+        shutil.copy2(CONFIG, CONFIG + ".vfm-backup")
     tmp = CONFIG + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("\n".join(dump(tree)) + "\n")

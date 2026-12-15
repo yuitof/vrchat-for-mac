@@ -5,11 +5,24 @@
 # compatibility tool, the input and audio services and the
 # guest scripts from the overlay. Images built by build-rootfs.sh carry the same.
 #
-#   scripts/guest-install-dev.sh
+#   scripts/guest-install-dev.sh [--steam-launcher]
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 ssh="$root/scripts/guest-ssh.sh"
+install_steam_launcher() {
+  tar -C "$root/guest/rootfs/overlay" -cf - \
+      usr/libexec/vfm/steam usr/libexec/vfm/steam-startup usr/libexec/vfm/steam-sign-in \
+      usr/libexec/vfm/steam-set-compat-tool usr/libexec/vfm/steam_vdf.py etc/xdg/openbox/autostart |
+      "$ssh" 'sudo -n tar --no-same-owner -xf - -C /'
+}
+if [ "$#" -eq 1 ] && [ "$1" = --steam-launcher ]; then
+  install_steam_launcher
+  exit
+elif [ "$#" -ne 0 ]; then
+  echo "Usage: $0 [--steam-launcher]" >&2
+  exit 2
+fi
 pe="$root/build/dxmt-pe/x86_64-windows"
 so="$root/build/guest-client/x86_64/winemetal.so"
 agent="$root/build/guest/vfm-input-agent"
@@ -27,11 +40,11 @@ if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] 
   "$root/scripts/build-wine-audio.sh"
 fi
 [ -f "$airconv" ] || "$root/guest/airconv-helper/build.sh"
+install_steam_launcher
 "$ssh" 'rm -rf /tmp/vfm-dev && mkdir -p /tmp/vfm-dev'
 for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" "$so" "$agent" "$audio" "$airconv" \
          "$wine_audio/mmdevapi.dll" "$wine_audio/winepulse.so" "$wine_audio/proton-version" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/install-proton-dxmt" \
-         "$root/guest/rootfs/overlay/usr/libexec/vfm/steam" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/desktop" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/audio-session" \
          "$root/guest/rootfs/overlay/etc/systemd/system/vfm-audio.service" \
@@ -39,8 +52,7 @@ for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" 
          "$root/guest/rootfs/overlay/usr/libexec/vfm/zram-swap" \
          "$root/guest/rootfs/overlay/etc/systemd/system/vfm-zram.service" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/cache-trim" \
-         "$root/guest/rootfs/overlay/etc/systemd/system/vfm-cache-trim.service" \
-         "$root/guest/rootfs/overlay/etc/xdg/openbox/autostart"; do
+         "$root/guest/rootfs/overlay/etc/systemd/system/vfm-cache-trim.service"; do
   "$ssh" "cat > /tmp/vfm-dev/$(basename "$f")" < "$f"
 done
 "$ssh" 'set -e; cd /tmp/vfm-dev
@@ -51,14 +63,15 @@ done
   if ! rpm -q pipewire pipewire-pulseaudio wireplumber >/dev/null; then
     sudo -n dnf -y install pipewire pipewire-pulseaudio wireplumber
   fi
-  sudo -n install -m 755 install-proton-dxmt steam desktop vfm-input-agent vfm-audio audio-session zram-swap cache-trim /usr/libexec/vfm/
+  sudo -n install -m 755 install-proton-dxmt desktop vfm-input-agent vfm-audio audio-session zram-swap cache-trim /usr/libexec/vfm/
   sudo -n install -m 644 vfm-zram.service vfm-cache-trim.service vfm-audio.service vfm-desktop.service /etc/systemd/system/
   sudo -n systemctl daemon-reload
   sudo -n systemctl enable --now vfm-zram.service
   sudo -n systemctl enable vfm-cache-trim.service
   sudo -n systemctl restart vfm-cache-trim.service
-  sudo -n install -m 644 autostart /etc/xdg/openbox/autostart
-  /usr/libexec/vfm/install-proton-dxmt
+  if /usr/libexec/vfm/steam-startup proton-installed; then
+    /usr/libexec/vfm/install-proton-dxmt
+  fi
   # start the input agent in the running desktop
   pkill -x vfm-input-agent || true
   DISPLAY=:0 setsid -f /usr/libexec/vfm/vfm-input-agent >/dev/null 2>&1 < /dev/null

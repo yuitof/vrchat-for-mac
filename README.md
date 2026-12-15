@@ -11,8 +11,8 @@ Windows build of VRChat on Apple Silicon Macs.
 Development builds only ([roadmap](docs/roadmap.md), [latest results](docs/measurements/2026-12-13-m11-m18.md)).
 VRChat's Windows build starts from Steam inside the VM with genuine Easy Anti-Cheat and renders
 on the Mac's GPU in a native window (Direct3D 11 through DXMT and our own remoting protocol).
-VRChat's sound plays on the Mac. The development app starts the VM and VRChat and displays
-Steam's sign-in screen in an app window. The microphone needs macOS permission for the app that starts the VM (System Settings →
+VRChat's sound plays on the Mac. The development app starts the VM and VRChat and opens a
+native Steam sign-in window when needed. The microphone needs macOS permission for the app that starts the VM (System Settings →
 Privacy & Security → Microphone).
 Start with the [documentation index](docs/README.md).
 
@@ -33,8 +33,10 @@ scripts/build-app.sh
 Open **VRChat** from `/Applications` in Finder. A borderless splash shows a short progress bar with
 the current milestone below it as the app boots the VM and launches VRChat through Steam. The
 splash cycles through its three images every eight seconds independently of the milestone.
-Startup milestones report the disk check, Linux guest readiness, Steam startup and sign-in,
-desktop mode selection when prompted, and VRChat startup through the game window handoff.
+The launcher checks that the guest can reach Steam, then checks the Steam client version and
+installs or updates the client as needed. After Steam signs in, the launcher checks the installed
+Windows build of VRChat against Steam's catalog, queues any download, and prepares Proton and
+FEX. The splash reports each milestone through the game window handoff.
 The native game window replaces the splash as soon as it is ready to appear. During Steam
 sign-in the launcher appears in the Dock and app switcher. The game owns the Dock entry
 and app menu during play.
@@ -75,21 +77,23 @@ The game window remembers its size, position, and fullscreen mode between launch
 Quit from inside VRChat, press Command-Q, or click the game window’s red close button
 to shut down the game, Steam, and the VM. Click **Cancel** on the splash to stop startup.
 
-If Steam asks you to sign in, the launcher opens **Steam Sign-In**. Scan the QR code in the
-Steam Mobile app or enter your password and complete Steam Guard in the Steam window. The
-window closes and startup continues once Steam is online. Reopen it from the splash if needed.
-For first-time VRChat setup, choose **Open Steam Desktop** in **Settings** to install the game,
-and pin it to the `proton-dxmt` compatibility tool with Steam stopped:
-`/usr/libexec/vfm/steam-set-compat-tool 438100 proton-dxmt`. If startup needs attention, the
-splash offers **Try Again** and **Settings** has both logs. The optional shared folder is
-mounted at `/mnt/vfm-share` in the guest.
+If Steam asks you to sign in, the launcher opens **Steam Sign-In** on the Mac. Scan the QR code
+with Steam Mobile or use your Steam account name and password. If Steam Guard asks for a code
+or mobile approval, follow the prompt. **Open Steam Desktop** opens Valve's sign-in interface
+if you need it. Steam saves the session on the guest disk.
+
+The launcher installs and updates VRChat through Steam. If Steam presents a first-launch
+agreement, review it in the Steam Desktop window to continue. If startup needs attention, the
+splash offers **Try Again** and **Settings** has both logs. The optional shared folder is mounted
+at `/mnt/vfm-share` in the guest.
 
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an
 in-game menu to move the pointer outside the window or use the native window buttons.
 Press Shift-Command-Escape to release the pointer manually, then click the game to re-engage it.
 After rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into the running VM
-without rebuilding the image.
+without rebuilding the image. Use `scripts/guest-install-dev.sh --steam-launcher` to update
+only the Steam launcher files.
 
 See [webcam forwarding](docs/camera.md) for the optional Mac camera setup and compatibility checks.
 

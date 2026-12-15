@@ -4,12 +4,22 @@
 # SPDX-License-Identifier: MIT
 set -eu
 root="$HOME/.local/share/Steam"
-[ -x "$root/steamrtarm64/steam" ] || /usr/libexec/vfm/install-steam-arm64
+helper=/usr/libexec/vfm/steam-startup
 mkdir -p "$HOME/.local/state/vfm"
+exec >>"$HOME/.local/state/vfm/steam.log" 2>&1
+exec 9>"$HOME/.local/state/vfm/steam-launch.lock"
+flock -w 5 9 || exit 0
+if [ "${1:-}" = --network-checked ]; then
+  version=$2
+  shift 2
+else
+  version=$("$helper" network)
+fi
+"$helper" client-installed || /usr/libexec/vfm/install-steam-arm64
 # Re-apply the Linux-fidelity FEX if Steam updated its FEX tool (ADR-0013).
-[ -f /usr/share/vfm/fex-eac.tar ] && /usr/libexec/vfm/install-fex-eac >>"$HOME/.local/state/vfm/steam.log" 2>&1 || true
+[ -f /usr/share/vfm/fex-eac.tar ] && /usr/libexec/vfm/install-fex-eac || true
 # (Re)create the proton-dxmt compatibility tool after Proton updates (M11).
-[ -f /usr/share/vfm/dxmt/d3d11.dll ] && /usr/libexec/vfm/install-proton-dxmt >>"$HOME/.local/state/vfm/steam.log" 2>&1 || true
+[ -f /usr/share/vfm/dxmt/d3d11.dll ] && /usr/libexec/vfm/install-proton-dxmt || true
 cd "$root"
 if [ -S /run/vfm-audio/pulse/native ]; then
   export PULSE_SERVER=unix:/run/vfm-audio/pulse/native
@@ -18,7 +28,12 @@ fi
 export LIBGL_ALWAYS_SOFTWARE=1   # diagnostic desktop: llvmpipe, no virgl
 export LD_LIBRARY_PATH="$root/steamrtarm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 while :; do
-  "$root/steamrtarm64/steam" -noverifyfiles -cef-disable-gpu "$@" >>"$HOME/.local/state/vfm/steam.log" 2>&1 && break
-  rc=$?
-  [ "$rc" -eq 42 ] || break    # 42: the client asks to be restarted after an update
+  if "$helper" client-current "$version"; then
+    "$root/steamrtarm64/steam" -noverifyfiles -cef-disable-gpu "$@" 9>&- && break
+    rc=$?
+  else
+    "$root/steamrtarm64/steam" -forcesteamupdate -noverifyfiles -cef-disable-gpu "$@" 9>&- && break
+    rc=$?
+  fi
+  [ "$rc" -eq 42 ] || exit "$rc"    # 42: the client asks to be restarted after an update
 done

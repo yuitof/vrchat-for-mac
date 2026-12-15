@@ -1,0 +1,271 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Expose only the signed-out Steam view's sign-in actions over dev SSH."""
+import base64
+import hashlib
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import time
+import urllib.request
+
+HELPER = "/usr/libexec/vfm/steam-startup"
+PORT = 8080
+MAX_MESSAGE = 96 * 1024
+TITLE = "Sign in to Steam"
+ACTUAL_FORM = r"""
+const visible = selector => [...document.querySelectorAll(selector)]
+    .filter(e => e.getClientRects().length && !e.disabled);
+const password = visible('input[type=password]')[0];
+const user = visible('input[type=text]')[0];
+const buttons = visible('button');
+const submit = buttons.find(e => /^sign in$/i.test(e.textContent.trim()));
+const qr = [...document.images].find(e =>
+    e.width === 160 && e.height === 160 && /^data:image\/(gif|png);base64,/.test(e.src));
+const body = document.body?.innerText ?? '';
+const guard = /steam guard|authenticator|verification|authenticate this sign.in|code (we sent|sent to|from your)/i.test(body);
+const codes = password || !guard ? [] : visible('input:not([type=checkbox]):not([type=hidden])');
+"""
+
+
+class ConnectionError(Exception):
+    pass
+
+
+class LoginPage:
+    def __init__(self, identifier):
+        if re.fullmatch(r"[0-9A-Fa-f]{32}", identifier) is None:
+            raise ConnectionError("Invalid Steam page identifier")
+        self.sock = socket.create_connection(("127.0.0.1", PORT), timeout=3)
+        self.input = self.sock.makefile("rb")
+        self.msgid = 0
+        try:
+            key = base64.b64encode(os.urandom(16))
+            self.sock.sendall(
+                f"GET /devtools/page/{identifier} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\n"
+                "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                .encode() + b"Sec-WebSocket-Key: " + key + b"\r\n\r\n"
+            )
+            if not self.input.readline(512).startswith(b"HTTP/1.1 101 "):
+                raise ConnectionError("Steam page did not accept the connection")
+            expected = base64.b64encode(hashlib.sha1(
+                key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            ).digest())
+            accepted = False
+            for _ in range(32):
+                line = self.input.readline(512)
+                if line == b"\r\n":
+                    break
+                header, _, value = line.partition(b":")
+                if header.lower() == b"sec-websocket-accept":
+                    accepted = value.strip() == expected
+            else:
+                raise ConnectionError("Invalid Steam page response")
+            if not accepted:
+                raise ConnectionError("Invalid Steam page handshake")
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        self.input.close()
+        self.sock.close()
+
+    def read(self, length):
+        data = self.input.read(length)
+        if len(data) != length:
+            raise ConnectionError("Steam page disconnected")
+        return data
+
+    def frame(self, opcode, data):
+        mask = os.urandom(4)
+        header = bytes((0x80 | opcode, 0x80 | len(data))) if len(data) < 126 else (
+            bytes((0x80 | opcode, 254)) + struct.pack(">H", len(data)))
+        masked = bytes(byte ^ mask[i % 4] for i, byte in enumerate(data))
+        self.sock.sendall(header + mask + masked)
+
+    def receive(self):
+        data = bytearray()
+        for _ in range(64):
+            opcode, length = self.read(2)
+            if length & 128 or opcode & 0x70:
+                raise ConnectionError("Invalid Steam page frame")
+            if length >= 126:
+                length = int.from_bytes(self.read(2 if length == 126 else 8), "big")
+            if length > MAX_MESSAGE - len(data):
+                raise ConnectionError("Steam page response is too large")
+            chunk = self.read(length)
+            if opcode == 0x89 and length <= 125:
+                self.frame(10, chunk)
+                continue
+            if opcode & 15 not in (0, 1):
+                raise ConnectionError("Unexpected Steam page response")
+            data.extend(chunk)
+            if opcode & 128:
+                return json.loads(data)
+        raise ConnectionError("Steam page response is too fragmented")
+
+    def call(self, method, **params):
+        self.msgid += 1
+        self.frame(1, json.dumps({"id": self.msgid, "method": method, "params": params}).encode())
+        for _ in range(64):
+            message = self.receive()
+            if message.get("id") != self.msgid:
+                continue
+            result = message.get("result", {})
+            if "error" in message or "exceptionDetails" in result:
+                raise ConnectionError("Steam rejected the sign-in action")
+            return result
+        raise ConnectionError("Steam page did not answer")
+
+    def evaluate(self, expression):
+        result = self.call("Runtime.evaluate", expression="(()=>{" + ACTUAL_FORM + expression + "})()",
+                           returnByValue=True)
+        return result.get("result", {}).get("value")
+
+    def status(self):
+        answer = self.evaluate("""
+          let state = 'unavailable';
+          if (password && user && submit) state = 'sign-in';
+          else if (guard && codes.length) state = 'code';
+          else if (/approve|check your phone|confirmation/i.test(body)) state = 'approve';
+          const error = /incorrect|invalid password|too many|try again/i.test(body);
+          return {state, error, qr: state === 'sign-in' && qr ? qr.src : ''};
+        """)
+        if not isinstance(answer, dict):
+            raise ConnectionError("Steam's sign-in view is unavailable")
+        qr = answer.get("qr")
+        if not isinstance(qr, str) or len(qr) > 60_000:
+            answer["qr"] = ""
+        return answer
+
+    def type_text(self, field, text):
+        if not self.evaluate(f"if (!({field})) return false; ({field}).focus(); ({field}).select(); return true"):
+            raise ConnectionError("Steam's sign-in field is unavailable")
+        self.call("Input.insertText", text=text)
+
+    def credentials(self, request):
+        username = field(request, "username", 256)
+        password = field(request, "password", 1024)
+        if not self.evaluate("return !!(password && user && submit)"):
+            raise ConnectionError("Steam's password form is unavailable")
+        self.type_text("user", username)
+        self.type_text("password", password)
+        if not self.evaluate("if (!submit || submit.disabled) return false; submit.click(); return true"):
+            raise ConnectionError("Steam's Sign In button is unavailable")
+
+    def guard_code(self, request):
+        code = field(request, "code", 12)
+        if not re.fullmatch(r"[A-Za-z0-9]{4,12}", code):
+            raise ConnectionError("Enter the code shown by Steam")
+        count = self.evaluate("return codes.length")
+        if count == len(code) and count > 1:
+            for index, character in enumerate(code):
+                self.type_text(f"codes[{index}]", character)
+        elif count == 1:
+            self.type_text("codes[0]", code)
+        else:
+            raise ConnectionError("Open Steam Desktop to enter this code")
+        self.evaluate("""
+          const verify = buttons.find(e => /^(sign in|continue|submit|verify)$/i.test(e.textContent.trim()));
+          if (verify && !verify.disabled) verify.click();
+        """)
+
+
+def field(request, name, limit):
+    value = request.get(name)
+    if not isinstance(value, str) or not value or len(value.encode()) > limit or "\0" in value:
+        raise ConnectionError("Enter valid sign-in details")
+    return value
+
+
+def check(operation):
+    return subprocess.run([HELPER, operation], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
+def prepare():
+    if check("online") or check("debugging"):
+        return
+    # Restart the signed-out client only. A successful login is restarted normally
+    # by the launch script before loading a game.
+    if not check("close-sign-in"):
+        if check("online"):
+            return
+        raise ConnectionError("Could not close Steam's sign-in window")
+    for _ in range(30):
+        if subprocess.run(["pgrep", "-x", "steam"], stdout=subprocess.DEVNULL).returncode != 0:
+            break
+        time.sleep(1)
+    else:
+        raise ConnectionError("Steam did not restart")
+    subprocess.Popen(["/usr/libexec/vfm/steam", "-cef-enable-debugging"],
+                     env={**os.environ, "DISPLAY": ":0"}, start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def get_page():
+    with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json/list", timeout=2) as response:
+        pages = json.loads(response.read(MAX_MESSAGE))
+    for row in pages:
+        url = row.get("url", "")
+        if row.get("title") == TITLE and row.get("type") == "page" and url.split("?", 1)[0] == "about:blank":
+            return LoginPage(row.get("id", ""))
+    raise ConnectionError("Steam's sign-in page is still opening")
+
+
+def respond(value):
+    print(json.dumps(value), flush=True)
+
+
+def main():
+    try:
+        prepare()
+    except (OSError, ConnectionError, subprocess.TimeoutExpired):
+        respond({"state": "unavailable"})
+        return
+    unsupported_since = None
+    for packet in iter(lambda: sys.stdin.buffer.readline(8193), b""):
+        if len(packet) > 8192:
+            break
+        page = None
+        try:
+            if check("online"):
+                respond({"state": "online"})
+                break
+            request = json.loads(packet)
+            if not isinstance(request, dict):
+                break
+            operation = request.get("action")
+            page = get_page()
+            if operation == "credentials":
+                page.credentials(request)
+            elif operation == "code":
+                page.guard_code(request)
+            elif operation != "state":
+                break
+            answer = page.status()
+            if answer["state"] == "unavailable":
+                now = time.monotonic()
+                if unsupported_since is None:
+                    unsupported_since = now
+                if now - unsupported_since < 8:
+                    answer["state"] = "connecting"
+            else:
+                unsupported_since = None
+            respond(answer)
+        except ConnectionError:
+            respond({"state": "unavailable" if page else "connecting"})
+        except (OSError, ValueError):
+            respond({"state": "connecting"})
+        finally:
+            if page is not None:
+                page.close()
+
+
+if __name__ == "__main__":
+    main()

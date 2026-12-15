@@ -32,52 +32,190 @@ if [ "${1:-}" = --progress ]; then
   exec 3>&1 1>&2
   progress() { printf '%s' "$1" >&3 || :; }
 fi
-steam_seen=no
-steam_online=no
-for i in $(seq 150); do
-  if "$ssh" "$steam_sign_in"'
-    client="$HOME/.local/share/Steam/steamrtarm64/steam"
-    pid=
-    for candidate in $(pgrep -x steam); do
-      if [ "$(readlink "/proc/$candidate/exe")" = "$client" ]; then pid=$candidate; break; fi
+steam_check() {
+  # All callers pass fixed operation names and fixed numeric app IDs.
+  "$ssh" /usr/libexec/vfm/steam-startup "$@"
+}
+
+start_steam() {
+  "$ssh" 'version='"$steam_version"'
+    set -eu
+    export DISPLAY=:0
+    pgrep -x steam >/dev/null && exit 0
+    for i in $(seq 30); do
+      if xdpyinfo >/dev/null 2>&1; then break; fi
+      [ "$i" -lt 30 ] || exit 1
+      sleep 1
     done
-    [ -n "$pid" ] || exit 1
-    start=$(LC_ALL=C ps -p "$pid" -o lstart=) || exit 1
-    since=$(LC_ALL=C date -d "$start" "+%F %T") || exit 1
-    # connection_log.txt persists across process and VM restarts.
-    if LC_ALL=C awk -v since="$since" '\''
-      /^\[[0-9-]+ [0-9:]+\] \[Logged (On|Off), / && substr($0, 2, 19) >= since {
-        online = $0 ~ /\] \[Logged On, /
-      }
-      END { exit !online }
-    '\'' "$HOME/.local/share/Steam/logs/connection_log.txt" 2>/dev/null &&
-      kill -0 "$pid" 2>/dev/null; then exit 0; fi
-    if signin_window >/dev/null; then exit 2; fi
-    exit 1'; then
-    steam_online=yes
-    break
-  elif [ "$?" -eq 2 ] && [ "$steam_seen" = no ]; then
-    progress S
-    steam_seen=yes
+    helper=/usr/libexec/vfm/steam-startup
+    tool=proton_experimental
+    if "$helper" proton-installed && [ -f /usr/share/vfm/dxmt/d3d11.dll ]; then
+      tool=proton-dxmt
+    fi
+    if [ "$("$helper" compat-tool)" != "$tool" ]; then
+      /usr/libexec/vfm/steam-set-compat-tool 438100 "$tool"
+    fi
+    setsid -f /usr/libexec/vfm/steam --network-checked "$version" </dev/null >/dev/null 2>&1
+  '
+}
+
+wait_for_steam() {
+  sign_in_reported=no
+  for i in $(seq 180); do
+    if steam_check online; then return 0; fi
+    if [ "$sign_in_reported" = no ] &&
+       "$ssh" "$steam_sign_in"'signin_window >/dev/null'; then
+      progress "$1"
+      sign_in_reported=yes
+    fi
+    sleep 2
+  done
+  echo "guest-launch-vrchat: Steam did not come online" >&2
+  return 1
+}
+
+restart_steam() {
+  steam_check shutdown || return 1
+  for i in $(seq 60); do
+    if "$ssh" '! pgrep -x steam >/dev/null'; then break; fi
+    if [ "$i" -eq 60 ]; then return 1; fi
+    sleep 1
+  done
+  start_steam
+}
+
+progress N
+if ! "$ssh" 'test -x /usr/libexec/vfm/steam-startup'; then
+  echo "guest-launch-vrchat: missing steam-startup in the development guest" >&2
+  exit 18
+fi
+if steam_version=$(steam_check network); then
+  case "$steam_version" in ''|*[!0-9]*) exit 12 ;; esac
+else
+  result=$?
+  echo "guest-launch-vrchat: the guest could not reach Valve's Steam update service" >&2
+  case "$result" in
+    6) exit 15 ;;
+    28) exit 16 ;;
+    35|51|60) exit 17 ;;
+    *) exit 11 ;;
+  esac
+fi
+"$ssh" 'pgrep -x VRChat.exe >/dev/null' && { progress W; exit 0; }
+if ! steam_check client-installed; then progress I; fi
+if ! steam_check client-current "$steam_version" && "$ssh" 'pgrep -x steam >/dev/null'; then
+  restart_steam || exit 12
+else
+  start_steam || exit 12
+fi
+# A fresh install can take longer than Steam's reconnect grace period.
+for i in $(seq 300); do
+  if steam_check client-installed; then break; fi
+  if [ "$i" -eq 300 ]; then exit 12; fi
+  sleep 2
+done
+progress U
+for i in $(seq 300); do
+  if steam_check client-current "$steam_version"; then break; fi
+  if [ "$i" -eq 300 ]; then
+    echo "guest-launch-vrchat: Steam did not finish applying its client update" >&2
+    exit 12
   fi
   sleep 2
 done
-[ "$steam_online" = yes ] || {
-  echo "guest-launch-vrchat: Steam did not come online" >&2
-  exit 10
-}
+wait_for_steam S || exit 10
+if steam_check debugging; then
+  progress Q
+  restart_steam || exit 12
+  wait_for_steam A || exit 10
+fi
+
 "$ssh" 'pgrep -x VRChat.exe >/dev/null' && { progress W; echo "guest-launch-vrchat: VRChat is already running"; exit 0; }
+progress C
+expected_build=$(steam_check refresh) || exit 13
+case "$expected_build" in ''|*[!0-9]*) exit 13 ;; esac
+game_state=$(steam_check game-state "$expected_build") || exit 13
+case "$game_state" in
+  missing|installing|wrong-build)
+    progress H
+    steam_check install 438100 || exit 13
+    ;;
+  updating)
+    progress J
+    steam_check install 438100 || exit 13
+    ;;
+  ready|checking) ;;
+  *) exit 13 ;;
+esac
+
+for i in $(seq 900); do
+  game_state=$(steam_check game-state "$expected_build") || exit 13
+  case "$game_state" in
+    ready) break ;;
+    missing|wrong-build)
+      if [ "$i" -eq 6 ] && [ "$game_state" = missing ]; then
+        # A first-time player may need the free license added to their library.
+        steam_check license || exit 13
+        sleep 3
+        steam_check install 438100 || exit 13
+      fi
+      if [ "$i" -eq 30 ]; then
+        echo "guest-launch-vrchat: Steam did not queue the Windows VRChat build" >&2
+        exit 13
+      fi
+      ;;
+    installing) progress H ;;
+    updating)
+      progress J
+      if [ "$((i % 30))" -eq 0 ]; then
+        # A build can be published while Steam is already downloading another.
+        expected_build=$(steam_check refresh) || exit 13
+        case "$expected_build" in ''|*[!0-9]*) exit 13 ;; esac
+      fi
+      ;;
+    checking) ;;
+    *) exit 13 ;;
+  esac
+  if [ "$i" -eq 900 ]; then exit 13; fi
+  sleep 2
+done
+
+progress T
+if ! steam_check proton-installed; then
+  steam_check install 1493710 || exit 14
+fi
+if ! steam_check fex-installed; then
+  steam_check install 3127680 || exit 14
+fi
+for i in $(seq 900); do
+  if steam_check proton-installed && steam_check fex-installed; then break; fi
+  if [ "$i" -eq 900 ]; then exit 14; fi
+  sleep 2
+done
+
+current_tool=$(steam_check compat-tool) || exit 14
+if [ "$current_tool" != proton-dxmt ]; then
+  restart_steam || exit 14
+  wait_for_steam X || exit 10
+fi
+"$ssh" 'test -x "$HOME/.local/share/Steam/compatibilitytools.d/proton-dxmt/proton"' || exit 14
 progress R
 logs='~/.local/share/Steam/steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat'
 # the newest log before this launch: only a newer one can report this session
 before=$("$ssh" "ls -t $logs/output_log_*.txt 2>/dev/null | head -1")
 dialog_count=$("$ssh" 'grep -ac "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt || true')
+agreement_count=$("$ssh" 'grep -ac "waiting for user response to ShowEula" ~/.local/share/Steam/logs/console_log.txt || true')
+new_agreement() {
+  count=$("$ssh" 'grep -ac "waiting for user response to ShowEula" ~/.local/share/Steam/logs/console_log.txt || true')
+  [ "${count:-0}" -gt "${agreement_count:-0}" ]
+}
 "$ssh" '
   R=$HOME/.local/share/Steam
   DISPLAY=:0 LD_LIBRARY_PATH=$R/steamrtarm64 setsid -f $R/steamrtarm64/steam steam://rungameid/438100 >/dev/null 2>&1 < /dev/null'
 progress L
 shown=
 started=no
+agreement_reported=no
 for i in $(seq 40); do
   if "$ssh" 'pgrep -x VRChat.exe >/dev/null'; then
     progress W
@@ -87,6 +225,11 @@ for i in $(seq 40); do
   count=$("$ssh" 'grep -ac "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt || true')
   if [ "${count:-0}" -gt "${dialog_count:-0}" ]; then shown=yes; fi
   [ "$shown" = yes ] && break
+  if new_agreement; then
+    progress E
+    agreement_reported=yes
+    break
+  fi
   sleep 3
 done
 if [ "$shown" = yes ]; then
@@ -107,6 +250,10 @@ fi
 if [ "$started" = no ]; then progress P; fi
 logging=no
 for i in $(seq 120); do
+  if [ "$agreement_reported" = no ] && [ "$started" = no ] && new_agreement; then
+    progress E
+    agreement_reported=yes
+  fi
   result=$("$ssh" "pgrep -x VRChat.exe >/dev/null || exit 0
     f=\$(ls -t $logs/output_log_*.txt 2>/dev/null | head -1)
     if [ -z \"\$f\" ] || [ \"\$f\" = '$before' ]; then

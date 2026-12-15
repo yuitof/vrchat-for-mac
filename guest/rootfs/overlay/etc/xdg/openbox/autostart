@@ -1,4 +1,6 @@
 # Started by openbox in the development desktop.
 xterm -geometry 120x30+20+20 -T "VRChat for Mac guest terminal" &
 [ -x /usr/libexec/vfm/vfm-input-agent ] && /usr/libexec/vfm/vfm-input-agent &
-/usr/libexec/vfm/steam &
+if ! grep -qw vfm.launcher /proc/cmdline; then
+  /usr/libexec/vfm/steam &
+fi
