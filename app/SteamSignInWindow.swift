@@ -305,6 +305,7 @@ private struct SteamSignInView: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(model.username.isEmpty || model.password.isEmpty || model.submitting)
                 }
+                .padding(.top, 12)
                 if model.signInError { signInError("Steam couldn’t sign you in. Try again.") }
             }
             .padding(.horizontal, 20)
