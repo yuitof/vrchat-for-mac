@@ -342,8 +342,8 @@ A rejected password or Steam Guard code keeps the window available for another a
 The launch script waits for Steam's metadata refresh and reads the selected branch build ID from
 Steam's console output. It compares that ID with the local app state, which must include Windows
 depot 438101 and a Windows x86-64 executable. Desktop Steam queues installs and updates. The
-launcher uses Proton Experimental when bootstrapping a fresh install, then selects `proton-dxmt`
-before requesting the game.
+launcher maps VRChat to `proton-dxmt` before Steam starts and fills the tool from Proton
+Experimental in the same session (ADR-0025).
 
 **2026-12-15 [V].** Steam's guest-local browser API reports outstanding agreements for the
 signed-in account. The launcher checks app 438100 before installation or launch. When Steam
@@ -351,8 +351,8 @@ requests a document, the Mac window loads its Steam Store page and lets the user
 disagree. The guest helper sends only the explicitly accepted document ID and version to Steam
 and checks whether Steam recorded the decision. The launcher normally restarts Steam with the
 debugger off before requesting the game. A password sign-in with **Remember me** off keeps the
-current Steam process and guest-local debugger when the compatibility tool is already set.
-If a fresh installation requires a restart to select the tool, Steam may request another sign-in.
+current Steam process and guest-local debugger. The tool mapping is set before Steam starts, so
+a fresh installation no longer restarts Steam to select it (ADR-0025).
 Declining, closing the agreement or sign-in window, or failing to load or confirm an agreement
 stops startup and shuts down the VM before the app quits.
 
@@ -397,3 +397,27 @@ Migration supports both earlier disk locations and preserves the existing keys.
 
 **Consequences.** A guest can keep its matching identity across checkout and app updates.
 The current launcher and loopback endpoints serve one running instance.
+
+## ADR-0025: Register proton-dxmt before Steam starts (requested by the project owner, 2026-12-15)
+
+**Context.** `proton-dxmt` is derived from Steam's Proton Experimental by hard links, with DXMT and
+the locally built Wine modules swapped into the copy. Steam reads `compatibilitytools.d` only
+when it starts. On a fresh guest, Steam downloads Proton Experimental during its first session.
+The launcher then restarted Steam to register the derived tool and write the VRChat mapping,
+because `config.vdf` is edited only while Steam is stopped. The restart discarded a sign-in made
+with **Remember me** off. Building Proton from source instead was tried and rejected: under x86-64
+emulation the build takes several hours and about 20 GB.
+
+**Decision.** Before Steam's first process, `install-proton-dxmt` registers `proton-dxmt` as a
+placeholder holding only its Steam manifests (`compatibilitytool.vdf` and Proton 11's x86-64
+`toolmanifest.vdf`). The launch script maps app 438100 to it. After sign-in and the agreement
+check, and before it requests the game, it has Steam install Proton Experimental and FEX. It then
+fills the same directory from Proton Experimental, requests the Steam Linux Runtime named by the
+tool's manifest and applies the Linux-fidelity FEX (ADR-0013). All of this happens in the same
+Steam session. Requesting the game first crashed Steam while it resolved the tool's missing
+requirements.
+
+**Consequences.** Steam must accept a registered tool whose files arrive after startup. The
+placeholder manifest names Proton 11's runtime app until the real copy replaces it. Steam's own
+Proton Experimental remains the source, so the tool follows Valve's updates as before. See
+[the first-run measurement](measurements/2026-12-15-first-run-tool.md).
