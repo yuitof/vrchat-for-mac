@@ -148,6 +148,10 @@ final class Runtime: ObservableObject {
     var log: URL { workspace.appending(path: "build/logs/app-vm.log") }
     private var launchLog: URL { workspace.appending(path: "build/logs/app-launch.log") }
     private var disk: URL { workspace.appending(path: "build/guest/system.img") }
+    private var vmExecutable: URL { Bundle.main.bundleURL.appending(path: "Contents/MacOS/vfm-vmm") }
+    private var gpuProvider: URL {
+        Bundle.main.bundleURL.appending(path: "Contents/Frameworks/libvfm_gpu_provider.dylib")
+    }
 
     private init() {
         let bundle = Bundle.main
@@ -212,7 +216,11 @@ final class Runtime: ObservableObject {
 
     private func start(cpus: Int, memoryGiB: Int, share: String) {
         let files = FileManager.default
-        let required = ["build/bin/vfm-vmm", "build/guest/Image", "build/guest/system.img",
+        guard files.isExecutableFile(atPath: vmExecutable.path), files.fileExists(atPath: gpuProvider.path) else {
+            failStartup("The app is missing its VM runtime. Rebuild VRChat.app.")
+            return
+        }
+        let required = ["build/guest/Image", "build/guest/system.img",
                         "build/guest/dev_ssh_key", "scripts/guest-ssh.sh", "scripts/guest-poweroff.sh",
                         "scripts/guest-launch-vrchat.sh"]
         if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
@@ -255,7 +263,8 @@ final class Runtime: ObservableObject {
         setMilestone(.preparingVM)
         var arguments = ["--kernel", workspace.appending(path: "build/guest/Image").path,
                          "--disk", disk.path, "--cpus", String(cpus), "--ram-mib", String(memoryMiB),
-                         "--dev-ssh", "--vnc", "--cmdline", "vfm.launcher"]
+                         "--dev-ssh", "--vnc", "--gpu-provider", gpuProvider.path,
+                         "--cmdline", "vfm.launcher"]
         if !share.isEmpty { arguments += ["--share", share] }
         do {
             let cameras = AVCaptureDevice.DiscoverySession(
@@ -272,7 +281,7 @@ final class Runtime: ObservableObject {
                     arguments += ["--camera-device", "uid:\(camera.uniqueID)", camera.localizedName]
                 }
             }
-            let process = try command("build/bin/vfm-vmm", arguments, log: log)
+            let process = try command(vmExecutable, arguments, log: log)
             // The executor inherits these per-VM event names. They stay on the host.
             let session = "org.vfm.launcher.\(UUID().uuidString)"
             let closeEvent = "\(session).close"
@@ -685,8 +694,12 @@ final class Runtime: ObservableObject {
     var canConfigure: Bool { vm == nil && !busy }
 
     private func command(_ path: String, _ args: [String], log: URL? = nil) throws -> Process {
+        try command(workspace.appending(path: path), args, log: log)
+    }
+
+    private func command(_ executable: URL, _ args: [String], log: URL? = nil) throws -> Process {
         let process = Process()
-        process.executableURL = workspace.appending(path: path)
+        process.executableURL = executable
         process.currentDirectoryURL = workspace
         process.arguments = args
         process.standardInput = FileHandle.nullDevice

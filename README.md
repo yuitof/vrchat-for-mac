@@ -18,7 +18,7 @@ Start with the [documentation index](docs/README.md).
 
 ## Trying it (development)
 
-Needs Xcode (with its Metal toolchain), Docker Desktop and Homebrew (`libslirp`, `mingw-w64`,
+Needs Xcode (with its Metal toolchain), Docker Desktop, Rust and Homebrew (`libslirp`, `mingw-w64`,
 `meson`, `ninja`). The scripts fetch pinned sources into `external/` and build into `build/`.
 
 ```sh
@@ -26,9 +26,12 @@ scripts/build-kernel.sh && scripts/build-fex-rootfs.sh && scripts/build-fex-eac.
 scripts/build-dxmt-host.sh && scripts/build-wine-pieces.sh && scripts/build-dxmt-pe.sh
 gpu/client/guest/build.sh && guest/input-agent/build.sh
 scripts/build-rootfs.sh            # once: creates build/guest/system.img (your Steam data lives there)
-scripts/build-vmm.sh
 scripts/build-app.sh
 ```
+
+`build-app.sh` calls `build-vmm.sh` and embeds the VM executable, GPU executor and host libraries
+in `VRChat.app`. The app uses the checkout for the guest kernel, disk, SSH key and helper scripts.
+Run `scripts/build-vmm.sh` on its own to build the runtime for `scripts/run-vm.sh`.
 
 Open **VRChat** from `/Applications` in Finder. A borderless splash shows a short progress bar with
 the current milestone below it as the app boots the VM and launches VRChat through Steam. The

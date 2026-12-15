@@ -56,18 +56,26 @@ case "$app" in
     *.app) ;;
     *) printf '%s\n' 'The output path must end in .app.' >&2; exit 1 ;;
 esac
-if [ "$download_press_kit" = yes ] || [ -n "$composer_icon" ] || [ -n "$press_kit" ]; then
-    if [ -z "${DEVELOPER_DIR:-}" ] && ! xcrun --find actool >/dev/null 2>&1 &&
-       [ -d /Applications/Xcode.app/Contents/Developer ]; then
-        DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-        export DEVELOPER_DIR
-    fi
-    build_temp=$(mktemp -d "${TMPDIR:-/tmp}/vfm-app-build.XXXXXX")
-    trap 'rm -rf -- "$build_temp"' EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
+    DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+    export DEVELOPER_DIR
 fi
+build_temp=$(mktemp -d "${TMPDIR:-/tmp}/vfm-app-build.XXXXXX")
+publish_temp=
+output_app=
+cleanup() {
+    rm -rf -- "$build_temp"
+    if [ -n "$publish_temp" ]; then
+        if [ -e "$publish_temp/previous.app" ] && [ ! -e "$output_app" ]; then
+            mv "$publish_temp/previous.app" "$output_app" || return
+        fi
+        rm -rf -- "$publish_temp"
+    fi
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if [ "$download_press_kit" = yes ]; then
     press_kit="$build_temp/Press Kit"
     sh "$root/scripts/fetch-press-kit.sh" "$press_kit"
@@ -106,27 +114,81 @@ if [ -n "$composer_icon" ] || [ -n "$press_kit" ]; then
         fi
     fi
 fi
-mkdir -p "$app/Contents/MacOS"
+dxmt="$root/build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib"
+[ -f "$dxmt" ] || "$root/scripts/build-dxmt-host.sh" >&2
+"$root/scripts/build-vmm.sh" >&2
+
+output_dir=$(dirname -- "$app")
+mkdir -p -- "$output_dir"
+output_dir=$(CDPATH= cd -- "$output_dir" && pwd)
+output_app="$output_dir/$(basename -- "$app")"
+if [ -e "$output_app" ] && [ ! -d "$output_app/Contents" ]; then
+    printf 'App output path is occupied: %s\n' "$output_app" >&2
+    exit 1
+fi
+publish_temp=$(mktemp -d "$output_dir/.vfm-app.XXXXXX")
+app="$publish_temp/new/$(basename -- "$output_app")"
+macos="$app/Contents/MacOS"
+frameworks="$app/Contents/Frameworks"
+mkdir -p "$macos" "$frameworks"
+
+# Keep the standalone runtime in build/bin. Relocate and sign the bundle's copies.
+bin="$root/build/bin"
+cp "$bin/vfm-vmm" "$bin/VRChat" "$macos/"
+cp "$bin/libkrun.2.dylib" "$bin/libvfm_gpu_provider.dylib" "$bin/winemetal_noairconv.dylib" "$frameworks/"
+install_name_tool -rpath @executable_path @executable_path/../Frameworks "$macos/vfm-vmm"
+install_name_tool -id @rpath/libvfm_gpu_provider.dylib "$frameworks/libvfm_gpu_provider.dylib"
+
+# Follow linked dylibs such as libslirp and GLib into Frameworks.
+bundle_dependencies() (
+    binary=$1
+    dependencies=$(otool -L "$binary")
+    printf '%s\n' "$dependencies" |
+        sed -nE 's/^[[:space:]]+(.*) \(compatibility version .*$/\1/p' |
+        while IFS= read -r dependency; do
+            case "$dependency" in
+                /usr/lib/*|/System/Library/*) continue ;;
+                @rpath/*)
+                    [ -f "$frameworks/${dependency#@rpath/}" ] && continue
+                    printf 'Missing bundled dependency %s for %s\n' "$dependency" "$binary" >&2
+                    exit 1 ;;
+                /*.dylib) ;;
+                *)
+                    printf 'Unsupported dependency %s for %s\n' "$dependency" "$binary" >&2
+                    exit 1 ;;
+            esac
+            name=$(basename -- "$dependency")
+            bundled="$frameworks/$name"
+            if [ ! -f "$bundled" ]; then
+                cp -L "$dependency" "$bundled"
+                chmod u+w "$bundled"
+                install_name_tool -id "@rpath/$name" "$bundled"
+                bundle_dependencies "$bundled"
+            fi
+            install_name_tool -change "$dependency" "@rpath/$name" "$binary"
+        done
+)
+for binary in "$macos/vfm-vmm" "$macos/VRChat" "$frameworks"/*.dylib; do
+    bundle_dependencies "$binary"
+done
 swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \
     "$root/app/VRChatForMac.swift" "$root/app/CameraPermission.swift" \
     "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" \
-    -o "$app/Contents/MacOS/VRChatForMac"
+    -o "$macos/VRChatForMac"
 plist="$app/Contents/Info.plist"
 cp "$root/app/Info.plist" "$plist"
+plutil -insert VFMDefaultWorkspace -string "$root" "$plist"
 resources="$app/Contents/Resources"
+mkdir -p "$resources"
 if [ -n "$icon" ]; then
-    mkdir -p "$resources"
     cp "$icon" "$resources/AppIcon.icns"
     plutil -insert CFBundleIconFile -string AppIcon.icns "$plist"
-    plutil -insert VFMDefaultWorkspace -string "$root" "$plist"
 fi
 if [ -n "$composer_icon" ]; then
     cp "$icon_dir/Assets.car" "$resources/Assets.car"
     plutil -insert CFBundleIconName -string "$icon_name" "$plist"
-elif [ -f "$resources/Assets.car" ]; then
-    rm -f "$resources/Assets.car"
 fi
 splash_dir="$resources/SplashArtwork"
 if [ -n "$splash_art" ]; then
@@ -134,9 +196,17 @@ if [ -n "$splash_art" ]; then
     cp "$splash_art/Landscape_CoverArt_Blue.png" "$splash_dir/cover-art.png"
     cp "$splash_art/VRC_Campfire_1440.png" "$splash_dir/campfire.png"
     cp "$splash_art/VRC_Treehouse_5_1440.png" "$splash_dir/treehouse.png"
-elif [ -d "$splash_dir" ]; then
-    rm -f "$splash_dir/cover-art.png" "$splash_dir/campfire.png" "$splash_dir/treehouse.png"
 fi
+# Install Info.plist before signing so codesign identifies the main executable.
+for library in "$frameworks"/*.dylib; do
+    codesign --force --sign - "$library"
+done
+codesign --force --sign - "$macos/VRChat"
+codesign --force --sign - --entitlements "$root/vmm/vfm-vmm.entitlements" "$macos/vfm-vmm"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
-printf '%s\n' "$app"
+codesign --verify --deep --strict "$app"
+if [ -e "$output_app" ]; then
+    mv "$output_app" "$publish_temp/previous.app"
+fi
+mv "$app" "$output_app"
+printf '%s\n' "$output_app"

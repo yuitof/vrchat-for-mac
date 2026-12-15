@@ -352,3 +352,19 @@ framebuffer dimensions and rectangle data and connects over the loopback VNC for
 per-boot password. Both sign-in windows use the regular macOS activation policy for Dock and
 app-switcher access. See the [launcher measurements](measurements/2026-12-13-m11-m18.md)
 for verified behavior.
+
+## ADR-0022: Bundle the macOS VM runtime with the launcher
+
+**Context.** The launcher and the terminal VM runner both use the host runtime built by
+`scripts/build-vmm.sh`. The launcher also uses the development workspace for the guest disk
+and SSH helpers.
+
+**Decision.** `scripts/build-app.sh` builds the host runtime and embeds its executables in
+`Contents/MacOS` and its shared libraries in `Contents/Frameworks`. It relocates library load
+paths and signs the nested code before signing the app. The launcher starts the bundled VMM
+with the bundled GPU provider. The provider finds the executor beside the VMM, and the VMM
+finds the host DXMT library beside the provider.
+
+**Consequences.** A launcher build carries its own host runtime. The development checkout still
+supplies the guest kernel, disk, SSH key and scripts. The terminal runner can continue to use
+the separate runtime in `build/bin`.

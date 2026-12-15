@@ -203,7 +203,9 @@ policy).
 
 1. The app probes the hardware and sizes the VM: vCPUs from P/E core counts, RAM from physical memory
    minus host reserve, and render resolution from the display.
-2. The app starts the executor, then the vmm, passing shared-memory and IPC endpoints.
+2. The app starts the bundled VMM with the workspace kernel and disk. The VMM's provider starts
+   a bundled executor for each guest GPU context and exchanges descriptors over a Unix socket
+   (ADR-0015).
 3. The guest boots, the guest agent reports readiness, and Steam starts.
 4. The user signs in through Steam's own UI. Steam installs and updates VRChat.
 5. The app launches VRChat through Steam (`steam -applaunch 438100` with the compatibility tool set
