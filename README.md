@@ -88,15 +88,15 @@ The game window remembers its size, position, and fullscreen mode between launch
 Quit from inside VRChat, press Command-Q, or click the game window’s red close button
 to shut down the game, Steam, and the VM. Click **Cancel** on the splash to stop startup.
 
-If Steam asks you to sign in, the launcher opens **Steam Sign-In** on the Mac. Scan the QR code
-with Steam Mobile or use your Steam account name and password. If Steam Guard asks for a code
-or mobile approval, follow the prompt. **Open Steam Desktop** opens Valve's sign-in interface
-if you need it. Steam saves the session on the guest disk.
+If Steam asks you to sign in, the launcher opens **Steam Sign-In** on the Mac. Enter your Steam
+account name and password, or scan the QR code below with Steam Mobile. **Remember me** lets
+Steam save a password sign-in on the guest disk. If Steam rejects a password or Steam Guard
+code, the window stays open so you can try again. Click the red close button to cancel startup.
 
 The launcher installs and updates VRChat through Steam. When the signed-in account has an
 outstanding agreement, **VRChat Terms and Policies** opens a scrollable license pane on the Mac
 with **Agree** and **Disagree** buttons. A declined agreement, a closed sign-in or agreement window,
-or a failed sign-in or agreement check shuts down the VM and quits the launcher.
+or a failed agreement check shuts down the VM and quits the launcher.
 For other startup errors, **Settings** has both logs. The optional shared folder is mounted at
 `/mnt/vfm-share` in the guest.
 

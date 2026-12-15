@@ -335,9 +335,9 @@ client manifest for guest HTTPS preflight and client version checks, then waits 
 record from the running Steam process. When the English sign-in dialog stays visible, the
 launcher opens a native Mac window with Steam's QR code and a password form. A guest helper talks
 to the Steam sign-in page over the guest-local Chromium debugger during sign-in. The Mac exchanges
-fixed sign-in operations with the helper over guest SSH. The helper sends typed credentials to
-Valve's form without saving them. Steam handles Steam Guard and saves the session on the guest
-disk.
+fixed sign-in operations with the helper over guest SSH. The helper sends credentials and the
+**Remember me** choice to Valve's form. Steam handles Steam Guard and any session storage.
+A rejected password or Steam Guard code keeps the window available for another attempt.
 
 The launch script waits for Steam's metadata refresh and reads the selected branch build ID from
 Steam's console output. It compares that ID with the local app state, which must include Windows
@@ -349,18 +349,17 @@ before requesting the game.
 signed-in account. The launcher checks app 438100 before installation or launch. When Steam
 requests a document, the Mac window loads its Steam Store page and lets the user agree or
 disagree. The guest helper sends only the explicitly accepted document ID and version to Steam
-and checks whether Steam recorded the decision. The launcher restarts Steam with the debugger
-off before requesting the game. Declining, closing the review window, failing to load or confirm
-an agreement, or failing to sign in stops startup and shuts down the app's VM before the app
-quits.
+and checks whether Steam recorded the decision. The launcher normally restarts Steam with the
+debugger off before requesting the game. A password sign-in with **Remember me** off keeps the
+current Steam process and guest-local debugger when the compatibility tool is already set.
+If a fresh installation requires a restart to select the tool, Steam may request another sign-in.
+Declining, closing the agreement or sign-in window, or failing to load or confirm an agreement
+stops startup and shuts down the VM before the app quits.
 
 **Consequences.** Steam can change its sign-in markup, log format or console commands. The
-Steam Desktop window is available for alternate sign-in prompts and troubleshooting. Its
-[RFB 3.8](https://www.rfc-editor.org/rfc/rfc6143.html) client validates
-framebuffer dimensions and rectangle data and connects over the loopback VNC forward with a
-per-boot password. Both sign-in windows use the regular macOS activation policy for Dock and
-app-switcher access. See the [launcher measurements](measurements/2026-12-13-m11-m18.md)
-for verified behavior.
+development desktop remains available via the VMM's loopback VNC forward. The native sign-in
+window uses the regular macOS activation policy for Dock and app-switcher access. See the
+[launcher measurements](measurements/2026-12-13-m11-m18.md) for verified behavior.
 
 ## ADR-0022: Bundle the macOS VM runtime with the launcher
 

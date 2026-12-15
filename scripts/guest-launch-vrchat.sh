@@ -64,7 +64,8 @@ start_steam() {
 wait_for_steam() {
   sign_in_reported=no
   stopped=0
-  for i in $(seq 180); do
+  attempts=0
+  while [ "$attempts" -lt 180 ] || [ "$sign_in_reported" = yes ]; do
     if steam_check online; then return 0; fi
     if [ "$sign_in_reported" = no ] &&
        "$ssh" "$steam_sign_in"'signin_window >/dev/null'; then
@@ -77,6 +78,7 @@ wait_for_steam() {
       stopped=$((stopped + 1))
       [ "$stopped" -lt 6 ] || break
     fi
+    attempts=$((attempts + 1))
     sleep 2
   done
   echo "guest-launch-vrchat: Steam did not come online" >&2
@@ -224,8 +226,16 @@ for i in $(seq 900); do
   sleep 2
 done
 
-steam_mode=
-restart_steam || exit 10
+if steam_check transient-session; then
+  # Restarting discards a session signed in without Remember me. Preserve it
+  # unless the first Proton installation still needs the compatibility mapping.
+  if [ "$(steam_check compat-tool)" != proton-dxmt ]; then
+    restart_steam || exit 10
+  fi
+else
+  steam_mode=
+  restart_steam || exit 10
+fi
 wait_for_steam X || exit 10
 "$ssh" 'test -x "$HOME/.local/share/Steam/compatibilitytools.d/proton-dxmt/proton"' || exit 14
 progress R

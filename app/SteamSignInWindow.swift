@@ -9,11 +9,10 @@ final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
     private let cancelled: () -> Void
     private var previousPolicy: NSApplication.ActivationPolicy?
 
-    init(process: Process, cancelled: @escaping () -> Void, failed: @escaping () -> Void,
-         openDesktop: @escaping () -> Void) throws {
+    init(makeProcess: @escaping () throws -> Process, cancelled: @escaping () -> Void) {
         self.cancelled = cancelled
-        model = SteamSignIn(failed: failed)
-        let rect = NSRect(x: 0, y: 0, width: 410, height: 430)
+        model = SteamSignIn(makeProcess: makeProcess)
+        let rect = NSRect(x: 0, y: 0, width: 410, height: 470)
         let window = NSWindow(contentRect: rect,
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: window)
@@ -22,14 +21,14 @@ final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
         window.contentMinSize = rect.size
         window.delegate = self
         let content = NSView(frame: rect)
-        let view = NSHostingView(rootView: SteamSignInView(model: model, openDesktop: openDesktop))
+        let view = NSHostingView(rootView: SteamSignInView(model: model))
         view.frame = content.bounds
         view.autoresizingMask = [.width, .height]
         content.addSubview(view)
         window.contentView = content
         window.setContentSize(rect.size)
         window.center()
-        try model.connect(process)
+        model.retry()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -65,28 +64,48 @@ private final class SteamSignIn: ObservableObject {
         let state: Stage
         var qr: String?
         var error: Bool?
+        var rememberMe: Bool?
+    }
+
+    private struct Request: Encodable {
+        enum Action: String, Encodable { case state, credentials, code }
+        let action: Action
+        var username: String?
+        var password: String?
+        var code: String?
+        var rememberMe: Bool?
     }
 
     @Published private(set) var stage: Stage = .connecting
     @Published private(set) var qr: NSImage?
     @Published private(set) var submitting = false
+    @Published private(set) var canRemember = false
+    @Published private(set) var signInError = false
     @Published var username = ""
     @Published var password = ""
     @Published var code = ""
+    @Published var rememberMe = false
 
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
     private var pending = false
-    private var queuedSubmission: [String: String]?
+    private var queuedSubmission: Request?
     private var lastRequest = ContinuousClock.now
     private var poll: Task<Void, Never>?
     private var received = Data()
-    private let failed: () -> Void
+    private let makeProcess: () throws -> Process
 
-    init(failed: @escaping () -> Void) { self.failed = failed }
+    init(makeProcess: @escaping () throws -> Process) { self.makeProcess = makeProcess }
 
-    func connect(_ process: Process) throws {
+    func retry() {
+        guard process == nil else { return }
+        stage = .connecting
+        signInError = false
+        do { try connect(makeProcess()) } catch { unavailable() }
+    }
+
+    private func connect(_ process: Process) throws {
         let inputPipe = Pipe()
         let outputPipe = Pipe()
         process.standardInput = inputPipe
@@ -117,7 +136,7 @@ private final class SteamSignIn: ObservableObject {
                 if self.pending {
                     if ContinuousClock.now - self.lastRequest > .seconds(75) { self.unavailable(); return }
                 } else {
-                    self.send(["action": "state"])
+                    self.send(Request(action: .state))
                 }
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -131,6 +150,7 @@ private final class SteamSignIn: ObservableObject {
         output = nil
         try? input?.close()
         input = nil
+        pending = false
         if let process, process.isRunning { process.terminate() }
         process = nil
         username = ""
@@ -143,23 +163,25 @@ private final class SteamSignIn: ObservableObject {
 
     func submitPassword() {
         guard stage == .signIn, !submitting, !username.isEmpty, !password.isEmpty else { return }
-        submit(["action": "credentials", "username": username, "password": password])
+        submit(Request(action: .credentials, username: username, password: password,
+                       rememberMe: canRemember && rememberMe))
         password = ""
     }
 
     func submitCode() {
         guard stage == .code, !submitting, !code.isEmpty else { return }
-        submit(["action": "code", "code": code])
+        submit(Request(action: .code, code: code))
         code = ""
     }
 
-    private func submit(_ request: [String: String]) {
+    private func submit(_ request: Request) {
         submitting = true
+        signInError = false
         if pending { queuedSubmission = request }
         else { send(request) }
     }
 
-    private func send(_ request: [String: String]) {
+    private func send(_ request: Request) {
         guard let input else { return }
         do {
             var data = try JSONEncoder().encode(request)
@@ -185,6 +207,10 @@ private final class SteamSignIn: ObservableObject {
             disconnect()
             return
         }
+        if reply.state == .signIn {
+            if !canRemember || reply.rememberMe == nil { rememberMe = reply.rememberMe ?? false }
+            canRemember = reply.rememberMe != nil
+        }
         if let uri = reply.qr, uri.count <= 60_000 {
             let prefixes = ["data:image/gif;base64,", "data:image/png;base64,"]
             if let prefix = prefixes.first(where: { uri.hasPrefix($0) }),
@@ -199,18 +225,15 @@ private final class SteamSignIn: ObservableObject {
                 qr = nil
             }
         }
-        if reply.error == true {
-            unavailable()
-            return
-        }
         if let request = queuedSubmission {
             queuedSubmission = nil
-            if (request["action"] == "credentials" && stage == .signIn) ||
-               (request["action"] == "code" && stage == .code) {
+            if (request.action == .credentials && stage == .signIn) ||
+               (request.action == .code && stage == .code) {
                 send(request)
                 return
             }
         }
+        if reply.error == true { signInError = true }
         submitting = false
     }
 
@@ -218,79 +241,91 @@ private final class SteamSignIn: ObservableObject {
         stage = .unavailable
         submitting = false
         disconnect()
-        failed()
     }
 }
 
 private struct SteamSignInView: View {
-    private enum Method: String, CaseIterable, Identifiable {
-        case qr = "QR Code"
-        case password = "Password"
-        var id: String { rawValue }
-    }
-
     @ObservedObject var model: SteamSignIn
-    let openDesktop: () -> Void
-    @State private var method = Method.qr
 
     var body: some View {
-        VStack(spacing: 18) {
-            Group {
-                switch model.stage {
-                case .connecting:
-                    ProgressView("Opening Steam sign-in…")
-                case .online:
-                    ProgressView("Signed in. Starting Steam…")
-                case .unavailable:
-                    Text("Steam sign-in failed.")
-                case .approve:
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text("Approve the sign-in in the Steam Mobile app.")
-                    }
-                case .code:
-                    VStack(spacing: 12) {
-                        Text("Enter the Steam Guard code Steam requested.")
-                        SecureField("Steam Guard code", text: $model.code)
-                            .onSubmit(model.submitCode)
-                        Button("Verify", action: model.submitCode)
-                            .disabled(model.code.isEmpty || model.submitting)
-                    }
-                case .signIn:
-                    VStack(spacing: 16) {
-                        Picker("Sign-in method", selection: $method) {
-                            ForEach(Method.allCases) { choice in Text(choice.rawValue).tag(choice) }
-                        }
-                        .pickerStyle(.segmented)
-                        if method == .qr {
-                            if let qr = model.qr {
-                                Image(nsImage: qr)
-                                    .interpolation(.none)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 196, height: 196)
-                                    .padding(8)
-                                    .background(.white, in: RoundedRectangle(cornerRadius: 6))
-                                    .accessibilityLabel("Steam sign-in QR code")
-                                Text("Scan with Steam Mobile and approve the sign-in.")
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                ProgressView("Waiting for Steam’s QR code…")
-                            }
-                        } else {
-                            TextField("Steam account name", text: $model.username)
-                            SecureField("Password", text: $model.password)
-                                .onSubmit(model.submitPassword)
-                            Button("Sign In", action: model.submitPassword)
-                                .disabled(model.username.isEmpty || model.password.isEmpty || model.submitting)
-                        }
-                    }
+        Group {
+            switch model.stage {
+            case .connecting:
+                ProgressView("Opening Steam sign-in…")
+            case .online:
+                ProgressView("Signed in. Starting Steam…")
+            case .unavailable:
+                VStack(spacing: 12) {
+                    Text("Couldn’t connect to Steam sign-in.")
+                    Button("Try Again", action: model.retry)
                 }
+            case .approve:
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Approve the sign-in in the Steam Mobile app.")
+                }
+            case .code:
+                VStack(spacing: 12) {
+                    Text("Enter the Steam Guard code Steam requested.")
+                    SecureField("Steam Guard code", text: $model.code)
+                        .onSubmit(model.submitCode)
+                    Button("Verify", action: model.submitCode)
+                        .disabled(model.code.isEmpty || model.submitting)
+                    if model.signInError { signInError("Steam couldn’t verify that code. Try again.") }
+                }
+            case .signIn:
+                signInOptions
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Button("Open Steam Desktop", action: openDesktop)
         }
         .padding(28)
-        .frame(width: 410, height: 430)
+        .frame(width: 410, height: 470)
+    }
+
+    private var signInOptions: some View {
+        VStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Steam account name", text: $model.username)
+                SecureField("Password", text: $model.password)
+                    .onSubmit(model.submitPassword)
+                HStack {
+                    Toggle("Remember me", isOn: $model.rememberMe)
+                        .toggleStyle(.checkbox)
+                        .disabled(!model.canRemember || model.submitting)
+                    Spacer()
+                    Button("Sign In", action: model.submitPassword)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.username.isEmpty || model.password.isEmpty || model.submitting)
+                }
+                if model.signInError { signInError("Steam couldn’t sign you in. Try again.") }
+            }
+            HStack(spacing: 10) {
+                Rectangle().fill(.separator).frame(height: 1).accessibilityHidden(true)
+                Text("or").font(.caption).foregroundStyle(.secondary)
+                Rectangle().fill(.separator).frame(height: 1).accessibilityHidden(true)
+            }
+            Group {
+                if let qr = model.qr {
+                    Image(nsImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(8)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 6))
+                        .accessibilityLabel("Steam sign-in QR code")
+                } else {
+                    ProgressView("Waiting for Steam’s QR code…")
+                }
+            }
+            .frame(width: 184, height: 184)
+            Text("Scan with Steam Mobile and approve the sign-in.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func signInError(_ message: String) -> some View {
+        Text(message)
+            .font(.callout)
+            .foregroundStyle(.red)
+            .accessibilityAddTraits(.updatesFrequently)
     }
 }

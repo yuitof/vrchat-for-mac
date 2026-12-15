@@ -14,7 +14,6 @@ final class SteamDesktopWindow: NSWindowController, NSWindowDelegate {
     private var connectTimeout: Task<Void, Never>?
     private var previousActivationPolicy: NSApplication.ActivationPolicy?
     private let password: String
-    var cancelSignIn: (() -> Void)?
 
     init(password: String) {
         self.password = password
@@ -156,12 +155,6 @@ final class SteamDesktopWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) { desktop.releaseInput() }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard let cancelSignIn else { return true }
-        cancelSignIn()
-        return false
-    }
 
     func windowWillClose(_ notification: Notification) {
         disconnect()

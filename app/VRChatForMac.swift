@@ -136,12 +136,9 @@ final class Runtime: ObservableObject {
     weak var splashWindow: NSWindow?
     var splashScreenFrame: CGRect?
     private var settingsWindow: NSWindow?
-    private var desktopWindow: SteamDesktopWindow?
     private var nativeSignInWindow: SteamSignInWindow?
     private var agreementWindow: SteamAgreementWindow?
-    private var desktopPassword: String?
     private var signInPresentation: Task<Void, Never>?
-    private var showingSignIn = false
     private var shareMountFailed = false
     private var stopping = false
     private var quitPending = false
@@ -362,7 +359,6 @@ final class Runtime: ObservableObject {
                 Task { @MainActor in self?.didStop(result) }
             }
             try process.run()
-            desktopPassword = password
             self.cameraPermission = cameraPermission
             vm = process
             ProcessInfo.processInfo.disableAutomaticTermination("The virtual machine is running.")
@@ -429,7 +425,6 @@ final class Runtime: ObservableObject {
             }
         } else if next >= .restartingSteam {
             closeNativeSignIn()
-            if showingSignIn { closeDesktop() }
         }
         if next > .waitingForAgreement { closeAgreement() }
     }
@@ -449,7 +444,6 @@ final class Runtime: ObservableObject {
         cancelGameLaunch()
         closeNativeSignIn()
         closeAgreement()
-        closeDesktop()
         busy = true
         status = "Shutting down VRChat, Steam, and the VM…"
         Task { [weak self] in
@@ -510,8 +504,6 @@ final class Runtime: ObservableObject {
         stopping = false
         closeNativeSignIn()
         closeAgreement()
-        closeDesktop()
-        desktopPassword = nil
         failStartup(result == 0 ? "The virtual machine stopped."
                                 : "The virtual machine exited with status \(result). Check the VM log in Settings.")
         if quitPending {
@@ -673,7 +665,6 @@ final class Runtime: ObservableObject {
 
     private func showAgreement(_ document: SteamAgreementWindow.Document) {
         closeAgreement()
-        closeDesktop()
         setMilestone(.waitingForAgreement)
         let process = gameLaunch
         agreementWindow = SteamAgreementWindow(document: document, agree: { [weak self] in
@@ -728,82 +719,26 @@ final class Runtime: ObservableObject {
             agreementWindow?.showWindow(nil)
             return
         }
-        guard startup == .inProgress, milestone.needsSignIn, milestone != .signingInAfterRestart else {
-            openDesktop()
-            return
-        }
+        guard startup == .inProgress, milestone.needsSignIn else { return }
         signInPresentation?.cancel()
         signInPresentation = nil
-        if let nativeSignInWindow, nativeSignInWindow.window?.isVisible == true {
+        if let nativeSignInWindow {
             nativeSignInWindow.showWindow(nil)
             return
         }
-        if showingSignIn, desktopWindow?.window?.isVisible == true {
-            openDesktop()
-            return
-        }
-        do {
-            let process = try command("scripts/guest-ssh.sh", ["/usr/libexec/vfm/steam-sign-in"])
-            let window = try SteamSignInWindow(process: process, cancelled: { [weak self] in
-                self?.stopStartup("Steam sign-in was cancelled.")
-            }, failed: { [weak self] in
-                self?.stopStartup("Steam sign-in failed.")
-            }, openDesktop: { [weak self] in
-                self?.openDesktop()
-            })
-            nativeSignInWindow = window
-            window.showWindow(nil)
-        } catch {
-            stopStartup("Could not open Steam sign-in.")
-        }
+        let window = SteamSignInWindow(makeProcess: { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try self.command("scripts/guest-ssh.sh", ["/usr/libexec/vfm/steam-sign-in"])
+        }, cancelled: { [weak self] in
+            self?.stopStartup("Steam sign-in was cancelled.")
+        })
+        nativeSignInWindow = window
+        window.showWindow(nil)
     }
 
     private func closeNativeSignIn() {
         nativeSignInWindow?.close()
         nativeSignInWindow = nil
-    }
-
-    func openDesktop() {
-        guard running, !stopping, let desktopPassword else { return }
-        if milestone == .waitingForAgreement {
-            agreementWindow?.showWindow(nil)
-            return
-        }
-        closeNativeSignIn()
-        signInPresentation?.cancel()
-        signInPresentation = nil
-        if desktopWindow == nil { desktopWindow = SteamDesktopWindow(password: desktopPassword) }
-        showingSignIn = startup == .inProgress && milestone.needsSignIn
-        guard let desktopWindow else { return }
-        desktopWindow.cancelSignIn = showingSignIn ? { [weak self] in
-            self?.stopStartup("Steam sign-in was cancelled.")
-        } : nil
-        desktopWindow.show(signIn: showingSignIn)
-        if showingSignIn {
-            focusSteamSignIn(in: desktopWindow)
-        }
-    }
-
-    private func focusSteamSignIn(in desktop: SteamDesktopWindow) {
-        guard let process = try? command("scripts/guest-launch-vrchat.sh", ["--sign-in-bounds"]) else { return }
-        let output = Pipe()
-        process.standardOutput = output
-        process.terminationHandler = { [weak self, weak desktop] _ in
-            // The script caps its output before it reaches this pipe.
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            Task { @MainActor in
-                guard let self, let desktop, self.desktopWindow === desktop, self.showingSignIn else { return }
-                desktop.focusSignIn(geometry: String(decoding: data, as: UTF8.self))
-            }
-        }
-        try? process.run()
-    }
-
-    private func closeDesktop() {
-        desktopWindow?.cancelSignIn = nil
-        desktopWindow?.close()
-        desktopWindow = nil
-        showingSignIn = false
     }
 
     func openLog(launch: Bool) {
@@ -965,13 +900,10 @@ struct StartupSplash: View {
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.updatesFrequently)
                     HStack {
-                        if runtime.running && runtime.milestone >= .waitingForSteam {
-                            if runtime.milestone == .waitingForAgreement {
-                                Button("Review Agreement", action: runtime.openSteam)
-                            } else {
-                                Button(runtime.milestone.needsSignIn ? "Open Steam Sign-In" : "Open Steam Desktop",
-                                       action: runtime.openSteam)
-                            }
+                        if runtime.running && runtime.milestone == .waitingForAgreement {
+                            Button("Review Agreement", action: runtime.openSteam)
+                        } else if runtime.running && runtime.milestone.needsSignIn {
+                            Button("Open Steam Sign-In", action: runtime.openSteam)
                         }
                         Button("Settings…", action: runtime.showSettings)
                             .keyboardShortcut(",", modifiers: .command)
@@ -1041,9 +973,6 @@ struct StartupSplash: View {
             HStack {
                 Button("Settings…", action: runtime.showSettings)
                     .keyboardShortcut(",", modifiers: .command)
-                if runtime.running {
-                    Button("Open Steam Desktop", action: runtime.openDesktop)
-                }
                 Button("Try Again", action: runtime.play)
                     .keyboardShortcut(.defaultAction)
                 Button("Quit", action: runtime.closeSession)
@@ -1098,10 +1027,6 @@ struct RuntimeSettings: View {
                 Text("Quality changes apply while VRChat is running. Choose your camera in VRChat.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-            }
-            Section("Steam") {
-                Button("Open Steam Desktop", action: runtime.openDesktop)
-                    .disabled(!runtime.running || runtime.busy)
             }
             Section {
                 Text(runtime.status)

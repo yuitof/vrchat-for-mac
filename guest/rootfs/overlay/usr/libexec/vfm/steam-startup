@@ -16,6 +16,7 @@ STEAM = Path.home() / ".local/share/Steam"
 CLIENT = STEAM / "steamrtarm64/steam"
 PROTON = STEAM / "steamapps/common/Proton - Experimental/proton"
 CONFIG = STEAM / "config/config.vdf"
+TRANSIENT_LOGIN = Path.home() / ".local/state/vfm/transient-steam-login"
 APPID = 438100
 WINDOWS_DEPOT = "438101"
 MANIFEST_URL = "https://client-update.steamstatic.com/steam_client_publicbeta_linuxarm64"
@@ -94,6 +95,34 @@ def steam_pid():
         except OSError:
             pass
     return None
+
+
+def steam_process_identity():
+    pid = steam_pid()
+    if pid is None:
+        return None
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    stat = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return f"{boot}:{pid}:{stat[19]}"
+
+
+def remember_sign_in(remember):
+    identity = steam_process_identity()
+    if identity is None:
+        return 1
+    if remember:
+        TRANSIENT_LOGIN.unlink(missing_ok=True)
+    else:
+        TRANSIENT_LOGIN.parent.mkdir(parents=True, exist_ok=True)
+        TRANSIENT_LOGIN.write_text(identity)
+    return 0
+
+
+def is_transient_session():
+    try:
+        return TRANSIENT_LOGIN.read_text() == steam_process_identity()
+    except (OSError, IndexError):
+        return False
 
 
 def online():
@@ -259,6 +288,10 @@ def main():
         return network()
     if action == "online":
         return 0 if online() else 1
+    if action in ("remember-sign-in", "transient-sign-in"):
+        return remember_sign_in(action == "remember-sign-in")
+    if action == "transient-session":
+        return 0 if is_transient_session() else 1
     if action == "client-installed":
         installed = os.access(CLIENT, os.X_OK) and (STEAM / ".steam-enable-steamrt64-client").is_file()
         return 0 if installed else 1

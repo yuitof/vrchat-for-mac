@@ -19,6 +19,15 @@ const password = visible('input[type=password]')[0];
 const user = visible('input[type=text]')[0];
 const buttons = visible('button');
 const submit = buttons.find(e => /^sign in$/i.test(e.textContent.trim()));
+const checkboxes = visible('input[type=checkbox], [role=checkbox]');
+const remember = checkboxes.find(el => {
+    const labelledBy = el.getAttribute('aria-labelledby');
+    const label = el.getAttribute('aria-label') || document.getElementById(labelledBy)?.textContent
+        || el.labels?.[0]?.textContent || '';
+    return /^remember me$/i.test(label.trim());
+});
+const rememberState = () => remember
+    ? (remember.checked ?? (remember.getAttribute('aria-checked') === 'true')) : null;
 const qr = [...document.images].find(e =>
     e.width === 160 && e.height === 160 && /^data:image\/(gif|png);base64,/.test(e.src));
 const body = document.body?.innerText ?? '';
@@ -37,8 +46,8 @@ class LoginPage(SteamPage):
           if (password && user && submit) state = 'sign-in';
           else if (guard && codes.length) state = 'code';
           else if (/approve|check your phone|confirmation/i.test(body)) state = 'approve';
-          const error = /incorrect|invalid password|too many|try again/i.test(body);
-          return {state, error, qr: state === 'sign-in' && qr ? qr.src : ''};
+          const error = /incorrect|invalid (password|code)|check your password|too many|try again/i.test(body);
+          return {state, error, rememberMe: rememberState(), qr: state === 'sign-in' && qr ? qr.src : ''};
         """)
         if not isinstance(answer, dict):
             raise ConnectionError("Steam's sign-in view is unavailable")
@@ -55,12 +64,31 @@ class LoginPage(SteamPage):
     def credentials(self, request):
         username = field(request, "username", 256)
         password = field(request, "password", 1024)
+        remember = request.get("rememberMe")
+        if "rememberMe" not in request:
+            remember = self.evaluate("return rememberState()") is True
+        if not isinstance(remember, bool):
+            raise ConnectionError("Invalid Remember me choice")
         if not self.evaluate("return !!(password && user && submit)"):
             raise ConnectionError("Steam's password form is unavailable")
+        self.set_remember(remember)
         self.type_text("user", username)
         self.type_text("password", password)
+        if not check("remember-sign-in" if remember else "transient-sign-in"):
+            raise ConnectionError("Could not record whether to retain this Steam session")
         if not self.evaluate("if (!submit || submit.disabled) return false; submit.click(); return true"):
             raise ConnectionError("Steam's Sign In button is unavailable")
+
+    def set_remember(self, remember):
+        desired = json.dumps(remember)
+        applied = self.evaluate(f"""
+          if (!remember) return checkboxes.length === 0 && !{desired};
+          if (rememberState() !== {desired}) remember.click();
+          return true;
+        """)
+        expected = (True,) if remember else (False, None)
+        if not applied or self.evaluate("return rememberState()") not in expected:
+            raise ConnectionError("Steam's Remember me control is unavailable")
 
     def guard_code(self, request):
         code = field(request, "code", 12)
@@ -95,8 +123,8 @@ def check(operation):
 def prepare():
     if check("online") or check("debugging"):
         return
-    # Restart the signed-out client only. A successful login is restarted normally
-    # by the launch script before loading a game.
+    # Restart only the signed-out client. The launch script can keep a successful
+    # one-time session alive before loading a game.
     if not check("close-sign-in"):
         if check("online"):
             return
@@ -161,7 +189,10 @@ def main():
                 unsupported_since = None
             respond(answer)
         except ConnectionError:
-            respond({"state": "unavailable" if page else "connecting"})
+            if page is not None and operation in ("credentials", "code"):
+                respond({"state": "sign-in" if operation == "credentials" else "code", "error": True})
+            else:
+                respond({"state": "unavailable" if page else "connecting"})
         except (OSError, ValueError):
             respond({"state": "connecting"})
         finally:
