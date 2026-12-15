@@ -115,7 +115,9 @@ final class Runtime: ObservableObject {
 
     @AppStorage("workspace") private var savedWorkspace = ""
     @Published private(set) var workspace: URL
-    @Published private(set) var startup = Startup.inProgress
+    @Published private(set) var startup = Startup.inProgress {
+        didSet { updateSplashVisibility() }
+    }
     @Published private(set) var milestone = Milestone.checkingLauncherFiles
     @Published private(set) var running = false
     @Published private(set) var busy = false
@@ -133,14 +135,24 @@ final class Runtime: ObservableObject {
     private var windowReadyToken: Int32?
     private var settingsToken: Int32?
     private var gameActivationEvent: String?
-    weak var splashWindow: NSWindow?
+    weak var splashWindow: NSWindow? {
+        didSet { updateSplashVisibility() }
+    }
     var splashScreenFrame: CGRect?
+    /// The splash is ordered out, not dismissed, while a sign-in or agreement window covers startup.
+    private(set) var splashHiddenForReview = false
     private var settingsWindow: NSWindow?
-    private var nativeSignInWindow: SteamSignInWindow?
-    private var agreementWindow: SteamAgreementWindow?
+    private var nativeSignInWindow: SteamSignInWindow? {
+        didSet { updateSplashVisibility() }
+    }
+    private var agreementWindow: SteamAgreementWindow? {
+        didSet { updateSplashVisibility() }
+    }
     private var signInPresentation: Task<Void, Never>?
     private var shareMountFailed = false
-    private var stopping = false
+    private var stopping = false {
+        didSet { updateSplashVisibility() }
+    }
     private var quitPending = false
     private var quitAfterShutdown = false
     private var forceStartupShutdown = false
@@ -429,6 +441,21 @@ final class Runtime: ObservableObject {
         if next > .waitingForAgreement { closeAgreement() }
     }
 
+    /// Keep one startup surface in front: Steam Sign-In or an agreement while it is open,
+    /// then the splash again while startup continues. Hiding orders the window out without
+    /// dismissing the scene, so the splash's cancellation on disappearance does not apply.
+    private func updateSplashVisibility() {
+        let review = startup == .inProgress && !stopping &&
+            (nativeSignInWindow != nil || agreementWindow != nil)
+        guard review != splashHiddenForReview, let splashWindow else { return }
+        splashHiddenForReview = review
+        if review {
+            splashWindow.orderOut(nil)
+        } else if startup != .ready && milestone != .ready {
+            splashWindow.orderFront(nil)
+        }
+    }
+
     private func failStartup(_ message: String) {
         signInPresentation?.cancel()
         signInPresentation = nil
@@ -664,7 +691,8 @@ final class Runtime: ObservableObject {
     }
 
     private func showAgreement(_ document: SteamAgreementWindow.Document) {
-        closeAgreement()
+        // Replace the previous document's window without showing the splash in between.
+        let previous = agreementWindow
         setMilestone(.waitingForAgreement)
         let process = gameLaunch
         agreementWindow = SteamAgreementWindow(document: document, agree: { [weak self] in
@@ -680,6 +708,7 @@ final class Runtime: ObservableObject {
             self?.stopStartup("Could not load the VRChat agreement from Steam.")
         })
         agreementWindow?.showWindow(nil)
+        previous?.close()
     }
 
     private func closeAgreement() {
@@ -859,7 +888,8 @@ struct StartupSplash: View {
             if startup == .ready { dismissWindow(id: "startup") }
         }
         .onDisappear {
-            if runtime.startup != .ready { runtime.closeSession() }
+            // Ordering the splash out for Steam Sign-In or an agreement is not a dismissal.
+            if runtime.startup != .ready && !runtime.splashHiddenForReview { runtime.closeSession() }
         }
     }
 
