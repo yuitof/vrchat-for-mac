@@ -45,7 +45,8 @@ class LoginPage(SteamPage):
           let state = 'unavailable';
           if (password && user && submit) state = 'sign-in';
           else if (guard && codes.length) state = 'code';
-          else if (/approve|check your phone|confirmation/i.test(body)) state = 'approve';
+          else if (/approve|check your phone|confirmation|confirm (your|the) sign[ -]in/i.test(body))
+              state = 'approve';
           const error = /incorrect|invalid (password|code)|check your password|too many|try again/i.test(body);
           return {state, error, rememberMe: rememberState(), qr: state === 'sign-in' && qr ? qr.src : ''};
         """)
