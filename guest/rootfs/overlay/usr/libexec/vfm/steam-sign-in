@@ -153,17 +153,27 @@ def respond(value):
     print(json.dumps(value), flush=True)
 
 
+# Steam closes its sign-in page once it accepts a sign-in, then logs on. Until the
+# connection log reports that, a lost page is the expected handoff; only a page
+# that stays lost is reported as unavailable.
+HANDOFF_GRACE = 45
+PAGE_GRACE = 8
+
+
 def main():
     try:
         prepare()
     except (OSError, ConnectionError, subprocess.TimeoutExpired):
         respond({"state": "unavailable"})
         return
-    unsupported_since = None
+    last_state = None
+    lost_since = None
     for packet in iter(lambda: sys.stdin.buffer.readline(8193), b""):
         if len(packet) > 8192:
             break
         page = None
+        operation = None
+        submitted = False
         try:
             if check("online"):
                 respond({"state": "online"})
@@ -172,33 +182,38 @@ def main():
             if not isinstance(request, dict):
                 break
             operation = request.get("action")
+            if operation not in ("state", "credentials", "code"):
+                break
             page = get_page()
             if operation == "credentials":
                 page.credentials(request)
             elif operation == "code":
                 page.guard_code(request)
-            elif operation != "state":
-                break
+            submitted = operation != "state"
             answer = page.status()
-            if answer["state"] == "unavailable":
-                now = time.monotonic()
-                if unsupported_since is None:
-                    unsupported_since = now
-                if now - unsupported_since < 8:
-                    answer["state"] = "connecting"
-            else:
-                unsupported_since = None
-            respond(answer)
         except ConnectionError:
-            if page is not None and operation in ("credentials", "code"):
+            if page is not None and operation in ("credentials", "code") and not submitted:
+                # Steam rejected or could not take this attempt; keep the form for a retry.
                 respond({"state": "sign-in" if operation == "credentials" else "code", "error": True})
-            else:
-                respond({"state": "unavailable" if page else "connecting"})
+                continue
+            # No page yet while Steam opens it; a page that went away or stopped answering.
+            answer = {"state": "unavailable" if page is not None or last_state else "connecting"}
         except (OSError, ValueError):
-            respond({"state": "connecting"})
+            answer = {"state": "connecting"}
         finally:
             if page is not None:
                 page.close()
+        if answer["state"] in ("unavailable", "connecting"):
+            now = time.monotonic()
+            if lost_since is None:
+                lost_since = now
+            grace = HANDOFF_GRACE if last_state in ("approve", "code", "sign-in") else PAGE_GRACE
+            if answer["state"] == "unavailable" and now - lost_since < grace:
+                answer = {"state": "connecting"}
+        else:
+            lost_since = None
+            last_state = answer["state"]
+        respond(answer)
 
 
 if __name__ == "__main__":

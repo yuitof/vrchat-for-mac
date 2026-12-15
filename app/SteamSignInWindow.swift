@@ -81,6 +81,8 @@ private final class SteamSignIn: ObservableObject {
     @Published private(set) var submitting = false
     @Published private(set) var canRemember = false
     @Published private(set) var signInError = false
+    /// Steam accepted an approval or code and is closing its sign-in page.
+    @Published private(set) var finishing = false
     @Published var username = ""
     @Published var password = ""
     @Published var code = ""
@@ -94,7 +96,11 @@ private final class SteamSignIn: ObservableObject {
     private var lastRequest = ContinuousClock.now
     private var poll: Task<Void, Never>?
     private var received = Data()
+    private var handoffSince: ContinuousClock.Instant?
+    private var codeSubmitted = false
     private let makeProcess: () throws -> Process
+
+    private static let handoffGrace = Duration.seconds(60)
 
     init(makeProcess: @escaping () throws -> Process) { self.makeProcess = makeProcess }
 
@@ -102,6 +108,9 @@ private final class SteamSignIn: ObservableObject {
         guard process == nil else { return }
         stage = .connecting
         signInError = false
+        finishing = false
+        handoffSince = nil
+        codeSubmitted = false
         do { try connect(makeProcess()) } catch { unavailable() }
     }
 
@@ -171,6 +180,7 @@ private final class SteamSignIn: ObservableObject {
     func submitCode() {
         guard stage == .code, !submitting, !code.isEmpty else { return }
         submit(Request(action: .code, code: code))
+        codeSubmitted = true
         code = ""
     }
 
@@ -201,7 +211,26 @@ private final class SteamSignIn: ObservableObject {
         else { unavailable(); return }
         received.removeAll()
         pending = false
-        if reply.state == .unavailable { unavailable(); return }
+        if reply.state == .unavailable || reply.state == .connecting {
+            // After an approval or a code, Steam tears down its sign-in page before the
+            // connection log reports the session. Keep polling for that result; a page
+            // that stays unavailable past the handoff window is a connection failure.
+            if stage == .approve || (stage == .code && codeSubmitted) {
+                let start = handoffSince ?? .now
+                handoffSince = start
+                finishing = true
+                if ContinuousClock.now - start < Self.handoffGrace {
+                    resumeAfterReply()
+                    return
+                }
+            }
+            if reply.state == .unavailable { unavailable(); return }
+        } else {
+            handoffSince = nil
+            finishing = false
+            // A rejected code, or Steam asking again, needs another entry before a handoff.
+            if reply.state != .code || reply.error == true { codeSubmitted = false }
+        }
         if reply.state != .connecting || stage == .connecting { stage = reply.state }
         if stage == .online {
             disconnect()
@@ -225,20 +254,26 @@ private final class SteamSignIn: ObservableObject {
                 qr = nil
             }
         }
+        if reply.error == true { signInError = true }
+        resumeAfterReply()
+    }
+
+    private func resumeAfterReply() {
         if let request = queuedSubmission {
             queuedSubmission = nil
-            if (request.action == .credentials && stage == .signIn) ||
-               (request.action == .code && stage == .code) {
+            if !finishing && ((request.action == .credentials && stage == .signIn) ||
+                              (request.action == .code && stage == .code)) {
                 send(request)
                 return
             }
         }
-        if reply.error == true { signInError = true }
         submitting = false
     }
 
     private func unavailable() {
         stage = .unavailable
+        finishing = false
+        handoffSince = nil
         submitting = false
         disconnect()
     }
@@ -258,11 +293,11 @@ private struct SteamSignInView: View {
 
     var body: some View {
         Group {
-            switch model.stage {
+            switch model.finishing ? .online : model.stage {
             case .connecting:
                 ProgressView("Opening Steam sign-in…")
             case .online:
-                ProgressView("Signed in. Starting Steam…")
+                ProgressView(model.stage == .online ? "Signed in. Starting Steam…" : "Finishing sign-in…")
             case .unavailable:
                 VStack(spacing: 12) {
                     Text("Couldn’t connect to Steam sign-in.")
