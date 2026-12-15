@@ -65,21 +65,35 @@ private struct AgreementView: View {
     let agree: () -> Void
     let cancel: () -> Void
     let failed: () -> Void
-    @State private var loaded = false
+    @State private var documentTitle: String?
     @State private var submitting = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Review the agreement to continue.")
-                .font(.headline)
-            AgreementPage(url: url, loaded: { loaded = true }, failed: failed)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(documentTitle ?? "License Agreement")
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Read the agreement and choose Agree to continue.")
+                    .foregroundStyle(.secondary)
+            }
+            AgreementPage(url: url, loaded: { documentTitle = $0 }, failed: failed)
+                .opacity(documentTitle == nil ? 0 : 1)
+                .accessibilityHidden(documentTitle == nil)
+                .background(Color(nsColor: .textBackgroundColor))
+                .clipShape(.rect(cornerRadius: 6))
                 .overlay {
-                    if !loaded { ProgressView("Loading agreement…") }
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(Color(nsColor: .separatorColor))
+                        .allowsHitTesting(false)
+                }
+                .overlay {
+                    if documentTitle == nil { ProgressView("Loading agreement…") }
                 }
                 .task {
                     do {
                         try await Task.sleep(for: .seconds(30))
-                        if !loaded { failed() }
+                        if documentTitle == nil { failed() }
                     } catch { }
                 }
             HStack {
@@ -92,7 +106,7 @@ private struct AgreementView: View {
                     agree()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!loaded || submitting)
+                .disabled(documentTitle == nil || submitting)
             }
         }
         .padding(22)
@@ -101,7 +115,7 @@ private struct AgreementView: View {
 
 private struct AgreementPage: NSViewRepresentable {
     let url: URL
-    let loaded: () -> Void
+    let loaded: (String) -> Void
     let failed: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(page: self) }
@@ -156,12 +170,35 @@ private struct AgreementPage: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             webView.evaluateJavaScript(
-                "Boolean(document.querySelector('#eula_content')?.innerText.trim())",
+                """
+                (() => {
+                    const documentBody = document.querySelector('#eula_content');
+                    if (!documentBody?.innerText.trim()) return null;
+                    document.body.replaceChildren(documentBody);
+                    document.body.removeAttribute('class');
+                    document.body.removeAttribute('style');
+                    document.head.querySelectorAll('style, link[rel~="stylesheet"]').forEach(el => el.remove());
+                    const style = document.createElement('style');
+                    style.textContent = `
+                        :root { color-scheme: light dark; }
+                        body {
+                            margin: 0;
+                            padding: 16px 20px;
+                            background: Canvas;
+                            color: CanvasText;
+                            font: 14px/1.5 -apple-system, sans-serif;
+                            overflow-wrap: anywhere;
+                        }
+                    `;
+                    document.head.append(style);
+                    return document.title.trim().slice(0, 160) || 'License Agreement';
+                })()
+                """,
                 in: nil, in: .defaultClient
             ) { [weak self] result in
                 guard let self else { return }
-                if (try? result.get()) as? Bool == true {
-                    self.page.loaded()
+                if let title = (try? result.get()) as? String {
+                    self.page.loaded(title)
                 } else {
                     self.page.failed()
                 }

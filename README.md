@@ -87,8 +87,8 @@ or mobile approval, follow the prompt. **Open Steam Desktop** opens Valve's sign
 if you need it. Steam saves the session on the guest disk.
 
 The launcher installs and updates VRChat through Steam. When the signed-in account has an
-outstanding agreement, **VRChat Terms and Policies** opens on the Mac with the document and
-**Agree** and **Disagree** buttons. A declined agreement, a closed sign-in or agreement window,
+outstanding agreement, **VRChat Terms and Policies** opens a scrollable license pane on the Mac
+with **Agree** and **Disagree** buttons. A declined agreement, a closed sign-in or agreement window,
 or a failed sign-in or agreement check shuts down the VM and quits the launcher.
 For other startup errors, **Settings** has both logs. The optional shared folder is mounted at
 `/mnt/vfm-share` in the guest.
