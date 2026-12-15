@@ -307,6 +307,7 @@ private struct SteamSignInView: View {
                 }
                 if model.signInError { signInError("Steam couldn’t sign you in. Try again.") }
             }
+            .padding(.horizontal, 20)
             .frame(height: Self.sectionHeight)
 
             HStack(spacing: 10) {
