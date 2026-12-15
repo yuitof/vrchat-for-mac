@@ -129,6 +129,7 @@ final class Runtime: ObservableObject {
     private var settingsToken: Int32?
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow?
+    var splashScreenFrame: CGRect?
     private var settingsWindow: NSWindow?
     private var desktopWindow: SteamDesktopWindow?
     private var nativeSignInWindow: SteamSignInWindow?
@@ -758,7 +759,21 @@ private struct SplashWindowBinding: NSViewRepresentable {
     final class WindowView: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window { Runtime.shared.splashWindow = window }
+            guard let window else { return }
+            let runtime = Runtime.shared
+            runtime.splashWindow = window
+
+            // SwiftUI applies the initial placement after attaching the content view.
+            DispatchQueue.main.async { [weak window] in
+                guard let window, runtime.splashWindow === window else { return }
+                window.setFrameAutosaveName("")
+                guard window.isVisible,
+                      let screenFrame = runtime.splashScreenFrame else { return }
+                let frame = window.frame
+                let origin = CGPoint(x: screenFrame.midX - frame.width / 2,
+                                     y: screenFrame.midY - frame.height / 2)
+                if frame.origin != origin { window.setFrameOrigin(origin) }
+            }
         }
     }
 
@@ -999,12 +1014,35 @@ struct VRChatForMacApp: App {
         .windowStyle(.plain)
         .restorationBehavior(.disabled)
         .defaultWindowPlacement { content, context in
-            let display = context.defaultDisplay.bounds
+            let display = context.defaultDisplay
             let size = content.sizeThatFits(.unspecified)
-            return WindowPlacement(
-                CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2),
-                size: size
-            )
+            let frame = splashScreen(for: display)?.frame
+            Runtime.shared.splashScreenFrame = frame
+            guard let frame else { return WindowPlacement(size: size) }
+
+            // SwiftUI flips the requested y using the selected display's local bounds.
+            let position = CGPoint(x: frame.midX - size.width / 2,
+                                   y: display.bounds.maxY - frame.midY - size.height / 2)
+            return WindowPlacement(position, size: size)
         }
+    }
+
+    private func splashScreen(for display: DisplayProxy) -> NSScreen? {
+        let screens = NSScreen.screens
+        let focused = NSScreen.main ?? screens.first
+        let matchingSize = screens.filter { $0.frame.size == display.bounds.size }
+        let matchingVisibleRect = matchingSize.filter { screen in
+            let frame = screen.frame
+            let visible = screen.visibleFrame
+            let localVisible = CGRect(
+                x: visible.minX - frame.minX,
+                y: frame.maxY - visible.maxY,
+                width: visible.width,
+                height: visible.height
+            )
+            return localVisible == display.visibleRect
+        }
+        let candidates = matchingVisibleRect.isEmpty ? matchingSize : matchingVisibleRect
+        return candidates.first { $0.frame == focused?.frame } ?? candidates.first ?? focused
     }
 }

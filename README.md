@@ -34,8 +34,9 @@ in `VRChat.app`. The app uses the checkout for the guest kernel, disk, SSH key a
 Run `scripts/build-vmm.sh` on its own to build the runtime for `scripts/run-vm.sh`.
 
 Open **VRChat** from `/Applications` in Finder. A borderless splash shows a short progress bar with
-the current milestone below it as the app boots the VM and launches VRChat through Steam. The
-splash cycles through its three images every eight seconds independently of the milestone.
+the current milestone below it as the app boots the VM and launches VRChat through Steam.
+The splash centers on the full display SwiftUI selects at launch and cycles through its three
+images every eight seconds independently of the milestone.
 The launcher checks that the guest can reach Steam, then checks the Steam client version and
 installs or updates the client as needed. After Steam signs in, the launcher checks the installed
 Windows build of VRChat against Steam's catalog, queues any download, and prepares Proton and
