@@ -336,8 +336,8 @@ record from the running Steam process. When the English sign-in dialog stays vis
 launcher opens a native Mac window with Steam's QR code and a password form. A guest helper talks
 to the Steam sign-in page over the guest-local Chromium debugger during sign-in. The Mac exchanges
 fixed sign-in operations with the helper over guest SSH. The helper sends typed credentials to
-Valve's form without saving them, and the launcher restarts Steam with the debugger off once it
-signs in. Steam handles Steam Guard and saves the session on the guest disk.
+Valve's form without saving them. Steam handles Steam Guard and saves the session on the guest
+disk.
 
 The launch script waits for Steam's metadata refresh and reads the selected branch build ID from
 Steam's console output. It compares that ID with the local app state, which must include Windows
@@ -345,9 +345,18 @@ depot 438101 and a Windows x86-64 executable. Desktop Steam queues installs and 
 launcher uses Proton Experimental when bootstrapping a fresh install, then selects `proton-dxmt`
 before requesting the game.
 
+**2026-12-15 [V].** Steam's guest-local browser API reports outstanding agreements for the
+signed-in account. The launcher checks app 438100 before installation or launch. When Steam
+requests a document, the Mac window loads its Steam Store page and lets the user agree or
+disagree. The guest helper sends only the explicitly accepted document ID and version to Steam
+and checks whether Steam recorded the decision. The launcher restarts Steam with the debugger
+off before requesting the game. Declining, closing the review window, failing to load or confirm
+an agreement, or failing to sign in stops startup and shuts down the app's VM before the app
+quits.
+
 **Consequences.** Steam can change its sign-in markup, log format or console commands. The
-Steam Desktop window is available for alternate sign-in prompts, license agreements and
-troubleshooting. Its [RFB 3.8](https://www.rfc-editor.org/rfc/rfc6143.html) client validates
+Steam Desktop window is available for alternate sign-in prompts and troubleshooting. Its
+[RFB 3.8](https://www.rfc-editor.org/rfc/rfc6143.html) client validates
 framebuffer dimensions and rectangle data and connects over the loopback VNC forward with a
 per-boot password. Both sign-in windows use the regular macOS activation policy for Dock and
 app-switcher access. See the [launcher measurements](measurements/2026-12-13-m11-m18.md)

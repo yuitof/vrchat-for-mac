@@ -1,0 +1,133 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Ask the running Steam client which VRChat agreements still need approval."""
+import json
+import re
+import select
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit, urlunsplit
+
+from steam_browser import ConnectionError, SteamPage, pages
+
+APP_ID = 438100
+STEAM_STARTUP = "/usr/libexec/vfm/steam-startup"
+STEAM_CONTEXT = "https://steamloopback.host/index.html"
+STORE = "store.steampowered.com"
+
+
+def open_steam_page():
+    for target in pages():
+        url = target.get("url", "").partition("?")[0]
+        if (target.get("title"), target.get("type"), url) == (
+            "SharedJSContext", "page", STEAM_CONTEXT
+        ):
+            return SteamPage(target.get("id", ""))
+    raise ConnectionError("Steam's agreement API is unavailable")
+
+
+def agreement(record):
+    identifier = record["id"]
+    version = record["version"]
+    url = urlsplit(record["url"])
+    if (not re.fullmatch(r"438100_eula_[0-9]{1,10}", identifier)
+            or type(version) is not int or not 0 < version <= 0xffffffff
+            or url.scheme not in ("http", "https") or url.netloc != STORE
+            or url.path.lstrip("/") != f"eula/{identifier}"):
+        raise ValueError("Steam returned an invalid VRChat agreement")
+    return {"id": identifier, "version": version,
+            "url": urlunsplit(("https", STORE, f"/eula/{identifier}", url.query, ""))}
+
+
+def pending(page):
+    result = page.evaluate(f"""
+        SteamClient.Apps.LoadEula({APP_ID}).then(
+            documents => ({{documents}}), error => ({{error}})
+        )
+    """, await_promise=True)
+    if not isinstance(result, dict):
+        raise ConnectionError("Steam did not return an agreement status")
+    # Steam also gives this reply when all current versions were already accepted.
+    if result.get("error") == {"result": 42, "message": "No eula for app"}:
+        return []
+    documents = result.get("documents")
+    if not isinstance(documents, list) or len(documents) > 16:
+        raise ConnectionError("Steam could not check VRChat's agreements")
+    return [agreement(record) for record in documents]
+
+
+def online():
+    return subprocess.run([STEAM_STARTUP, "online"], timeout=5).returncode == 0
+
+
+def current_agreements():
+    # After a Steam restart or a free-license request, the browser can take
+    # a little longer than the connection log to report the account's state.
+    deadline = time.monotonic() + 25
+    while True:
+        page = None
+        try:
+            if not online():
+                raise ConnectionError("Steam is signed out")
+            page = open_steam_page()
+            return pending(page)
+        except (ConnectionError, OSError):
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(1)
+        finally:
+            if page is not None:
+                page.close()
+
+
+def review(interactive):
+    accepted = set()
+    for _ in range(16):
+        documents = current_agreements()
+        if not documents:
+            return 0
+        document = documents[0]
+        identifier, version = document["id"], document["version"]
+        if (identifier, version) in accepted:
+            raise ConnectionError("Steam did not record the agreement")
+        response = f"agree {identifier} {version}"
+        if interactive:
+            print(f"Read the VRChat agreement at {document['url']}", file=sys.stderr)
+            print("Type agree to accept, or press Return to decline.", file=sys.stderr, flush=True)
+            response = "agree"
+        else:
+            print("E " + json.dumps(document), flush=True)
+        if not select.select([sys.stdin], [], [], 600)[0]:
+            raise ConnectionError("Timed out waiting for an agreement decision")
+        if sys.stdin.readline(128).rstrip("\r\n") != response:
+            print("steam-agreement: VRChat's agreement was declined or cancelled", file=sys.stderr)
+            return 1
+
+        page = open_steam_page()
+        try:
+            if not online() or document not in pending(page):
+                raise ConnectionError("Steam's agreement changed while it was being reviewed")
+            # Steam owns the account record. Forward only the exact version the user reviewed.
+            expression = f"SteamClient.Apps.MarkEulaAccepted({APP_ID}, {json.dumps(identifier)}, {version})"
+            page.evaluate(expression, await_promise=True)
+            accepted.add((identifier, version))
+            for _ in range(10):
+                if document not in pending(page):
+                    break
+                time.sleep(0.25)
+            else:
+                raise ConnectionError("Steam did not record the agreement")
+        finally:
+            page.close()
+    if current_agreements():
+        raise ConnectionError("Too many VRChat agreements")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(review(sys.argv[1:] == ["--interactive"]))
+    except (ConnectionError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+        print(f"steam-agreement: {error}", file=sys.stderr)
+        sys.exit(1)

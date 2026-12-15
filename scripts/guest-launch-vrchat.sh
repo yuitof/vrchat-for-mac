@@ -5,6 +5,7 @@
 # ("Always use this option" is left unticked).
 #
 #   scripts/guest-launch-vrchat.sh [--progress | --sign-in-bounds]
+# The managed app exchanges newline-delimited progress and agreement decisions.
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -28,9 +29,9 @@ if [ "${1:-}" = --sign-in-bounds ]; then
 fi
 progress() { :; }
 if [ "${1:-}" = --progress ]; then
-  # Only this host script writes progress to stdout. Keep guest output in the launch log.
+  # Keep ordinary guest output in the launch log.
   exec 3>&1 1>&2
-  progress() { printf '%s' "$1" >&3 || :; }
+  progress() { printf '%s\n' "$1" >&3 || :; }
 fi
 steam_check() {
   # All callers pass fixed operation names and fixed numeric app IDs.
@@ -38,7 +39,8 @@ steam_check() {
 }
 
 start_steam() {
-  "$ssh" 'version='"$steam_version"'
+  # steam_mode is either empty or the fixed guest-local debugger argument.
+  "$ssh" 'version='"$steam_version"' mode='"$steam_mode"'
     set -eu
     export DISPLAY=:0
     pgrep -x steam >/dev/null && exit 0
@@ -55,18 +57,25 @@ start_steam() {
     if [ "$("$helper" compat-tool)" != "$tool" ]; then
       /usr/libexec/vfm/steam-set-compat-tool 438100 "$tool"
     fi
-    setsid -f /usr/libexec/vfm/steam --network-checked "$version" </dev/null >/dev/null 2>&1
+    setsid -f /usr/libexec/vfm/steam --network-checked "$version" ${mode:+"$mode"} </dev/null >/dev/null 2>&1
   '
 }
 
 wait_for_steam() {
   sign_in_reported=no
+  stopped=0
   for i in $(seq 180); do
     if steam_check online; then return 0; fi
     if [ "$sign_in_reported" = no ] &&
        "$ssh" "$steam_sign_in"'signin_window >/dev/null'; then
       progress "$1"
       sign_in_reported=yes
+    fi
+    if "$ssh" 'pgrep -x steam >/dev/null'; then
+      stopped=0
+    else
+      stopped=$((stopped + 1))
+      [ "$stopped" -lt 6 ] || break
     fi
     sleep 2
   done
@@ -85,9 +94,14 @@ restart_steam() {
 }
 
 progress N
+steam_mode=-cef-enable-debugging
 if ! "$ssh" 'test -x /usr/libexec/vfm/steam-startup'; then
   echo "guest-launch-vrchat: missing steam-startup in the development guest" >&2
   exit 18
+fi
+if ! "$ssh" 'test -x /usr/libexec/vfm/steam-agreement'; then
+  echo "guest-launch-vrchat: missing steam-agreement in the development guest" >&2
+  exit 19
 fi
 if steam_version=$(steam_check network); then
   case "$steam_version" in ''|*[!0-9]*) exit 12 ;; esac
@@ -124,17 +138,35 @@ for i in $(seq 300); do
   sleep 2
 done
 wait_for_steam S || exit 10
-if steam_check debugging; then
+if ! steam_check debugging; then
   progress Q
   restart_steam || exit 12
   wait_for_steam A || exit 10
 fi
 
 "$ssh" 'pgrep -x VRChat.exe >/dev/null' && { progress W; echo "guest-launch-vrchat: VRChat is already running"; exit 0; }
-progress C
+progress G
 expected_build=$(steam_check refresh) || exit 13
 case "$expected_build" in ''|*[!0-9]*) exit 13 ;; esac
 game_state=$(steam_check game-state "$expected_build") || exit 13
+if [ "$game_state" = missing ]; then
+  # Steam needs the free app license before it can check the account's agreements.
+  steam_check license || exit 19
+fi
+if [ "${1:-}" = --progress ]; then
+  "$ssh" /usr/libexec/vfm/steam-agreement >&3 || exit 19
+else
+  "$ssh" /usr/libexec/vfm/steam-agreement --interactive || exit 19
+fi
+progress C
+agreement_count=$("$ssh" 'grep -ac "AppID 438100, .*waiting for user response to ShowEula" ~/.local/share/Steam/logs/console_log.txt || true')
+unexpected_agreement() {
+  count=$("$ssh" 'grep -ac "AppID 438100, .*waiting for user response to ShowEula" ~/.local/share/Steam/logs/console_log.txt || true')
+  if [ "${count:-0}" -gt "${agreement_count:-0}" ]; then
+    echo "guest-launch-vrchat: Steam requested another VRChat agreement after preflight" >&2
+    exit 19
+  fi
+}
 case "$game_state" in
   missing|installing|wrong-build)
     progress H
@@ -149,14 +181,13 @@ case "$game_state" in
 esac
 
 for i in $(seq 900); do
+  unexpected_agreement
   game_state=$(steam_check game-state "$expected_build") || exit 13
   case "$game_state" in
     ready) break ;;
     missing|wrong-build)
       if [ "$i" -eq 6 ] && [ "$game_state" = missing ]; then
-        # A first-time player may need the free license added to their library.
-        steam_check license || exit 13
-        sleep 3
+        # Steam may still have been applying the free license on the first request.
         steam_check install 438100 || exit 13
       fi
       if [ "$i" -eq 30 ]; then
@@ -193,48 +224,37 @@ for i in $(seq 900); do
   sleep 2
 done
 
-current_tool=$(steam_check compat-tool) || exit 14
-if [ "$current_tool" != proton-dxmt ]; then
-  restart_steam || exit 14
-  wait_for_steam X || exit 10
-fi
+steam_mode=
+restart_steam || exit 10
+wait_for_steam X || exit 10
 "$ssh" 'test -x "$HOME/.local/share/Steam/compatibilitytools.d/proton-dxmt/proton"' || exit 14
 progress R
 logs='~/.local/share/Steam/steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat'
 # the newest log before this launch: only a newer one can report this session
 before=$("$ssh" "ls -t $logs/output_log_*.txt 2>/dev/null | head -1")
-dialog_count=$("$ssh" 'grep -ac "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt || true')
-agreement_count=$("$ssh" 'grep -ac "waiting for user response to ShowEula" ~/.local/share/Steam/logs/console_log.txt || true')
-new_agreement() {
-  count=$("$ssh" 'grep -ac "waiting for user response to ShowEula" ~/.local/share/Steam/logs/console_log.txt || true')
-  [ "${count:-0}" -gt "${agreement_count:-0}" ]
-}
+dialog_count=$("$ssh" 'grep -ac "AppID 438100, .*waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt || true')
 "$ssh" '
   R=$HOME/.local/share/Steam
   DISPLAY=:0 LD_LIBRARY_PATH=$R/steamrtarm64 setsid -f $R/steamrtarm64/steam steam://rungameid/438100 >/dev/null 2>&1 < /dev/null'
 progress L
 shown=
 started=no
-agreement_reported=no
 for i in $(seq 40); do
+  unexpected_agreement
   if "$ssh" 'pgrep -x VRChat.exe >/dev/null'; then
     progress W
     started=yes
     break
   fi
-  count=$("$ssh" 'grep -ac "waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt || true')
+  count=$("$ssh" 'grep -ac "AppID 438100, .*waiting for user response to ShowLaunchOption" ~/.local/share/Steam/logs/console_log.txt || true')
   if [ "${count:-0}" -gt "${dialog_count:-0}" ]; then shown=yes; fi
   [ "$shown" = yes ] && break
-  if new_agreement; then
-    progress E
-    agreement_reported=yes
-    break
-  fi
   sleep 3
 done
 if [ "$shown" = yes ]; then
   progress D
   sleep 3
+  unexpected_agreement
   "$ssh" 'export DISPLAY=:0
     dialog=
     for window in $(xdotool search --onlyvisible --class steam); do
@@ -250,10 +270,7 @@ fi
 if [ "$started" = no ]; then progress P; fi
 logging=no
 for i in $(seq 120); do
-  if [ "$agreement_reported" = no ] && [ "$started" = no ] && new_agreement; then
-    progress E
-    agreement_reported=yes
-  fi
+  if [ "$started" = no ]; then unexpected_agreement; fi
   result=$("$ssh" "pgrep -x VRChat.exe >/dev/null || exit 0
     f=\$(ls -t $logs/output_log_*.txt 2>/dev/null | head -1)
     if [ -z \"\$f\" ] || [ \"\$f\" = '$before' ]; then

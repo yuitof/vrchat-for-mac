@@ -86,10 +86,12 @@ with Steam Mobile or use your Steam account name and password. If Steam Guard as
 or mobile approval, follow the prompt. **Open Steam Desktop** opens Valve's sign-in interface
 if you need it. Steam saves the session on the guest disk.
 
-The launcher installs and updates VRChat through Steam. If Steam presents a first-launch
-agreement, review it in the Steam Desktop window to continue. If startup needs attention, the
-splash offers **Try Again** and **Settings** has both logs. The optional shared folder is mounted
-at `/mnt/vfm-share` in the guest.
+The launcher installs and updates VRChat through Steam. When the signed-in account has an
+outstanding agreement, **VRChat Terms and Policies** opens on the Mac with the document and
+**Agree** and **Disagree** buttons. A declined agreement, a closed sign-in or agreement window,
+or a failed sign-in or agreement check shuts down the VM and quits the launcher.
+For other startup errors, **Settings** has both logs. The optional shared folder is mounted at
+`/mnt/vfm-share` in the guest.
 
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an

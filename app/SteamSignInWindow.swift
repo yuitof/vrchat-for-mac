@@ -6,10 +6,13 @@ import SwiftUI
 @MainActor
 final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
     private let model: SteamSignIn
+    private let cancelled: () -> Void
     private var previousPolicy: NSApplication.ActivationPolicy?
 
-    init(process: Process, openDesktop: @escaping () -> Void) throws {
-        model = SteamSignIn()
+    init(process: Process, cancelled: @escaping () -> Void, failed: @escaping () -> Void,
+         openDesktop: @escaping () -> Void) throws {
+        self.cancelled = cancelled
+        model = SteamSignIn(failed: failed)
         let rect = NSRect(x: 0, y: 0, width: 410, height: 430)
         let window = NSWindow(contentRect: rect,
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -38,6 +41,11 @@ final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
         NSApp.activate()
     }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        cancelled()
+        return false
+    }
+
     func windowWillClose(_ notification: Notification) {
         model.disconnect()
         if let previousPolicy {
@@ -61,7 +69,6 @@ private final class SteamSignIn: ObservableObject {
 
     @Published private(set) var stage: Stage = .connecting
     @Published private(set) var qr: NSImage?
-    @Published private(set) var status = ""
     @Published private(set) var submitting = false
     @Published var username = ""
     @Published var password = ""
@@ -75,6 +82,9 @@ private final class SteamSignIn: ObservableObject {
     private var lastRequest = ContinuousClock.now
     private var poll: Task<Void, Never>?
     private var received = Data()
+    private let failed: () -> Void
+
+    init(failed: @escaping () -> Void) { self.failed = failed }
 
     func connect(_ process: Process) throws {
         let inputPipe = Pipe()
@@ -99,6 +109,7 @@ private final class SteamSignIn: ObservableObject {
         }
         self.process = process
         input = inputPipe.fileHandleForWriting
+        _ = fcntl(inputPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         output = reader
         poll = Task { [weak self] in
             while !Task.isCancelled {
@@ -143,7 +154,6 @@ private final class SteamSignIn: ObservableObject {
     }
 
     private func submit(_ request: [String: String]) {
-        status = ""
         submitting = true
         if pending { queuedSubmission = request }
         else { send(request) }
@@ -190,7 +200,8 @@ private final class SteamSignIn: ObservableObject {
             }
         }
         if reply.error == true {
-            status = "Steam couldn’t verify those details. Try again or open Steam Desktop."
+            unavailable()
+            return
         }
         if let request = queuedSubmission {
             queuedSubmission = nil
@@ -207,6 +218,7 @@ private final class SteamSignIn: ObservableObject {
         stage = .unavailable
         submitting = false
         disconnect()
+        failed()
     }
 }
 
@@ -230,7 +242,7 @@ private struct SteamSignInView: View {
                 case .online:
                     ProgressView("Signed in. Starting Steam…")
                 case .unavailable:
-                    Text("Continue signing in through Steam Desktop.")
+                    Text("Steam sign-in failed.")
                 case .approve:
                     VStack(spacing: 12) {
                         ProgressView()
@@ -276,9 +288,6 @@ private struct SteamSignInView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !model.status.isEmpty {
-                Text(model.status).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
             Button("Open Steam Desktop", action: openDesktop)
         }
         .padding(28)

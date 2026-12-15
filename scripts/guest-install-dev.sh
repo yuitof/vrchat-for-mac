@@ -13,6 +13,7 @@ ssh="$root/scripts/guest-ssh.sh"
 install_steam_launcher() {
   tar -C "$root/guest/rootfs/overlay" -cf - \
       usr/libexec/vfm/steam usr/libexec/vfm/steam-startup usr/libexec/vfm/steam-sign-in \
+      usr/libexec/vfm/steam-agreement usr/libexec/vfm/steam_browser.py \
       usr/libexec/vfm/steam-set-compat-tool usr/libexec/vfm/steam_vdf.py etc/xdg/openbox/autostart |
       "$ssh" 'sudo -n tar --no-same-owner -xf - -C /'
 }
