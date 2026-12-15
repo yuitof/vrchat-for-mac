@@ -154,10 +154,11 @@ final class Runtime: ObservableObject {
 
     var log: URL { workspace.appending(path: "build/logs/app-vm.log") }
     private var launchLog: URL { workspace.appending(path: "build/logs/app-launch.log") }
-    private var disk: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Library/Application Support/VRChat for Mac/system.img")
-    }
+    private let applicationSupport = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Library/Application Support/VRChat for Mac")
+    private var instance: URL { applicationSupport.appending(path: "Instances/default") }
+    private var disk: URL { instance.appending(path: "system.img") }
+    private var sshKey: URL { instance.appending(path: "ssh/id_ed25519") }
     private var vmExecutable: URL { Bundle.main.bundleURL.appending(path: "Contents/MacOS/vfm-vmm") }
     private var gpuProvider: URL {
         Bundle.main.bundleURL.appending(path: "Contents/Frameworks/libvfm_gpu_provider.dylib")
@@ -232,16 +233,20 @@ final class Runtime: ObservableObject {
         }
         var isDirectory: ObjCBool = false
         guard files.fileExists(atPath: disk.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            if files.fileExists(atPath: workspace.appending(path: "build/guest/system.img").path) {
-                failStartup("Move the existing guest disk with scripts/guest-disk.sh --migrate.")
+            if files.fileExists(atPath: applicationSupport.appending(path: "system.img").path) ||
+                files.fileExists(atPath: workspace.appending(path: "build/guest/system.img").path) {
+                failStartup("Move the existing VM files with scripts/guest-disk.sh --migrate.")
             } else {
                 failStartup("Could not find the guest disk in Application Support. Run scripts/build-rootfs.sh.")
             }
             return
         }
-        let required = ["build/guest/Image",
-                        "build/guest/dev_ssh_key", "scripts/guest-ssh.sh", "scripts/guest-poweroff.sh",
-                        "scripts/guest-launch-vrchat.sh"]
+        guard files.fileExists(atPath: sshKey.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+            failStartup("The default VM is missing its SSH key. Run scripts/guest-disk.sh --migrate from the original checkout.")
+            return
+        }
+        let required = ["build/guest/Image", "scripts/guest-disk.sh", "scripts/guest-ssh.sh",
+                        "scripts/guest-poweroff.sh", "scripts/guest-launch-vrchat.sh"]
         if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
             failStartup("Could not find \(missing). Check the project folder in Settings.")
             return

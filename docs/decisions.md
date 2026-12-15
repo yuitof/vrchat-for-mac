@@ -375,10 +375,10 @@ with the bundled GPU provider. The provider finds the executor beside the VMM, a
 finds the host DXMT library beside the provider.
 
 **Consequences.** A launcher build carries its own host runtime. The development checkout supplies
-the guest kernel, SSH key and scripts. The terminal runner can continue to use the separate runtime
-in `build/bin`. See ADR-0023 for the current disk location.
+the guest kernel and scripts. The terminal runner can continue to use the separate runtime
+in `build/bin`. See ADR-0024 for the current disk location.
 
-## ADR-0023: Store the live guest disk in Application Support
+## ADR-0023: Store the live guest disk in Application Support (location superseded by ADR-0024)
 
 **Decision.** The launcher, rootfs builder and CLI use
 `~/Library/Application Support/VRChat for Mac/system.img`. Creation publishes the finished
@@ -388,3 +388,13 @@ another disk.
 
 **Consequences.** The disk survives app replacement and changes to build outputs. A development
 checkout still needs the SSH key the guest authorizes.
+
+## ADR-0024: Group each guest disk and key pair under Instances
+
+**Decision.** Store the disk and its SSH key pair under
+`~/Library/Application Support/VRChat for Mac/Instances/default/`. Launcher and development
+scripts select `default`. Keep the game window preferences in the shared `Window State/` folder.
+Migration supports both earlier disk locations and preserves the existing keys.
+
+**Consequences.** A guest can keep its matching identity across checkout and app updates.
+The current launcher and loopback endpoints serve one running instance.

@@ -153,15 +153,20 @@ image, GRUB, or development tools at runtime.
 
 ```
 ~/Library/Application Support/VRChat for Mac/
-├── system.img        sparse raw image, virtio-blk, discard→punch-hole: rootfs, Steam, Proton, prefixes, FEX, EAC runtime
-└── Window State/     game window position, size and fullscreen preference
+├── Window State/     shared game window position, size and fullscreen preference
+└── Instances/
+    └── default/
+        ├── system.img        sparse ext4 guest disk, virtio-blk with discard
+        └── ssh/
+            ├── id_ed25519     host-side private key
+            └── id_ed25519.pub public key authorized in the guest
 ```
 
 The image is created sparse and grows on demand. Nothing is preallocated. TRIM in the guest becomes
 discard on the host (`krun_block_device_*` handles discards **[V]**). Reclaim and compaction policy
 is defined in M14.
 
-The development checkout supplies the guest kernel, SSH key and helper scripts.
+The development checkout supplies the guest kernel and helper scripts.
 A shared folder for games, caches or screenshots remains subject to the compatibility tests
 in ADR-0007.
 
@@ -203,8 +208,8 @@ policy).
 
 1. The app probes the hardware and sizes the VM: vCPUs from P/E core counts, RAM from physical memory
    minus host reserve, and render resolution from the display.
-2. The app starts the bundled VMM with the workspace kernel and the guest disk in Application
-   Support. The VMM's provider starts a bundled executor for each guest GPU context and
+2. The app starts the bundled VMM with the workspace kernel and the default instance's guest
+   disk. The VMM's provider starts a bundled executor for each guest GPU context and
    exchanges descriptors over a Unix socket (ADR-0015).
 3. The guest boots, the guest agent reports readiness, and Steam starts.
 4. The user signs in through Steam's own UI. Steam installs and updates VRChat.

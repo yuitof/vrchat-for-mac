@@ -13,20 +13,24 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 size=${1:-64G}
 out="$root/build/guest"
-disk=$("$root/scripts/guest-disk.sh")
+disk=$("$root/scripts/guest-disk.sh" --new)
+key=$("$root/scripts/guest-disk.sh" --ssh-key)
 disk_dir=${disk%/*}
-if [ -e "$disk" ] || [ -L "$disk" ]; then
-  printf 'Guest disk already exists at %s.\n' "$disk" >&2
-  exit 1
-fi
-if [ -e "$out/system.img" ] || [ -L "$out/system.img" ]; then
-  printf 'Move the existing guest disk with scripts/guest-disk.sh --migrate.\n' >&2
-  exit 1
-fi
 mkdir -p -m 700 "$disk_dir"
 stage=$(mktemp -d "$disk_dir/.rootfs-build.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
+if [ ! -e "${key%/*}" ] && [ ! -L "${key%/*}" ]; then
+  mkdir -m 700 "$stage/ssh"
+  ssh-keygen -q -t ed25519 -N '' -f "$stage/ssh/id_ed25519"
+  # Publish the key pair together before any builder reads the public key.
+  mv -n "$stage/ssh" "$disk_dir/"
+fi
+if [ ! -f "$key" ] || [ ! -f "$key.pub" ]; then
+  printf 'The default instance needs a matching SSH key pair at %s and %s.pub.\n' "$key" "$key" >&2
+  exit 1
+fi
+mkdir "$stage/disk"
 # Stage the GPU path for the image when it has been built (scripts/build-dxmt-pe.sh,
 # gpu/client/guest/build.sh).
 if [ -f "$root/build/dxmt-pe/x86_64-windows/d3d11.dll" ] && [ -f "$root/build/guest-client/x86_64/winemetal.so" ]; then
@@ -46,9 +50,9 @@ image=${ROOTFS_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450
 
 docker run --rm --platform linux/arm64 \
   -v "$root/guest:/in:ro" \
-  -v "$out:/out:ro" -v "$stage:/disk" -v "$wine_audio:/wine-audio:ro" \
+  -v "$out:/out:ro" -v "$stage/disk:/disk" -v "$wine_audio:/wine-audio:ro" \
   -e SIZE="$size" \
-  -e DEV_KEY="$(cat "$out/dev_ssh_key.pub" 2>/dev/null || true)" \
+  -e DEV_KEY="$(cat "$key.pub")" \
   "$image" sh -euc '
     dnf -q -y install e2fsprogs gcc glibc-devel pkgconf-pkg-config pipewire-devel >/dev/null
     R=/rootfs
@@ -103,7 +107,7 @@ docker run --rm --platform linux/arm64 \
     chroot $R useradd -m -u 1000 -G wheel,audio -s /bin/bash vfm
     chroot $R passwd -l vfm >/dev/null
     echo "vfm ALL=(ALL) NOPASSWD: ALL" > $R/etc/sudoers.d/vfm
-    if [ -n "$DEV_KEY" ]; then   # development key generated under build/ (never committed)
+    if [ -n "$DEV_KEY" ]; then   # only the instance public key goes into the guest
       install -d -m 700 -o 1000 -g 1000 $R/home/vfm/.ssh
       echo "$DEV_KEY" > $R/home/vfm/.ssh/authorized_keys
       chown 1000:1000 $R/home/vfm/.ssh/authorized_keys; chmod 600 $R/home/vfm/.ssh/authorized_keys
@@ -119,6 +123,6 @@ docker run --rm --platform linux/arm64 \
     du -sh $R | cut -f1 > /disk/rootfs.size
   '
 # Publish the finished image without replacing a disk created by another invocation.
-ln -h "$stage/system.img" "$disk_dir/"
-mv "$stage/rootfs.size" "$out/rootfs.size"
+ln -h "$stage/disk/system.img" "$disk_dir/"
+mv "$stage/disk/rootfs.size" "$out/rootfs.size"
 echo "rootfs: $disk (logical $(du -h -A "$disk" 2>/dev/null | cut -f1 || echo "$size"), allocated $(du -h "$disk" | cut -f1), tree $(cat "$out/rootfs.size"))"

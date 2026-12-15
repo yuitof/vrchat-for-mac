@@ -30,14 +30,15 @@ scripts/build-app.sh
 ```
 
 `build-app.sh` calls `build-vmm.sh` and embeds the VM executable, GPU executor and host libraries
-in `VRChat.app`. The app uses the checkout for the guest kernel, SSH key and helper scripts.
+in `VRChat.app`. The app uses the checkout for the guest kernel and helper scripts.
 Run `scripts/build-vmm.sh` on its own to build the runtime for `scripts/run-vm.sh`.
 
-The launcher and development scripts use
-`~/Library/Application Support/VRChat for Mac/system.img` for the guest filesystem, Steam
-session and VRChat installation. If an older checkout has `build/guest/system.img`, quit VRChat
-and stop the VM, then run `scripts/guest-disk.sh --migrate` from that checkout on the same
-volume. Use the checkout with the matching `build/guest/dev_ssh_key` when opening this guest.
+The launcher and development scripts use the default instance in
+`~/Library/Application Support/VRChat for Mac/Instances/default/`. It holds `system.img`
+and the SSH key pair in `ssh/`. `build-rootfs.sh` generates the key pair on a fresh installation.
+To move an existing disk and key pair, quit VRChat, stop the VM, then run
+`scripts/guest-disk.sh --migrate` from the original checkout on the same volume.
+The shared `Window State/` folder stays at the top level of Application Support.
 
 Open **VRChat** from `/Applications` in Finder. A borderless splash shows a short progress bar with
 the current milestone below it as the app boots the VM and launches VRChat through Steam.
