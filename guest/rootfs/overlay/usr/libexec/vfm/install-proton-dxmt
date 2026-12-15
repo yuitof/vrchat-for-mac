@@ -31,7 +31,7 @@ tool_vdf() {
     "proton-dxmt"
     {
       "install_path" "."
-      "display_name" "Proton Experimental + DXMT (vfm-gpu, $1)"
+      "display_name" "Proton Experimental + DXMT (vfm-gpu${1:+, $1})"
       "from_oslist" "windows"
       "to_oslist" "linux"
     }
@@ -57,7 +57,8 @@ if [ ! -f "$src/proton" ]; then
   "compatmanager_layer_name" "proton"
 }
 VDF
-  tool_vdf pending
+  # Steam keeps the name it reads at startup, so the placeholder's carries no version.
+  tool_vdf
   touch "$dst/.vfm-placeholder"
   echo "install-proton-dxmt: registered $dst until Proton Experimental is installed"
   exit 0

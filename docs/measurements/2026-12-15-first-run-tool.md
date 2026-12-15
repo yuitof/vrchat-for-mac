@@ -25,8 +25,8 @@ off and accepted a pending VRChat Terms of Service document. The live instance w
   `proton-dxmt` (`Command prefix for tool 0`). VRChat reported `Graphics Device Name: Apple M1 Max`
   and entered `VRChat Home` 6 minutes after the sign-in. The connection log shows one logon for
   that process, and no restart happened between sign-in and the world.
-- Steam keeps the display name it read at startup (`Proton Experimental + DXMT (vfm-gpu,
-  pending)`) until it restarts. The name is cosmetic and does not affect behavior.
+- Steam keeps the display name it read at startup until it restarts. During this test the
+  placeholder was named `…(vfm-gpu, pending)`; it is now `Proton Experimental + DXMT (vfm-gpu)`.
 
 ## Test harness note
 
