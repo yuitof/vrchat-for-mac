@@ -15,8 +15,8 @@ final class Runtime: ObservableObject {
         case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, mountingShare
         case checkingInternet, installingSteam, waitingForSteam, waitingForSteamSignIn
         case restartingSteam, restoringSteamSignIn
-        case checkingAgreement, waitingForAgreement
-        case checkingGame, installingGame, updatingGame, preparingRuntime, signingInAfterRestart
+        case checkingAgreement, waitingForAgreement, preparingRuntime
+        case checkingGame, installingGame, updatingGame, signingInAfterRestart
         case requestingGame, waitingForLaunchOptions
         case choosingDesktopMode, waitingForGameProcess, initializingGame, waitingForWindow, ready
 
@@ -61,9 +61,9 @@ final class Runtime: ObservableObject {
             case .restoringSteamSignIn: 0.50
             case .checkingAgreement: 0.51
             case .waitingForAgreement: 0.54
-            case .checkingGame: 0.57
-            case .installingGame, .updatingGame: 0.60
-            case .preparingRuntime: 0.64
+            case .preparingRuntime: 0.57
+            case .checkingGame: 0.60
+            case .installingGame, .updatingGame: 0.64
             case .signingInAfterRestart: 0.66
             case .requestingGame: 0.69
             case .waitingForLaunchOptions: 0.72

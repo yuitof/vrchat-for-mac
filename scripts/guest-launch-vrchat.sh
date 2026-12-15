@@ -38,6 +38,10 @@ steam_check() {
   "$ssh" /usr/libexec/vfm/steam-startup "$@"
 }
 
+steam_running() {
+  "$ssh" 'pgrep -x steam >/dev/null'
+}
+
 start_steam() {
   # steam_mode is either empty or the fixed guest-local debugger argument.
   "$ssh" 'version='"$steam_version"' mode='"$steam_mode"'
@@ -164,6 +168,47 @@ if [ "${1:-}" = --progress ]; then
 else
   "$ssh" /usr/libexec/vfm/steam-agreement --interactive || exit 19
 fi
+# Prepare Proton, FEX and the runtime before requesting the game, so Steam never
+# resolves the tool's requirements while it starts VRChat's install (a first-run
+# Steam aborted with heap corruption when it did both at once).
+progress T
+if ! steam_check proton-installed; then
+  steam_check install 1493710 || exit 14
+fi
+if ! steam_check fex-installed; then
+  steam_check install 3127680 || exit 14
+fi
+for i in $(seq 900); do
+  if steam_check proton-installed && steam_check fex-installed; then break; fi
+  if [ "$((i % 15))" -eq 0 ] && ! steam_running; then
+    echo "guest-launch-vrchat: Steam exited while preparing VRChat" >&2
+    exit 12
+  fi
+  if [ "$i" -eq 900 ]; then exit 14; fi
+  sleep 2
+done
+if [ "$(steam_check compat-tool)" = proton-dxmt ]; then
+  # Fill the registered tool from Proton Experimental in this session.
+  "$ssh" /usr/libexec/vfm/install-proton-dxmt >&2 || exit 14
+  steam_check tool-ready || exit 14
+  # Request the runtime the tool's manifest names before the game needs it.
+  if ! steam_check runtime-installed; then
+    steam_check install-runtime || exit 14
+  fi
+  for i in $(seq 900); do
+    if steam_check runtime-installed; then break; fi
+    if [ "$((i % 15))" -eq 0 ] && ! steam_running; then
+      echo "guest-launch-vrchat: Steam exited while preparing VRChat" >&2
+      exit 12
+    fi
+    if [ "$i" -eq 900 ]; then exit 14; fi
+    sleep 2
+  done
+fi
+# The Steam wrapper applies the Linux-fidelity FEX (ADR-0013) when Steam starts.
+# A first session installs FEX later, so apply it before the game uses it.
+"$ssh" '[ ! -f /usr/share/vfm/fex-eac.tar ] || /usr/libexec/vfm/install-fex-eac' >&2 || exit 14
+
 progress C
 agreement_count=$("$ssh" 'grep -ac "AppID 438100, .*waiting for user response to ShowEula" ~/.local/share/Steam/logs/console_log.txt || true')
 unexpected_agreement() {
@@ -188,6 +233,10 @@ esac
 
 for i in $(seq 900); do
   unexpected_agreement
+  if [ "$((i % 15))" -eq 0 ] && ! steam_running; then
+    echo "guest-launch-vrchat: Steam exited while preparing VRChat" >&2
+    exit 12
+  fi
   game_state=$(steam_check game-state "$expected_build") || exit 13
   case "$game_state" in
     ready) break ;;
@@ -216,36 +265,6 @@ for i in $(seq 900); do
   if [ "$i" -eq 900 ]; then exit 13; fi
   sleep 2
 done
-
-progress T
-if ! steam_check proton-installed; then
-  steam_check install 1493710 || exit 14
-fi
-if ! steam_check fex-installed; then
-  steam_check install 3127680 || exit 14
-fi
-for i in $(seq 900); do
-  if steam_check proton-installed && steam_check fex-installed; then break; fi
-  if [ "$i" -eq 900 ]; then exit 14; fi
-  sleep 2
-done
-if [ "$(steam_check compat-tool)" = proton-dxmt ]; then
-  # Fill the registered tool from Proton Experimental in this session.
-  "$ssh" /usr/libexec/vfm/install-proton-dxmt >&2 || exit 14
-  steam_check tool-ready || exit 14
-  # Request the runtime the tool's manifest names before the game needs it.
-  if ! steam_check runtime-installed; then
-    steam_check install-runtime || exit 14
-  fi
-  for i in $(seq 900); do
-    if steam_check runtime-installed; then break; fi
-    if [ "$i" -eq 900 ]; then exit 14; fi
-    sleep 2
-  done
-fi
-# The Steam wrapper applies the Linux-fidelity FEX (ADR-0013) when Steam starts.
-# A first session installs FEX later, so apply it before the game uses it.
-"$ssh" '[ ! -f /usr/share/vfm/fex-eac.tar ] || /usr/libexec/vfm/install-fex-eac' >&2 || exit 14
 
 if steam_check transient-session; then
   # Restarting discards a session signed in without Remember me. Preserve it;
