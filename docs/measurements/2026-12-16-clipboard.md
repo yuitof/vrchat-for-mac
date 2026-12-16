@@ -17,3 +17,6 @@
   through the same Darwin notification API.
 - **[V]** The packaged macOS build passed deep signature verification. The executor's 11 tests
   passed. The GPU executor fuzzer completed 20 sessions of 100 calls using seed 42.
+- **[V]** After clipboard sharing became the default, the AppKit harness passed without a
+  launcher setting or notification. The focused window handled Paste, Copy and Redo, while
+  the unfocused window left those shortcuts to macOS.

@@ -324,23 +324,6 @@ static void release_guest_input(void) {
     });
 }
 
-// Pair with the launcher's per-session Darwin notification. The low bit
-// enables sharing, and the other bits distinguish changes during a copy.
-static uint64_t clipboard_setting(void) {
-    static int token;
-    static BOOL registered;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        const char *window_ready = getenv("VFM_WINDOW_READY_EVENT");
-        if (!window_ready) return;
-        NSString *name = [NSString stringWithFormat:@"%s.clipboard", window_ready];
-        registered = notify_register_check(name.UTF8String, &token) == NOTIFY_STATUS_OK;
-    });
-    uint64_t state = 0;
-    if (registered && notify_get_state(token, &state) == NOTIFY_STATUS_OK) return state;
-    return 0;
-}
-
 // macOS virtual key code -> X11 keysym (US layout positions)
 static uint32_t keysym_of(unsigned short kc) {
     switch (kc) {
@@ -938,8 +921,6 @@ static NSCursor *invisible_cursor(void) {
     else if (!shifted && [key isEqualToString:@"v"]) operation = VFM_CLIPBOARD_PASTE;
     else return NO;
 
-    uint64_t setting = clipboard_setting();
-    if (!(setting & 1)) return NO;
     if (!self.editingKeys) self.editingKeys = [NSMutableIndexSet indexSet];
     [self.editingKeys addIndex:event.keyCode];
     if (event.isARepeat) return YES;
@@ -959,8 +940,7 @@ static NSCursor *invisible_cursor(void) {
         __weak VfmView *weakView = self;
         input_edit(operation, nil, ^(NSData *text) {
             VfmView *view = weakView;
-            if (!view || view.clipboardCopySequence != sequence || clipboard_setting() != setting ||
-                memchr(text.bytes, 0, text.length)) return;
+            if (!view || view.clipboardCopySequence != sequence || memchr(text.bytes, 0, text.length)) return;
             NSString *string = [[NSString alloc] initWithData:text encoding:NSUTF8StringEncoding];
             if (!string.length) return;
             NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
