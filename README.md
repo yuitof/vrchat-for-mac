@@ -35,7 +35,7 @@ containers are removed as each step ends. The installer downloads the builder im
 tags each download in `vfm-ephemeral/`. When you already have an image for another platform,
 only the added platform gets the tag. The build volumes it creates carry the label
 `org.vfm.installer=ephemeral`. Afterwards, also after a failure, it removes the images and
-volumes with that tag or label. The next run also removes what an interrupted run left.
+volumes with that tag or label. The next run also removes what an interrupted run left, including its build folder.
 Images and volumes that existed before the run stay. The build takes a long time. Progress goes to a log in `~/Library/Logs/VRChat for Mac/`.
 Like `scripts/build-app.sh`, it downloads the Press Kit artwork and the Steam logo for the icon,
 splash and sign-in window. See [Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks).

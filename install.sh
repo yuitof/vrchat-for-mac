@@ -52,6 +52,7 @@ instance=${VFM_INSTANCE:-default}
 VFM_INSTANCE=$instance
 export VFM_INSTANCE
 disk="$support/Instances/$instance/system.img"
+work_prefix="${TMPDIR:-/tmp}/vrchat-for-mac-install."
 work=
 src=
 log=
@@ -457,6 +458,30 @@ clean_docker() {
     [ -z "$leftover" ] || say "Some Docker data could not be removed:$leftover. Remove it in Docker Desktop."
 }
 
+# Removes the build folders of earlier runs that ended without cleaning up, such as a killed
+# run. Each folder holds its installer's process ID. A folder whose installer still runs stays.
+remove_old_build_folders() {
+    found=no
+    for folder in "$work_prefix"*; do
+        [ -d "$folder" ] || continue
+        pid=$(cat "$folder/installer.pid" 2>/dev/null) || pid=
+        case $pid in
+            ''|*[!0-9]*) ;;
+            *)
+                if kill -0 "$pid" 2>/dev/null &&
+                    ps -o comm= -p "$pid" 2>/dev/null | grep -q -E '(^|/)(ba|da|z)?sh$'; then
+                    continue
+                fi ;;
+        esac
+        if [ "$found" = no ]; then
+            step "Removing build folders left by an earlier installer run"
+            found=yes
+        fi
+        chmod -R u+w "$folder" 2>/dev/null || true
+        rm -rf -- "$folder" || say "Could not remove $folder."
+    done
+}
+
 cleanup() {
     status=$?
     trap - EXIT
@@ -488,7 +513,9 @@ main() {
     mkdir -p "$logs"
     log="$logs/install-$(date +%Y%m%d-%H%M%S).log"
     : > "$log"
-    work=$(mktemp -d "${TMPDIR:-/tmp}/vrchat-for-mac-install.XXXXXX")
+    remove_old_build_folders
+    work=$(mktemp -d "${work_prefix}XXXXXX")
+    printf '%s\n' "$$" > "$work/installer.pid"
     src="$work/vrchat-for-mac"
     trap cleanup EXIT
     trap 'exit 129' HUP
