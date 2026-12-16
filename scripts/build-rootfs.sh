@@ -123,6 +123,10 @@ docker run --rm --platform linux/arm64 \
     du -sh $R | cut -f1 > /disk/rootfs.size
   '
 # Publish the finished image without replacing a disk created by another invocation.
-ln -h "$stage/disk/system.img" "$disk_dir/"
+# Docker Desktop's file sharing can keep the file it wrote open, and the launcher
+# refuses a disk that any process has open, so publish an APFS clone (a new file
+# with the same blocks) instead of the written file itself.
+cp -c "$stage/disk/system.img" "$stage/system.img"
+ln -h "$stage/system.img" "$disk_dir/"
 mv "$stage/disk/rootfs.size" "$out/rootfs.size"
 echo "rootfs: $disk (logical $(du -h -A "$disk" 2>/dev/null | cut -f1 || echo "$size"), allocated $(du -h "$disk" | cut -f1), tree $(cat "$out/rootfs.size"))"
