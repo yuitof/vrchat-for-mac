@@ -181,8 +181,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     let logicalCores = ProcessInfo.processInfo.activeProcessorCount
     private static let bytesPerGiB: Int64 = 1 << 30
 
-    var log: URL { workspace.appending(path: "build/logs/app-vm.log") }
-    private var launchLog: URL { workspace.appending(path: "build/logs/app-launch.log") }
+    /// The guest kernel and helper scripts that build-app.sh copies into the bundle.
+    /// Settings can point at a development checkout instead.
+    static let bundledWorkspace = Bundle.main.bundleURL
+        .appending(path: "Contents/Resources/Runtime", directoryHint: .isDirectory)
+    private static let logs = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Library/Logs/VRChat for Mac", directoryHint: .isDirectory)
+    var log: URL { Self.logs.appending(path: "app-vm.log") }
+    private var launchLog: URL { Self.logs.appending(path: "app-launch.log") }
     private let applicationSupport = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/VRChat for Mac")
     private var instance: URL { applicationSupport.appending(path: "Instances/default") }
@@ -194,14 +200,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private override init() {
-        let bundle = Bundle.main
-        let inferred = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
-        let builtWorkspace = bundle.object(forInfoDictionaryKey: "VFMDefaultWorkspace") as? String
         let preferences = UserDefaults.standard
         preferences.register(defaults: ["cpus": Self.defaultCPUs, "memoryGiB": Self.defaultMemoryGiB])
-        let workspacePath = preferences.string(forKey: "workspace") ?? builtWorkspace
         let configuration = VMConfiguration(
-            workspace: workspacePath.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? inferred,
+            workspace: preferences.string(forKey: "workspace").map { URL(fileURLWithPath: $0, isDirectory: true) }
+                ?? Self.bundledWorkspace,
             cpus: preferences.integer(forKey: "cpus"),
             memoryGiB: preferences.integer(forKey: "memoryGiB"),
             share: preferences.string(forKey: "share") ?? "",
@@ -241,7 +244,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         if let message = settingsError(configuration) { return message }
         let preferences = UserDefaults.standard
         if configuration.workspace != savedConfiguration.workspace {
-            preferences.set(configuration.workspace.path, forKey: "workspace")
+            if configuration.workspace == Self.bundledWorkspace {
+                preferences.removeObject(forKey: "workspace")
+            } else {
+                preferences.set(configuration.workspace.path, forKey: "workspace")
+            }
         }
         if configuration.cpus != savedConfiguration.cpus {
             preferences.set(configuration.cpus, forKey: "cpus")
@@ -1203,8 +1210,17 @@ struct RuntimeSettings: View {
             Section("Virtual machine") {
                 LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.memoryGiB) GB")
                 LabeledContent {
-                    Button(draft.workspace.lastPathComponent, action: chooseWorkspace)
-                        .help(draft.workspace.path)
+                    HStack {
+                        Text(draft.workspace == Runtime.bundledWorkspace
+                             ? "Built-in" : (draft.workspace.path as NSString).abbreviatingWithTildeInPath)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(draft.workspace.path)
+                        Button("Choose…", action: chooseWorkspace)
+                        if draft.workspace != Runtime.bundledWorkspace {
+                            Button("Reset") { draft.workspace = Runtime.bundledWorkspace }
+                        }
+                    }
                 } label: {
                     settingLabel("Project folder", pending: pending(\.workspace))
                 }

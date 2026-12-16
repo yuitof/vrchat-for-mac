@@ -170,7 +170,9 @@ When **Maximum data capacity** is raised in Settings, the VMM extends the raw im
 launch while holding its disk lock. The launcher then asks the mounted ext4 file system to grow
 before starting Steam. The same request can run again after an interrupted expansion.
 
-The development checkout supplies the guest kernel and helper scripts. The launcher mounts the
+The app bundle carries the guest kernel and the helper scripts the launcher runs
+(`Contents/Resources/Runtime`). Settings can point the launcher at a development checkout instead.
+The launcher mounts the
 Mac screenshot folder separately at `/mnt/vfm-screenshots`. The guest exports images from the
 Proton profile and the game installation to this share. See ADR-0007 for storage compatibility.
 

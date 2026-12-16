@@ -60,6 +60,14 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Develope
     DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
     export DEVELOPER_DIR
 fi
+# The app carries the guest kernel and the helper scripts it runs, so it works without the checkout.
+kernel="$root/build/guest/Image"
+runtime_scripts="guest-disk.sh guest-ssh.sh guest-poweroff.sh guest-launch-vrchat.sh
+    guest-mount-share.sh guest-mount-screenshots.sh guest-export-screenshots.py"
+if [ ! -f "$kernel" ]; then
+    printf 'Guest kernel not found: %s. Run scripts/build-kernel.sh.\n' "$kernel" >&2
+    exit 1
+fi
 build_temp=$(mktemp -d "${TMPDIR:-/tmp}/vfm-app-build.XXXXXX")
 publish_temp=
 output_app=
@@ -189,9 +197,12 @@ swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -o "$macos/VRChatForMac"
 plist="$app/Contents/Info.plist"
 cp "$root/app/Info.plist" "$plist"
-plutil -insert VFMDefaultWorkspace -string "$root" "$plist"
 resources="$app/Contents/Resources"
-mkdir -p "$resources"
+mkdir -p "$resources/Runtime/build/guest" "$resources/Runtime/scripts"
+cp "$kernel" "$resources/Runtime/build/guest/Image"
+for script in $runtime_scripts; do
+    cp "$root/scripts/$script" "$resources/Runtime/scripts/$script"
+done
 if [ "$download_press_kit" = yes ]; then
     sed 's/fill:#FFFFFF/fill:#000000/' "$steam_logo" > "$resources/SteamLogo.svg"
 fi
@@ -211,6 +222,8 @@ if [ -n "$splash_art" ]; then
     cp "$splash_art/VRC_Treehouse_5_1440.png" "$splash_dir/treehouse.png"
 fi
 # Install Info.plist before signing so codesign identifies the main executable.
+# Sign before anything runs from the bundle. macOS held direct execution of the bundled scripts
+# in an unsigned .app, and kept holding it for that bundle after signing.
 for library in "$frameworks"/*.dylib; do
     codesign --force --sign - "$library"
 done

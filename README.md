@@ -30,7 +30,10 @@ scripts/build-app.sh
 ```
 
 `build-app.sh` calls `build-vmm.sh` and embeds the VM executable, GPU executor and host libraries
-in `VRChat.app`. The app uses the checkout for the guest kernel and helper scripts.
+in `VRChat.app`. It also copies the guest kernel and the helper scripts the app runs, so the app
+works after the checkout is gone. To test kernel or script changes without rebuilding the app,
+choose the checkout as **Project folder** in Settings. **Reset** returns to the copies in the app.
+The app writes its VM and launch logs to `~/Library/Logs/VRChat for Mac/`.
 Run `scripts/build-vmm.sh` on its own to build the runtime for `scripts/run-vm.sh`.
 
 The launcher and development scripts use the default instance in
