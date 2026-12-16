@@ -16,7 +16,7 @@ final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
         let window = NSWindow(contentRect: rect,
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = "Steam Sign-In — VRChat for Mac (Unofficial)"
+        window.title = "Steam Sign-In — VRChat"
         window.isReleasedWhenClosed = false
         window.contentMinSize = rect.size
         window.delegate = self
@@ -388,12 +388,9 @@ private struct SteamSignInView: View {
             VStack(spacing: 8) {
                 Group {
                     if let qr = model.qr {
-                        Image(nsImage: qr)
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .padding(8)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 6))
+                        signInQRCode(qr)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityAddTraits(.isImage)
                             .accessibilityLabel("Steam sign-in QR code")
                     } else {
                         ProgressView("Waiting for Steam’s QR code…")
@@ -404,6 +401,27 @@ private struct SteamSignInView: View {
                     .foregroundStyle(.secondary)
             }
             .frame(height: Self.qrHeight)
+        }
+    }
+
+    @ViewBuilder
+    private func signInQRCode(_ qr: NSImage) -> some View {
+        let image = Image(nsImage: qr)
+            .interpolation(.none)
+            .resizable()
+            .scaledToFit()
+        if colorScheme == .dark {
+            // Clip near-white backgrounds to transparent and render the mask before compositing.
+            Color.white.mask {
+                image.background(.white)
+                    .colorInvert()
+                    .contrast(1.2)
+                    .luminanceToAlpha()
+                    .drawingGroup()
+            }
+            .padding(8)
+        } else {
+            image.padding(8).background(.white, in: RoundedRectangle(cornerRadius: 6))
         }
     }
 
