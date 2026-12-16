@@ -31,8 +31,8 @@ The installer checks the Mac and offers to install missing Homebrew packages (`c
 `meson`, `mingw-w64`, `ninja` and `rust`). It clones `main` into a temporary folder and builds the
 guest and the app. Then it installs `/Applications/VRChat.app` and deletes the clone. Build
 containers are removed as each step ends. Afterwards, also after a failure, the installer removes
-the Docker build volumes and builder images that it created. Docker data that existed before the
-run stays. The build takes a long time. Progress goes to a log in `~/Library/Logs/VRChat for Mac/`.
+the Docker build volumes and the builder images named in the build scripts (`image=` lines).
+Volumes and images that existed before the run stay. The build takes a long time. Progress goes to a log in `~/Library/Logs/VRChat for Mac/`.
 Like `scripts/build-app.sh`, it downloads the Press Kit artwork and the Steam logo for the icon,
 splash and sign-in window. See [Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks).
 

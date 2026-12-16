@@ -6,7 +6,8 @@
 # The installer checks the Mac and the build tools and offers to install missing Homebrew
 # packages. It clones the project into a temporary folder, builds the guest and VRChat.app,
 # installs the app and deletes the clone. Afterwards, also after a failure, it removes the Docker
-# build volumes and images that this run created. Run it again to update: everything is built
+# build volumes and the builder images named in the build scripts, except those that existed
+# before the run. Run it again to update: everything is built
 # again, and the existing virtual disk keeps the Steam sign-in and VRChat installation while its
 # VRChat for Mac system files are replaced.
 #
@@ -35,8 +36,6 @@ min_free_gib=60
 formulae="cmake libslirp meson mingw-w64 ninja"
 # Named volumes of the build scripts. Their containers run with --rm.
 docker_volumes="vfm-kernel-build vfm-fex-build vfm-wine-build-arm64 vfm-llvm15-aarch64"
-# Repositories of the builder images. <none> catches a platform variant replaced by another pull.
-docker_repositories="fedora debian <none>"
 support="$HOME/Library/Application Support/VRChat for Mac"
 logs="$HOME/Library/Logs/VRChat for Mac"
 instance=${VFM_INSTANCE:-default}
@@ -49,6 +48,7 @@ log=
 vm_started=no
 docker_snapshot=no
 volumes_before=
+builder_images=
 images_before=
 problems=
 
@@ -262,24 +262,28 @@ stop_guest() {
     vm_started=no
 }
 
-# Image IDs of the builder repositories, one per line.
-docker_images() {
-    list=$(with_timeout 60 docker image ls --no-trunc --format '{{.ID}} {{.Repository}}') || return 1
-    printf '%s\n' "$list" | while read -r id repository; do
-        case " $docker_repositories " in
-            *" $repository "*) printf '%s\n' "$id" ;;
-        esac
-    done | sort -u
+# The images the build scripts pull: the default reference of each image=${..._IMAGE:-reference}
+# line, such as a digest-pinned fedora@sha256:... One reference covers every platform pulled
+# under it in Docker's containerd image store, which Docker Desktop uses by default.
+find_builder_images() {
+    sed -n 's/^image=\${[A-Z_]*:-\([^}]*\)}$/\1/p' \
+        "$src"/scripts/*.sh "$src"/guest/*/build.sh "$src"/gpu/client/guest/build.sh | sort -u
 }
 
-# Records what Docker held before the build, so cleanup removes only what this run added.
+# Records which volumes and images exist before the build. Cleanup keeps those.
 snapshot_docker() {
     for volume in $docker_volumes; do
         if with_timeout 30 docker volume inspect "$volume" >/dev/null 2>&1; then
             volumes_before="$volumes_before $volume"
         fi
     done
-    images_before=$(docker_images) || die "Could not list Docker images. Check that Docker Desktop is running."
+    builder_images=$(find_builder_images)
+    [ -n "$builder_images" ] || die "Could not find the builder images in the build scripts."
+    for image in $builder_images; do
+        if with_timeout 30 docker image inspect "$image" >/dev/null 2>&1; then
+            images_before="$images_before $image"
+        fi
+    done
     docker_snapshot=yes
 }
 
@@ -295,14 +299,13 @@ clean_docker() {
         with_timeout 30 docker volume inspect "$volume" >/dev/null 2>&1 || continue
         with_timeout 120 docker volume rm "$volume" >> "$log" 2>&1 || leftover="$leftover $volume"
     done
-    if images_after=$(docker_images); then
-        for image in $images_after; do
-            printf '%s\n' "$images_before" | grep -qxF "$image" && continue
-            with_timeout 120 docker image rm --force "$image" >> "$log" 2>&1 || leftover="$leftover $image"
-        done
-    else
-        leftover="$leftover (could not list images)"
-    fi
+    for image in $builder_images; do
+        case " $images_before " in
+            *" $image "*) continue ;;
+        esac
+        with_timeout 30 docker image inspect "$image" >/dev/null 2>&1 || continue
+        with_timeout 120 docker image rm "$image" >> "$log" 2>&1 || leftover="$leftover $image"
+    done
     [ -z "$leftover" ] || say "Some Docker data could not be removed:$leftover. Remove it in Docker Desktop."
 }
 
@@ -344,7 +347,6 @@ main() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     caffeinate -i -w $$ 2>/dev/null &
-    snapshot_docker
 
     say ""
     say "The build takes a long time and downloads several gigabytes."
@@ -352,6 +354,7 @@ main() {
     step "Downloading VRChat for Mac ($branch)"
     git clone --quiet --depth 1 --branch "$branch" -- "$repo" "$src" < /dev/null >> "$log" 2>&1 ||
         die "Could not clone $repo ($branch). See $log"
+    snapshot_docker
 
     run_step "Building the guest kernel" scripts/build-kernel.sh
     run_step "Building the x86-64 graphics runtime for FEX" scripts/build-fex-rootfs.sh
