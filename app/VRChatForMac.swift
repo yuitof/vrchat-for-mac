@@ -126,9 +126,17 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     static let defaultCPUs = min(6, ProcessInfo.processInfo.activeProcessorCount)
     static let defaultMemoryGiB = max(2, min(24, Int(ProcessInfo.processInfo.physicalMemory / (2 << 30))))
 
+    /// Set when the user starts VRChat from the first-run Settings window.
+    private static let completedFirstRunSetupKey = "completedFirstRunSetup"
+
     @Published private(set) var savedConfiguration: VMConfiguration
     // The launcher starts one VM per process. Scripts, logs and shutdown use its original workspace.
-    private let launchConfiguration: VMConfiguration
+    // Only first-run setup replaces it, before the VM starts.
+    private var launchConfiguration: VMConfiguration
+    /// Settings is open before the first launch and the VM has not started.
+    @Published private(set) var firstRunSetup = false {
+        didSet { updateSplashVisibility() }
+    }
     private var workspace: URL { launchConfiguration.workspace }
     @Published private(set) var startup = Startup.inProgress {
         didSet { updateSplashVisibility() }
@@ -311,7 +319,34 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        if firstRunSetup {
+            // Closing first-run setup quits without starting VRChat. Setup opens again next time.
+            closeSession()
+            return
+        }
         scheduleStartupAlert()
+    }
+
+    /// Show Settings before the first launch. Later launches start VRChat directly.
+    func launch() {
+        if UserDefaults.standard.bool(forKey: Self.completedFirstRunSetupKey) {
+            start()
+        } else {
+            firstRunSetup = true
+            showSettings()
+        }
+    }
+
+    /// Save the first-run settings and start VRChat with them.
+    func completeFirstRunSetup(_ configuration: VMConfiguration) -> String? {
+        guard firstRunSetup else { return nil }
+        if let message = apply(configuration) { return message }
+        UserDefaults.standard.set(true, forKey: Self.completedFirstRunSetupKey)
+        launchConfiguration = savedConfiguration
+        firstRunSetup = false
+        closeSettings()
+        start()
+        return nil
     }
 
     func start() {
@@ -556,12 +591,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         if next > .waitingForAgreement { closeAgreement() }
     }
 
-    /// Keep one startup surface in front: Steam Sign-In or an agreement while it is open,
-    /// then the splash again while startup continues. Hiding orders the window out without
-    /// dismissing the scene, so the splash's cancellation on disappearance does not apply.
+    /// Keep one startup surface in front: first-run Settings, Steam Sign-In or an agreement
+    /// while it is open, then the splash again while startup continues. Hiding orders the window
+    /// out without dismissing the scene, so the splash's cancellation on disappearance does not apply.
     private func updateSplashVisibility() {
         let review = startup == .inProgress && !stopping &&
-            (nativeSignInWindow != nil || agreementWindow != nil)
+            (firstRunSetup || nativeSignInWindow != nil || agreementWindow != nil)
         guard review != splashHiddenForReview, let splashWindow else { return }
         splashHiddenForReview = review
         if review {
@@ -1011,7 +1046,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Runtime.shared.start()
+        Runtime.shared.launch()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -1049,7 +1084,10 @@ private struct SplashWindowBinding: NSViewRepresentable {
                     return
                 }
                 window.setFrameAutosaveName("")
-                guard window.isVisible,
+                let hidden = runtime.splashHiddenForReview
+                // SwiftUI can order the splash in after first-run Settings has hidden it.
+                if hidden { window.orderOut(nil) }
+                guard window.isVisible || hidden,
                       let screenFrame = runtime.splashScreenFrame else { return }
                 let frame = window.frame
                 let origin = CGPoint(x: screenFrame.midX - frame.width / 2,
@@ -1207,6 +1245,11 @@ struct RuntimeSettings: View {
 
     private var settingsForm: some View {
         Form {
+            if runtime.firstRunSetup {
+                Section {
+                    Text("Review these settings before VRChat starts for the first time. You can change them later in Settings.")
+                }
+            }
             Section("Virtual machine") {
                 LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.memoryGiB) GB")
                 LabeledContent {
@@ -1286,11 +1329,13 @@ struct RuntimeSettings: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            Section {
-                Text(runtime.status)
-                HStack {
-                    Button("VM Log") { runtime.openLog(launch: false) }
-                    Button("Launch Log") { runtime.openLog(launch: true) }
+            if !runtime.firstRunSetup {
+                Section {
+                    Text(runtime.status)
+                    HStack {
+                        Button("VM Log") { runtime.openLog(launch: false) }
+                        Button("Launch Log") { runtime.openLog(launch: true) }
+                    }
                 }
             }
         }
@@ -1312,9 +1357,15 @@ struct RuntimeSettings: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel", action: runtime.closeSettings)
-                Button("Apply", action: confirmApply)
-                    .disabled(!hasChanges)
+                if runtime.firstRunSetup {
+                    Button("Quit", action: runtime.closeSettings)
+                    Button("Launch VRChat", action: launch)
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Cancel", action: runtime.closeSettings)
+                    Button("Apply", action: confirmApply)
+                        .disabled(!hasChanges)
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -1338,20 +1389,30 @@ struct RuntimeSettings: View {
         }
     }
 
-    private func confirmApply() {
+    private func editedConfiguration() -> VMConfiguration? {
         var configuration = draft
         if capacityEdited {
             guard let capacity = Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
                 applyError = "Enter the maximum data capacity as a whole number in GiB."
-                return
+                return nil
             }
             configuration.diskCapacityGiB = capacity
         }
         applyError = runtime.settingsError(configuration)
-        guard applyError == nil else { return }
+        return applyError == nil ? configuration : nil
+    }
+
+    private func confirmApply() {
+        guard let configuration = editedConfiguration() else { return }
         runtime.confirmSettingsApply {
             save(configuration)
         }
+    }
+
+    /// Nothing is running before the first launch, so the settings apply without confirmation.
+    private func launch() {
+        guard let configuration = editedConfiguration() else { return }
+        applyError = runtime.completeFirstRunSetup(configuration)
     }
 
     private func save(_ configuration: VMConfiguration) {

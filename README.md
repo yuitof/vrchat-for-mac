@@ -124,6 +124,12 @@ and use the original sign-in layout. See
 resulting bundle. The script also accepts a custom `fallback.icns` and optional `app-icon.icon`
 after the output app path. For custom icon builds, `VFM_SPLASH_ART_DIR` supplies the three splash images.
 
+The first time the app opens, it shows Settings before starting the VM. Review the settings,
+then click **Launch VRChat** to save them and start. **Quit** or the red close button exits without
+starting, and Settings appears again at the next launch. The app records the completed setup as
+`completedFirstRunSetup` in the `org.vfm.launcher` preferences. Run
+`defaults delete org.vfm.launcher` to reset all launcher settings and show first-run Settings again.
+
 Click the game in the Dock to bring its window forward.
 The game window remembers its size, position, and fullscreen mode between launches.
 Quit from inside VRChat, press Command-Q, or click the game window’s red close button

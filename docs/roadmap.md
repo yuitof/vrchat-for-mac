@@ -20,7 +20,7 @@ link them here when a milestone closes.
 | M12 | Steam installation and updates in the guest | 🔜 signs in, installs and updates VRChat, survives reboots; Steam UI only through VNC |
 | M13 | VRChat with genuine EAC | 🔜 Desktop home-world [five-minute run](measurements/2026-12-13-m11-m18.md#m13-and-m18) passes with sound and a guest microphone device. Heavier worlds and audio latency pending |
 | M14 | Hybrid storage | 🔜 Opt-in virtio-fs, [semantics and throughput test](measurements/2026-12-13-m11-m18.md#m14), and TRIM verified. Steam data stays on ext4 |
-| M15 | Native macOS application | 🔜 The packaged development app boots the existing guest and opens VRChat through Steam. VM settings and Steam sign-in are available from Settings. App-specific microphone checks pending |
+| M15 | Native macOS application | 🔜 The packaged development app boots the existing guest and opens VRChat through Steam. VM settings and Steam sign-in are available from Settings, which opens before the first launch. App-specific microphone checks pending |
 | M16 | Minimal guest (Buildroot) | 🔜 [64 MiB boot probe passes](measurements/2026-12-13-m11-m18.md#m16). Steam, graphics, audio, and the VRChat checklist remain on Fedora |
 | M17 | Compatibility across Apple silicon generations | 🔜 [M1 Max measured](measurements/2026-12-13-m11-m18.md#m15-and-m17). Additional hardware pending |
 | M18 | Whole-pipeline profiling and optimisation | 🔜 [P2 CPU, home-world pacing and host stack baselines](measurements/2026-12-13-m11-m18.md). Controlled GPU traces and optimization comparisons pending |
