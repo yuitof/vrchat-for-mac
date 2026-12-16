@@ -5,11 +5,11 @@
 #
 # The installer checks the Mac and the build tools and offers to install missing Homebrew
 # packages. It clones the project into a temporary folder, builds the guest and VRChat.app,
-# installs the app and deletes the clone. Afterwards, also after a failure, it removes the Docker
-# build volumes and the builder images named in the build scripts, except those that existed
-# before the run. Run it again to update: everything is built
-# again, and the existing virtual disk keeps the Steam sign-in and VRChat installation while its
-# VRChat for Mac system files are replaced.
+# installs the app and deletes the clone. It downloads the Docker images the build needs itself
+# and tags them in vfm-ephemeral/, and labels the build volumes it creates. Afterwards, also after
+# a failure, it removes what carries that tag or label. Images and volumes that existed before
+# stay. Run it again to update: everything is built again, and the existing virtual disk keeps
+# the Steam sign-in and VRChat installation while its VRChat for Mac system files are replaced.
 #
 # Options (pass them after "sh -s --" when piping):
 #   --check           only check the Mac and the build tools
@@ -36,6 +36,16 @@ min_free_gib=60
 formulae="cmake libslirp meson mingw-w64 ninja"
 # Named volumes of the build scripts. Their containers run with --rm.
 docker_volumes="vfm-kernel-build vfm-fex-build vfm-wine-build-arm64 vfm-llvm15-aarch64"
+# The builder images the installer's steps run, as VARIABLE:platform. Each build script reads its
+# image from the variable, with a pinned default on its image= line. gpu/client/guest/build.sh
+# runs ROOTFS_BUILDER_IMAGE for both platforms.
+builder_pairs="KERNEL_BUILDER_IMAGE:linux/arm64 FEX_ROOTFS_BUILDER_IMAGE:linux/amd64
+    FEX_BUILDER_IMAGE:linux/arm64 WINE_BUILDER_IMAGE:linux/arm64 ROOTFS_BUILDER_IMAGE:linux/arm64
+    ROOTFS_BUILDER_IMAGE:linux/amd64 WINE_AUDIO_BUILDER_IMAGE:linux/amd64"
+# Images the installer pulls get a tag in this repository and volumes it creates get this label.
+# Cleanup selects by them, so it also finds what an interrupted run left behind.
+ephemeral_repository=vfm-ephemeral
+ephemeral_label=org.vfm.installer=ephemeral
 support="$HOME/Library/Application Support/VRChat for Mac"
 logs="$HOME/Library/Logs/VRChat for Mac"
 instance=${VFM_INSTANCE:-default}
@@ -46,10 +56,12 @@ work=
 src=
 log=
 vm_started=no
-docker_snapshot=no
-volumes_before=
-builder_images=
-images_before=
+docker_ready=no
+builder_items=
+builder_refs=
+known_refs=
+present_before=
+pulled=
 problems=
 
 say() { printf '%s\n' "$*"; }
@@ -172,6 +184,11 @@ check_docker() {
         problem "Install Docker Desktop (https://www.docker.com/products/docker-desktop/) and start it."
     elif ! with_timeout 30 docker info >/dev/null 2>&1; then
         problem "Start Docker Desktop and wait until it reports that it is running."
+    elif [ "$(with_timeout 30 docker info --format '{{range .DriverStatus}}{{if eq (index . 0) "driver-type"}}{{index . 1}}{{end}}{{end}}' 2>/dev/null)" != io.containerd.snapshotter.v1 ]; then
+        problem "In Docker Desktop, turn on Settings > General > Use containerd for pulling and storing images."
+    elif ! docker image inspect --help 2>/dev/null | grep -q -- '--platform' ||
+        ! docker image rm --help 2>/dev/null | grep -q -- '--platform'; then
+        problem "Update Docker Desktop. The installer needs docker image inspect --platform and docker image rm --platform."
     fi
 }
 
@@ -262,49 +279,180 @@ stop_guest() {
     vm_started=no
 }
 
-# The images the build scripts pull: the default reference of each image=${..._IMAGE:-reference}
-# line, such as a digest-pinned fedora@sha256:... One reference covers every platform pulled
-# under it in Docker's containerd image store, which Docker Desktop uses by default.
-find_builder_images() {
-    sed -n 's/^image=\${[A-Z_]*:-\([^}]*\)}$/\1/p' \
-        "$src"/scripts/*.sh "$src"/guest/*/build.sh "$src"/gpu/client/guest/build.sh | sort -u
+# The image a build script runs for VARIABLE: the variable's value, or else the default on the
+# scripts' image=${VARIABLE:-reference} lines, which must name one image.
+builder_image() {
+    eval "value=\${$1:-}"
+    if [ -z "$value" ]; then
+        value=$(sed -n "s/^image=\\\${$1:-\\(.*\\)}\$/\\1/p" \
+            "$src"/scripts/*.sh "$src"/guest/*/build.sh "$src"/gpu/client/guest/build.sh | sort -u)
+    fi
+    case $value in
+        ''|*'
+'*) die "The build scripts do not name exactly one image for $1." ;;
+    esac
+    printf '%s\n' "$value"
 }
 
-# Records which volumes and images exist before the build. Cleanup keeps those.
-snapshot_docker() {
+# Sets builder_items (reference|platform for each pair) and builder_refs (the references).
+resolve_builder_images() {
+    builder_items=
+    for pair in $builder_pairs; do
+        reference=$(builder_image "${pair%%:*}") || exit 1
+        builder_items="$builder_items $reference|${pair#*:}"
+    done
+    builder_refs=$(for item in $builder_items; do printf '%s\n' "${item%|*}"; done | sort -u)
+}
+
+# True when Docker holds REFERENCE's image for PLATFORM. inspect --platform also succeeds for a
+# platform that the image lists but Docker has not downloaded. Its architecture is then empty.
+platform_present() {
+    [ -n "$(with_timeout 30 docker image inspect --platform "$2" "$1" --format '{{.Architecture}}' 2>/dev/null)" ]
+}
+
+# The repository of a reference: fedora@sha256:... and debian:trixie give fedora and debian.
+repository_of() {
+    name=${1%%@*}
+    case ${name##*/} in
+        *:*) name=${name%:*} ;;
+    esac
+    printf '%s\n' "$name"
+}
+
+# vfm-ephemeral/NAME:KIND-ID for REFERENCE, KIND (all or a platform) and an image ID.
+ephemeral_tag() {
+    name=$(repository_of "$1")
+    name=$(printf '%s' "${name##*/}" | tr -c 'a-z0-9._-' '-')
+    kind=$(printf '%s' "$2" | tr / -)
+    printf '%s/%s:%s-%.12s\n' "$ephemeral_repository" "$name" "$kind" "${3#sha256:}"
+}
+
+# The installer's tags as TAG|ID, one per line.
+ephemeral_images() {
+    with_timeout 60 docker image ls --no-trunc --filter "reference=$ephemeral_repository/*" \
+        --format '{{.Repository}}:{{.Tag}}|{{.ID}}'
+}
+
+# True when this or an earlier run pulled all of REFERENCE's image.
+whole_image_is_ephemeral() {
+    id=$(docker image inspect "$1" --format '{{.Id}}' 2>/dev/null) || return 1
+    ephemeral_images | grep -q ":all-[^|]*|$id\$"
+}
+
+quietly() {
+    "$@" < /dev/null >> "$log" 2>&1
+}
+
+# Creates the build volumes and pulls the builder images that Docker lacks, marking each one so
+# cleanup removes exactly that. Existing volumes and images stay untouched.
+prepare_docker() {
+    step "Downloading the build images"
     for volume in $docker_volumes; do
-        if with_timeout 30 docker volume inspect "$volume" >/dev/null 2>&1; then
-            volumes_before="$volumes_before $volume"
+        if ! docker volume inspect "$volume" >/dev/null 2>&1; then
+            quietly docker volume create --label "$ephemeral_label" "$volume" ||
+                die "Could not create the Docker volume $volume. See $log"
         fi
     done
-    builder_images=$(find_builder_images)
-    [ -n "$builder_images" ] || die "Could not find the builder images in the build scripts."
-    for image in $builder_images; do
-        if with_timeout 30 docker image inspect "$image" >/dev/null 2>&1; then
-            images_before="$images_before $image"
-        fi
+    for reference in $known_refs; do
+        for platform in linux/arm64 linux/amd64; do
+            if platform_present "$reference" "$platform"; then
+                present_before="$present_before $reference|$platform"
+            fi
+        done
     done
-    docker_snapshot=yes
+    for item in $builder_items; do
+        reference=${item%|*}
+        platform=${item#*|}
+        if platform_present "$reference" "$platform"; then
+            continue
+        fi
+        if ! docker image inspect "$reference" >/dev/null 2>&1; then
+            # Docker has no image by this name, so all of it belongs to the installer.
+            quietly docker pull --platform "$platform" "$reference" || die "Could not download $reference. See $log"
+            id=$(docker image inspect "$reference" --format '{{.Id}}')
+            quietly docker tag "$reference" "$(ephemeral_tag "$reference" all "$id")" ||
+                die "Could not tag $reference. See $log"
+        elif whole_image_is_ephemeral "$reference"; then
+            quietly docker pull --platform "$platform" "$reference" || die "Could not download $reference. See $log"
+        else
+            # Your image lacks this platform. A tag on the multi-platform image would cover your
+            # platforms too, so pull this platform's manifest by its digest and tag only that.
+            manifest=$(docker image inspect --platform "$platform" "$reference" --format '{{.Id}}' 2>/dev/null) || manifest=
+            [ -n "$manifest" ] || die "$reference has no image for $platform."
+            by_digest="$(repository_of "$reference")@$manifest"
+            quietly docker pull "$by_digest" &&
+                quietly docker tag "$by_digest" "$(ephemeral_tag "$reference" "$platform" "$manifest")" &&
+                quietly docker image rm "$by_digest" ||
+                die "Could not download $reference for $platform. See $log"
+        fi
+        platform_present "$reference" "$platform" || die "Docker did not provide $reference for $platform."
+        pulled="$pulled $item"
+    done
 }
 
+# Names builder images that a build step pulled itself, without the installer's tag.
+report_untagged_pulls() {
+    tagged_ids=$(ephemeral_images | sed 's/.*|//' | tr '\n' ' ') || tagged_ids=
+    for reference in $known_refs; do
+        # Cleanup removes all of an image the installer pulled whole.
+        if whole_image_is_ephemeral "$reference"; then
+            continue
+        fi
+        for platform in linux/arm64 linux/amd64; do
+            case " $present_before $pulled " in
+                *" $reference|$platform "*) continue ;;
+            esac
+            if ! platform_present "$reference" "$platform"; then
+                continue
+            fi
+            # Another name of the same image may carry the installer's tag for this platform.
+            case " $tagged_ids " in
+                *" $(docker image inspect --platform "$platform" "$reference" --format '{{.Id}}' 2>/dev/null) "*) continue ;;
+            esac
+            say "A build step downloaded $reference for $platform without the installer's tag."
+            say "It stays in Docker. Remove it in Docker Desktop if you do not need it."
+        done
+    done
+}
+
+# Removes the volumes with the installer's label and the images with its tags, including those
+# left by an interrupted run. TITLE is printed when there is something to remove.
 clean_docker() {
-    [ "$docker_snapshot" = yes ] || return 0
-    docker_snapshot=no
-    step "Removing the Docker volumes and images used by the build"
+    [ "$docker_ready" = yes ] || return 0
+    volumes=$(with_timeout 60 docker volume ls -q --filter "label=$ephemeral_label") || volumes=
+    images=$(ephemeral_images) || images=
+    [ -n "$volumes$images" ] || return 0
+    step "$1"
     leftover=
-    for volume in $docker_volumes; do
-        case " $volumes_before " in
-            *" $volume "*) continue ;;
+    for entry in $images; do
+        tag=${entry%|*}
+        id=${entry#*|}
+        kind=${tag##*:}
+        case $kind in
+            all-*)
+                # Remove the pulled name as well. Docker then frees the image unless a name you
+                # gave it remains.
+                for reference in $known_refs; do
+                    [ "$(with_timeout 30 docker image inspect "$reference" --format '{{.Id}}' 2>/dev/null)" = "$id" ] ||
+                        continue
+                    quietly with_timeout 120 docker image rm "$reference" || leftover="$leftover $reference"
+                done ;;
+            linux-*)
+                # Remove the platform from the multi-platform image that lists this manifest.
+                arch=${kind#linux-}
+                platform=linux/${arch%%-*}
+                for reference in $known_refs; do
+                    [ "$(with_timeout 30 docker image inspect --platform "$platform" "$reference" --format '{{.Id}}' 2>/dev/null)" = "$id" ] ||
+                        continue
+                    platform_present "$reference" "$platform" || continue
+                    quietly with_timeout 120 docker image rm --force --platform "$platform" "$reference" ||
+                        leftover="$leftover $reference($platform)"
+                done ;;
         esac
-        with_timeout 30 docker volume inspect "$volume" >/dev/null 2>&1 || continue
-        with_timeout 120 docker volume rm "$volume" >> "$log" 2>&1 || leftover="$leftover $volume"
+        quietly with_timeout 120 docker image rm "$tag" || leftover="$leftover $tag"
     done
-    for image in $builder_images; do
-        case " $images_before " in
-            *" $image "*) continue ;;
-        esac
-        with_timeout 30 docker image inspect "$image" >/dev/null 2>&1 || continue
-        with_timeout 120 docker image rm "$image" >> "$log" 2>&1 || leftover="$leftover $image"
+    for volume in $volumes; do
+        quietly with_timeout 120 docker volume rm "$volume" || leftover="$leftover $volume"
     done
     [ -z "$leftover" ] || say "Some Docker data could not be removed:$leftover. Remove it in Docker Desktop."
 }
@@ -313,7 +461,7 @@ cleanup() {
     status=$?
     trap - EXIT
     stop_guest || status=1
-    clean_docker
+    clean_docker "Removing the Docker images and volumes used by the build"
     if [ -n "$work" ] && [ -d "$work" ]; then
         chmod -R u+w "$work" 2>/dev/null || true
         rm -rf -- "$work"
@@ -354,7 +502,14 @@ main() {
     step "Downloading VRChat for Mac ($branch)"
     git clone --quiet --depth 1 --branch "$branch" -- "$repo" "$src" < /dev/null >> "$log" 2>&1 ||
         die "Could not clone $repo ($branch). See $log"
-    snapshot_docker
+    resolve_builder_images
+    # Builder images on other image= lines, for report_untagged_pulls.
+    known_refs=$( { printf '%s\n' "$builder_refs"
+        sed -n 's/^image=\${[A-Z_]*:-\([^}]*\)}$/\1/p' \
+            "$src"/scripts/*.sh "$src"/guest/*/build.sh "$src"/gpu/client/guest/build.sh; } | sort -u)
+    docker_ready=yes
+    clean_docker "Removing Docker images and volumes left by an earlier installer run"
+    prepare_docker
 
     run_step "Building the guest kernel" scripts/build-kernel.sh
     run_step "Building the x86-64 graphics runtime for FEX" scripts/build-fex-rootfs.sh
@@ -378,7 +533,8 @@ main() {
         run_step "Building and installing VRChat.app" scripts/build-app.sh --download-press-kit "$app"
     fi
 
-    clean_docker
+    report_untagged_pulls
+    clean_docker "Removing the Docker images and volumes used by the build"
     step "Removing the build folder"
     trap - EXIT
     build_folder=$work
