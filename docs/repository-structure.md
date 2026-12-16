@@ -26,6 +26,8 @@ vrchat-for-mac/
 │   ├── agent/                   guest agent (lifecycle, launch, focus/cursor info)
 │   └── buildroot/               configuration and boot probe for the minimal guest [M16]
 ├── app/                         SwiftUI development launcher                        [M15]
+├── site/                        project website, static HTML/CSS/JS (ADR-0027)      [exists]
+├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── external/                    fetched upstream sources (ignored)
 └── build/                       build outputs (ignored)
 ```

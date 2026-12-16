@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MIT
+#
+# Publishes site/ to GitHub Pages (ADR-0027). Set Settings → Pages → Source to "GitHub Actions".
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      # The repository uses SHA-256 object IDs (ADR-0001). A plain clone detects the remote's
+      # object format; actions/checkout initialises a SHA-1 repository before fetching.
+      - name: Clone the repository
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c "http.extraHeader=Authorization: Basic $auth" clone --depth 1 --no-tags \
+            --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+          head=$(git -C src rev-parse HEAD)
+          echo "Object format: $(git -C src rev-parse --show-object-format), commit $head"
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::$GITHUB_REF_NAME moved after this run started; publishing $head"
+          fi
+
+      - name: Check the site
+        run: |
+          cd src/site
+          test -f index.html
+          # Every local file the page references must exist.
+          grep -oE '(href|src)="[^"#:]+"' index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u |
+            while read -r path; do
+              test -f "$path" || { echo "::error file=site/index.html::missing $path"; exit 1; }
+            done
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: src/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

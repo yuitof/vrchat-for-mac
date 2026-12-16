@@ -443,3 +443,21 @@ Paste in the focused game window.
 Command+Shift+Z send the corresponding Control shortcuts in the guest. Older agents still handle
 the previous input protocol. The Steam sign-in window has its own input path. See
 [clipboard verification](measurements/2026-12-16-clipboard.md).
+
+## ADR-0027: Publish a static project website from site/ with GitHub Actions (accepted)
+
+**Context.** The README is the only introduction to the project. A website gives non-developers an
+overview of what the runtime does, its integrity rules, current status and how to install it.
+The repository uses SHA-256 object IDs (ADR-0001), and `actions/checkout` runs `git init` with
+the default SHA-1 format before fetching.
+
+**Decision.** Keep the site as hand-written HTML, CSS and JavaScript in `site/`, with no build step,
+web fonts, analytics or external requests. `.github/workflows/pages.yml` clones the repository
+with `git clone`, which detects the remote's object format, checks that every local file the page
+references exists, and deploys `site/` with `actions/upload-pages-artifact` and
+`actions/deploy-pages`. It runs on pushes to `main` that change `site/` or the workflow, and on
+demand. The site uses only original illustrations: no VRChat Press Kit artwork, Steam logo or
+other third-party marks (`docs/licensing.md` §5–6), and it states that the project is unofficial.
+
+**Consequences.** Repository Settings → Pages → Source must be set to **GitHub Actions** once.
+Figures quoted on the site come from `docs/measurements/` and must be updated with them.
