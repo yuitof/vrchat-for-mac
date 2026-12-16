@@ -90,7 +90,7 @@ after the output app path. For custom icon builds, `VFM_SPLASH_ART_DIR` supplies
 Click the game in the Dock to bring its window forward.
 The game window remembers its size, position, and fullscreen mode between launches.
 Quit from inside VRChat, press Command-Q, or click the game window’s red close button
-to shut down the game, Steam, and the VM. Click **Cancel** on the splash to stop startup.
+to shut down the game, Steam, and the VM.
 
 If Steam asks you to sign in, the launcher opens **Steam Sign-In — VRChat** on the Mac. Enter your
 Steam account name and password, or scan the QR code with Steam Mobile. In Dark Mode the QR code

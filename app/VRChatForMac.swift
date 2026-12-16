@@ -433,7 +433,7 @@ final class Runtime: ObservableObject {
                 try? await Task.sleep(for: .seconds(12))
                 guard !Task.isCancelled, let self, self.startup == .inProgress,
                       self.milestone == next else { return }
-                self.openSteam()
+                self.showNativeSignIn()
             }
         } else if next >= .restartingSteam {
             closeNativeSignIn()
@@ -742,13 +742,8 @@ final class Runtime: ObservableObject {
         }
     }
 
-    func openSteam() {
-        guard running, !stopping else { return }
-        if milestone == .waitingForAgreement {
-            agreementWindow?.showWindow(nil)
-            return
-        }
-        guard startup == .inProgress, milestone.needsSignIn else { return }
+    private func showNativeSignIn() {
+        guard running, !stopping, startup == .inProgress, milestone.needsSignIn else { return }
         signInPresentation?.cancel()
         signInPresentation = nil
         if let nativeSignInWindow {
@@ -882,7 +877,7 @@ struct StartupSplash: View {
                 loadingView
             }
         }
-        .frame(width: 440, height: 238)
+        .frame(width: 660, height: 357)
         .background(SplashWindowBinding())
         .onChange(of: runtime.startup, initial: true) { _, startup in
             if startup == .ready { dismissWindow(id: "startup") }
@@ -929,18 +924,6 @@ struct StartupSplash: View {
                         .foregroundStyle(Color(red: 0.66, green: 0.73, blue: 0.80))
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.updatesFrequently)
-                    HStack {
-                        if runtime.running && runtime.milestone == .waitingForAgreement {
-                            Button("Review Agreement", action: runtime.openSteam)
-                        } else if runtime.running && runtime.milestone.needsSignIn {
-                            Button("Open Steam Sign-In", action: runtime.openSteam)
-                        }
-                        Button("Settings…", action: runtime.showSettings)
-                            .keyboardShortcut(",", modifiers: .command)
-                        Button("Cancel", action: runtime.closeSession)
-                            .keyboardShortcut("q", modifiers: .command)
-                    }
-                    .controlSize(.small)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, size.height * 0.068)
