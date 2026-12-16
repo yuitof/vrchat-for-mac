@@ -120,3 +120,20 @@ identify the artwork’s terms separately from the project’s MIT license. Keep
 out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www.copyright.gov/circs/m10.pdf)
 
 [vrchat-brand-guide]: https://docs.google.com/presentation/d/e/2PACX-1vRlm7h3Vh5sjRVS478amvSywI1D7GWuMzv_kYkxOPW8dELnAVJq9Fbiqp_hnE1o2N-v2NyKOntdiaOz/pub?slide=id.g7ca235226a_0_13
+
+## 6. Steam sign-in logo
+
+- **[V]** The default build and `--download-press-kit` fetch the
+  [SVG from Valve’s About page](https://cdn.akamai.steamstatic.com/store/about/logo_steam.svg).
+  After SHA-256 verification, `scripts/build-app.sh` changes the white fill to black and packages
+  `Contents/Resources/SteamLogo.svg` locally. The window displays the logo in white in Dark Mode
+  and includes [Valve’s attribution](https://partner.steamgames.com/doc/marketing/branding/attribution).
+  Neither SVG belongs in Git. The logo is outside the project’s MIT license.
+- **[V]** The [Steam Brand Guidelines](https://shared.akamai.steamstatic.com/community_assets/images/steamworks_docs/english/steam_brandGuidelines.pdf#page=5)
+  require a separate license (p. 5). Pages 7–8 describe black and white variants, spacing
+  and minimum size for games. The [general guidelines](https://partner.steamgames.com/doc/marketing/branding)
+  restrict prominent placement and uses suggesting Valve endorsement.
+- **[I]** No permission is documented for this unofficial launcher’s sign-in form, the fill
+  change or distribution of the bundle. Downloading during a local build does not establish
+  permission. Use `--press-kit` or a custom icon build to omit the Steam logo. Confirm rights
+  with Valve at `steambranding@valvesoftware.com` before using or distributing the branded version.

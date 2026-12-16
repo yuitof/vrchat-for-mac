@@ -16,7 +16,7 @@ final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
         let window = NSWindow(contentRect: rect,
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = "Steam Sign-In"
+        window.title = "Steam Sign-In — VRChat for Mac (Unofficial)"
         window.isReleasedWhenClosed = false
         window.contentMinSize = rect.size
         window.delegate = self
@@ -280,18 +280,52 @@ private final class SteamSignIn: ObservableObject {
 }
 
 private struct SteamSignInView: View {
-    private static let sectionHeight: CGFloat = 208
+    private static let logo = Bundle.main.url(forResource: "SteamLogo", withExtension: "svg")
+        .flatMap { NSImage(contentsOf: $0) }
+    private static let logoHeight: CGFloat = 50
+    private static let formHeight: CGFloat = logo == nil ? 208 : 144
+    private static let qrHeight: CGFloat = 208
     private static let dividerHeight: CGFloat = 16
     private static let sectionSpacing: CGFloat = 12
-    private static let inset: CGFloat = 28
+    private static let headerSpacing: CGFloat = 20
+    private static let verticalInset: CGFloat = logo == nil ? 28 : 20
 
     static var contentSize: NSSize {
-        NSSize(width: 410, height: 2 * (sectionHeight + sectionSpacing + inset) + dividerHeight)
+        let options = formHeight + dividerHeight + qrHeight + 2 * sectionSpacing
+        let attributionHeight: CGFloat = 40 // Three lines at the window's fixed width.
+        let branding = logo == nil ? 0 : logoHeight + attributionHeight + 2 * headerSpacing
+        return NSSize(width: 410, height: options + branding + 2 * verticalInset)
     }
 
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: SteamSignIn
 
     var body: some View {
+        VStack(spacing: Self.headerSpacing) {
+            if let logo = Self.logo {
+                Image(nsImage: logo)
+                    .renderingMode(colorScheme == .dark ? .template : .original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: Self.logoHeight)
+                    .foregroundStyle(.white)
+                    .accessibilityHidden(true)
+            }
+            signInContent.frame(maxHeight: .infinity)
+            if Self.logo != nil {
+                Text("©2026 Valve Corporation. Steam and the Steam logo are trademarks and/or registered trademarks of Valve Corporation in the U.S. and/or other countries.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, Self.verticalInset)
+        .frame(width: Self.contentSize.width, height: Self.contentSize.height)
+    }
+
+    private var signInContent: some View {
         Group {
             switch model.finishing ? .online : model.stage {
             case .connecting:
@@ -321,8 +355,6 @@ private struct SteamSignInView: View {
                 signInOptions
             }
         }
-        .padding(Self.inset)
-        .frame(width: Self.contentSize.width, height: Self.contentSize.height)
     }
 
     private var signInOptions: some View {
@@ -344,7 +376,7 @@ private struct SteamSignInView: View {
                 if model.signInError { signInError("Steam couldn’t sign you in. Try again.") }
             }
             .padding(.horizontal, 20)
-            .frame(height: Self.sectionHeight)
+            .frame(height: Self.formHeight)
 
             HStack(spacing: 10) {
                 Rectangle().fill(.separator).frame(height: 1).accessibilityHidden(true)
@@ -371,7 +403,7 @@ private struct SteamSignInView: View {
                 Text("Scan with Steam Mobile and approve the sign-in.")
                     .foregroundStyle(.secondary)
             }
-            .frame(height: Self.sectionHeight)
+            .frame(height: Self.qrHeight)
         }
     }
 

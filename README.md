@@ -53,8 +53,11 @@ sign-in the launcher appears in the Dock and app switcher. The game owns the Doc
 and app menu during play.
 
 The standard app build uses Python 3 and Xcode 26 to create the gradient icon and illustrated
-splash. It downloads four files from the official [VRChat Press Kit](https://hello.vrchat.com/press),
+splash. It downloads four files from the official [VRChat Press Kit](https://hello.vrchat.com/press)
+and the [Steam logo](https://cdn.akamai.steamstatic.com/store/about/logo_steam.svg),
 checks their SHA-256 hashes and removes the temporary downloads and icon files when the build exits.
+The build changes the logo fill to black for the sign-in window. Dark Mode displays it in white.
+See [Steam logo licensing](docs/licensing.md#6-steam-sign-in-logo) before using the artwork.
 The finished app displays the artwork from its bundle. To choose an output path, run:
 
 ```sh
@@ -78,7 +81,8 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 ```
 
 Both commands produce the signed app, including its macOS 15 icon fallback. The manual build keeps
-the files in the supplied folder. See
+the files in the supplied folder. The manual and custom icon builds skip the Steam logo download
+and use the original sign-in layout. See
 [Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks) before sharing the
 resulting bundle. The script also accepts a custom `fallback.icns` and optional `app-icon.icon`
 after the output app path. For custom icon builds, `VFM_SPLASH_ART_DIR` supplies the three splash images.
