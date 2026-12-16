@@ -10,6 +10,7 @@ struct VMConfiguration: Equatable {
     var cpus: Int
     var memoryGiB: Int
     var share: String
+    var screenshotsFolder: String
     var diskCapacityGiB: Int
 }
 
@@ -91,7 +92,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .preparingVM: "Starting the virtual machine…"
             case .bootingVM: "Waiting for the Linux guest…"
             case .expandingDisk: "Applying the virtual disk capacity…"
-            case .mountingShare: "Mounting the shared folder…"
+            case .mountingShare: "Mounting shared folders…"
             case .checkingInternet: "Checking the VM’s connection to Steam…"
             case .installingSteam: "Installing Steam…"
             case .waitingForSteam: "Starting Steam and checking for client updates…"
@@ -120,6 +121,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     static let shared = Runtime()
+    static let defaultScreenshotsFolder = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Pictures/VRChat", directoryHint: .isDirectory).path
     static let defaultCPUs = min(6, ProcessInfo.processInfo.activeProcessorCount)
     static let defaultMemoryGiB = max(2, min(24, Int(ProcessInfo.processInfo.physicalMemory / (2 << 30))))
 
@@ -146,8 +149,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var gameExitWatch: Task<Void, Never>?
     private var closeToken: Int32?
     private var windowReadyToken: Int32?
-    private var clipboardToken: Int32?
-    private var clipboardState: UInt64 = 0
     private var settingsToken: Int32?
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow? {
@@ -167,6 +168,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
     private var signInPresentation: Task<Void, Never>?
     private var shareMountFailed = false
+    private var screenshotsUnavailable = false
     private var stopping = false {
         didSet { updateSplashVisibility() }
     }
@@ -203,6 +205,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             cpus: preferences.integer(forKey: "cpus"),
             memoryGiB: preferences.integer(forKey: "memoryGiB"),
             share: preferences.string(forKey: "share") ?? "",
+            screenshotsFolder: preferences.string(forKey: "screenshotsFolder") ?? Self.defaultScreenshotsFolder,
             diskCapacityGiB: preferences.integer(forKey: "diskCapacityGiB")
         )
         launchConfiguration = configuration
@@ -248,6 +251,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }
         if configuration.share != savedConfiguration.share {
             preferences.set(configuration.share, forKey: "share")
+        }
+        if configuration.screenshotsFolder != savedConfiguration.screenshotsFolder {
+            preferences.set(configuration.screenshotsFolder, forKey: "screenshotsFolder")
         }
         if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
             preferences.set(configuration.diskCapacityGiB, forKey: "diskCapacityGiB")
@@ -387,6 +393,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                          "--dev-ssh", "--vnc", "--gpu-provider", gpuProvider.path,
                          "--cmdline", "vfm.launcher"]
         if !launchConfiguration.share.isEmpty { arguments += ["--share", launchConfiguration.share] }
+        do {
+            try FileManager.default.createDirectory(atPath: launchConfiguration.screenshotsFolder,
+                                                    withIntermediateDirectories: true)
+            arguments += ["--screenshots", launchConfiguration.screenshotsFolder]
+        } catch {
+            screenshotsUnavailable = true
+            NSLog("Could not prepare the VRChat screenshot folder. %@", error.localizedDescription)
+        }
         if launchConfiguration.diskCapacityGiB > 0 {
             arguments += ["--disk-capacity-gib", String(launchConfiguration.diskCapacityGiB)]
         }
@@ -436,11 +450,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 return
             }
             windowReadyToken = token
-            let clipboardResult = notify_register_check("\(windowReadyEvent).clipboard", &token)
-            if clipboardResult == NOTIFY_STATUS_OK {
-                clipboardToken = token
-                updateClipboardSharing(UserDefaults.standard.bool(forKey: "shareClipboard"))
-            }
             gameActivationEvent = "\(windowReadyEvent).activate"
             let settingsResult = notify_register_dispatch("\(windowReadyEvent).settings", &token, .main) { [weak self] token in
                 MainActor.assumeIsolated {
@@ -500,15 +509,17 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                         guard !Task.isCancelled, self.vm === process else { return }
                         self.diskExpansionFailed = result != 0
                     }
-                    let mounted = if self.launchConfiguration.share.isEmpty {
-                        true
-                    } else {
-                        await self.mountShare()
+                    self.setMilestone(.mountingShare)
+                    if !self.launchConfiguration.share.isEmpty {
+                        self.shareMountFailed = await self.guestCommand("scripts/guest-mount-share.sh", []) != 0
+                        guard !Task.isCancelled, self.vm === process else { return }
                     }
-                    guard !Task.isCancelled, self.vm === process else { return }
+                    if !self.screenshotsUnavailable {
+                        self.screenshotsUnavailable = await self.guestCommand("scripts/guest-mount-screenshots.sh", []) != 0
+                        guard !Task.isCancelled, self.vm === process else { return }
+                    }
                     self.running = true
                     self.busy = false
-                    self.shareMountFailed = !mounted
                     self.launchGame()
                     return
                 }
@@ -517,11 +528,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             guard !Task.isCancelled, self.vm === process else { return }
             self.failStartup("The virtual machine did not become ready. Check the VM log in Settings.")
         }
-    }
-
-    private func mountShare() async -> Bool {
-        setMilestone(.mountingShare)
-        return await guestCommand("scripts/guest-mount-share.sh", []) == 0
     }
 
     private func setMilestone(_ next: Milestone) {
@@ -764,17 +770,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         launchOutput.removeAll()
     }
 
-    func updateClipboardSharing(_ enabled: Bool) {
-        guard let clipboardToken else { return }
-        clipboardState = ((clipboardState &+ 2) & ~UInt64(1)) | (enabled ? 1 : 0)
-        notify_set_state(clipboardToken, clipboardState)
-    }
-
     private func cancelWindowEvents() {
         if let closeToken { notify_cancel(closeToken) }
         if let windowReadyToken { notify_cancel(windowReadyToken) }
-        if let clipboardToken { notify_cancel(clipboardToken) }
-        clipboardToken = nil
         if let settingsToken { notify_cancel(settingsToken) }
         closeToken = nil
         windowReadyToken = nil
@@ -813,8 +811,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     self.disconnectLaunch()
                     self.gameLaunch = nil
                     if result == 0 && self.startup == .ready {
-                        self.status = self.shareMountFailed
-                            ? "VRChat is running. The shared folder could not be mounted." : "VRChat is running."
+                        self.status = "VRChat is running."
+                        if self.shareMountFailed {
+                            self.status += " The shared folder could not be mounted."
+                        }
+                        if self.screenshotsUnavailable {
+                            self.status += " Screenshots will be saved inside the VM."
+                        }
                     } else if result == 0 {
                         self.failStartup("VRChat's window did not open. Check the VM log in Settings.")
                     } else if result == 10 {
@@ -1166,7 +1169,6 @@ struct RuntimeSettings: View {
     @State private var capacityText: String
     @State private var applyError: String?
     @State private var didApply = false
-    @AppStorage("shareClipboard") private var shareClipboard = false
     @AppStorage("cameraQuality") private var cameraQuality = "balanced"
 
     init(runtime: Runtime) {
@@ -1239,14 +1241,21 @@ struct RuntimeSettings: View {
                     settingLabel("Shared folder", pending: pending(\.share))
                 }
             }
-            Section("Game input") {
-                Toggle("Share Clipboard", isOn: $shareClipboard)
-                    .onChange(of: shareClipboard) { _, enabled in
-                        runtime.updateClipboardSharing(enabled)
+            Section("Screenshots") {
+                LabeledContent {
+                    HStack {
+                        Text((draft.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(draft.screenshotsFolder)
+                        Button("Choose…", action: chooseScreenshotsFolder)
+                        if draft.screenshotsFolder != Runtime.defaultScreenshotsFolder {
+                            Button("Reset") { draft.screenshotsFolder = Runtime.defaultScreenshotsFolder }
+                        }
                     }
-                Text("Use Command shortcuts to copy and paste text in the VRChat window.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                } label: {
+                    settingLabel("Save to", pending: pending(\.screenshotsFolder))
+                }
             }
             Section("Webcam") {
                 Picker("Camera quality", selection: $cameraQuality) {
@@ -1347,6 +1356,13 @@ struct RuntimeSettings: View {
         let currentFolder = draft.share.isEmpty ? nil : URL(fileURLWithPath: draft.share, isDirectory: true)
         if let url = chooseFolder(at: currentFolder, message: "Choose a folder the Linux guest can read and write.") {
             draft.share = url.path
+        }
+    }
+
+    private func chooseScreenshotsFolder() {
+        if let url = chooseFolder(at: URL(fileURLWithPath: draft.screenshotsFolder, isDirectory: true),
+                                  message: "Choose where VRChat screenshots appear on this Mac.") {
+            draft.screenshotsFolder = url.path
         }
     }
 

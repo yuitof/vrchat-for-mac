@@ -114,14 +114,18 @@ of Settings closes the window and discards unapplied edits.
 system at startup. The sparse image allocates space on the Mac as the guest writes data.
 You can increase an existing disk's capacity up to the size of its Mac volume.
 
+VRChat camera photos and keyboard screenshots appear in `~/Pictures/VRChat/` on the Mac
+within a few seconds. Choose a different folder under **Settings → Screenshots → Save to**,
+then click **Apply** and **Permit**. The new folder takes effect the next time the app starts.
+
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an
 in-game menu to move the pointer outside the window or use the native window buttons.
 Press Shift-Command-Escape to release the pointer manually, then click the game to re-engage it.
 After rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into the running VM
 without rebuilding the image. Use `scripts/guest-install-dev.sh --input-agent` to update only
-the running guest's input agent. Enable **Share Clipboard** in Settings to copy and paste plain
-text with Command+C, Command+X and Command+V in the native VRChat window.
+the running guest's input agent. Use Command+C, Command+X and Command+V to copy, cut and paste
+plain text between the focused VRChat window and Mac apps.
 Use `scripts/guest-install-dev.sh --steam-launcher` to update
 only the Steam launcher files.
 

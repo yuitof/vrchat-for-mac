@@ -102,6 +102,12 @@ measured by `tools/hwprobe`). Candidate host directories over virtio-fs are list
 tests (case sensitivity: the default APFS volume here is case-insensitive per `hwprobe`; symlinks;
 locks; permissions; I/O).
 
+**Screenshots.** Mount the user-selected Mac folder as a dedicated virtio-fs share, with
+`~/Pictures/VRChat` as the default. The guest exports completed images from the Proton
+Pictures directory and the game installation without altering how VRChat saves them. Preserve
+month folders and publish each image atomically so Finder sees the complete file. The game's
+installation stays on ext4.
+
 ## ADR-0008: Implementation languages (accepted)
 
 | Component | Language | Reason |
@@ -424,13 +430,14 @@ Proton Experimental remains the source, so the tool follows Valve's updates as b
 
 ## ADR-0026: Share clipboard text over the game input connection
 
-**Decision.** The **Share Clipboard** setting enables macOS editing shortcuts in the focused
-native game window. The existing loopback input connection advertises clipboard support alongside
+**Decision.** macOS editing shortcuts share clipboard text by default in the focused native
+game window. The existing loopback input connection advertises clipboard support alongside
 display capabilities. The guest owns the X11 clipboard before injecting Paste. For Copy and Cut,
 the guest watches for a fresh X11 selection update and replies asynchronously. If the window
 loses focus during a copy, the guest releases held input while the copy finishes. The host honors
 the reply for up to one second and writes to the Mac clipboard only if its ownership has stayed
-the same since the shortcut. The setting starts off and can be toggled while the VM is running.
+the same since the shortcut. Clipboard transfers start only when the user requests Copy, Cut or
+Paste in the focused game window.
 
 **Consequences.** Transfers carry up to 64 KiB of plain UTF-8 text. Command+A, Command+Z and
 Command+Shift+Z send the corresponding Control shortcuts in the guest. Older agents still handle

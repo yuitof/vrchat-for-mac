@@ -21,6 +21,7 @@ struct Args {
     disk: String,
     disk_capacity_gib: Option<u64>,
     shared_directory: Option<String>,
+    screenshots_directory: Option<String>,
     cpus: u8,
     ram_mib: u32,
     cmdline_extra: Vec<String>,
@@ -43,7 +44,7 @@ struct Args {
 const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] [--ram-mib N]
                [--selftest] [--no-net] [--no-gpu] [--no-snd] [--cmdline 'extra kernel args']
                [--forward GUEST_PORT:HOST_PORT]... [--vnc] [--geometry WxH] [--dev-ssh]
-               [--share DIRECTORY] [--camera SOURCE]
+               [--share DIRECTORY] [--screenshots DIRECTORY] [--camera SOURCE]
 
   --vnc  start the development desktop; VNC on the Mac at 127.0.0.1:5905 with a
          random per-boot password (printed below)
@@ -51,6 +52,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
   --disk-capacity-gib N  extend the sparse root disk to at least N GiB before boot
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
+  --screenshots DIRECTORY  expose the Mac screenshot folder as virtio-fs tag vfm-screenshots
   --camera SOURCE  Mac webcam (default, device index, or uid:<device ID>); test-pattern for development
   --camera-device SOURCE NAME  expose a named device in the guest camera list; repeat per device
   --camera-quality LEVEL  low, balanced, or high for the guest camera list
@@ -71,6 +73,7 @@ fn parse_args() -> Args {
         disk: String::new(),
         disk_capacity_gib: None,
         shared_directory: None,
+        screenshots_directory: None,
         cpus: default_cpus(),
         ram_mib: default_ram_mib(),
         cmdline_extra: Vec::new(),
@@ -110,6 +113,7 @@ fn parse_args() -> Args {
                 a.disk_capacity_gib = Some(capacity);
             }
             "--share" => a.shared_directory = Some(value("--share")),
+            "--screenshots" => a.screenshots_directory = Some(value("--screenshots")),
             "--cpus" => a.cpus = value("--cpus").parse().unwrap_or_else(|_| bad("--cpus")),
             "--ram-mib" => a.ram_mib = value("--ram-mib").parse().unwrap_or_else(|_| bad("--ram-mib")),
             "--cmdline" => a.cmdline_extra.push(value("--cmdline")),
@@ -384,6 +388,19 @@ fn main() {
         }
         let share = krun::FsDevice::new("vfm-share", path)
             .unwrap_or_else(|e| fail("shared directory", e));
+        devices.add(share);
+    }
+
+    if let Some(path) = &args.screenshots_directory {
+        if !std::path::Path::new(path).is_dir() {
+            bad("--screenshots");
+        }
+        let mut share = krun::FsDevice::new("vfm-screenshots", path)
+            .unwrap_or_else(|e| fail("screenshots directory", e));
+        share
+            .set_permission_semantics(krun::PermissionSemantics::LinuxSimplifiedFixedOwner)
+            .and_then(|()| share.set_fixed_owner(1000, 1000))
+            .unwrap_or_else(|e| fail("screenshots permissions", e));
         devices.add(share);
     }
 

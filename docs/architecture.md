@@ -170,9 +170,9 @@ When **Maximum data capacity** is raised in Settings, the VMM extends the raw im
 launch while holding its disk lock. The launcher then asks the mounted ext4 file system to grow
 before starting Steam. The same request can run again after an interrupted expansion.
 
-The development checkout supplies the guest kernel and helper scripts.
-A shared folder for games, caches or screenshots remains subject to the compatibility tests
-in ADR-0007.
+The development checkout supplies the guest kernel and helper scripts. The launcher mounts the
+Mac screenshot folder separately at `/mnt/vfm-screenshots`. The guest exports images from the
+Proton profile and the game installation to this share. See ADR-0007 for storage compatibility.
 
 `vfm-vmm --share DIRECTORY` exposes the selected folder through the `vfm-share` tag.
 The launcher mounts it with `nodev,nosuid`. **[V]** A default case-insensitive APFS
@@ -189,8 +189,8 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
   While the view is focused, the guest sends an initial cursor state and pushes changes on the
   input connection. The agent watches the Wine clip window and XFixes display-cursor events.
   The pre-subscription query protocol remains available for older installations.
-- **Clipboard:** **Share Clipboard** enables explicit UTF-8 Copy, Cut and Paste in the native game
-  window. Text travels over the existing input connection. The guest uses the X11 clipboard
+- **Clipboard:** Explicit Copy, Cut and Paste shortcuts in the focused native game window share
+  UTF-8 text over the existing input connection. The guest uses the X11 clipboard
   selection, and the Mac uses the general pasteboard. See ADR-0026.
 - **Audio:** The host Core Audio service publishes device names and carries PCM over a libkrun
   vsock-to-Unix-socket mapping. The guest audio service exposes each device through PipeWire and
