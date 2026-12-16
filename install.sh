@@ -297,13 +297,29 @@ builder_image() {
     printf '%s\n' "$value"
 }
 
+# Stops after a failed registry request. Docker Hub limits downloads per hour, more tightly without
+# signing in, and reports that as "toomanyrequests" in the log.
+registry_failure() {
+    if tail -n 40 "$log" 2>/dev/null | grep -q -i -E 'toomanyrequests|429 Too Many Requests'; then
+        printf '%s\n' "Docker Hub's download limit was reached. Sign in to Docker Desktop for a higher limit," \
+            "or wait an hour and run the installer again." >&2
+    fi
+    die "$@"
+}
+
 # Resolve a release tag against the registry even if Docker has an older local copy.
-# Use the index digest so both architectures come from the same publication.
+# Use the index digest so both architectures come from the same publication. --raw reads only the
+# index, the digest of its exact bytes, and counts as one Docker Hub download. A formatted inspect
+# also reads every platform's manifest, which cost 5 downloads for fedora:45 and 9 for debian:trixie.
 registry_image() {
     case $1 in
         *@*) digest=${1##*@} ;;
-        *) digest=$(with_timeout 60 docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' \
-            < /dev/null 2>> "$log") || die "Could not resolve Docker image $1. See $log" ;;
+        *)
+            index="$work/index.json"
+            with_timeout 60 docker buildx imagetools inspect --raw "$1" < /dev/null > "$index" 2>> "$log" ||
+                registry_failure "Could not resolve Docker image $1. See $log"
+            digest=sha256:$(shasum -a 256 < "$index" | cut -c1-64)
+            rm -f "$index" ;;
     esac
     if [ "${#digest}" -ne 71 ] || ! printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
         die "Invalid Docker image digest for $1."
@@ -407,11 +423,11 @@ prepare_docker() {
         fi
         if ! docker image inspect "$reference" >/dev/null 2>&1; then
             # Docker has no image by this name, so all of it belongs to the installer.
-            quietly docker pull --platform "$platform" "$reference" || die "Could not download $reference. See $log"
+            quietly docker pull --platform "$platform" "$reference" || registry_failure "Could not download $reference. See $log"
             quietly docker tag "$reference" "$(ephemeral_tag "$reference" all)" ||
                 die "Could not tag $reference. See $log"
         elif whole_image_is_ephemeral "$reference"; then
-            quietly docker pull --platform "$platform" "$reference" || die "Could not download $reference. See $log"
+            quietly docker pull --platform "$platform" "$reference" || registry_failure "Could not download $reference. See $log"
         else
             # Your image lacks this platform. A tag on the multi-platform image would cover your
             # platforms too, so pull this platform's manifest by its digest and tag only that.
@@ -421,7 +437,7 @@ prepare_docker() {
             quietly docker pull "$by_digest" &&
                 quietly docker tag "$by_digest" "$(ephemeral_tag "$reference" "$platform")" &&
                 quietly docker image rm "$by_digest" ||
-                die "Could not download $reference for $platform. See $log"
+                registry_failure "Could not download $reference for $platform. See $log"
         fi
         platform_present "$reference" "$platform" || die "Docker did not provide $reference for $platform."
         pulled="$pulled $item"

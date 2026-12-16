@@ -472,7 +472,12 @@ distribution release could link against glibc symbols missing from those runtime
 **Decision.** Follow rebuilds of `fedora:45` and `debian:trixie`. Keep distribution upgrades
 explicit. On each install or update, resolve each tag once through Docker Buildx, record the
 image index digest in the install log and use that digest for both architectures throughout
-the build. Accept explicit digest overrides. Stop if a tag cannot be resolved.
+the build. Accept explicit digest overrides. Stop if a tag cannot be resolved, and say so when
+Docker Hub's download limit caused it. **[V]** The lookup reads only the image index
+(`imagetools inspect --raw`) and hashes its bytes: one Docker Hub download per tag. A formatted
+inspect also read each platform's manifest and cost 5 downloads for `fedora:45` and 9 for
+`debian:trixie` (measured 2026-12-16 with the registry's `ratelimit-remaining` header, against an
+anonymous limit of 100 per hour).
 
 **Consequences.** Installations depend on the registry and can pick up different base images
 on different days. Pulling by digest preserves local release tags. Temporary Docker tags
