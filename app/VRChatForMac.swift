@@ -217,7 +217,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     var displayedDiskCapacityGiB: Int { max(diskCapacityGiB, savedConfiguration.diskCapacityGiB) }
 
-    func apply(_ configuration: VMConfiguration) -> String? {
+    func settingsError(_ configuration: VMConfiguration) -> String? {
         if let message = configurationError(configuration) { return message }
         if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
             let minimum = max(1, diskCapacityGiB)
@@ -229,6 +229,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 return "Enter a maximum data capacity between \(minimum) and \(maximum) GiB."
             }
         }
+        return nil
+    }
+
+    func apply(_ configuration: VMConfiguration) -> String? {
+        if let message = settingsError(configuration) { return message }
         let preferences = UserDefaults.standard
         if configuration.workspace != savedConfiguration.workspace {
             preferences.set(configuration.workspace.path, forKey: "workspace")
@@ -253,6 +258,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         let window: NSWindow
         if let settingsWindow {
             window = settingsWindow
+            if !window.isVisible {
+                window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self))
+            }
         } else {
             window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 530, height: 560),
@@ -270,6 +278,21 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    func closeSettings() {
+        settingsWindow?.close()
+    }
+
+    func confirmSettingsApply(onPermit: @escaping @MainActor () -> Void) {
+        guard let window = settingsWindow else { return }
+        let alert = NSAlert()
+        alert.messageText = "Virtual machine changes will take effect the next time you open VRChat."
+        alert.addButton(withTitle: "Permit")
+        alert.addButton(withTitle: "Keep Editing").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { onPermit() }
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -1147,6 +1170,17 @@ struct RuntimeSettings: View {
     private var hasChanges: Bool { draft != runtime.savedConfiguration || capacityEdited }
 
     var body: some View {
+        VStack(spacing: 0) {
+            settingsForm
+            Divider()
+            footer
+        }
+        .frame(minWidth: 480, minHeight: 400)
+        .onChange(of: draft) { _, _ in applyError = nil }
+        .onChange(of: capacityText) { _, _ in applyError = nil }
+    }
+
+    private var settingsForm: some View {
         Form {
             Section("Virtual machine") {
                 LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.memoryGiB) GB")
@@ -1188,24 +1222,6 @@ struct RuntimeSettings: View {
                 } label: {
                     settingLabel("Shared folder", pending: pending(\.share))
                 }
-                HStack {
-                    Spacer()
-                    Button("Apply", action: apply)
-                        .disabled(!hasChanges)
-                }
-                if let applyError {
-                    Text(applyError)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .accessibilityAddTraits(.updatesFrequently)
-                } else if didApply && !hasChanges {
-                    Text(runtime.activeConfiguration.map { $0 != runtime.savedConfiguration } == true
-                         ? "Settings saved. Virtual machine changes will take effect the next time you open VRChat."
-                         : "Settings saved.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.updatesFrequently)
-                }
             }
             Section("Webcam") {
                 Picker("Camera quality", selection: $cameraQuality) {
@@ -1229,9 +1245,30 @@ struct RuntimeSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 480, minHeight: 400)
-        .onChange(of: draft) { _, _ in applyError = nil }
-        .onChange(of: capacityText) { _, _ in applyError = nil }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let applyError {
+                Text(applyError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .accessibilityAddTraits(.updatesFrequently)
+            } else if didApply && !hasChanges {
+                Text("Settings saved.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: runtime.closeSettings)
+                Button("Apply", action: confirmApply)
+                    .disabled(!hasChanges)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 
     private func pending<Value: Equatable>(_ keyPath: KeyPath<VMConfiguration, Value>) -> Bool {
@@ -1251,7 +1288,7 @@ struct RuntimeSettings: View {
         }
     }
 
-    private func apply() {
+    private func confirmApply() {
         var configuration = draft
         if capacityEdited {
             guard let capacity = Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
@@ -1260,6 +1297,14 @@ struct RuntimeSettings: View {
             }
             configuration.diskCapacityGiB = capacity
         }
+        applyError = runtime.settingsError(configuration)
+        guard applyError == nil else { return }
+        runtime.confirmSettingsApply {
+            save(configuration)
+        }
+    }
+
+    private func save(_ configuration: VMConfiguration) {
         applyError = runtime.apply(configuration)
         guard applyError == nil else { return }
         draft = configuration
