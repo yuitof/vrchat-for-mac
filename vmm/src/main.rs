@@ -19,6 +19,7 @@ mod camera;
 struct Args {
     kernel: String,
     disk: String,
+    disk_capacity_gib: Option<u64>,
     shared_directory: Option<String>,
     cpus: u8,
     ram_mib: u32,
@@ -48,6 +49,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
          random per-boot password (printed below)
   --geometry WxH  guest desktop size (default: fit the connected displays)
   --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
+  --disk-capacity-gib N  extend the sparse root disk to at least N GiB before boot
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
   --camera SOURCE  Mac webcam (default, device index, or uid:<device ID>); test-pattern for development
   --camera-device SOURCE NAME  expose a named device in the guest camera list; repeat per device
@@ -61,11 +63,13 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
 /// VNC port on the Mac for the development desktop (guest 5900).
 const INPUT_PORT: u16 = 7002;
 const VNC_HOST_PORT: u16 = 5905;
+const BYTES_PER_GIB: u64 = 1 << 30;
 
 fn parse_args() -> Args {
     let mut a = Args {
         kernel: String::new(),
         disk: String::new(),
+        disk_capacity_gib: None,
         shared_directory: None,
         cpus: default_cpus(),
         ram_mib: default_ram_mib(),
@@ -96,6 +100,15 @@ fn parse_args() -> Args {
         match arg.as_str() {
             "--kernel" => a.kernel = value("--kernel"),
             "--disk" => a.disk = value("--disk"),
+            "--disk-capacity-gib" => {
+                let capacity: u64 = value("--disk-capacity-gib")
+                    .parse()
+                    .unwrap_or_else(|_| bad("--disk-capacity-gib"));
+                if !(1..=i64::MAX as u64 / BYTES_PER_GIB).contains(&capacity) {
+                    bad("--disk-capacity-gib");
+                }
+                a.disk_capacity_gib = Some(capacity);
+            }
             "--share" => a.shared_directory = Some(value("--share")),
             "--cpus" => a.cpus = value("--cpus").parse().unwrap_or_else(|_| bad("--cpus")),
             "--ram-mib" => a.ram_mib = value("--ram-mib").parse().unwrap_or_else(|_| bad("--ram-mib")),
@@ -349,6 +362,18 @@ fn main() {
 
     let mut devices = krun::MmioDeviceManager::new();
 
+    if let Some(capacity_gib) = args.disk_capacity_gib {
+        let metadata = disk_lock.metadata().unwrap_or_else(|e| fail("inspect root disk", e));
+        if !metadata.is_file() {
+            fail("expand root disk", "expected a raw disk image file");
+        }
+        let bytes = capacity_gib * BYTES_PER_GIB;
+        if bytes > metadata.len() {
+            disk_lock.set_len(bytes).unwrap_or_else(|e| fail("expand root disk", e));
+            disk_lock.sync_all().unwrap_or_else(|e| fail("sync expanded root disk", e));
+            eprintln!("vfm-vmm: expanded raw root disk to {capacity_gib} GiB");
+        }
+    }
     let disk = krun::BlockDevice::new("root", &args.disk, krun::DiskFormat::Raw)
         .unwrap_or_else(|e| fail("root disk", e));
     devices.add(disk);

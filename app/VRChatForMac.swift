@@ -5,6 +5,14 @@ import Darwin
 import Metal
 import SwiftUI
 
+struct VMConfiguration: Equatable {
+    var workspace: URL
+    var cpus: Int
+    var memoryGiB: Int
+    var share: String
+    var diskCapacityGiB: Int
+}
+
 @MainActor
 final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     enum Startup {
@@ -12,7 +20,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     enum Milestone: Int, Comparable {
-        case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, mountingShare
+        case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, expandingDisk, mountingShare
         case checkingInternet, installingSteam, waitingForSteam, waitingForSteamSignIn
         case restartingSteam, restoringSteamSignIn
         case checkingAgreement, waitingForAgreement, preparingRuntime
@@ -52,6 +60,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .checkingGuestImage: 0.10
             case .preparingVM: 0.16
             case .bootingVM: 0.25
+            case .expandingDisk: 0.30
             case .mountingShare: 0.35
             case .checkingInternet: 0.38
             case .installingSteam: 0.41
@@ -81,6 +90,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .checkingGuestImage: "Checking that the guest disk is available…"
             case .preparingVM: "Starting the virtual machine…"
             case .bootingVM: "Waiting for the Linux guest…"
+            case .expandingDisk: "Applying the virtual disk capacity…"
             case .mountingShare: "Mounting the shared folder…"
             case .checkingInternet: "Checking the VM’s connection to Steam…"
             case .installingSteam: "Installing Steam…"
@@ -113,14 +123,17 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     static let defaultCPUs = min(6, ProcessInfo.processInfo.activeProcessorCount)
     static let defaultMemoryGiB = max(2, min(24, Int(ProcessInfo.processInfo.physicalMemory / (2 << 30))))
 
-    @AppStorage("workspace") private var savedWorkspace = ""
-    @Published private(set) var workspace: URL
+    @Published private(set) var savedConfiguration: VMConfiguration
+    // The launcher starts one VM per process. Scripts, logs and shutdown use its original workspace.
+    private let launchConfiguration: VMConfiguration
+    private var workspace: URL { launchConfiguration.workspace }
     @Published private(set) var startup = Startup.inProgress {
         didSet { updateSplashVisibility() }
     }
     @Published private(set) var milestone = Milestone.checkingLauncherFiles
     @Published private(set) var running = false
     @Published private(set) var busy = false
+    @Published private(set) var diskExpansionFailed = false
     @Published private(set) var status = Milestone.checkingLauncherFiles.message
 
     private var vm: Process?
@@ -162,6 +175,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     let hardware = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
     let memoryGiB = ProcessInfo.processInfo.physicalMemory / (1 << 30)
     let logicalCores = ProcessInfo.processInfo.activeProcessorCount
+    private static let bytesPerGiB: Int64 = 1 << 30
 
     var log: URL { workspace.appending(path: "build/logs/app-vm.log") }
     private var launchLog: URL { workspace.appending(path: "build/logs/app-launch.log") }
@@ -182,19 +196,57 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         let preferences = UserDefaults.standard
         preferences.register(defaults: ["cpus": Self.defaultCPUs, "memoryGiB": Self.defaultMemoryGiB])
         let workspacePath = preferences.string(forKey: "workspace") ?? builtWorkspace
-        workspace = workspacePath.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? inferred
+        let configuration = VMConfiguration(
+            workspace: workspacePath.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? inferred,
+            cpus: preferences.integer(forKey: "cpus"),
+            memoryGiB: preferences.integer(forKey: "memoryGiB"),
+            share: preferences.string(forKey: "share") ?? "",
+            diskCapacityGiB: preferences.integer(forKey: "diskCapacityGiB")
+        )
+        launchConfiguration = configuration
+        savedConfiguration = configuration
         super.init()
     }
 
-    func pickWorkspace() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.directoryURL = workspace
-        if panel.runModal() == .OK, let url = panel.url {
-            workspace = url
-            savedWorkspace = url.path
+    var activeConfiguration: VMConfiguration? { vm != nil || busy ? launchConfiguration : nil }
+
+    private var diskCapacityGiB: Int {
+        let bytes = Int64((try? disk.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        return Int(bytes / Self.bytesPerGiB + (bytes % Self.bytesPerGiB == 0 ? 0 : 1))
+    }
+
+    var displayedDiskCapacityGiB: Int { max(diskCapacityGiB, savedConfiguration.diskCapacityGiB) }
+
+    func apply(_ configuration: VMConfiguration) -> String? {
+        if let message = configurationError(configuration) { return message }
+        if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
+            let minimum = max(1, diskCapacityGiB)
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            let total = (try? disk.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
+                ?? (try? home.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
+            let maximum = max(minimum, total.map { $0 / Int(Self.bytesPerGiB) } ?? Int(Int64.max / Self.bytesPerGiB))
+            guard (minimum...maximum).contains(configuration.diskCapacityGiB) else {
+                return "Enter a maximum data capacity between \(minimum) and \(maximum) GiB."
+            }
         }
+        let preferences = UserDefaults.standard
+        if configuration.workspace != savedConfiguration.workspace {
+            preferences.set(configuration.workspace.path, forKey: "workspace")
+        }
+        if configuration.cpus != savedConfiguration.cpus {
+            preferences.set(configuration.cpus, forKey: "cpus")
+        }
+        if configuration.memoryGiB != savedConfiguration.memoryGiB {
+            preferences.set(configuration.memoryGiB, forKey: "memoryGiB")
+        }
+        if configuration.share != savedConfiguration.share {
+            preferences.set(configuration.share, forKey: "share")
+        }
+        if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
+            preferences.set(configuration.diskCapacityGiB, forKey: "diskCapacityGiB")
+        }
+        savedConfiguration = configuration
+        return nil
     }
 
     func showSettings() {
@@ -203,7 +255,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             window = settingsWindow
         } else {
             window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 530, height: 500),
+                contentRect: NSRect(x: 0, y: 0, width: 530, height: 560),
                 styleMask: [.titled, .closable, .resizable],
                 backing: .buffered,
                 defer: false
@@ -225,13 +277,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func start() {
-        let preferences = UserDefaults.standard
-        let share = preferences.string(forKey: "share") ?? ""
-        start(cpus: preferences.integer(forKey: "cpus"),
-              memoryGiB: preferences.integer(forKey: "memoryGiB"), share: share)
-    }
-
-    private func start(cpus: Int, memoryGiB: Int, share: String) {
         let files = FileManager.default
         guard files.isExecutableFile(atPath: vmExecutable.path), files.fileExists(atPath: gpuProvider.path) else {
             failStartup("The app is missing its VM runtime. Rebuild VRChat.app.")
@@ -251,22 +296,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             failStartup("The default VM is missing its SSH key. Run scripts/guest-disk.sh --migrate from the original checkout.")
             return
         }
-        let required = ["build/guest/Image", "scripts/guest-disk.sh", "scripts/guest-ssh.sh",
-                        "scripts/guest-poweroff.sh", "scripts/guest-launch-vrchat.sh"]
-        if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
-            failStartup("Could not find \(missing). Check the project folder in Settings.")
+        if let message = configurationError(launchConfiguration) {
+            failStartup(message)
             return
-        }
-        guard (1...logicalCores).contains(cpus), memoryGiB >= 2, memoryGiB <= Int(self.memoryGiB) - 2 else {
-            failStartup("Choose a CPU count and memory size supported by this Mac in Settings.")
-            return
-        }
-        if !share.isEmpty {
-            var directory: ObjCBool = false
-            guard files.fileExists(atPath: share, isDirectory: &directory), directory.boolValue else {
-                failStartup("Choose an existing shared folder in Settings.")
-                return
-            }
         }
         busy = true
         setMilestone(.checkingGuestImage)
@@ -276,11 +308,31 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     reportGuestDiskInUse()
                     return
                 }
-                boot(cpus: cpus, memoryMiB: memoryGiB * 1024, share: share)
+                boot()
             } catch {
                 failStartup("Could not check the guest disk. \(error.localizedDescription)")
             }
         }
+    }
+
+    private func configurationError(_ configuration: VMConfiguration) -> String? {
+        let files = FileManager.default
+        let required = ["build/guest/Image", "scripts/guest-disk.sh", "scripts/guest-ssh.sh",
+                        "scripts/guest-poweroff.sh", "scripts/guest-launch-vrchat.sh"]
+        if let missing = required.first(where: { !files.fileExists(atPath: configuration.workspace.appending(path: $0).path) }) {
+            return "Could not find \(missing). Check the project folder in Settings."
+        }
+        guard (1...logicalCores).contains(configuration.cpus),
+              configuration.memoryGiB >= 2, configuration.memoryGiB <= Int(memoryGiB) - 2 else {
+            return "Choose a CPU count and memory size supported by this Mac."
+        }
+        if !configuration.share.isEmpty {
+            var directory: ObjCBool = false
+            guard files.fileExists(atPath: configuration.share, isDirectory: &directory), directory.boolValue else {
+                return "Choose an existing shared folder."
+            }
+        }
+        return nil
     }
 
     private func guestDiskInUse() async throws -> Bool {
@@ -302,13 +354,17 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
-    private func boot(cpus: Int, memoryMiB: Int, share: String) {
+    private func boot() {
         setMilestone(.preparingVM)
         var arguments = ["--kernel", workspace.appending(path: "build/guest/Image").path,
-                         "--disk", disk.path, "--cpus", String(cpus), "--ram-mib", String(memoryMiB),
+                         "--disk", disk.path, "--cpus", String(launchConfiguration.cpus),
+                         "--ram-mib", String(launchConfiguration.memoryGiB * 1024),
                          "--dev-ssh", "--vnc", "--gpu-provider", gpuProvider.path,
                          "--cmdline", "vfm.launcher"]
-        if !share.isEmpty { arguments += ["--share", share] }
+        if !launchConfiguration.share.isEmpty { arguments += ["--share", launchConfiguration.share] }
+        if launchConfiguration.diskCapacityGiB > 0 {
+            arguments += ["--disk-capacity-gib", String(launchConfiguration.diskCapacityGiB)]
+        }
         do {
             let cameras = AVCaptureDevice.DiscoverySession(
                 deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera, .deskViewCamera],
@@ -384,7 +440,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             self.cameraPermission = cameraPermission
             vm = process
             ProcessInfo.processInfo.disableAutomaticTermination("The virtual machine is running.")
-            waitForGuest(process, share: share)
+            waitForGuest(process)
         } catch {
             cancelWindowEvents()
             failStartup("Could not start the virtual machine. \(error.localizedDescription)")
@@ -399,7 +455,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
-    private func waitForGuest(_ process: Process, share: String) {
+    private func waitForGuest(_ process: Process) {
         busy = true
         setMilestone(.bootingVM)
         readiness = Task { [weak self] in
@@ -408,7 +464,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 guard !Task.isCancelled, self.vm === process else { return }
                 if await self.guestCommand("scripts/guest-ssh.sh", ["true"]) == 0 {
                     guard !Task.isCancelled, self.vm === process else { return }
-                    let mounted = if share.isEmpty {
+                    if self.launchConfiguration.diskCapacityGiB > 0 {
+                        self.setMilestone(.expandingDisk)
+                        let result = await self.guestCommand("scripts/guest-ssh.sh", ["sudo -n /usr/sbin/resize2fs /dev/vda"])
+                        guard !Task.isCancelled, self.vm === process else { return }
+                        self.diskExpansionFailed = result != 0
+                    }
+                    let mounted = if self.launchConfiguration.share.isEmpty {
                         true
                     } else {
                         await self.mountShare()
@@ -862,8 +924,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         NSWorkspace.shared.activateFileViewerSelecting([launch ? launchLog : log])
     }
 
-    var canConfigure: Bool { vm == nil && !busy }
-
     private func command(_ path: String, _ args: [String], log: URL? = nil) throws -> Process {
         try command(workspace.appending(path: path), args, log: log)
     }
@@ -1064,31 +1124,87 @@ struct StartupSplash: View {
 
 struct RuntimeSettings: View {
     @ObservedObject var runtime: Runtime
-    @AppStorage("cpus") private var cpus = Runtime.defaultCPUs
-    @AppStorage("memoryGiB") private var memoryGiB = Runtime.defaultMemoryGiB
-    @AppStorage("share") private var share = ""
+    @State private var draft: VMConfiguration
+    @State private var capacityText: String
+    @State private var applyError: String?
+    @State private var didApply = false
     @AppStorage("cameraQuality") private var cameraQuality = "balanced"
+
+    init(runtime: Runtime) {
+        self.runtime = runtime
+        _draft = State(initialValue: runtime.savedConfiguration)
+        let capacity = runtime.displayedDiskCapacityGiB
+        _capacityText = State(initialValue: capacity == 0 ? "" : String(capacity))
+    }
+
+    private var savedCapacityText: String {
+        let capacity = runtime.displayedDiskCapacityGiB
+        return capacity == 0 ? "" : String(capacity)
+    }
+
+    private var capacityEdited: Bool { capacityText != savedCapacityText }
+
+    private var hasChanges: Bool { draft != runtime.savedConfiguration || capacityEdited }
 
     var body: some View {
         Form {
             Section("Virtual machine") {
                 LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.memoryGiB) GB")
-                LabeledContent("Project folder") {
-                    Button(runtime.workspace.lastPathComponent, action: runtime.pickWorkspace)
-                        .help(runtime.workspace.path)
-                        .disabled(!runtime.canConfigure)
+                LabeledContent {
+                    Button(draft.workspace.lastPathComponent, action: chooseWorkspace)
+                        .help(draft.workspace.path)
+                } label: {
+                    settingLabel("Project folder", pending: pending(\.workspace))
                 }
-                Stepper("CPU cores: \(cpus)", value: $cpus, in: 1...runtime.logicalCores)
-                    .disabled(!runtime.canConfigure)
-                Stepper("Guest memory: \(memoryGiB) GB", value: $memoryGiB, in: 2...max(2, Int(runtime.memoryGiB) - 2))
-                    .disabled(!runtime.canConfigure)
-                LabeledContent("Shared folder") {
+                Stepper(value: $draft.cpus, in: 1...runtime.logicalCores) {
+                    settingLabel("CPU cores: \(draft.cpus)", pending: pending(\.cpus))
+                }
+                Stepper(value: $draft.memoryGiB, in: 2...max(2, Int(runtime.memoryGiB) - 2)) {
+                    settingLabel("Guest memory: \(draft.memoryGiB) GB", pending: pending(\.memoryGiB))
+                }
+                LabeledContent {
                     HStack {
-                        Text(share.isEmpty ? "None" : URL(fileURLWithPath: share).lastPathComponent)
-                        Button("Choose…", action: chooseShare)
-                        if !share.isEmpty { Button("Clear") { share = "" } }
+                        TextField("Maximum data capacity in GiB", text: $capacityText)
+                            .labelsHidden()
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 72)
+                        Text("GiB")
                     }
-                    .disabled(!runtime.canConfigure)
+                } label: {
+                    settingLabel("Maximum data capacity", pending: !capacityEdited && pending(\.diskCapacityGiB))
+                        .help("The disk uses space as needed. Existing disks can be expanded.")
+                }
+                if runtime.diskExpansionFailed {
+                    Text("Linux could not expand the file system. VRChat will retry at the next launch.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                LabeledContent {
+                    HStack {
+                        Text(draft.share.isEmpty ? "None" : URL(fileURLWithPath: draft.share).lastPathComponent)
+                        Button("Choose…", action: chooseShare)
+                        if !draft.share.isEmpty { Button("Clear") { draft.share = "" } }
+                    }
+                } label: {
+                    settingLabel("Shared folder", pending: pending(\.share))
+                }
+                HStack {
+                    Spacer()
+                    Button("Apply", action: apply)
+                        .disabled(!hasChanges)
+                }
+                if let applyError {
+                    Text(applyError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .accessibilityAddTraits(.updatesFrequently)
+                } else if didApply && !hasChanges {
+                    Text(runtime.activeConfiguration.map { $0 != runtime.savedConfiguration } == true
+                         ? "Settings saved. Virtual machine changes will take effect the next time you open VRChat."
+                         : "Settings saved.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.updatesFrequently)
                 }
             }
             Section("Webcam") {
@@ -1114,14 +1230,63 @@ struct RuntimeSettings: View {
         }
         .formStyle(.grouped)
         .frame(minWidth: 480, minHeight: 400)
+        .onChange(of: draft) { _, _ in applyError = nil }
+        .onChange(of: capacityText) { _, _ in applyError = nil }
+    }
+
+    private func pending<Value: Equatable>(_ keyPath: KeyPath<VMConfiguration, Value>) -> Bool {
+        guard let active = runtime.activeConfiguration else { return false }
+        let saved = runtime.savedConfiguration[keyPath: keyPath]
+        return active[keyPath: keyPath] != saved && draft[keyPath: keyPath] == saved
+    }
+
+    private func settingLabel(_ title: LocalizedStringKey, pending: Bool) -> some View {
+        VStack(alignment: .leading) {
+            Text(title)
+            if pending {
+                Text("Applies next launch")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func apply() {
+        var configuration = draft
+        if capacityEdited {
+            guard let capacity = Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                applyError = "Enter the maximum data capacity as a whole number in GiB."
+                return
+            }
+            configuration.diskCapacityGiB = capacity
+        }
+        applyError = runtime.apply(configuration)
+        guard applyError == nil else { return }
+        draft = configuration
+        capacityText = savedCapacityText
+        didApply = true
+    }
+
+    private func chooseWorkspace() {
+        if let url = chooseFolder(at: draft.workspace, message: "Choose the folder with the launcher’s kernel and scripts.") {
+            draft.workspace = url
+        }
     }
 
     private func chooseShare() {
+        let currentFolder = draft.share.isEmpty ? nil : URL(fileURLWithPath: draft.share, isDirectory: true)
+        if let url = chooseFolder(at: currentFolder, message: "Choose a folder the Linux guest can read and write.") {
+            draft.share = url.path
+        }
+    }
+
+    private func chooseFolder(at currentFolder: URL?, message: String) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.message = "Choose a folder the Linux guest can read and write."
-        if panel.runModal() == .OK, let url = panel.url { share = url.path }
+        panel.directoryURL = currentFolder
+        panel.message = message
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }
 

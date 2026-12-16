@@ -107,6 +107,11 @@ copy of the app if the guest disk is free. If the disk is open, the alert asks y
 the previous VM. **Open Settings** gives you access to both logs and returns to the alert when
 you close Settings. The optional shared folder is mounted at `/mnt/vfm-share` in the guest.
 
+Edit **Virtual machine** settings during a session and click **Apply** to save them for the
+next launch. **Maximum data capacity** expands the existing virtual disk and its Linux file
+system at startup. The sparse image allocates space on the Mac as the guest writes data.
+You can increase an existing disk's capacity up to the size of its Mac volume.
+
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an
 in-game menu to move the pointer outside the window or use the native window buttons.

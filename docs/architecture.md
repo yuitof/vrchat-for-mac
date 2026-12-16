@@ -166,6 +166,10 @@ The image is created sparse and grows on demand. Nothing is preallocated. TRIM i
 discard on the host (`krun_block_device_*` handles discards **[V]**). Reclaim and compaction policy
 is defined in M14.
 
+When **Maximum data capacity** is raised in Settings, the VMM extends the raw image at the next
+launch while holding its disk lock. The launcher then asks the mounted ext4 file system to grow
+before starting Steam. The same request can run again after an interrupted expansion.
+
 The development checkout supplies the guest kernel and helper scripts.
 A shared folder for games, caches or screenshots remains subject to the compatibility tests
 in ADR-0007.
