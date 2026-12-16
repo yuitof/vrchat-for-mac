@@ -6,7 +6,7 @@ import Metal
 import SwiftUI
 
 @MainActor
-final class Runtime: ObservableObject {
+final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     enum Startup {
         case inProgress, ready, failed
     }
@@ -142,6 +142,8 @@ final class Runtime: ObservableObject {
     /// The splash is ordered out, not dismissed, while a sign-in or agreement window covers startup.
     private(set) var splashHiddenForReview = false
     private var settingsWindow: NSWindow?
+    private var startupFailure: (title: String, message: String)?
+    private var startupAlertPending = false
     private var nativeSignInWindow: SteamSignInWindow? {
         didSet { updateSplashVisibility() }
     }
@@ -173,7 +175,7 @@ final class Runtime: ObservableObject {
         Bundle.main.bundleURL.appending(path: "Contents/Frameworks/libvfm_gpu_provider.dylib")
     }
 
-    private init() {
+    private override init() {
         let bundle = Bundle.main
         let inferred = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
         let builtWorkspace = bundle.object(forInfoDictionaryKey: "VFMDefaultWorkspace") as? String
@@ -181,6 +183,7 @@ final class Runtime: ObservableObject {
         preferences.register(defaults: ["cpus": Self.defaultCPUs, "memoryGiB": Self.defaultMemoryGiB])
         let workspacePath = preferences.string(forKey: "workspace") ?? builtWorkspace
         workspace = workspacePath.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? inferred
+        super.init()
     }
 
     func pickWorkspace() {
@@ -209,6 +212,7 @@ final class Runtime: ObservableObject {
             window.isReleasedWhenClosed = false
             window.contentMinSize = NSSize(width: 480, height: 400)
             window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self))
+            window.delegate = self
             window.center()
             settingsWindow = window
         }
@@ -216,20 +220,13 @@ final class Runtime: ObservableObject {
         NSApp.activate()
     }
 
-    func play() {
-        guard !busy, gameLaunch == nil else { return }
-        startup = .inProgress
-        setMilestone(.checkingLauncherFiles)
-        if running {
-            launchGame()
-            return
-        }
+    func windowWillClose(_ notification: Notification) {
+        scheduleStartupAlert()
+    }
+
+    func start() {
         let preferences = UserDefaults.standard
         let share = preferences.string(forKey: "share") ?? ""
-        if let vm {
-            waitForGuest(vm, share: share)
-            return
-        }
         start(cpus: preferences.integer(forKey: "cpus"),
               memoryGiB: preferences.integer(forKey: "memoryGiB"), share: share)
     }
@@ -273,23 +270,36 @@ final class Runtime: ObservableObject {
         }
         busy = true
         setMilestone(.checkingGuestImage)
-        let check = Process()
-        check.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        check.arguments = ["-t", "--", disk.path]
-        check.standardOutput = FileHandle.nullDevice
-        check.standardError = FileHandle.nullDevice
-        check.terminationHandler = { [weak self] command in
-            let inUse = command.terminationStatus == 0
-            Task { @MainActor in
-                guard let self else { return }
-                if inUse {
-                    self.failStartup("The guest disk is already open. Shut down the existing VM and try again.")
+        Task {
+            do {
+                if try await guestDiskInUse() {
+                    reportGuestDiskInUse()
                     return
                 }
-                self.boot(cpus: cpus, memoryMiB: memoryGiB * 1024, share: share)
+                boot(cpus: cpus, memoryMiB: memoryGiB * 1024, share: share)
+            } catch {
+                failStartup("Could not check the guest disk. \(error.localizedDescription)")
             }
         }
-        do { try check.run() } catch { failStartup("Could not check the guest image.") }
+    }
+
+    private func guestDiskInUse() async throws -> Bool {
+        try await withCheckedThrowingContinuation { continuation in
+            let check = Process()
+            check.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+            check.arguments = ["-t", "--", disk.path]
+            check.standardInput = FileHandle.nullDevice
+            check.standardOutput = FileHandle.nullDevice
+            check.standardError = FileHandle.nullDevice
+            check.terminationHandler = { process in
+                switch (process.terminationReason, process.terminationStatus) {
+                case (.exit, 0): continuation.resume(returning: true)
+                case (.exit, 1): continuation.resume(returning: false)
+                default: continuation.resume(throwing: POSIXError(.EIO))
+                }
+            }
+            do { try check.run() } catch { continuation.resume(throwing: error) }
+        }
     }
 
     private func boot(cpus: Int, memoryMiB: Int, share: String) {
@@ -451,17 +461,91 @@ final class Runtime: ObservableObject {
         splashHiddenForReview = review
         if review {
             splashWindow.orderOut(nil)
-        } else if startup != .ready && milestone != .ready {
+        } else if startup == .inProgress && milestone != .ready {
             splashWindow.orderFront(nil)
         }
     }
 
-    private func failStartup(_ message: String) {
-        signInPresentation?.cancel()
-        signInPresentation = nil
+    private func failStartup(_ message: String, title: String = "VRChat couldn’t start") {
+        readiness?.cancel()
+        cancelGameLaunch()
+        startupFailure = (title, message)
         status = message
         busy = false
         startup = .failed
+        splashWindow?.close()
+        closeNativeSignIn()
+        closeAgreement()
+        scheduleStartupAlert()
+    }
+
+    private func scheduleStartupAlert() {
+        guard startupFailure != nil, !startupAlertPending else { return }
+        startupAlertPending = true
+        // Give the splash or Settings time to close before entering the modal event loop.
+        DispatchQueue.main.async {
+            guard let failure = self.startupFailure, !self.quitPending, !self.quitAfterShutdown else {
+                self.startupAlertPending = false
+                return
+            }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = failure.title
+            alert.informativeText = failure.message
+            alert.addButton(withTitle: "Try Again")
+            let settings = alert.addButton(withTitle: "Open Settings")
+            settings.keyEquivalent = ","
+            settings.keyEquivalentModifierMask = [.command]
+            let quit = alert.addButton(withTitle: "Quit")
+            quit.keyEquivalent = "\u{1b}"
+            quit.keyEquivalentModifierMask = []
+            NSApp.activate()
+            let response = alert.runModal()
+            self.startupAlertPending = false
+            switch response {
+            case .alertFirstButtonReturn: Task { await self.retryStartup() }
+            case .alertSecondButtonReturn: self.showSettings()
+            case .alertThirdButtonReturn: self.closeSession()
+            default: break
+            }
+        }
+    }
+
+    private func reportGuestDiskInUse() {
+        failStartup("The previous VRChat session may still be running. Shut it down, then try again.",
+                    title: "The guest disk is already open")
+    }
+
+    private func retryStartup() async {
+        do {
+            if try await guestDiskInUse() {
+                reportGuestDiskInUse()
+                return
+            }
+        } catch {
+            failStartup("Could not check the guest disk. \(error.localizedDescription)")
+            return
+        }
+        guard vm?.isRunning != true else {
+            failStartup("Shut down the previous VRChat session, then try again.",
+                        title: "The virtual machine is still running")
+            return
+        }
+        do {
+            let relaunch = Process()
+            relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+            // The helper has no UI and reopens this bundle after the launcher exits.
+            relaunch.arguments = ["-c", """
+                while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.1; done
+                exec /usr/bin/open -n -- "$2"
+                """, "vfm-relaunch", String(getpid()), Bundle.main.bundleURL.path]
+            relaunch.standardInput = FileHandle.nullDevice
+            relaunch.standardOutput = FileHandle.nullDevice
+            try relaunch.run()
+            closeSession()
+        } catch {
+            failStartup(error.localizedDescription, title: "VRChat couldn’t restart")
+        }
     }
 
     private func stop() {
@@ -494,10 +578,15 @@ final class Runtime: ObservableObject {
                 if process.isRunning { process.terminate() }
                 return
             }
-            self.failStartup(result == 0 ? "Still waiting for the virtual machine to power off."
-                                         : "The virtual machine could not shut down. Check the VM log in Settings.")
             self.stopping = false
-            if self.quitPending { NSApp.reply(toApplicationShouldTerminate: false); self.quitPending = false }
+            self.quitAfterShutdown = false
+            if self.quitPending {
+                self.quitPending = false
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
+            self.failStartup(result == 0 ? "The virtual machine has yet to power off."
+                                         : "The virtual machine could not shut down. Check the VM log in Settings.",
+                             title: "VRChat couldn’t shut down")
         }
     }
 
@@ -528,16 +617,20 @@ final class Runtime: ObservableObject {
         cameraPermission = nil
         ProcessInfo.processInfo.enableAutomaticTermination("The virtual machine is running.")
         running = false
-        stopping = false
-        closeNativeSignIn()
-        closeAgreement()
-        failStartup(result == 0 ? "The virtual machine stopped."
-                                : "The virtual machine exited with status \(result). Check the VM log in Settings.")
+        busy = false
         if quitPending {
             quitPending = false
             NSApp.reply(toApplicationShouldTerminate: true)
         } else if quitAfterShutdown {
             NSApp.terminate(nil)
+        } else if startup == .failed {
+            stopping = false
+        } else {
+            let title = startup == .ready ? "VRChat stopped unexpectedly" : "VRChat couldn’t start"
+            failStartup(result == 0 ? "The virtual machine stopped unexpectedly. Check the VM log in Settings."
+                                    : "The virtual machine exited with status \(result). Check the VM log in Settings.",
+                        title: title)
+            stopping = false
         }
     }
 
@@ -810,7 +903,7 @@ final class Runtime: ObservableObject {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Runtime.shared.play()
+        Runtime.shared.start()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -843,6 +936,10 @@ private struct SplashWindowBinding: NSViewRepresentable {
             // SwiftUI applies the initial placement after attaching the content view.
             DispatchQueue.main.async { [weak window] in
                 guard let window, runtime.splashWindow === window else { return }
+                if runtime.startup == .failed {
+                    window.close()
+                    return
+                }
                 window.setFrameAutosaveName("")
                 guard window.isVisible,
                       let screenFrame = runtime.splashScreenFrame else { return }
@@ -870,13 +967,7 @@ struct StartupSplash: View {
     }
 
     var body: some View {
-        Group {
-            if runtime.startup == .failed {
-                failureView
-            } else {
-                loadingView
-            }
-        }
+        loadingView
         .frame(width: 660, height: 357)
         .background(SplashWindowBinding())
         .onChange(of: runtime.startup, initial: true) { _, startup in
@@ -884,7 +975,7 @@ struct StartupSplash: View {
         }
         .onDisappear {
             // Ordering the splash out for Steam Sign-In or an agreement is not a dismissal.
-            if runtime.startup != .ready && !runtime.splashHiddenForReview { runtime.closeSession() }
+            if runtime.startup == .inProgress && !runtime.splashHiddenForReview { runtime.closeSession() }
         }
     }
 
@@ -939,7 +1030,7 @@ struct StartupSplash: View {
                     artworkIndex = (artworkIndex + 1) % Self.artwork.count
                 }
             } catch {
-                // The loading view disappeared or was replaced by the failure view.
+                // The loading view disappeared.
             }
         }
     }
@@ -968,34 +1059,6 @@ struct StartupSplash: View {
         }
         .frame(width: width, height: 2)
         .accessibilityHidden(true)
-    }
-
-    private var failureView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "gamecontroller.fill")
-                .font(.system(size: 38, weight: .medium))
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            Text("VRChat")
-                .font(.system(size: 28, weight: .semibold))
-            Text(runtime.status)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.updatesFrequently)
-            HStack {
-                Button("Settings…", action: runtime.showSettings)
-                    .keyboardShortcut(",", modifiers: .command)
-                Button("Try Again", action: runtime.play)
-                    .keyboardShortcut(.defaultAction)
-                Button("Quit", action: runtime.closeSession)
-                    .keyboardShortcut("q", modifiers: .command)
-            }
-            .controlSize(.large)
-        }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 

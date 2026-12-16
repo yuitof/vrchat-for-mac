@@ -102,8 +102,10 @@ The launcher installs and updates VRChat through Steam. When the signed-in accou
 outstanding agreement, **VRChat Terms and Policies** opens a scrollable license pane on the Mac
 with **Agree** and **Disagree** buttons. A declined agreement, a closed sign-in or agreement window,
 or a failed agreement check shuts down the VM and quits the launcher.
-For other startup errors, **Settings** has both logs. The optional shared folder is mounted at
-`/mnt/vfm-share` in the guest.
+Other startup errors close the splash and open a macOS alert. **Try Again** launches a fresh
+copy of the app if the guest disk is free. If the disk is open, the alert asks you to shut down
+the previous VM. **Open Settings** gives you access to both logs and returns to the alert when
+you close Settings. The optional shared folder is mounted at `/mnt/vfm-share` in the guest.
 
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an
