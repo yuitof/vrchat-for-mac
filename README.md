@@ -16,10 +16,38 @@ native Steam sign-in window when needed. The microphone needs macOS permission f
 Privacy & Security → Microphone).
 Start with the [documentation index](docs/README.md).
 
+## Installing
+
+You need an Apple silicon Mac with macOS 15 or later and at least 60 GB of free space. VRChat
+needs more space once Steam downloads it. Install Xcode and open it once, then install
+[Homebrew](https://brew.sh) and [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+Start Docker Desktop and run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh
+```
+
+The installer checks the Mac and offers to install missing Homebrew packages (`cmake`, `libslirp`,
+`meson`, `mingw-w64`, `ninja` and `rust`). It clones `main` into a temporary folder and builds the
+guest and the app. Then it installs `/Applications/VRChat.app` and deletes the clone. The first
+build takes a long time. Progress goes to a log in `~/Library/Logs/VRChat for Mac/`.
+Like `scripts/build-app.sh`, it downloads the Press Kit artwork and the Steam logo for the icon,
+splash and sign-in window. See [Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks).
+
+Quit VRChat, then run the same command to update. An update builds everything again, replaces the
+app, and starts the existing virtual disk once to install the new VRChat for Mac files
+(`scripts/guest-install-dev.sh`). The Steam sign-in and VRChat stay on the disk.
+To pass options, run `curl -fsSL … | sh -s -- OPTIONS`:
+
+- `--check` checks the Mac and the build tools without building.
+- `--yes` installs missing Homebrew packages without asking.
+- `--app PATH` installs the app somewhere other than `/Applications/VRChat.app`.
+- `--press-kit DIR` uses local Press Kit files, as described below.
+
 ## Trying it (development)
 
-Needs Xcode (with its Metal toolchain), Docker Desktop, Rust and Homebrew (`libslirp`, `mingw-w64`,
-`meson`, `ninja`). The scripts fetch pinned sources into `external/` and build into `build/`.
+Needs Xcode (with its Metal toolchain), Docker Desktop, Rust and Homebrew (`cmake`, `libslirp`,
+`mingw-w64`, `meson`, `ninja`). The scripts fetch pinned sources into `external/` and build into `build/`.
 
 ```sh
 scripts/build-kernel.sh && scripts/build-fex-rootfs.sh && scripts/build-fex-eac.sh

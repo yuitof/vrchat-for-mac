@@ -6,6 +6,7 @@ their first real content lands. Empty placeholder directories are not created.
 ```
 vrchat-for-mac/
 ├── README.md, LICENSE, CLAUDE.md, .gitignore, .gitattributes      [exists]
+├── install.sh                   source installer (curl … | sh): build and install VRChat.app [exists]
 ├── deps/sources.lock            pinned upstreams (ADR-0001)                        [exists]
 ├── scripts/                     fetch-deps.sh; later: build and test entry points   [exists]
 ├── tools/hwprobe/               host capability probe (Swift)                      [exists]
