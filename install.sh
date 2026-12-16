@@ -37,7 +37,7 @@ formulae="cmake libslirp meson mingw-w64 ninja"
 # Named volumes of the build scripts. Their containers run with --rm.
 docker_volumes="vfm-kernel-build vfm-fex-build vfm-wine-build-arm64 vfm-llvm15-aarch64"
 # The builder images the installer's steps run, as VARIABLE:platform. Each build script reads its
-# image from the variable, with a pinned default on its image= line. gpu/client/guest/build.sh
+# image from the variable, with a release tag on its image= line. gpu/client/guest/build.sh
 # runs ROOTFS_BUILDER_IMAGE for both platforms.
 builder_pairs="KERNEL_BUILDER_IMAGE:linux/arm64 FEX_ROOTFS_BUILDER_IMAGE:linux/amd64
     FEX_BUILDER_IMAGE:linux/arm64 WINE_BUILDER_IMAGE:linux/arm64 ROOTFS_BUILDER_IMAGE:linux/arm64
@@ -187,6 +187,8 @@ check_docker() {
         problem "Start Docker Desktop and wait until it reports that it is running."
     elif [ "$(with_timeout 30 docker info --format '{{range .DriverStatus}}{{if eq (index . 0) "driver-type"}}{{index . 1}}{{end}}{{end}}' 2>/dev/null)" != io.containerd.snapshotter.v1 ]; then
         problem "In Docker Desktop, turn on Settings > General > Use containerd for pulling and storing images."
+    elif ! with_timeout 30 docker buildx version >/dev/null 2>&1; then
+        problem "Install Docker Buildx with Docker Desktop to resolve the builder image tags."
     elif ! docker image inspect --help 2>/dev/null | grep -q -- '--platform' ||
         ! docker image rm --help 2>/dev/null | grep -q -- '--platform'; then
         problem "Update Docker Desktop. The installer needs docker image inspect --platform and docker image rm --platform."
@@ -295,11 +297,47 @@ builder_image() {
     printf '%s\n' "$value"
 }
 
-# Sets builder_items (reference|platform for each pair) and builder_refs (the references).
+# Resolve a release tag against the registry even if Docker has an older local copy.
+# Use the index digest so both architectures come from the same publication.
+registry_image() {
+    case $1 in
+        *@*) digest=${1##*@} ;;
+        *) digest=$(with_timeout 60 docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' \
+            < /dev/null 2>> "$log") || die "Could not resolve Docker image $1. See $log" ;;
+    esac
+    if [ "${#digest}" -ne 71 ] || ! printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+        die "Invalid Docker image digest for $1."
+    fi
+    printf '%s@%s\n' "$(repository_of "$1")" "$digest"
+}
+
+# Cache each lookup for this run and export the same references to all nested builds.
 resolve_builder_images() {
+    step "Resolving Docker builder images"
     builder_items=
+    resolved_images=
     for pair in $builder_pairs; do
-        reference=$(builder_image "${pair%%:*}") || exit 1
+        variable=${pair%%:*}
+        requested=$(builder_image "$variable") || exit 1
+        case $requested in
+            *[!a-zA-Z0-9_./:@-]*) die "Invalid image reference for $variable." ;;
+        esac
+        reference=
+        for mapping in $resolved_images; do
+            if [ "${mapping%%=*}" = "$requested" ]; then
+                reference=${mapping#*=}
+                break
+            fi
+        done
+        if [ -z "$reference" ]; then
+            reference=$(registry_image "$requested") || exit 1
+            if [ "$requested" != "$reference" ]; then
+                printf 'Resolved %s to %s\n' "$requested" "$reference" >> "$log"
+            fi
+            resolved_images="$resolved_images $requested=$reference"
+        fi
+        export "$variable=$reference"
+        printf '%s=%s\n' "$variable" "$reference" >> "$log"
         builder_items="$builder_items $reference|${pair#*:}"
     done
     builder_refs=$(for item in $builder_items; do printf '%s\n' "${item%|*}"; done | sort -u)
@@ -320,12 +358,12 @@ repository_of() {
     printf '%s\n' "$name"
 }
 
-# vfm-ephemeral/NAME:KIND-ID for REFERENCE, KIND (all or a platform) and an image ID.
+# Include the parent digest so a later run can recover a platform even after its tag moves.
 ephemeral_tag() {
     name=$(repository_of "$1")
     name=$(printf '%s' "${name##*/}" | tr -c 'a-z0-9._-' '-')
     kind=$(printf '%s' "$2" | tr / -)
-    printf '%s/%s:%s-%.12s\n' "$ephemeral_repository" "$name" "$kind" "${3#sha256:}"
+    printf '%s/%s:%s-%s\n' "$ephemeral_repository" "$name" "$kind" "${1##*@sha256:}"
 }
 
 # The installer's tags as TAG|ID, one per line.
@@ -370,8 +408,7 @@ prepare_docker() {
         if ! docker image inspect "$reference" >/dev/null 2>&1; then
             # Docker has no image by this name, so all of it belongs to the installer.
             quietly docker pull --platform "$platform" "$reference" || die "Could not download $reference. See $log"
-            id=$(docker image inspect "$reference" --format '{{.Id}}')
-            quietly docker tag "$reference" "$(ephemeral_tag "$reference" all "$id")" ||
+            quietly docker tag "$reference" "$(ephemeral_tag "$reference" all)" ||
                 die "Could not tag $reference. See $log"
         elif whole_image_is_ephemeral "$reference"; then
             quietly docker pull --platform "$platform" "$reference" || die "Could not download $reference. See $log"
@@ -382,7 +419,7 @@ prepare_docker() {
             [ -n "$manifest" ] || die "$reference has no image for $platform."
             by_digest="$(repository_of "$reference")@$manifest"
             quietly docker pull "$by_digest" &&
-                quietly docker tag "$by_digest" "$(ephemeral_tag "$reference" "$platform" "$manifest")" &&
+                quietly docker tag "$by_digest" "$(ephemeral_tag "$reference" "$platform")" &&
                 quietly docker image rm "$by_digest" ||
                 die "Could not download $reference for $platform. See $log"
         fi
@@ -429,11 +466,27 @@ clean_docker() {
         tag=${entry%|*}
         id=${entry#*|}
         kind=${tag##*:}
+        # Recover the original digest reference even when the registry now serves a
+        # different image. Never pass a mutable local release tag to image rm.
+        parent=${kind##*-}
+        case $kind in
+            all-*) parent=${id#sha256:} ;;
+        esac
+        refs=$builder_refs
+        if [ "${#parent}" -eq 64 ]; then
+            refs=
+            for builder in $builder_refs; do
+                repo_name=$(repository_of "$builder")
+                case $tag in
+                    "$ephemeral_repository/${repo_name##*/}:"*) refs="$refs $repo_name@sha256:$parent" ;;
+                esac
+            done
+        fi
         case $kind in
             all-*)
                 # Remove the pulled name as well. Docker then frees the image unless a name you
                 # gave it remains.
-                for reference in $known_refs; do
+                for reference in $refs; do
                     [ "$(with_timeout 30 docker image inspect "$reference" --format '{{.Id}}' 2>/dev/null)" = "$id" ] ||
                         continue
                     quietly with_timeout 120 docker image rm "$reference" || leftover="$leftover $reference"
@@ -442,7 +495,7 @@ clean_docker() {
                 # Remove the platform from the multi-platform image that lists this manifest.
                 arch=${kind#linux-}
                 platform=linux/${arch%%-*}
-                for reference in $known_refs; do
+                for reference in $refs; do
                     [ "$(with_timeout 30 docker image inspect --platform "$platform" "$reference" --format '{{.Id}}' 2>/dev/null)" = "$id" ] ||
                         continue
                     platform_present "$reference" "$platform" || continue

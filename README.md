@@ -31,12 +31,17 @@ curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.
 The installer checks the Mac and offers to install missing Homebrew packages (`cmake`, `libslirp`,
 `meson`, `mingw-w64`, `ninja` and `rust`). It clones `main` into a temporary folder and builds the
 guest and the app. Then it installs `/Applications/VRChat.app` and deletes the clone. Build
-containers are removed as each step ends. The installer downloads the builder images itself and
-tags each download in `vfm-ephemeral/`. When you already have an image for another platform,
-only the added platform gets the tag. The build volumes it creates carry the label
-`org.vfm.installer=ephemeral`. Afterwards, also after a failure, it removes the images and
-volumes with that tag or label. The next run also removes what an interrupted run left, including its build folder.
-Images and volumes that existed before the run stay. The build takes a long time. Progress goes to a log in `~/Library/Logs/VRChat for Mac/`.
+containers are removed as each step ends.
+
+On each install or update, Docker Buildx looks up the current images for `fedora:45` and
+`debian:trixie`. The installer logs their digests and uses them for the whole build, leaving
+your local release tags in place. It tags each download in `vfm-ephemeral/`.
+If you already have an image for one architecture, only the added architecture gets a tag.
+The installer labels new build volumes with `org.vfm.installer=ephemeral`. It removes the
+tagged images and labelled volumes after a successful or failed build. After an interruption,
+the next run also cleans up those Docker resources and the abandoned build folder.
+
+The build takes a long time. Progress goes to a log in `~/Library/Logs/VRChat for Mac/`.
 Like `scripts/build-app.sh`, it downloads the Press Kit artwork and the Steam logo for the icon,
 splash and sign-in window. See [Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks).
 
@@ -54,6 +59,8 @@ To pass options, run `curl -fsSL … | sh -s -- OPTIONS`:
 
 Needs Xcode (with its Metal toolchain), Docker Desktop, Rust and Homebrew (`cmake`, `libslirp`,
 `mingw-w64`, `meson`, `ninja`). The scripts fetch pinned sources into `external/` and build into `build/`.
+When run directly, the scripts use locally cached release tags if available. To refresh them,
+run `docker pull fedora:45` and `docker pull debian:trixie` before building.
 
 ```sh
 scripts/build-kernel.sh && scripts/build-fex-rootfs.sh && scripts/build-fex-eac.sh

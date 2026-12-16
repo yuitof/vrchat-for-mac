@@ -461,3 +461,20 @@ other third-party marks (`docs/licensing.md` §5–6), and it states that the pr
 
 **Consequences.** Repository Settings → Pages → Source must be set to **GitHub Actions** once.
 Figures quoted on the site come from `docs/measurements/` and must be updated with them.
+
+## ADR-0028: Resolve Docker release tags once per installation (accepted)
+
+**Context.** **[V]** Both `scripts/build-rootfs.sh` and `scripts/build-fex-rootfs.sh` target
+Fedora 45 with `--releasever=45`. The Wine audio build targets the glibc generation of Steam
+Linux Runtime 4 (`scripts/build-wine-audio.sh`). **[I]** A builder that advances to a new
+distribution release could link against glibc symbols missing from those runtimes.
+
+**Decision.** Follow rebuilds of `fedora:45` and `debian:trixie`. Keep distribution upgrades
+explicit. On each install or update, resolve each tag once through Docker Buildx, record the
+image index digest in the install log and use that digest for both architectures throughout
+the build. Accept explicit digest overrides. Stop if a tag cannot be resolved.
+
+**Consequences.** Installations depend on the registry and can pick up different base images
+on different days. Pulling by digest preserves local release tags. Temporary Docker tags
+record the parent digest so cleanup can find an interrupted build's images after a release
+tag moves. Direct builds use Docker's local cache until developers refresh the tags.

@@ -8,7 +8,7 @@
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
-image=${ROOTFS_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
+image=${ROOTFS_BUILDER_IMAGE:-fedora:45}
 "$root/scripts/fetch-deps.sh" dxmt >/dev/null
 for arch in x86_64 aarch64; do
   platform=linux/amd64; [ $arch = aarch64 ] && platform=linux/arm64

@@ -15,7 +15,7 @@ X="$root/external/dxmt/include"
 if [ ! -f "$out/cs_main.dxbc" ] || [ "$here/samples.hlsl" -nt "$out/cs_main.dxbc" ]; then
   mkdir -p "$out"
   docker run --rm --platform linux/arm64 -v "$here:/in:ro" -v "$out:/out" \
-    fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c sh -euc '
+    fedora:45 sh -euc '
     dnf -q -y install vkd3d-compiler >/dev/null
     for e in vs_rect:vs_5_0 vs_tri:vs_5_0 ps_tex:ps_5_0 ps_color:ps_5_0 cs_main:cs_5_0; do
       vkd3d-compiler -x hlsl -b dxbc-tpf -p ${e#*:} -e ${e%%:*} -o /out/${e%%:*}.dxbc /in/samples.hlsl

@@ -42,9 +42,11 @@ supported.
 5. **Rust crates.** Cargo's own lockfile and checksums cover crates.io dependencies. Vendored or
    patched crates use `[patch.crates-io]` pointing into `external/`. Use `cargo vendor` for offline
    release builds.
-6. **Build-only toolchains** (LLVM 15 for airconv, mingw/llvm-mingw for DXMT PE builds, the kernel
-   toolchain) are listed in the manifest as archives with SHA-256 pins, or built in a pinned container
-   image referenced by digest.
+6. **Build-only toolchains.** Archive sources retain their SHA-256 pins. Docker builders follow
+   the `fedora:45` and `debian:trixie` release tags (ADR-0028). **[V]** `install.sh` resolves each
+   tag once per install, logs the digest and exports the digest reference to the build scripts.
+   To repeat a build with the same base images, use the logged `*_BUILDER_IMAGE` values as
+   environment overrides. Package versions from live distribution mirrors can still change.
 7. **CI.** CI runs `scripts/fetch-deps.sh` with a cache keyed by the hash of `deps/sources.lock`. Git
    hosting for this repository must support SHA-256 (GitHub does: the repository was created and
    cloned as SHA-256). Check that CI checkout actions handle SHA-256 (`actions/checkout` support is

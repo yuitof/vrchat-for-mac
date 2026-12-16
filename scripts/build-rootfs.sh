@@ -4,7 +4,7 @@
 #
 #   scripts/build-rootfs.sh [size]     -> Application Support guest disk (default 64G, sparse)
 #
-# Runs in a pinned Fedora container. The tree is assembled inside the container
+# Runs in a Fedora 45 container. The tree is assembled inside the container
 # (case-sensitive) and written into the image with mkfs.ext4 -d, so nothing is
 # unpacked onto the case-insensitive macOS file system.
 #
@@ -45,8 +45,8 @@ if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] 
    [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ]; then
   "$root/scripts/build-wine-audio.sh"
 fi
-# fedora:45 (aarch64), pinned by digest
-image=${ROOTFS_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
+# Keep the builder release aligned with --releasever below.
+image=${ROOTFS_BUILDER_IMAGE:-fedora:45}
 
 docker run --rm --platform linux/arm64 \
   -v "$root/guest:/in:ro" \

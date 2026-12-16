@@ -13,7 +13,7 @@ esac
 mkdir -p "$out"
 pin=957ac7cfa4f533fe995b3cccdddf9646b25f16f0
 # Match the glibc generation of Steam Linux Runtime 4.
-image=${WINE_AUDIO_BUILDER_IMAGE:-debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2}
+image=${WINE_AUDIO_BUILDER_IMAGE:-debian:trixie}
 docker run --rm --platform linux/amd64 \
   -v "$root/external/archives/$pin.tar.gz:/in/wine.tar.gz:ro" \
   -v "$root/patches/wine:/in/patches:ro" \

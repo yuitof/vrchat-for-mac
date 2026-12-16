@@ -15,7 +15,7 @@ out="$root/build/guest"
 mkdir -p "$out"
 url=https://github.com/StonkGuy/FEX.git
 rev=ca1beb465ff625fc1cf223918a9b03af537a0f4a   # tag eac-2611.1
-image=${FEX_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
+image=${FEX_BUILDER_IMAGE:-fedora:45}
 
 docker run --rm --platform linux/arm64 -v vfm-fex-build:/work -v "$out:/out" \
   -e URL="$url" -e REV="$rev" -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" "$image" sh -euc '

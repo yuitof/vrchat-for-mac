@@ -15,7 +15,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 "$root/scripts/fetch-deps.sh" wine-release >/dev/null
 out="$root/build/wine"
 mkdir -p "$out"
-image=${WINE_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
+image=${WINE_BUILDER_IMAGE:-fedora:45}
 docker run --rm --platform linux/arm64 -v vfm-wine-build-arm64:/work \
   -v "$root/external/archives/wine-11.0.tar.xz:/in/wine.tar.xz:ro" -v "$out:/out" \
   -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" "$image" sh -euc '

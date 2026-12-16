@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-image=${ROOTFS_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
+image=${ROOTFS_BUILDER_IMAGE:-fedora:45}
 mkdir -p "$root/build/guest"
 docker run --rm --platform linux/arm64 -v "$root/guest/input-agent:/src:ro" -v "$root/build/guest:/out" "$image" sh -euc '
   dnf -y -q install gcc libX11-devel libXfixes-devel libXtst-devel libXrandr-devel openssl-devel >/dev/null

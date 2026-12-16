@@ -15,8 +15,8 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 out="$root/build/guest"
 mkdir -p "$out"
-# fedora:45 manifest list (same pin as the arm64 builder), amd64 variant
-image=${FEX_ROOTFS_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
+# Use the same release as the arm64 guest for the amd64 sysroot.
+image=${FEX_ROOTFS_BUILDER_IMAGE:-fedora:45}
 
 docker run --rm --platform linux/amd64 -v "$out:/out" "$image" sh -euc '
   R=/sysroot

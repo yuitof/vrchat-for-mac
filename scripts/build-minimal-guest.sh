@@ -5,7 +5,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 "$root/scripts/fetch-deps.sh" buildroot
 archive=$(awk '$1 == "buildroot" { sub(/^.*\//, "", $3); print $3 }' "$root/deps/sources.lock")
-image=${ROOTFS_BUILDER_IMAGE:-fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c}
+image=${ROOTFS_BUILDER_IMAGE:-fedora:45}
 out="$root/build/buildroot"
 mkdir -p "$out"
 docker run --rm --platform linux/arm64 \
