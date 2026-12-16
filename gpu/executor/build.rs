@@ -6,6 +6,7 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=../../guest/input-agent/display-layout.h");
+    println!("cargo:rerun-if-changed=../../guest/input-agent/clipboard-protocol.h");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let lib = out.join("libvfmxshim.a");
     let mut objs = Vec::new();

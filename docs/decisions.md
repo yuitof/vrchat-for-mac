@@ -421,3 +421,18 @@ requirements.
 placeholder manifest names Proton 11's runtime app until the real copy replaces it. Steam's own
 Proton Experimental remains the source, so the tool follows Valve's updates as before. See
 [the first-run measurement](measurements/2026-12-15-first-run-tool.md).
+
+## ADR-0026: Share clipboard text over the game input connection
+
+**Decision.** The **Share Clipboard** setting enables macOS editing shortcuts in the focused
+native game window. The existing loopback input connection advertises clipboard support alongside
+display capabilities. The guest owns the X11 clipboard before injecting Paste. For Copy and Cut,
+the guest watches for a fresh X11 selection update and replies asynchronously. If the window
+loses focus during a copy, the guest releases held input while the copy finishes. The host honors
+the reply for up to one second and writes to the Mac clipboard only if its ownership has stayed
+the same since the shortcut. The setting starts off and can be toggled while the VM is running.
+
+**Consequences.** Transfers carry up to 64 KiB of plain UTF-8 text. Command+A, Command+Z and
+Command+Shift+Z send the corresponding Control shortcuts in the guest. Older agents still handle
+the previous input protocol. The Steam sign-in window has its own input path. See
+[clipboard verification](measurements/2026-12-16-clipboard.md).

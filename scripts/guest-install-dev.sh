@@ -5,7 +5,7 @@
 # compatibility tool, the input and audio services and the
 # guest scripts from the overlay. Images built by build-rootfs.sh carry the same.
 #
-#   scripts/guest-install-dev.sh [--steam-launcher]
+#   scripts/guest-install-dev.sh [--steam-launcher | --input-agent]
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -17,22 +17,62 @@ install_steam_launcher() {
       usr/libexec/vfm/steam-set-compat-tool usr/libexec/vfm/steam_vdf.py etc/xdg/openbox/autostart |
       "$ssh" 'sudo -n tar --no-same-owner -xf - -C /'
 }
-if [ "$#" -eq 1 ] && [ "$1" = --steam-launcher ]; then
+agent="$root/build/guest/vfm-input-agent"
+build_input_agent() {
+  if [ ! -x "$agent" ]; then
+    "$root/guest/input-agent/build.sh"
+    return
+  fi
+  for source in "$root"/guest/input-agent/*.c "$root"/guest/input-agent/*.h "$root/guest/input-agent/build.sh"; do
+    if [ "$source" -nt "$agent" ]; then
+      "$root/guest/input-agent/build.sh"
+      return
+    fi
+  done
+}
+restart_input_agent() {
+  "$ssh" 'pkill -x vfm-input-agent || true
+    tries=0
+    while pgrep -x vfm-input-agent >/dev/null; do
+      tries=$((tries + 1))
+      if [ "$tries" -ge 40 ]; then
+        echo "The previous input agent did not stop." >&2
+        exit 1
+      fi
+      sleep 0.05
+    done
+    DISPLAY=:0 setsid -f /usr/libexec/vfm/vfm-input-agent >/dev/null 2>&1 < /dev/null
+    sleep 0.1
+    if ! pgrep -x vfm-input-agent >/dev/null; then
+      echo "The input agent could not start on guest display :0." >&2
+      exit 1
+    fi'
+}
+if [ "$#" -eq 1 ] && [ "$1" = --input-agent ]; then
+  build_input_agent
+  "$ssh" 'set -e
+    tmp=$(mktemp)
+    trap '\''rm -f "$tmp"'\'' EXIT
+    cat > "$tmp"
+    sudo -n install -m 755 "$tmp" /usr/libexec/vfm/vfm-input-agent.new
+    sudo -n mv /usr/libexec/vfm/vfm-input-agent.new /usr/libexec/vfm/vfm-input-agent' < "$agent"
+  restart_input_agent
+  exit
+elif [ "$#" -eq 1 ] && [ "$1" = --steam-launcher ]; then
   install_steam_launcher
   exit
 elif [ "$#" -ne 0 ]; then
-  echo "Usage: $0 [--steam-launcher]" >&2
+  echo "Usage: $0 [--steam-launcher | --input-agent]" >&2
   exit 2
 fi
 pe="$root/build/dxmt-pe/x86_64-windows"
 so="$root/build/guest-client/x86_64/winemetal.so"
-agent="$root/build/guest/vfm-input-agent"
 audio="$root/build/guest/vfm-audio"
 wine_audio="$root/build/wine-audio"
 airconv="$root/build/airconv-helper/linux-aarch64/vfm-airconv"
 [ -f "$pe/d3d11.dll" ] || "$root/scripts/build-dxmt-pe.sh"
 [ -f "$so" ] || "$root/gpu/client/guest/build.sh"
-[ -f "$agent" ] || "$root/guest/input-agent/build.sh"
+build_input_agent
 if [ ! -x "$audio" ] || [ "$root/guest/audio/vfm-audio.c" -nt "$audio" ]; then
   "$root/guest/audio/build.sh"
 fi
@@ -73,7 +113,5 @@ done
   if /usr/libexec/vfm/steam-startup proton-installed; then
     /usr/libexec/vfm/install-proton-dxmt
   fi
-  # start the input agent in the running desktop
-  pkill -x vfm-input-agent || true
-  DISPLAY=:0 setsid -f /usr/libexec/vfm/vfm-input-agent >/dev/null 2>&1 < /dev/null
   rm -rf /tmp/vfm-dev'
+restart_input_agent

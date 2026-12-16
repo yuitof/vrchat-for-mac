@@ -15,16 +15,20 @@
  *               down=1 subscribes: reply with STREAM and the current flags, then send
  *               EVENT | flags whenever they change on this connection
  *   7 layout    configure the output list negotiated with desktop down=2
+ *   8 clipboard execute an editing shortcut with optional text (clipboard-protocol.h)
  *
  * Every key or button pressed through a connection is released when it closes.
  * SPDX-License-Identifier: MIT
  */
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
+#include <X11/keysym.h>
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/XTest.h>
 #include "display-layout.h"
+#include "clipboard-protocol.h"
+#include "x11-clipboard.h"
 #include <errno.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -328,17 +332,26 @@ static uint64_t cursor_state(void) {
     return reply;
 }
 
-static bool reply_u64(int connection, uint64_t value) {
-    uint8_t reply[8];
-    for (unsigned i = 0; i < sizeof reply; i++) reply[i] = value >> (8 * i);
+static bool write_all(int connection, const uint8_t *data, size_t length) {
     size_t written = 0;
-    while (written < sizeof reply) {
-        ssize_t count = write(connection, reply + written, sizeof reply - written);
+    while (written < length) {
+        ssize_t count = write(connection, data + written, length - written);
         if (count < 0 && errno == EINTR) continue;
         if (count <= 0) return false;
         written += count;
     }
     return true;
+}
+
+static bool reply_u64(int connection, uint64_t value) {
+    uint8_t reply[8];
+    for (unsigned i = 0; i < sizeof reply; i++) reply[i] = value >> (8 * i);
+    return write_all(connection, reply, sizeof reply);
+}
+
+static bool reply_clipboard(int connection, uint16_t id, const uint8_t *text, size_t length) {
+    return reply_u64(connection, VFM_CLIPBOARD_REPLY | ((uint64_t)id << 32) | length) &&
+           write_all(connection, text, length);
 }
 
 static void watch_cursor(bool enabled) {
@@ -383,6 +396,7 @@ static bool send_cursor_changes(int connection, struct cursor_stream *stream) {
     for (int pending = XPending(dpy); pending > 0; pending--) {
         XEvent event;
         XNextEvent(dpy, &event);
+        if (!vfm_clipboard_event(connection, &event)) return false;
         if (randr_event >= 0 && event.type == randr_event + RRScreenChangeNotify)
             XRRUpdateConfiguration(&event);
         if (!stream->subscribed) continue;
@@ -401,6 +415,53 @@ static void release_all(void) {
     for (int k = 0; k < 256; k++) if (held_keys[k]) { XTestFakeKeyEvent(dpy, k, False, 0); held_keys[k] = 0; }
     for (int b = 0; b < 16; b++) if (held_buttons[b]) { XTestFakeButtonEvent(dpy, b, False, 0); held_buttons[b] = 0; }
     XFlush(dpy);
+}
+
+static void edit_shortcut(KeySym symbol, bool shift) {
+    KeyCode key = XKeysymToKeycode(dpy, symbol);
+    KeyCode control = XKeysymToKeycode(dpy, XK_Control_L);
+    KeyCode shift_key = XKeysymToKeycode(dpy, XK_Shift_L);
+    if (!key || !control || (shift && !shift_key)) return;
+
+    // The physical Control and Shift keys may already be held by the guest.
+    bool press_control = !held_keys[control] && !held_keys[XKeysymToKeycode(dpy, XK_Control_R)];
+    bool press_shift = shift && !held_keys[shift_key] && !held_keys[XKeysymToKeycode(dpy, XK_Shift_R)];
+    if (press_control) XTestFakeKeyEvent(dpy, control, True, 0);
+    if (press_shift) XTestFakeKeyEvent(dpy, shift_key, True, 0);
+    if (held_keys[key]) XTestFakeKeyEvent(dpy, key, False, 0);
+    XTestFakeKeyEvent(dpy, key, True, 0);
+    if (!held_keys[key]) XTestFakeKeyEvent(dpy, key, False, 0);
+    if (press_shift) XTestFakeKeyEvent(dpy, shift_key, False, 0);
+    if (press_control) XTestFakeKeyEvent(dpy, control, False, 0);
+    XFlush(dpy);
+}
+
+static bool handle_clipboard(struct cursor_stream *stream, const uint8_t *message,
+                             uint16_t id, uint32_t length) {
+    switch (message[1]) {
+    case VFM_CLIPBOARD_PASTE:
+        if (vfm_clipboard_set(message + 8, length)) edit_shortcut(XK_v, false);
+        return true;
+    case VFM_CLIPBOARD_COPY:
+    case VFM_CLIPBOARD_CUT:
+        vfm_clipboard_begin(id);
+        edit_shortcut(message[1] == VFM_CLIPBOARD_COPY ? XK_c : XK_x, false);
+        return true;
+    case VFM_CLIPBOARD_SELECT_ALL:
+        edit_shortcut(XK_a, false);
+        return true;
+    case VFM_CLIPBOARD_UNDO:
+    case VFM_CLIPBOARD_REDO:
+        edit_shortcut(XK_z, message[1] == VFM_CLIPBOARD_REDO);
+        return true;
+    case VFM_CLIPBOARD_RELEASE_INPUT:
+        if (stream->subscribed) watch_cursor(false);
+        *stream = (struct cursor_stream){0};
+        release_all();
+        return true;
+    default:
+        return false;
+    }
 }
 
 static bool handle(int connection, struct cursor_stream *stream, const uint8_t m[8]) {
@@ -433,7 +494,11 @@ static bool handle(int connection, struct cursor_stream *stream, const uint8_t m
         break;
     }
     case 5: {
-        if (m[1] == 2) return reply_u64(connection, INPUT_CURSOR_FEATURE | VFM_LAYOUT_FEATURE);
+        if (m[1] == 2) {
+            uint64_t features = INPUT_CURSOR_FEATURE | VFM_LAYOUT_FEATURE;
+            if (vfm_clipboard_available()) features |= VFM_CLIPBOARD_FEATURE;
+            return reply_u64(connection, features);
+        }
         uint64_t desktop = set_desktop(a, b);
         return reply_u64(connection, desktop | (m[1] == 1 ? INPUT_CURSOR_FEATURE : 0));
     }
@@ -452,13 +517,14 @@ static bool handle(int connection, struct cursor_stream *stream, const uint8_t m
 }
 
 static void serve(int connection) {
-    uint8_t message[8 + 8 * VFM_MAX_DISPLAYS];
+    uint8_t message[8 + VFM_CLIPBOARD_LIMIT];
     size_t have = 0, size = 8;
     struct cursor_stream stream = {0};
     struct pollfd fds[] = {{ .fd = connection, .events = POLLIN },
                            { .fd = ConnectionNumber(dpy), .events = POLLIN }};
-    while (send_cursor_changes(connection, &stream)) {
-        int ready = poll(fds, 2, XEventsQueued(dpy, QueuedAlready) ? 0 : -1);
+    while (send_cursor_changes(connection, &stream) && vfm_clipboard_expire(connection)) {
+        int timeout = XEventsQueued(dpy, QueuedAlready) ? 0 : vfm_clipboard_poll_timeout();
+        int ready = poll(fds, 2, timeout);
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0 || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
         if (!fds[0].revents) continue;
@@ -467,7 +533,24 @@ static void serve(int connection) {
         if (count <= 0) break;
         have += count;
         if (have < size) continue;
-        if (message[0] == VFM_INPUT_LAYOUT) {
+        if (message[0] == VFM_INPUT_CLIPBOARD) {
+            uint8_t operation = message[1];
+            uint16_t id = message[2] | (uint16_t)message[3] << 8;
+            uint32_t length = message[4] | (uint32_t)message[5] << 8 |
+                              (uint32_t)message[6] << 16 | (uint32_t)message[7] << 24;
+            bool copy = operation == VFM_CLIPBOARD_COPY || operation == VFM_CLIPBOARD_CUT;
+            if (!vfm_clipboard_available() || copy != (id != 0)) break;
+            if (operation == VFM_CLIPBOARD_PASTE) {
+                if (!length || length > VFM_CLIPBOARD_LIMIT) break;
+                if (size == 8) {
+                    size += length;
+                    continue;
+                }
+            } else if (length) {
+                break;
+            }
+            if (!handle_clipboard(&stream, message, id, length)) break;
+        } else if (message[0] == VFM_INPUT_LAYOUT) {
             unsigned displays = message[1];
             if (!displays || displays > VFM_MAX_DISPLAYS) break;
             if (size == 8) {
@@ -481,6 +564,7 @@ static void serve(int connection) {
         size = 8;
     }
     if (stream.subscribed) watch_cursor(false);
+    vfm_clipboard_cancel();
 }
 
 int main(int argc, char **argv) {
@@ -501,12 +585,22 @@ int main(int argc, char **argv) {
         XCloseDisplay(dpy);
         return ok ? 0 : 1;
     }
+    vfm_clipboard_init(dpy, xfixes_event, reply_clipboard);
     int port = argc > 1 ? atoi(argv[1]) : 7002;
     int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
     setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_ANY) };
     if (bind(ls, (struct sockaddr *)&sa, sizeof sa) || listen(ls, 1)) { perror("vfm-input-agent: listen"); return 1; }
+    struct pollfd idle[] = {{ .fd = ls, .events = POLLIN },
+                            { .fd = ConnectionNumber(dpy), .events = POLLIN }};
+    struct cursor_stream unused = {0};
     for (;;) {
+        // Serve selection requests even after the host game window loses focus.
+        if (!send_cursor_changes(-1, &unused)) return 1;
+        int ready = poll(idle, 2, XEventsQueued(dpy, QueuedAlready) ? 0 : -1);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0 || ((idle[0].revents | idle[1].revents) & (POLLERR | POLLHUP | POLLNVAL))) return 1;
+        if (!(idle[0].revents & POLLIN)) continue;
         int c = accept(ls, NULL, NULL);
         if (c < 0) continue;
         setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);

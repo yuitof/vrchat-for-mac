@@ -26,10 +26,13 @@
 #include <notify.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 #include "../../../guest/input-agent/display-layout.h"
+#include "../../../guest/input-agent/clipboard-protocol.h"
 
 // ---- input channel ------------------------------------------------------------------------
 // 8-byte messages: [u8 type][u8 down][u16 a][u32 b]
@@ -47,6 +50,7 @@ enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5, EV_CUR
 enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4 };
 
 typedef void (^InputReply)(uint64_t);
+typedef void (^ClipboardReply)(NSData *);
 
 // Connection and frame state are owned by input_queue.
 static int input_fd = -1;
@@ -55,7 +59,13 @@ static dispatch_source_t input_read_source;
 static InputReply input_cursor_update;
 static uint8_t input_frame[8];
 static size_t input_frame_bytes;
-static BOOL input_capabilities_known, input_supports_layout;
+static BOOL input_capabilities_known, input_supports_layout, input_supports_clipboard;
+static BOOL input_close_after_copy;
+static uint16_t input_copy_id, input_reply_id;
+static uint64_t input_copy_deadline;
+static ClipboardReply input_copy_reply;
+static NSMutableData *input_clipboard_body;
+static size_t input_clipboard_bytes;
 
 static void input_close(void) {
     if (input_fd < 0) return;
@@ -64,6 +74,11 @@ static void input_close(void) {
     input_frame_bytes = 0;
     input_capabilities_known = NO;
     input_supports_layout = NO;
+    input_supports_clipboard = NO;
+    input_close_after_copy = NO;
+    input_copy_reply = nil;
+    input_clipboard_body = nil;
+    input_clipboard_bytes = 0;
     dispatch_source_cancel(input_read_source);
     input_read_source = nil;
     InputReply update = input_cursor_update;
@@ -71,19 +86,60 @@ static void input_close(void) {
     if (update) dispatch_async(dispatch_get_main_queue(), ^{ update(0); });
 }
 
-// Returns 1 for a frame, 0 if the nonblocking read needs more data, and -1 on failure.
-static int input_read_frame(int flags, uint64_t *value) {
-    while (input_frame_bytes < sizeof input_frame) {
-        ssize_t count = recv(input_fd, input_frame + input_frame_bytes, sizeof input_frame - input_frame_bytes, flags);
+// Returns 1 when complete, 0 if a nonblocking read needs more data, and -1 on failure.
+static int input_read_bytes(void *buffer, size_t size, size_t *have, int flags) {
+    while (*have < size) {
+        ssize_t count = recv(input_fd, (uint8_t *)buffer + *have, size - *have, flags);
         if (count < 0 && errno == EINTR) continue;
         if (count < 0 && flags == MSG_DONTWAIT && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
         if (count <= 0) return -1;
-        input_frame_bytes += count;
+        *have += count;
     }
+    return 1;
+}
+
+static void input_finish_copy(NSData *text) {
+    ClipboardReply reply = input_copy_reply;
+    input_copy_reply = nil;
+    if (reply && text.length && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < input_copy_deadline)
+        dispatch_async(dispatch_get_main_queue(), ^{ reply(text); });
+    if (input_close_after_copy) input_close();
+}
+
+static int input_read_clipboard_body(int flags) {
+    int status = input_read_bytes(input_clipboard_body.mutableBytes, input_clipboard_body.length,
+                                  &input_clipboard_bytes, flags);
+    if (status != 1) return status;
+    NSData *text = input_clipboard_body;
+    input_clipboard_body = nil;
+    input_clipboard_bytes = 0;
+    if (input_reply_id == input_copy_id && input_copy_reply) input_finish_copy(text);
+    return 1;
+}
+
+static int input_read_frame(int flags, uint64_t *value) {
+    if (input_clipboard_body) {
+        int status = input_read_clipboard_body(flags);
+        if (status != 1) return status;
+        *value = VFM_CLIPBOARD_REPLY;
+        return 1;
+    }
+    int status = input_read_bytes(input_frame, sizeof input_frame, &input_frame_bytes, flags);
+    if (status != 1) return status;
     *value = 0;
     for (unsigned i = 0; i < sizeof input_frame; i++) *value |= (uint64_t)input_frame[i] << (8 * i);
     input_frame_bytes = 0;
-    return 1;
+    // Ordinary replies use cursor/display feature bits and values below bit 48.
+    if (!(*value & VFM_CLIPBOARD_REPLY)) return 1;
+
+    uint32_t length = (uint32_t)*value;
+    uint16_t id = (uint16_t)(*value >> 32);
+    if (!input_supports_clipboard || (*value & ~VFM_CLIPBOARD_REPLY_MASK) || !id ||
+        length > VFM_CLIPBOARD_LIMIT) return -1;
+    input_reply_id = id;
+    input_clipboard_body = [NSMutableData dataWithLength:length];
+    *value = VFM_CLIPBOARD_REPLY;
+    return input_read_clipboard_body(flags);
 }
 
 static BOOL valid_cursor_flags(uint64_t flags) {
@@ -101,6 +157,7 @@ static BOOL input_receive_cursor(uint64_t value) {
 static BOOL input_read_reply(uint64_t *value) {
     for (unsigned i = 0; i < 64; i++) {
         if (input_read_frame(0, value) != 1) return NO;
+        if (*value == VFM_CLIPBOARD_REPLY) continue;
         if (!(*value & INPUT_CURSOR_EVENT)) return YES;
         if (!input_receive_cursor(*value)) return NO;
     }
@@ -134,7 +191,11 @@ static void input_connect(void) {
             uint64_t value;
             int status = input_read_frame(MSG_DONTWAIT, &value);
             if (!status) return;
-            if (status < 0 || !input_receive_cursor(value)) { input_close(); return; }
+            if (status < 0 || (value != VFM_CLIPBOARD_REPLY && !input_receive_cursor(value))) {
+                input_close();
+                return;
+            }
+            if (fd != input_fd) return;
         }
     });
     dispatch_resume(input_read_source);
@@ -159,9 +220,24 @@ static BOOL input_write(NSData *message) {
     return YES;
 }
 
+static BOOL input_negotiate(void) {
+    if (input_fd < 0) return NO;
+    if (input_capabilities_known) return YES;
+    uint64_t reply;
+    if (!input_write(input_message(EV_DESKTOP, 2, 0, 0)) || !input_read_reply(&reply)) {
+        input_close();
+        return NO;
+    }
+    input_capabilities_known = YES;
+    input_supports_layout = (reply & VFM_LAYOUT_FEATURE) != 0;
+    input_supports_clipboard = (reply & VFM_CLIPBOARD_FEATURE) != 0;
+    return YES;
+}
+
 static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, InputReply complete, InputReply cursor_update) {
     NSData *msg = input_message(type, down, a, b);
     dispatch_async(input_queue, ^{
+        input_close_after_copy = NO;
         input_connect();
         uint64_t value = 0;
         if (input_fd >= 0) {
@@ -183,18 +259,10 @@ static void input_send(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
 
 static void input_configure_displays(NSData *layout, uint16_t width, uint16_t height, InputReply complete) {
     dispatch_async(input_queue, ^{
+        input_close_after_copy = NO;
         input_connect();
         uint64_t reply = 0;
-        if (input_fd >= 0 && !input_capabilities_known) {
-            if (input_write(input_message(EV_DESKTOP, 2, 0, 0)) && input_read_reply(&reply)) {
-                input_capabilities_known = YES;
-                input_supports_layout = (reply & VFM_LAYOUT_FEATURE) != 0;
-            } else {
-                input_close();
-            }
-        }
-        reply = 0;
-        if (input_fd >= 0) {
+        if (input_negotiate()) {
             // Xvnc may allocate a new framebuffer before acknowledging the topology.
             struct timeval timeout = { .tv_sec = 4 };
             setsockopt(input_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
@@ -212,8 +280,65 @@ static void input_configure_displays(NSData *layout, uint16_t width, uint16_t he
     });
 }
 
+static void input_edit(uint8_t operation, NSData *text, ClipboardReply reply) {
+    uint64_t deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + VFM_CLIPBOARD_TIMEOUT_MS * NSEC_PER_MSEC;
+    dispatch_async(input_queue, ^{
+        input_close_after_copy = NO;
+        input_connect();
+        if (!input_negotiate() || !input_supports_clipboard) return;
+        uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        if (now >= deadline) return;
+        uint16_t id = 0;
+        if (reply) {
+            if (++input_copy_id == 0) ++input_copy_id;
+            id = input_copy_id;
+            input_copy_deadline = deadline;
+            input_copy_reply = reply;
+        }
+        NSData *header = input_message(VFM_INPUT_CLIPBOARD, operation, id, (uint32_t)text.length);
+        if (text.length) {
+            NSMutableData *message = [header mutableCopy];
+            [message appendData:text];
+            header = message;
+        }
+        if (!input_write(header)) { input_close(); return; }
+        if (reply) {
+            now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+            int64_t remaining = now < deadline ? (int64_t)(deadline - now) : 0;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, remaining), input_queue, ^{
+                if (input_copy_reply == reply && input_copy_id == id) input_finish_copy(nil);
+            });
+        }
+    });
+}
+
 static void release_guest_input(void) {
-    dispatch_async(input_queue, ^{ input_close(); });
+    dispatch_async(input_queue, ^{
+        if (input_copy_reply) {
+            if (input_write(input_message(VFM_INPUT_CLIPBOARD, VFM_CLIPBOARD_RELEASE_INPUT, 0, 0))) {
+                input_close_after_copy = YES;
+                return;
+            }
+        }
+        input_close();
+    });
+}
+
+// Pair with the launcher's per-session Darwin notification. The low bit
+// enables sharing, and the other bits distinguish changes during a copy.
+static uint64_t clipboard_setting(void) {
+    static int token;
+    static BOOL registered;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const char *window_ready = getenv("VFM_WINDOW_READY_EVENT");
+        if (!window_ready) return;
+        NSString *name = [NSString stringWithFormat:@"%s.clipboard", window_ready];
+        registered = notify_register_check(name.UTF8String, &token) == NOTIFY_STATUS_OK;
+    });
+    uint64_t state = 0;
+    if (registered && notify_get_state(token, &state) == NOTIFY_STATUS_OK) return state;
+    return 0;
 }
 
 // macOS virtual key code -> X11 keysym (US layout positions)
@@ -321,6 +446,8 @@ static NSCursor *invisible_cursor(void) {
 @property(nonatomic) BOOL remembersWindow;
 @property(nonatomic) BOOL restoringWindow;
 @property(nonatomic, copy) NSString *windowedFrame;
+@property(nonatomic) NSMutableIndexSet *editingKeys;
+@property(nonatomic) NSUInteger clipboardCopySequence;
 @property(nonatomic, copy) NSDictionary *savedWindowState;
 - (void)updateDisplayPacing;
 - (void)layoutDrawable;
@@ -615,6 +742,7 @@ static NSCursor *invisible_cursor(void) {
     self.cursorQueryPending = NO;
     self.mouseArmed = NO;
     self.releaseShortcutHeld = NO;
+    [self.editingKeys removeAllIndexes];
     self.pointerInWindow = NO;
     self.heldButtons = 0;
     self.guestCursor = 0;
@@ -797,6 +925,55 @@ static NSCursor *invisible_cursor(void) {
         [self sendGameInput:EV_BUTTON down:0 value:(uint16_t)b payload:0];
     }
 }
+- (BOOL)performEditingShortcut:(NSEvent *)event modifiers:(NSEventModifierFlags)modifiers {
+    if (modifiers != NSEventModifierFlagCommand &&
+        modifiers != (NSEventModifierFlagCommand | NSEventModifierFlagShift)) return NO;
+    BOOL shifted = (modifiers & NSEventModifierFlagShift) != 0;
+    uint8_t operation;
+    NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+    if ([key isEqualToString:@"z"]) operation = shifted ? VFM_CLIPBOARD_REDO : VFM_CLIPBOARD_UNDO;
+    else if (!shifted && [key isEqualToString:@"a"]) operation = VFM_CLIPBOARD_SELECT_ALL;
+    else if (!shifted && [key isEqualToString:@"c"]) operation = VFM_CLIPBOARD_COPY;
+    else if (!shifted && [key isEqualToString:@"x"]) operation = VFM_CLIPBOARD_CUT;
+    else if (!shifted && [key isEqualToString:@"v"]) operation = VFM_CLIPBOARD_PASTE;
+    else return NO;
+
+    uint64_t setting = clipboard_setting();
+    if (!(setting & 1)) return NO;
+    if (!self.editingKeys) self.editingKeys = [NSMutableIndexSet indexSet];
+    [self.editingKeys addIndex:event.keyCode];
+    if (event.isARepeat) return YES;
+
+    self.guestInputInUse = YES;
+    if (operation == VFM_CLIPBOARD_PASTE) {
+        NSString *string = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+        NSUInteger length = [string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        if (length && length <= VFM_CLIPBOARD_LIMIT) {
+            NSData *text = [string dataUsingEncoding:NSUTF8StringEncoding];
+            if ([self acceptsGameInput] && text.length && !memchr(text.bytes, 0, text.length))
+                input_edit(operation, text, nil);
+        }
+    } else if (operation == VFM_CLIPBOARD_COPY || operation == VFM_CLIPBOARD_CUT) {
+        NSInteger changeCount = NSPasteboard.generalPasteboard.changeCount;
+        NSUInteger sequence = ++self.clipboardCopySequence;
+        __weak VfmView *weakView = self;
+        input_edit(operation, nil, ^(NSData *text) {
+            VfmView *view = weakView;
+            if (!view || view.clipboardCopySequence != sequence || clipboard_setting() != setting ||
+                memchr(text.bytes, 0, text.length)) return;
+            NSString *string = [[NSString alloc] initWithData:text encoding:NSUTF8StringEncoding];
+            if (!string.length) return;
+            NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
+            if (pasteboard.changeCount != changeCount) return;
+            [pasteboard clearContents];
+            [pasteboard setString:string forType:NSPasteboardTypeString];
+        });
+    } else {
+        input_edit(operation, nil, nil);
+    }
+    return YES;
+}
+
 - (BOOL)performKeyEquivalent:(NSEvent *)e {
     NSEventModifierFlags modifiers = e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
         NSEventModifierFlagOption | NSEventModifierFlagControl);
@@ -807,6 +984,7 @@ static NSCursor *invisible_cursor(void) {
         self.relativeMouse = NO;
         return YES;
     }
+    if ([self acceptsGameInput] && [self performEditingShortcut:e modifiers:modifiers]) return YES;
     return [super performKeyEquivalent:e];
 }
 - (void)keyDown:(NSEvent *)e {
@@ -819,6 +997,10 @@ static NSCursor *invisible_cursor(void) {
     if (ks) [self sendGameInput:EV_KEY down:1 value:0 payload:ks];
 }
 - (void)keyUp:(NSEvent *)e {
+    if ([self.editingKeys containsIndex:e.keyCode]) {
+        [self.editingKeys removeIndex:e.keyCode];
+        return;
+    }
     if (![self acceptsGameInput]) return;
     if (e.keyCode == kVK_Escape && self.releaseShortcutHeld) {
         self.releaseShortcutHeld = NO;

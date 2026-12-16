@@ -146,6 +146,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var gameExitWatch: Task<Void, Never>?
     private var closeToken: Int32?
     private var windowReadyToken: Int32?
+    private var clipboardToken: Int32?
+    private var clipboardState: UInt64 = 0
     private var settingsToken: Int32?
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow? {
@@ -434,6 +436,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 return
             }
             windowReadyToken = token
+            let clipboardResult = notify_register_check("\(windowReadyEvent).clipboard", &token)
+            if clipboardResult == NOTIFY_STATUS_OK {
+                clipboardToken = token
+                updateClipboardSharing(UserDefaults.standard.bool(forKey: "shareClipboard"))
+            }
             gameActivationEvent = "\(windowReadyEvent).activate"
             let settingsResult = notify_register_dispatch("\(windowReadyEvent).settings", &token, .main) { [weak self] token in
                 MainActor.assumeIsolated {
@@ -757,9 +764,17 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         launchOutput.removeAll()
     }
 
+    func updateClipboardSharing(_ enabled: Bool) {
+        guard let clipboardToken else { return }
+        clipboardState = ((clipboardState &+ 2) & ~UInt64(1)) | (enabled ? 1 : 0)
+        notify_set_state(clipboardToken, clipboardState)
+    }
+
     private func cancelWindowEvents() {
         if let closeToken { notify_cancel(closeToken) }
         if let windowReadyToken { notify_cancel(windowReadyToken) }
+        if let clipboardToken { notify_cancel(clipboardToken) }
+        clipboardToken = nil
         if let settingsToken { notify_cancel(settingsToken) }
         closeToken = nil
         windowReadyToken = nil
@@ -1151,6 +1166,7 @@ struct RuntimeSettings: View {
     @State private var capacityText: String
     @State private var applyError: String?
     @State private var didApply = false
+    @AppStorage("shareClipboard") private var shareClipboard = false
     @AppStorage("cameraQuality") private var cameraQuality = "balanced"
 
     init(runtime: Runtime) {
@@ -1222,6 +1238,15 @@ struct RuntimeSettings: View {
                 } label: {
                     settingLabel("Shared folder", pending: pending(\.share))
                 }
+            }
+            Section("Game input") {
+                Toggle("Share Clipboard", isOn: $shareClipboard)
+                    .onChange(of: shareClipboard) { _, enabled in
+                        runtime.updateClipboardSharing(enabled)
+                    }
+                Text("Use Command shortcuts to copy and paste text in the VRChat window.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             Section("Webcam") {
                 Picker("Camera quality", selection: $cameraQuality) {

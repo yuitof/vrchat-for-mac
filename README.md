@@ -119,7 +119,10 @@ pointer as you move it during gameplay. Mission Control can take over the Mac po
 in-game menu to move the pointer outside the window or use the native window buttons.
 Press Shift-Command-Escape to release the pointer manually, then click the game to re-engage it.
 After rebuilding guest-side pieces, `scripts/guest-install-dev.sh` installs them into the running VM
-without rebuilding the image. Use `scripts/guest-install-dev.sh --steam-launcher` to update
+without rebuilding the image. Use `scripts/guest-install-dev.sh --input-agent` to update only
+the running guest's input agent. Enable **Share Clipboard** in Settings to copy and paste plain
+text with Command+C, Command+X and Command+V in the native VRChat window.
+Use `scripts/guest-install-dev.sh --steam-launcher` to update
 only the Steam launcher files.
 
 See [webcam forwarding](docs/camera.md) for the optional Mac camera setup and compatibility checks.

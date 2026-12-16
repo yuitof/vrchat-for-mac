@@ -189,6 +189,9 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
   While the view is focused, the guest sends an initial cursor state and pushes changes on the
   input connection. The agent watches the Wine clip window and XFixes display-cursor events.
   The pre-subscription query protocol remains available for older installations.
+- **Clipboard:** **Share Clipboard** enables explicit UTF-8 Copy, Cut and Paste in the native game
+  window. Text travels over the existing input connection. The guest uses the X11 clipboard
+  selection, and the Mac uses the general pasteboard. See ADR-0026.
 - **Audio:** The host Core Audio service publishes device names and carries PCM over a libkrun
   vsock-to-Unix-socket mapping. The guest audio service exposes each device through PipeWire and
   its PulseAudio interface for Proton. See [audio forwarding](audio.md) and ADR-0018.
