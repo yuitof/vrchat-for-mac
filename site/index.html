@@ -15,7 +15,7 @@
   <script>document.documentElement.classList.add("js");</script>
   <script src="script.js" defer></script>
 </head>
-<body>
+<body id="top">
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="nav" id="nav">
@@ -23,10 +23,6 @@
       <a class="nav-title" href="#top">VRChat for Mac</a>
       <nav aria-label="Sections">
         <ul class="nav-links">
-          <li><a href="#overview">Overview</a></li>
-          <li><a href="#how-it-works">How it works</a></li>
-          <li><a href="#features">Features</a></li>
-          <li><a href="#status">Status</a></li>
           <li><a href="https://github.com/yuitof/vrchat-for-mac">GitHub</a></li>
         </ul>
       </nav>
@@ -35,324 +31,25 @@
   </header>
 
   <main id="main">
-    <!-- Hero -->
-    <section class="hero" id="top">
-      <div class="hero-copy">
-        <p class="eyebrow reveal">Unofficial · Open source · Apple silicon</p>
-        <h1 class="hero-title reveal">Your worlds.<br><span class="gradient-text">Now on your Mac.</span></h1>
-        <p class="hero-sub reveal">VRChat for Mac runs the official Windows build of VRChat, with its genuine Easy&nbsp;Anti-Cheat, inside a tiny Linux virtual machine. Frames render on the Apple&nbsp;GPU through Metal and appear in a native macOS window.</p>
-        <div class="hero-ctas reveal">
-          <a class="pill" href="#install">Install from source</a>
-          <a class="link-arrow" href="#how-it-works">See how it works</a>
-        </div>
-      </div>
-
-      <figure class="hero-visual reveal" aria-label="Illustration of a game window on a Mac showing an abstract virtual world">
-        <div class="window">
-          <div class="window-bar" aria-hidden="true">
-            <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
-            <span class="window-title">VRChat</span>
-          </div>
-          <div class="window-body">
-            <svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-              <defs>
-                <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#070a1f"/>
-                  <stop offset="0.45" stop-color="#1b1350"/>
-                  <stop offset="0.72" stop-color="#5b2a86"/>
-                  <stop offset="0.9" stop-color="#ff7d6b"/>
-                  <stop offset="1" stop-color="#ffc58a"/>
-                </linearGradient>
-                <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
-                  <stop offset="0" stop-color="#fff4d6"/>
-                  <stop offset="0.5" stop-color="#ffb27a"/>
-                  <stop offset="1" stop-color="#ff7d6b" stop-opacity="0"/>
-                </radialGradient>
-                <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#1a0f3d"/>
-                  <stop offset="1" stop-color="#05040f"/>
-                </linearGradient>
-                <linearGradient id="aurora" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0" stop-color="#3cf2c8" stop-opacity="0"/>
-                  <stop offset="0.3" stop-color="#3cf2c8" stop-opacity="0.55"/>
-                  <stop offset="0.6" stop-color="#6c8cff" stop-opacity="0.5"/>
-                  <stop offset="1" stop-color="#c06cff" stop-opacity="0"/>
-                </linearGradient>
-                <radialGradient id="orbA" cx="0.35" cy="0.3" r="0.7">
-                  <stop offset="0" stop-color="#ffffff"/>
-                  <stop offset="0.35" stop-color="#8fd3ff"/>
-                  <stop offset="1" stop-color="#2a3cff"/>
-                </radialGradient>
-                <radialGradient id="orbB" cx="0.35" cy="0.3" r="0.7">
-                  <stop offset="0" stop-color="#ffffff"/>
-                  <stop offset="0.35" stop-color="#ffb3e6"/>
-                  <stop offset="1" stop-color="#b02aff"/>
-                </radialGradient>
-                <linearGradient id="avatar" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
-                  <stop offset="1" stop-color="#b9c6ff" stop-opacity="0.75"/>
-                </linearGradient>
-                <filter id="blur40"><feGaussianBlur stdDeviation="40"/></filter>
-                <filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
-                <clipPath id="floorClip"><rect x="0" y="560" width="1600" height="340"/></clipPath>
-              </defs>
-
-              <rect width="1600" height="900" fill="url(#sky)"/>
-              <g class="stars" fill="#fff">
-                <circle cx="120" cy="90" r="1.6"/><circle cx="310" cy="160" r="1.1"/><circle cx="460" cy="60" r="1.4"/>
-                <circle cx="640" cy="140" r="1"/><circle cx="820" cy="70" r="1.7"/><circle cx="990" cy="150" r="1.2"/>
-                <circle cx="1170" cy="80" r="1.5"/><circle cx="1350" cy="170" r="1"/><circle cx="1500" cy="60" r="1.3"/>
-                <circle cx="230" cy="260" r="1"/><circle cx="1260" cy="250" r="1.1"/><circle cx="740" cy="230" r="0.9"/>
-              </g>
-              <g class="aurora" filter="url(#blur40)">
-                <path d="M-100 260 C 300 140, 600 360, 900 220 S 1500 160, 1700 300 L 1700 360 C 1400 260, 1100 400, 800 300 S 200 300, -100 340 Z" fill="url(#aurora)"/>
-              </g>
-              <circle cx="800" cy="560" r="170" fill="url(#sun)"/>
-              <path d="M0 560 L 160 470 L 300 520 L 470 430 L 620 520 L 720 490 L 800 540 L 900 480 L 1040 525 L 1180 440 L 1340 515 L 1470 470 L 1600 530 L 1600 560 Z" fill="#2a1450" opacity="0.9"/>
-              <path d="M0 560 L 200 515 L 380 548 L 560 500 L 700 545 L 900 520 L 1080 552 L 1260 505 L 1420 545 L 1600 520 L 1600 560 Z" fill="#1b0d3a"/>
-
-              <rect x="0" y="560" width="1600" height="340" fill="url(#floor)"/>
-              <g clip-path="url(#floorClip)" stroke="#8a6bff" stroke-opacity="0.45" stroke-width="1.5" fill="none">
-                <g class="grid-h">
-                  <line x1="0" y1="575" x2="1600" y2="575"/><line x1="0" y1="595" x2="1600" y2="595"/>
-                  <line x1="0" y1="622" x2="1600" y2="622"/><line x1="0" y1="660" x2="1600" y2="660"/>
-                  <line x1="0" y1="712" x2="1600" y2="712"/><line x1="0" y1="785" x2="1600" y2="785"/>
-                  <line x1="0" y1="890" x2="1600" y2="890"/>
-                </g>
-                <line x1="800" y1="560" x2="-1400" y2="900"/><line x1="800" y1="560" x2="-700" y2="900"/>
-                <line x1="800" y1="560" x2="-150" y2="900"/><line x1="800" y1="560" x2="300" y2="900"/>
-                <line x1="800" y1="560" x2="620" y2="900"/><line x1="800" y1="560" x2="980" y2="900"/>
-                <line x1="800" y1="560" x2="1300" y2="900"/><line x1="800" y1="560" x2="1750" y2="900"/>
-                <line x1="800" y1="560" x2="2300" y2="900"/><line x1="800" y1="560" x2="3000" y2="900"/>
-              </g>
-
-              <g class="float float-a">
-                <ellipse cx="380" cy="420" rx="70" ry="18" fill="#3cf2c8" opacity="0.35" filter="url(#blur8)"/>
-                <circle cx="380" cy="330" r="62" fill="url(#orbA)"/>
-              </g>
-              <g class="float float-b">
-                <ellipse cx="1240" cy="360" rx="120" ry="34" fill="none" stroke="#ffd2f2" stroke-width="6" opacity="0.85"/>
-                <circle cx="1240" cy="360" r="44" fill="url(#orbB)"/>
-              </g>
-              <g class="float float-c">
-                <polygon points="1010,250 1050,320 970,320" fill="#ffe0a3" opacity="0.9"/>
-              </g>
-
-              <g class="avatars">
-                <g transform="translate(610 610)">
-                  <ellipse cx="0" cy="118" rx="42" ry="9" fill="#000" opacity="0.4"/>
-                  <rect x="-30" y="22" width="60" height="96" rx="30" fill="url(#avatar)"/>
-                  <circle cx="0" cy="0" r="26" fill="url(#avatar)"/>
-                  <rect x="-16" y="-6" width="32" height="10" rx="5" fill="#2a3cff" opacity="0.85"/>
-                </g>
-                <g transform="translate(760 640) scale(0.82)">
-                  <ellipse cx="0" cy="118" rx="42" ry="9" fill="#000" opacity="0.4"/>
-                  <rect x="-30" y="22" width="60" height="96" rx="30" fill="url(#avatar)"/>
-                  <circle cx="0" cy="0" r="26" fill="url(#avatar)"/>
-                  <path d="M-22 -14 L -14 -40 L -4 -18 Z M22 -14 L 14 -40 L 4 -18 Z" fill="#ffb3e6"/>
-                </g>
-                <g transform="translate(1000 600) scale(1.08)">
-                  <ellipse cx="0" cy="118" rx="42" ry="9" fill="#000" opacity="0.4"/>
-                  <rect x="-30" y="22" width="60" height="96" rx="30" fill="url(#avatar)"/>
-                  <circle cx="0" cy="0" r="26" fill="url(#avatar)"/>
-                  <circle cx="0" cy="-36" r="8" fill="#3cf2c8"/>
-                </g>
-              </g>
-            </svg>
-            <div class="hud" aria-hidden="true">
-              <span class="hud-dot"></span> 60 fps · Metal
-            </div>
-          </div>
-        </div>
-        <figcaption class="visually-hidden">An original illustration, not a screenshot of VRChat.</figcaption>
-      </figure>
-    </section>
-
-    <!-- Numbers -->
-    <section class="section numbers" id="overview" aria-labelledby="numbers-title">
-      <div class="container">
-        <h2 class="section-title reveal" id="numbers-title">Real hardware. Real measurements.</h2>
-        <p class="section-lede reveal">Every number on this page comes from the project’s published test results on an M1&nbsp;Max running macOS&nbsp;26.</p>
-        <div class="stats">
-          <div class="stat reveal">
-            <span class="stat-value">60<small>fps</small></span>
-            <span class="stat-label">VRChat in the home world, rendered on the Apple GPU.</span>
-          </div>
-          <div class="stat reveal">
-            <span class="stat-value">8<small>M</small></span>
-            <span class="stat-label">Randomly generated, hostile GPU calls sent to the executor. Zero crashes.</span>
-          </div>
-          <div class="stat reveal">
-            <span class="stat-value">146</span>
-            <span class="stat-label">Direct3D-to-Metal calls carried by our own remoting protocol.</span>
-          </div>
-          <div class="stat reveal">
-            <span class="stat-value">0</span>
-            <span class="stat-label">Changes to VRChat or Easy Anti-Cheat. Ever.</span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Genuine -->
-    <section class="section dark genuine" aria-labelledby="genuine-title">
-      <div class="container narrow">
-        <p class="eyebrow eyebrow-dark reveal">Integrity first</p>
-        <h2 class="display reveal" id="genuine-title">Genuine VRChat.<br><span class="gradient-text warm">Genuine anti-cheat.</span></h2>
-        <p class="body-large reveal">Steam installs and updates the official Windows build of VRChat inside the virtual machine, the same way it does on a Linux PC. VRChat for Mac never modifies the game, never disables or hides from Easy&nbsp;Anti-Cheat, and never pretends to be different hardware.</p>
-        <ul class="principles reveal">
-          <li><strong>Unmodified binaries.</strong> VRChat and EAC run exactly as Steam delivers them.</li>
-          <li><strong>No disguises.</strong> No spoofed SMBIOS, hypervisor vendor or “realism” tricks.</li>
-          <li><strong>Honest emulation.</strong> Emulator fixes only make x86-64 Linux behave like x86-64 Linux.</li>
-        </ul>
-      </div>
-    </section>
-
-    <!-- Pipeline -->
-    <section class="section dark pipeline-section" id="how-it-works" aria-labelledby="how-title">
-      <div class="container">
-        <p class="eyebrow eyebrow-dark reveal">How it works</p>
-        <h2 class="display reveal" id="how-title">From Direct3D<br>to Metal, in one hop.</h2>
-        <p class="body-large reveal center">There is no Vulkan layer in the middle. Direct3D&nbsp;11 is implemented on Metal inside the VM, and only Metal-level calls cross into macOS.</p>
-
-        <ol class="pipeline" id="pipeline">
-          <li class="pipe-group-label reveal">Inside the virtual machine · ARM64 Linux</li>
-          <li class="pipe reveal">
-            <span class="pipe-tag">Game</span>
-            <h3>VRChat</h3>
-            <p>The official x86-64 Windows build with genuine Easy Anti-Cheat, installed and updated by Steam.</p>
-          </li>
-          <li class="pipe reveal">
-            <span class="pipe-tag">Translation</span>
-            <h3>Proton + FEX</h3>
-            <p>Proton runs the Windows program on Linux. FEX translates x86-64 instructions to ARM64, using the Apple CPU’s hardware memory ordering.</p>
-          </li>
-          <li class="pipe reveal">
-            <span class="pipe-tag">Graphics</span>
-            <h3>Direct3D 11 → DXMT</h3>
-            <p>DXMT implements Direct3D 11 on Metal. Shaders are translated to Metal’s intermediate format inside the guest.</p>
-          </li>
-          <li class="pipe reveal">
-            <span class="pipe-tag">Transport</span>
-            <h3>vfm-gpu over virtio-gpu</h3>
-            <p>Our own remoting protocol carries each Metal-level call out of the VM through shared memory.</p>
-          </li>
-          <li class="pipe-group-label reveal">On your Mac · macOS</li>
-          <li class="pipe reveal">
-            <span class="pipe-tag">Virtualization</span>
-            <h3>libkrun + Hypervisor.framework</h3>
-            <p>A lightweight microVM with 4&nbsp;KiB guest pages and virtio devices for disk, network, input, sound and graphics.</p>
-          </li>
-          <li class="pipe reveal">
-            <span class="pipe-tag">Executor</span>
-            <h3>Sandboxed GPU executor</h3>
-            <p>A Rust process per guest GPU context validates every message before it executes anything on Metal.</p>
-          </li>
-          <li class="pipe pipe-final reveal">
-            <span class="pipe-tag">Display</span>
-            <h3>Metal → Apple GPU</h3>
-            <p>Frames are presented in a native macOS window, paced to the display it’s on.</p>
-          </li>
-        </ol>
-      </div>
-    </section>
-
-    <!-- Features -->
-    <section class="section features" id="features" aria-labelledby="features-title">
-      <div class="container">
-        <h2 class="section-title reveal" id="features-title">It feels like a Mac app.<br><span class="muted">Because the outside is one.</span></h2>
-        <div class="bento">
-          <article class="tile tile-wide tile-window reveal">
-            <div class="tile-copy">
-              <p class="tile-eyebrow">Native window</p>
-              <h3>Windowed, fullscreen, and every display in between.</h3>
-              <p>Use the green button to go fullscreen. Drag an edge to change the render size. Move between Retina and standard displays and the game follows, with its size and position remembered between launches.</p>
-            </div>
-            <div class="mini-windows" aria-hidden="true">
-              <div class="mini mini-back"><span></span><span></span><span></span></div>
-              <div class="mini mini-front"><span></span><span></span><span></span></div>
-            </div>
-          </article>
-
-          <article class="tile tile-sound reveal">
-            <p class="tile-eyebrow">Audio</p>
-            <h3>Hear every world.</h3>
-            <p>Game sound plays through Core&nbsp;Audio, and your Mac’s microphone reaches the game once you grant macOS permission.</p>
-            <div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          </article>
-
-          <article class="tile tile-keys reveal">
-            <p class="tile-eyebrow">Clipboard</p>
-            <h3>Copy. Paste. Done.</h3>
-            <p>Command-C, Command-X and Command-V move plain text between VRChat and your Mac apps.</p>
-            <div class="keys" aria-hidden="true"><kbd>⌘</kbd><kbd>C</kbd><span>→</span><kbd>⌘</kbd><kbd>V</kbd></div>
-          </article>
-
-          <article class="tile reveal">
-            <p class="tile-eyebrow">Steam sign-in</p>
-            <h3>Sign in natively.</h3>
-            <p>A Mac window for your Steam password and Steam&nbsp;Guard code, or scan a QR code with Steam&nbsp;Mobile.</p>
-          </article>
-
-          <article class="tile reveal">
-            <p class="tile-eyebrow">Photos</p>
-            <h3>Straight to Pictures.</h3>
-            <p>In-game camera photos and screenshots appear in <code>~/Pictures/VRChat</code> within seconds.</p>
-          </article>
-
-          <article class="tile reveal">
-            <p class="tile-eyebrow">Frame pacing</p>
-            <h3>VSync that follows you.</h3>
-            <p>Frames pace to the refresh rate of whichever display shows the game window.</p>
-          </article>
-
-          <article class="tile reveal">
-            <p class="tile-eyebrow">Launcher</p>
-            <h3>One click to play.</h3>
-            <p>The app boots the VM, updates Steam and VRChat, and hands off to the game window when it’s ready.</p>
-          </article>
-
-          <article class="tile tile-wide tile-dark reveal">
-            <div class="tile-copy">
-              <p class="tile-eyebrow">Security</p>
-              <h3>The guest is untrusted.<br>Your Mac is not.</h3>
-              <p>The host never treats a value from the VM as a pointer, file path or Mach port. Messages are copied out of shared memory before they’re checked. Every size, handle and memory range is validated, and each GPU context runs in its own sandboxed process.</p>
-            </div>
-            <dl class="sec-facts">
-              <div><dt>8,000,000</dt><dd>fuzzed calls across 400 sessions</dd></div>
-              <div><dt>0</dt><dd>memory faults, hangs or aborts</dd></div>
-            </dl>
-          </article>
-
-          <article class="tile reveal">
-            <p class="tile-eyebrow">Storage</p>
-            <h3>Grows as you play.</h3>
-            <p>A sparse virtual disk only uses Mac storage as it fills, and its capacity can be raised in Settings.</p>
-          </article>
-
-          <article class="tile reveal">
-            <p class="tile-eyebrow">Camera</p>
-            <h3>Bring your webcam.</h3>
-            <p>Optional webcam forwarding from macOS into the game.</p>
-          </article>
-
-          <article class="tile reveal">
-            <p class="tile-eyebrow">Pointer</p>
-            <h3>Click in. Play.</h3>
-            <p>Click the game to capture the pointer. Open a menu, or press Shift-Command-Escape, to get it back.</p>
-          </article>
-        </div>
-      </div>
-    </section>
+    <div class="intro">
+      <h1 class="intro-title" aria-label="VRChat. Like a Mac app.">
+        VRChat.
+        <span class="intro-phrases" aria-hidden="true">
+          <span class="gradient-text is-current">Like a Mac app.</span>
+          <span class="gradient-text">On a beautiful display.</span>
+          <span class="gradient-text">At a café.</span>
+          <span class="gradient-text">On campus.</span>
+        </span>
+      </h1>
+    </div>
 
     <!-- Install -->
     <section class="section install" id="install" aria-labelledby="install-title">
       <div class="container narrow">
-        <p class="eyebrow reveal">Install</p>
-        <h2 class="display reveal" id="install-title">One command.<br><span class="muted">Built on your Mac.</span></h2>
-        <p class="body-large reveal">The installer checks your Mac, builds the virtual machine and the app from source, and installs <code>VRChat.app</code> in Applications. Run the same command again to update. Your Steam sign-in and VRChat stay on the virtual disk.</p>
+        <p class="eyebrow">Install</p>
+        <h2 class="display" id="install-title">One command.<br><span class="muted">Built on your Mac.</span></h2>
 
-        <div class="terminal reveal">
+        <div class="terminal">
           <div class="terminal-bar" aria-hidden="true">
             <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
             <span class="window-title">Terminal</span>
@@ -362,47 +59,42 @@
             <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh" aria-label="Copy install command">Copy</button>
           </div>
         </div>
+        <p class="body-large">The installer checks your Mac, builds the virtual machine and the app from source, and installs <code>VRChat.app</code> in Applications. Run the same command again to update. Your Steam sign-in and VRChat stay on the virtual disk.</p>
 
         <h3 class="sub-title reveal">What you’ll need</h3>
-        <ul class="reqs reveal">
-          <li><span class="req-icon" aria-hidden="true">◐</span><span><strong>Apple silicon Mac</strong>macOS 15 or later</span></li>
-          <li><span class="req-icon" aria-hidden="true">▤</span><span><strong>60 GB free</strong>more once Steam downloads VRChat</span></li>
-          <li><span class="req-icon" aria-hidden="true">⌘</span><span><strong>Xcode</strong>installed and opened once</span></li>
-          <li><span class="req-icon" aria-hidden="true">⬢</span><span><strong>Homebrew + Docker Desktop</strong>with Docker running</span></li>
-        </ul>
+        <div class="requirements reveal">
+          <h4>System requirements</h4>
+          <ul class="reqs reqs-system" role="list">
+            <li class="req-card"><strong>Apple silicon Mac</strong><span class="req-note">macOS 15 or later</span></li>
+            <li class="req-card"><strong>60 GB free</strong><span class="req-note">more once Steam downloads VRChat</span></li>
+          </ul>
+
+          <h4>Build tools</h4>
+          <ul class="reqs reqs-tools" role="list">
+            <li>
+              <a class="req-card req-link" href="https://developer.apple.com/xcode/">
+                <strong>Xcode</strong>
+                <span class="req-note">installed and opened once</span>
+                <span class="req-arrow" aria-hidden="true">→</span>
+              </a>
+            </li>
+            <li>
+              <a class="req-card req-link" href="https://brew.sh/">
+                <strong>Homebrew</strong>
+                <span class="req-note">installed before setup</span>
+                <span class="req-arrow" aria-hidden="true">→</span>
+              </a>
+            </li>
+            <li>
+              <a class="req-card req-link" href="https://www.docker.com/products/docker-desktop/">
+                <strong>Docker Desktop</strong>
+                <span class="req-note">installed and running</span>
+                <span class="req-arrow" aria-hidden="true">→</span>
+              </a>
+            </li>
+          </ul>
+        </div>
         <p class="fine reveal">The build takes a long time. Pass <code>--check</code> to check your Mac without building: <code>curl -fsSL … | sh -s -- --check</code>. The build downloads VRChat Press Kit artwork for the app icon and splash on your Mac. See the <a href="https://github.com/yuitof/vrchat-for-mac#installing">README</a> and the <a href="https://github.com/yuitof/vrchat-for-mac/blob/main/docs/licensing.md">licensing notes</a> for every option.</p>
-      </div>
-    </section>
-
-    <!-- Status -->
-    <section class="section status" id="status" aria-labelledby="status-title">
-      <div class="container">
-        <h2 class="section-title reveal" id="status-title">Where things stand.</h2>
-        <p class="section-lede reveal">VRChat for Mac is in active development. Builds are for developers and early testers, and so far it has been tested on one M1&nbsp;Max.</p>
-
-        <div class="progress reveal" role="img" aria-label="10 of 18 milestones complete; 8 in progress">
-          <div class="progress-bar"><span style="--done: 10; --total: 18"></span></div>
-          <div class="progress-legend">
-            <span><i class="key key-done"></i>10 milestones done</span>
-            <span><i class="key key-next"></i>8 in progress</span>
-          </div>
-        </div>
-
-        <div class="milestones reveal">
-          <div class="ms done"><b>M1–M3</b>Repository, docs and research</div>
-          <div class="ms done"><b>M4</b>ARM64 Linux microVM</div>
-          <div class="ms done"><b>M5</b>Native Metal triangle</div>
-          <div class="ms done"><b>M6–M8</b>Protocol and virtio-gpu transport</div>
-          <div class="ms done"><b>M9</b>Apple GPU rendering from the guest</div>
-          <div class="ms done"><b>M10</b>DXMT integration</div>
-          <div class="ms next"><b>M11–M12</b>Direct3D programs and Steam</div>
-          <div class="ms next"><b>M13</b>VRChat with genuine EAC</div>
-          <div class="ms next"><b>M14</b>Hybrid storage</div>
-          <div class="ms next"><b>M15</b>Native macOS app</div>
-          <div class="ms next"><b>M16</b>Minimal guest</div>
-          <div class="ms next"><b>M17–M18</b>More Macs, profiling and speed</div>
-        </div>
-        <p class="center reveal"><a class="link-arrow" href="https://github.com/yuitof/vrchat-for-mac/blob/main/docs/roadmap.md">Read the full roadmap</a></p>
       </div>
     </section>
 
@@ -442,7 +134,7 @@
 
   <footer class="footer">
     <div class="container">
-      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. VRChat, Steam and Easy Anti-Cheat are installed through their official channels and are never redistributed by this project. Illustrations on this page are original and are not screenshots of VRChat.</p>
+      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. VRChat, Steam and Easy Anti-Cheat are installed through their official channels and are never redistributed by this project.</p>
       <div class="footer-row">
         <p>Original code is available under the <a href="https://github.com/yuitof/vrchat-for-mac/blob/main/LICENSE">MIT License</a>. Third-party components keep their own licenses.</p>
         <ul class="footer-links">

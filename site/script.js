@@ -2,20 +2,71 @@
 (() => {
   "use strict";
 
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const phrases = document.querySelectorAll(".intro-phrases > span");
+  const phraseHold = 5000;
+  const phraseLetters = Array.from(phrases, (phrase) => {
+    const letters = [];
+    const content = document.createDocumentFragment();
+    for (const word of phrase.textContent.trim().split(/\s+/)) {
+      if (letters.length) content.append(" ");
+      const wordSpan = document.createElement("span");
+      wordSpan.className = "intro-word";
+      for (const character of word) {
+        const letter = document.createElement("span");
+        letter.className = "intro-letter";
+        letter.textContent = character;
+        wordSpan.append(letter);
+        letters.push(letter);
+      }
+      content.append(wordSpan);
+    }
 
-  // Reveal elements as they scroll into view, staggering siblings in a grid.
+    // Each letter shows a successive slice of the phrase's gradient.
+    phrase.style.setProperty("--letter-count", letters.length);
+    letters.forEach((letter, index) => {
+      const position = index * 100 / Math.max(1, letters.length - 1);
+      letter.style.setProperty("--letter-position", `${position}%`);
+    });
+    phrase.replaceChildren(content);
+    phrase.classList.add("has-letters");
+    return letters;
+  });
+
+  const fadeLetters = async (letters, appearing) => {
+    const startOpacity = appearing ? 0 : 1;
+    const animations = letters.map((letter, index) => {
+      const order = appearing ? index : letters.length - 1 - index;
+      return letter.animate(
+        [{ opacity: startOpacity }, { opacity: 1 - startOpacity }],
+        { duration: 170, delay: order * 28, easing: "ease-out", fill: "both" }
+      );
+    });
+    await Promise.all(animations.map((animation) => animation.finished));
+    return animations;
+  };
+
+  let phraseIndex = 0;
+  const rotatePhrase = async () => {
+    if (!motionPreference.matches && !document.hidden) {
+      const outgoing = await fadeLetters(phraseLetters[phraseIndex], false);
+      phrases[phraseIndex].classList.remove("is-current");
+      outgoing.forEach((animation) => animation.cancel());
+
+      phraseIndex = (phraseIndex + 1) % phrases.length;
+      phrases[phraseIndex].classList.add("is-current");
+      const incoming = await fadeLetters(phraseLetters[phraseIndex], true);
+      incoming.forEach((animation) => animation.cancel());
+    }
+    window.setTimeout(rotatePhrase, phraseHold);
+  };
+  window.setTimeout(rotatePhrase, phraseHold);
+
+  // Reveal elements as they scroll into view.
   const reveals = document.querySelectorAll(".reveal");
-  if (reduceMotion || !("IntersectionObserver" in window)) {
+  if (motionPreference.matches || !("IntersectionObserver" in window)) {
     reveals.forEach((el) => el.classList.add("in"));
   } else {
-    reveals.forEach((el) => {
-      const parent = el.parentElement;
-      if (parent && parent.matches(".stats, .bento, .milestones, .pipeline")) {
-        const index = Array.prototype.indexOf.call(parent.children, el);
-        el.style.transitionDelay = `${Math.min(index % 4, 3) * 80}ms`;
-      }
-    });
     const io = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -30,39 +81,24 @@
     reveals.forEach((el) => io.observe(el));
   }
 
-  // Navigation: hairline once scrolled, and highlight the current section.
-  const nav = document.getElementById("nav");
-  const links = Array.from(document.querySelectorAll('.nav-links a[href^="#"]'));
-  const sections = links
-    .map((a) => document.querySelector(a.getAttribute("href")))
-    .filter(Boolean);
+  const main = document.getElementById("main");
+  const install = document.getElementById("install");
 
-  // Pipeline: fill the connecting line and light each stage as it passes the middle of the screen.
-  const pipeline = document.getElementById("pipeline");
-  const stages = pipeline ? Array.from(pipeline.querySelectorAll(".pipe")) : [];
+  const nav = document.getElementById("nav");
 
   let ticking = false;
   const onScroll = () => {
     ticking = false;
     const y = window.scrollY;
+    // Finish the crossfade when the install section reaches the navigation.
+    const openingDistance = Math.max(1, install.offsetTop - nav.offsetHeight);
+    const openingProgress = Math.min(Math.max(0, y) / openingDistance, 1);
+    const introOpacity = Math.max(0, 1 - openingProgress / 0.45);
+    const installOpacity = Math.max(0, (openingProgress - 0.25) / 0.75);
+    main.style.setProperty("--intro-opacity", introOpacity);
+    install.style.setProperty("--install-opacity", installOpacity);
+    install.classList.toggle("is-visible", installOpacity > 0);
     nav.classList.toggle("scrolled", y > 8);
-
-    const probe = y + window.innerHeight * 0.35;
-    let current = null;
-    for (const section of sections) {
-      if (section.offsetTop <= probe) current = section.id;
-    }
-    links.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#${current}`));
-
-    if (pipeline && !reduceMotion) {
-      const rect = pipeline.getBoundingClientRect();
-      const mid = window.innerHeight * 0.55;
-      const progress = Math.max(0, Math.min(1, (mid - rect.top) / rect.height));
-      pipeline.style.setProperty("--progress", progress.toFixed(3));
-      stages.forEach((stage) => {
-        stage.classList.toggle("lit", stage.getBoundingClientRect().top < mid);
-      });
-    }
   };
   window.addEventListener(
     "scroll",
@@ -76,7 +112,6 @@
   );
   window.addEventListener("resize", onScroll, { passive: true });
   onScroll();
-  if (reduceMotion) stages.forEach((stage) => stage.classList.add("lit"));
 
   // Copy the install command.
   document.querySelectorAll("button.copy[data-copy]").forEach((button) => {
