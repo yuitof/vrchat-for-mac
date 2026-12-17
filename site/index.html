@@ -46,7 +46,7 @@
     <section class="section install" id="install" aria-labelledby="install-title">
       <div class="container narrow">
         <p class="eyebrow">Install</p>
-        <h2 class="display" id="install-title">One command.<br><span class="muted">Built on your Mac.</span></h2>
+        <h2 class="display" id="install-title">One command.<br><span class="muted">Ready in minutes.</span></h2>
 
         <div class="terminal">
           <div class="terminal-bar" aria-hidden="true">
@@ -58,42 +58,31 @@
             <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh" aria-label="Copy install command">Copy</button>
           </div>
         </div>
-        <p class="body-large">The installer checks your Mac, builds the virtual machine and the app from source, and installs <code>VRChat.app</code> in Applications. Run the same command again to update. Your Steam sign-in and VRChat stay on the virtual disk.</p>
+        <p class="body-large">The installer downloads the app and the Linux system for the virtual machine, both built from this project’s source by GitHub Actions. It checks them, adds the VRChat artwork on your Mac and installs <code>VRChat.app</code> in Applications. Run the same command again to update. Your Steam sign-in and VRChat stay on the virtual disk.</p>
 
         <h3 class="sub-title reveal">What you’ll need</h3>
         <div class="requirements reveal">
           <h4>System requirements</h4>
           <ul class="reqs reqs-system" role="list">
             <li class="req-card"><strong>Apple silicon Mac</strong><span class="req-note">macOS 15 or later</span></li>
-            <li class="req-card"><strong>60 GB free</strong><span class="req-note">more once Steam downloads VRChat</span></li>
+            <li class="req-card"><strong>20 GB free</strong><span class="req-note">more once Steam downloads VRChat</span></li>
           </ul>
-
-          <h4>Build tools</h4>
-          <ul class="reqs reqs-tools" role="list">
-            <li>
-              <a class="req-card req-link" href="https://developer.apple.com/xcode/">
-                <strong>Xcode</strong>
-                <span class="req-note">installed and opened once</span>
-                <span class="req-arrow" aria-hidden="true">→</span>
-              </a>
-            </li>
-            <li>
-              <a class="req-card req-link" href="https://brew.sh/">
-                <strong>Homebrew</strong>
-                <span class="req-note">installed before setup</span>
-                <span class="req-arrow" aria-hidden="true">→</span>
-              </a>
-            </li>
-            <li>
-              <a class="req-card req-link" href="https://www.docker.com/products/docker-desktop/">
-                <strong>Docker Desktop</strong>
-                <span class="req-note">installed and running</span>
-                <span class="req-arrow" aria-hidden="true">→</span>
-              </a>
-            </li>
-          </ul>
+          <p class="fine">No Xcode, Homebrew or Docker needed. Nothing is compiled on your Mac.</p>
         </div>
-        <p class="fine reveal">The build takes a long time. Pass <code>--check</code> to check your Mac without building: <code>curl -fsSL … | sh -s -- --check</code>. The build downloads VRChat Press Kit artwork for the app icon and splash on your Mac. See the <a href="https://github.com/yuitof/vrchat-for-mac#installing">README</a> and the <a href="https://github.com/yuitof/vrchat-for-mac/blob/main/docs/licensing.md">licensing notes</a> for every option.</p>
+        <p class="fine reveal">Pass <code>--check</code> to check your Mac without installing: <code>curl -fsSL … | sh -s -- --check</code>. The installer downloads the VRChat Press Kit artwork for the app icon and splash on your Mac; the release doesn’t contain it. To build everything on your Mac instead, pass <code>--from-source</code> (needs Xcode, Homebrew and Docker Desktop). See the <a href="https://github.com/yuitof/vrchat-for-mac#installing">README</a>, the <a href="https://github.com/yuitof/vrchat-for-mac/releases">releases</a> and the <a href="https://github.com/yuitof/vrchat-for-mac/blob/main/docs/licensing.md">licensing notes</a>.</p>
+
+        <h3 class="sub-title reveal">Uninstall</h3>
+        <div class="terminal reveal">
+          <div class="terminal-bar" aria-hidden="true">
+            <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
+            <span class="window-title">Terminal</span>
+          </div>
+          <div class="terminal-body">
+            <pre><code id="uninstall-cmd"><span class="prompt" aria-hidden="true">$ </span>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh</code></pre>
+            <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh" aria-label="Copy uninstall command">Copy</button>
+          </div>
+        </div>
+        <p class="fine reveal">Removes the app, its settings and logs and, after asking, the virtual disk with your Steam sign-in and VRChat. Pass <code>--keep-data</code> to keep the disk. Your screenshots stay.</p>
       </div>
     </section>
 
@@ -119,8 +108,8 @@
             <p>Apple silicon Macs with macOS 15 or later are the target. Testing so far has been on an M1&nbsp;Max running macOS&nbsp;26. Other chips and versions are part of milestone M17.</p>
           </details>
           <details>
-            <summary>Why is there no download?</summary>
-            <p>The installer builds everything from source on your Mac. The project doesn’t redistribute Steam, VRChat or EAC, and prebuilt apps would need permission for the VRChat artwork they contain.</p>
+            <summary>What does the installer download?</summary>
+            <p>The app and the virtual machine’s Linux system from the project’s <a href="https://github.com/yuitof/vrchat-for-mac/releases">GitHub releases</a>, which GitHub Actions builds from the public source. They don’t contain Steam, VRChat, EAC or VRChat artwork: Steam installs VRChat, and the installer fetches the artwork from VRChat’s Press Kit on your Mac. Each release lists its open-source licenses and includes the corresponding source.</p>
           </details>
           <details>
             <summary>Is VR supported?</summary>

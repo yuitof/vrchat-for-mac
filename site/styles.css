@@ -255,29 +255,8 @@ p { margin: 0; }
 }
 .req-card strong { display: block; font-size: 17px; }
 .req-note { font-size: 14px; color: var(--text-2); }
-.req-link {
-  position: relative; padding-right: 44px;
-  color: var(--text);
-}
-.req-link:hover { text-decoration: none; }
-.req-arrow {
-  position: absolute; top: 16px; right: 17px;
-  color: var(--text); font-size: 19px; line-height: 1;
-}
-@media (hover: hover) and (pointer: fine) {
-  .req-arrow {
-    opacity: 0;
-    transform: translateX(-6px);
-    transition: opacity 180ms var(--ease), transform 180ms var(--ease);
-  }
-  .req-link:hover .req-arrow, .req-link:focus-visible .req-arrow {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
 @media (min-width: 601px) {
   .reqs-system { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .reqs-tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .fine { font-size: 14px; line-height: 1.5; color: var(--text-2); margin-top: 28px; text-align: center; letter-spacing: -0.01em; }

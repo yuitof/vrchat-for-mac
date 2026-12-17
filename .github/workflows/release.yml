@@ -30,7 +30,7 @@ env:
 
 jobs:
   shaders:
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - &clone
         name: Clone the repository
@@ -44,8 +44,18 @@ jobs:
           git -c "http.extraHeader=Authorization: Basic $auth" clone --depth 1 --no-tags \
             --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_WORKSPACE"
           echo "Commit $(git -C "$GITHUB_WORKSPACE" rev-parse HEAD) ($(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format))"
-      - name: Install Xcode's Metal toolchain
-        run: xcodebuild -downloadComponent MetalToolchain > "$LOG" 2>&1 || { tail -40 "$LOG"; exit 1; }
+      - &xcode
+        name: Select Xcode
+        run: |
+          # The newest Xcode on the runner. Xcode 26 downloads its Metal compiler separately.
+          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$xcode" ] || xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$xcode/Contents/Developer"
+          echo "Using $xcode"
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain > "$LOG" 2>&1 ||
+            { tail -40 "$LOG"; exit 1; }
+          xcrun metal --version
       - name: Compile DXMT's Metal shaders
         run: scripts/build-metal-shaders.sh 2>&1 | tee -a "$LOG"
       - uses: actions/upload-artifact@v4
@@ -184,11 +194,12 @@ jobs:
 
   app:
     needs: kernel
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - *clone
       - uses: actions/download-artifact@v4
         with: { name: kernel, path: build/guest }
+      - *xcode
       - name: Install the build tools
         run: brew install libslirp meson ninja 2>&1 | tee -a "$LOG"
       - name: Build VRChat.app

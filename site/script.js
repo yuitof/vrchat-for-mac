@@ -113,7 +113,7 @@
   window.addEventListener("resize", onScroll, { passive: true });
   onScroll();
 
-  // Copy the install command.
+  // Copy a command.
   document.querySelectorAll("button.copy[data-copy]").forEach((button) => {
     button.addEventListener("click", async () => {
       const text = button.getAttribute("data-copy");
@@ -122,7 +122,7 @@
         button.textContent = "Copied";
       } catch {
         const range = document.createRange();
-        range.selectNodeContents(document.getElementById("install-cmd"));
+        range.selectNodeContents(button.closest(".terminal-body").querySelector("code"));
         const selection = window.getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
