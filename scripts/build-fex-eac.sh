@@ -18,7 +18,7 @@ rev=ca1beb465ff625fc1cf223918a9b03af537a0f4a   # tag eac-2611.1
 image=${FEX_BUILDER_IMAGE:-fedora:45}
 
 docker run --rm --platform linux/arm64 -v vfm-fex-build:/work -v "$out:/out" \
-  -e URL="$url" -e REV="$rev" -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" "$image" sh -euc '
+  -e URL="$url" -e REV="$rev" -e JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN)}" "$image" sh -euc '
   dnf -q -y install git clang lld llvm cmake ninja-build python3 python3-setuptools python3-packaging \
     openssl-devel libstdc++-static glibc-static >/dev/null
   src=/work/FEX-$REV

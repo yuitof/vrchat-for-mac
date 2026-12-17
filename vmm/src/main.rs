@@ -37,6 +37,8 @@ struct Args {
     forwards: Vec<String>,
     vnc: bool,
     dev_ssh: bool,
+    ssh_authorized_key: Option<String>,
+    update_image: Option<String>,
     geometry: Option<String>,
     gpu_provider: Option<String>,
 }
@@ -44,12 +46,16 @@ struct Args {
 const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] [--ram-mib N]
                [--selftest] [--no-net] [--no-gpu] [--no-snd] [--cmdline 'extra kernel args']
                [--forward GUEST_PORT:HOST_PORT]... [--vnc] [--geometry WxH] [--dev-ssh]
+               [--ssh-authorized-key FILE] [--update-image FILE]
                [--share DIRECTORY] [--screenshots DIRECTORY] [--camera SOURCE]
 
   --vnc  start the development desktop; VNC on the Mac at 127.0.0.1:5905 with a
          random per-boot password (printed below)
   --geometry WxH  guest desktop size (default: fit the connected displays)
   --dev-ssh  development only: guest sshd (127.0.0.1, key auth) at 127.0.0.1:2222
+  --ssh-authorized-key FILE  OpenSSH public key the guest authorizes for user vfm, passed on
+                     the kernel command line (prebuilt images carry no key)
+  --update-image FILE  attach a newer system.img read-only as /dev/vdb, for updating the root disk
   --disk-capacity-gib N  extend the sparse root disk to at least N GiB before boot
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
   --screenshots DIRECTORY  expose the Mac screenshot folder as virtio-fs tag vfm-screenshots
@@ -89,6 +95,8 @@ fn parse_args() -> Args {
         forwards: Vec::new(),
         vnc: false,
         dev_ssh: false,
+        ssh_authorized_key: None,
+        update_image: None,
         gpu_provider: None,
         geometry: None,
     };
@@ -139,6 +147,8 @@ fn parse_args() -> Args {
             "--forward" => a.forwards.push(value("--forward")),
             "--vnc" => a.vnc = true,
             "--dev-ssh" => a.dev_ssh = true,
+            "--ssh-authorized-key" => a.ssh_authorized_key = Some(value("--ssh-authorized-key")),
+            "--update-image" => a.update_image = Some(value("--update-image")),
             "--gpu-provider" => a.gpu_provider = Some(value("--gpu-provider")),
             "--geometry" => a.geometry = Some(value("--geometry")),
             "-h" | "--help" => {
@@ -176,6 +186,21 @@ fn camera_source(source: String, arg: &str) -> String {
         bad(arg);
     }
     source
+}
+
+/// The kernel parameter value for an OpenSSH public key file: TYPE:BASE64, without the comment.
+/// The guest (vfm-ssh-key.service) writes it back as an authorized_keys line.
+fn ssh_key_parameter(path: &str) -> String {
+    const TYPES: [&str; 6] = ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
+        "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "ssh-rsa"];
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| fail("read SSH public key", e));
+    let mut fields = text.split_whitespace();
+    let (Some(kind), Some(key)) = (fields.next(), fields.next()) else { bad("--ssh-authorized-key") };
+    let base64 = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
+    if !TYPES.contains(&kind) || key.len() > 2048 || !key.bytes().all(base64) || text.lines().count() != 1 {
+        bad("--ssh-authorized-key");
+    }
+    format!("{kind}:{key}")
 }
 
 fn bad(name: &str) -> ! {
@@ -333,6 +358,9 @@ fn main() {
     if camera_catalog {
         cmdline.push("vfm.camera.catalog".into());
     }
+    if let Some(path) = &args.ssh_authorized_key {
+        cmdline.push(format!("vfm.ssh_key={}", ssh_key_parameter(path)));
+    }
     let launcher_password = std::env::var_os("VFM_VNC_PASSWORD");
     // SAFETY: still single-threaded. The desktop password is only for this VM.
     unsafe { std::env::remove_var("VFM_VNC_PASSWORD") };
@@ -381,6 +409,13 @@ fn main() {
     let disk = krun::BlockDevice::new("root", &args.disk, krun::DiskFormat::Raw)
         .unwrap_or_else(|e| fail("root disk", e));
     devices.add(disk);
+
+    if let Some(path) = &args.update_image {
+        let mut update = krun::BlockDevice::new("update", path, krun::DiskFormat::Raw)
+            .unwrap_or_else(|e| fail("update image", e));
+        update.set_read_only(true);
+        devices.add(update);
+    }
 
     if let Some(path) = &args.shared_directory {
         if !std::path::Path::new(path).is_dir() {

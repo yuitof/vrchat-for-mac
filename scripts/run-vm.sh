@@ -12,4 +12,6 @@ disk=$("$root/scripts/guest-disk.sh" --require)
 for f in "$root/build/bin/vfm-vmm" "$g/Image"; do
   [ -e "$f" ] || { echo "missing $f; run scripts/build-vmm.sh and build-kernel.sh" >&2; exit 1; }
 done
-exec "$root/build/bin/vfm-vmm" --kernel "$g/Image" --disk "$disk" "$@"
+# Prebuilt disks carry no SSH key; the guest authorizes the instance key at boot.
+exec "$root/build/bin/vfm-vmm" --kernel "$g/Image" --disk "$disk" \
+  --ssh-authorized-key "$("$root/scripts/guest-disk.sh" --ssh-key).pub" "$@"

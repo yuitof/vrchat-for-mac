@@ -1,1 +1,3 @@
-/dev/vda  /  ext4  rw,relatime  0 1
+# x-systemd.growfs: the file system grows to fill the disk at boot. Prebuilt images are small;
+# the installer and the launcher enlarge the disk file.
+/dev/vda  /  ext4  rw,relatime,x-systemd.growfs  0 1

@@ -26,7 +26,7 @@ docker run --rm --platform linux/arm64 \
   -v "$root/guest/kernel/vfm.config:/in/vfm.config:ro" \
   -v "$root/external/v4l2loopback:/in/v4l2loopback:ro" \
   -v "$out:/out" \
-  -e REV="$rev" -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" \
+  -e REV="$rev" -e JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN)}" \
   "$image" sh -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get -qq update >/dev/null

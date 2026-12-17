@@ -361,7 +361,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 files.fileExists(atPath: workspace.appending(path: "build/guest/system.img").path) {
                 failStartup("Move the existing VM files with scripts/guest-disk.sh --migrate.")
             } else {
-                failStartup("Could not find the guest disk in Application Support. Run scripts/build-rootfs.sh.")
+                failStartup("Could not find the VRChat for Mac disk in Application Support. Run the installer again.")
             }
             return
         }
@@ -434,6 +434,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                          "--ram-mib", String(launchConfiguration.memoryGiB * 1024),
                          "--dev-ssh", "--vnc", "--gpu-provider", gpuProvider.path,
                          "--cmdline", "vfm.launcher"]
+        // Prebuilt disks carry no SSH key; the guest authorizes this Mac's key at boot.
+        let publicKey = sshKey.path + ".pub"
+        if FileManager.default.fileExists(atPath: publicKey) { arguments += ["--ssh-authorized-key", publicKey] }
         if !launchConfiguration.share.isEmpty { arguments += ["--share", launchConfiguration.share] }
         do {
             try FileManager.default.createDirectory(atPath: launchConfiguration.screenshotsFolder,

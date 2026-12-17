@@ -1,0 +1,27 @@
+#!/bin/sh
+# Authorize, for user vfm, the SSH public key the Mac passes on the kernel command line
+# (vfm-vmm --ssh-authorized-key, as vfm.ssh_key=TYPE:BASE64). Prebuilt images carry no key;
+# each Mac keeps its own key pair next to its disk.
+# SPDX-License-Identifier: MIT
+set -eu
+value=
+for word in $(cat /proc/cmdline); do
+  case $word in
+    vfm.ssh_key=*) value=${word#vfm.ssh_key=} ;;
+  esac
+done
+[ -n "$value" ] || exit 0
+kind=${value%%:*}
+key=${value#*:}
+case $kind in
+  ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh.com|ssh-rsa) ;;
+  *) echo "vfm-ssh-key: unsupported key type" >&2; exit 1 ;;
+esac
+case $key in
+  ''|*[!A-Za-z0-9+/=]*) echo "vfm-ssh-key: malformed key" >&2; exit 1 ;;
+esac
+install -d -m 700 -o vfm -g vfm /home/vfm/.ssh
+umask 077
+printf '%s %s vfm-launcher\n' "$kind" "$key" > /home/vfm/.ssh/authorized_keys.new
+chown vfm:vfm /home/vfm/.ssh/authorized_keys.new
+mv -f /home/vfm/.ssh/authorized_keys.new /home/vfm/.ssh/authorized_keys

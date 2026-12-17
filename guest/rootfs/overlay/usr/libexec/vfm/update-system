@@ -1,0 +1,57 @@
+#!/bin/sh
+# Update this disk's VRChat for Mac system files from a newer prebuilt image, keeping the Steam
+# sign-in, VRChat and everything else on the disk. The installer attaches the new system.img
+# read-only (vfm-vmm --update-image, /dev/vdb), mounts it and runs this script from it:
+#
+#   sudo NEWROOT/usr/libexec/vfm/update-system NEWROOT
+#
+# NEWROOT/usr/share/vfm/system-files lists the files the image build owns (the overlay and
+# /usr/share/vfm, /usr/libexec/vfm, /usr/share/guestos). They are copied over, and files an
+# earlier update installed that the new list drops are removed. Fedora packages the new image
+# adds are installed with dnf; packages already on the disk are not upgraded.
+# SPDX-License-Identifier: MIT
+set -eu
+new=${1:?usage: update-system NEWROOT}
+list=usr/share/vfm/system-files
+units=usr/share/vfm/enabled-units
+[ "$(id -u)" = 0 ] || { echo "update-system: run as root" >&2; exit 1; }
+[ -f "$new/$list" ] && [ -f "$new/$units" ] || { echo "update-system: $new is not a VRChat for Mac image" >&2; exit 1; }
+case $new in /*) ;; *) echo "update-system: NEWROOT must be absolute" >&2; exit 1 ;; esac
+
+# Paths in the list are relative and plain. Refuse anything else before touching the disk.
+if grep -E -q '(^/|(^|/)\.\.(/|$)|^$)' "$new/$list"; then
+  echo "update-system: unexpected path in $new/$list" >&2
+  exit 1
+fi
+
+echo "update-system: copying $(wc -l < "$new/$list") files"
+tar -C "$new" -cf - -T "$new/$list" | tar -C / -xpf -
+
+if [ -f "/$list.installed" ]; then
+  sort -u "/$list.installed" > /tmp/vfm-old-files
+  sort -u "$new/$list" > /tmp/vfm-new-files
+  comm -23 /tmp/vfm-old-files /tmp/vfm-new-files | while IFS= read -r path; do
+    rm -f -- "/$path"
+  done
+  rm -f /tmp/vfm-old-files /tmp/vfm-new-files
+fi
+cp "$new/$list" "/$list.installed"
+
+rpm -qa --qf '%{NAME}\n' | sort -u > /tmp/vfm-old-packages
+missing=$(rpm --root "$new" -qa --qf '%{NAME}\n' | sort -u | comm -13 /tmp/vfm-old-packages - | grep -v '^gpg-pubkey$' || true)
+rm -f /tmp/vfm-old-packages
+if [ -n "$missing" ]; then
+  echo "update-system: installing packages: $(echo $missing)"
+  # shellcheck disable=SC2086 # one word per package
+  dnf -q -y --setopt=install_weak_deps=False install $missing
+fi
+
+systemctl daemon-reload
+# shellcheck disable=SC2046 # one word per unit
+systemctl enable $(cat "$new/$units") >/dev/null 2>&1 || systemctl enable $(cat "$new/$units")
+
+# Refresh the proton-dxmt compatibility tool from the new DXMT files.
+if su - vfm -c '/usr/libexec/vfm/steam-startup proton-installed' >/dev/null 2>&1; then
+  su - vfm -c /usr/libexec/vfm/install-proton-dxmt
+fi
+echo "update-system: done"

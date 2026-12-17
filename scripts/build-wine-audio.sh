@@ -17,7 +17,7 @@ image=${WINE_AUDIO_BUILDER_IMAGE:-debian:trixie}
 docker run --rm --platform linux/amd64 \
   -v "$root/external/archives/$pin.tar.gz:/in/wine.tar.gz:ro" \
   -v "$root/patches/wine:/in/patches:ro" \
-  -v "$out:/out" -e CAMERA="$camera" -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" "$image" sh -euc '
+  -v "$out:/out" -e CAMERA="$camera" -e JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN)}" "$image" sh -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get -qq update
     apt-get install -y -qq --no-install-recommends build-essential autoconf automake \

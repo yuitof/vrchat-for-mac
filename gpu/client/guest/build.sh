@@ -9,7 +9,7 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 image=${ROOTFS_BUILDER_IMAGE:-fedora:45}
-"$root/scripts/fetch-deps.sh" dxmt >/dev/null
+"$root/scripts/apply-dxmt-patches.sh"   # the client includes the patched DXMT headers
 for arch in x86_64 aarch64; do
   platform=linux/amd64; [ $arch = aarch64 ] && platform=linux/arm64
   mkdir -p "$root/build/guest-client/$arch"

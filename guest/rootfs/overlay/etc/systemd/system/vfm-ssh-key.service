@@ -1,0 +1,13 @@
+# Authorize the Mac's SSH key from the kernel command line before sshd accepts connections.
+[Unit]
+Description=VRChat for Mac: authorize the Mac's SSH key
+ConditionKernelCommandLine=vfm.ssh_key
+Before=sshd.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/vfm/ssh-key
+
+[Install]
+WantedBy=multi-user.target

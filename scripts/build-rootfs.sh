@@ -3,6 +3,12 @@
 # sparse ext4 image.
 #
 #   scripts/build-rootfs.sh [size]     -> Application Support guest disk (default 64G, sparse)
+#   scripts/build-rootfs.sh --image FILE [size]
+#                                      -> a prebuilt image for any Mac (default 4G): no SSH key
+#                                         (vfm-ssh-key.service reads it from the kernel command
+#                                         line), and the root file system grows at first boot
+#
+# Both write build/guest/packages.tsv (name, version, license and source RPM of each package).
 #
 # Runs in a Fedora 45 container. The tree is assembled inside the container
 # (case-sensitive) and written into the image with mkfs.ext4 -d, so nothing is
@@ -11,24 +17,40 @@
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-size=${1:-64G}
-out="$root/build/guest"
-disk=$("$root/scripts/guest-disk.sh" --new)
-key=$("$root/scripts/guest-disk.sh" --ssh-key)
-disk_dir=${disk%/*}
-mkdir -p -m 700 "$disk_dir"
-stage=$(mktemp -d "$disk_dir/.rootfs-build.XXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
-trap 'exit 1' HUP INT TERM
-if [ ! -e "${key%/*}" ] && [ ! -L "${key%/*}" ]; then
-  mkdir -m 700 "$stage/ssh"
-  ssh-keygen -q -t ed25519 -N '' -f "$stage/ssh/id_ed25519"
-  # Publish the key pair together before any builder reads the public key.
-  mv -n "$stage/ssh" "$disk_dir/"
+output=
+if [ "${1:-}" = --image ]; then
+  [ "$#" -ge 2 ] || { echo "usage: $0 [size] | --image FILE [size]" >&2; exit 2; }
+  output=$2
+  size=${3:-4G}
+else
+  size=${1:-64G}
 fi
-if [ ! -f "$key" ] || [ ! -f "$key.pub" ]; then
-  printf 'The default instance needs a matching SSH key pair at %s and %s.pub.\n' "$key" "$key" >&2
-  exit 1
+out="$root/build/guest"
+mkdir -p "$out"
+dev_key=
+if [ -n "$output" ]; then
+  stage=$(mktemp -d "$root/build/.rootfs-build.XXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  trap 'exit 1' HUP INT TERM
+else
+  disk=$("$root/scripts/guest-disk.sh" --new)
+  key=$("$root/scripts/guest-disk.sh" --ssh-key)
+  disk_dir=${disk%/*}
+  mkdir -p -m 700 "$disk_dir"
+  stage=$(mktemp -d "$disk_dir/.rootfs-build.XXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  trap 'exit 1' HUP INT TERM
+  if [ ! -e "${key%/*}" ] && [ ! -L "${key%/*}" ]; then
+    mkdir -m 700 "$stage/ssh"
+    ssh-keygen -q -t ed25519 -N '' -f "$stage/ssh/id_ed25519"
+    # Publish the key pair together before any builder reads the public key.
+    mv -n "$stage/ssh" "$disk_dir/"
+  fi
+  if [ ! -f "$key" ] || [ ! -f "$key.pub" ]; then
+    printf 'The default instance needs a matching SSH key pair at %s and %s.pub.\n' "$key" "$key" >&2
+    exit 1
+  fi
+  dev_key=$(cat "$key.pub")
 fi
 mkdir "$stage/disk"
 # Stage the GPU path for the image when it has been built (scripts/build-dxmt-pe.sh,
@@ -52,7 +74,7 @@ docker run --rm --platform linux/arm64 \
   -v "$root/guest:/in:ro" \
   -v "$out:/out:ro" -v "$stage/disk:/disk" -v "$wine_audio:/wine-audio:ro" \
   -e SIZE="$size" \
-  -e DEV_KEY="$(cat "$key.pub")" \
+  -e DEV_KEY="$dev_key" -e OWNER="$(id -u):$(id -g)" \
   "$image" sh -euc '
     dnf -q -y install e2fsprogs gcc glibc-devel pkgconf-pkg-config pipewire-devel >/dev/null
     R=/rootfs
@@ -111,22 +133,48 @@ docker run --rm --platform linux/arm64 \
       install -d -m 700 -o 1000 -g 1000 $R/home/vfm/.ssh
       echo "$DEV_KEY" > $R/home/vfm/.ssh/authorized_keys
       chown 1000:1000 $R/home/vfm/.ssh/authorized_keys; chmod 600 $R/home/vfm/.ssh/authorized_keys
-      chroot $R systemctl enable sshd.service >/dev/null 2>&1
     fi
-    chroot $R systemctl enable systemd-networkd.service vfm-dns.service vfm-selftest.service vfm-desktop.service vfm-zram.service vfm-cache-trim.service >/dev/null 2>&1
+    units="systemd-networkd.service sshd.service vfm-ssh-key.service vfm-dns.service vfm-selftest.service vfm-desktop.service vfm-zram.service vfm-cache-trim.service"
+    chroot $R systemctl enable $units >/dev/null 2>&1
+    # A prebuilt image boots first with an uninitialized machine ID, and systemd then applies the
+    # preset policy to every unit. The Fedora presets would disable these, the network included.
+    install -d $R/etc/systemd/system-preset
+    { echo "# VRChat for Mac services (scripts/build-rootfs.sh)"
+      for unit in $units systemd-networkd.socket; do echo "enable $unit"; done
+    } > $R/etc/systemd/system-preset/10-vfm.preset
     chroot $R systemctl mask systemd-firstboot.service >/dev/null 2>&1 || true
     dnf -q --installroot=$R clean all >/dev/null
     chown -R 1000:1000 $R/home/vfm
+    # Nothing that must differ between machines: systemd creates the machine ID, sshd-keygen
+    # the host keys and systemd-random-seed the seed at first boot.
+    printf "uninitialized\n" > $R/etc/machine-id
+    rm -f $R/etc/ssh/ssh_host_* $R/var/lib/systemd/random-seed $R/var/log/dnf5.log*
+    # What update-system copies to an existing disk (the overlay and our directories) and the
+    # services it enables.
+    install -d $R/usr/share/vfm
+    { (cd /in/rootfs/overlay && find . \( -type f -o -type l \) | sed "s|^\./||")
+      (cd $R && find usr/share/vfm usr/libexec/vfm usr/share/guestos \( -type f -o -type l \) 2>/dev/null)
+      echo usr/share/vfm/system-files; echo usr/share/vfm/enabled-units
+    } | sort -u > $R/usr/share/vfm/system-files
+    echo $units > $R/usr/share/vfm/enabled-units
+    rpm --root $R -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}.%{ARCH}\t%{LICENSE}\t%{SOURCERPM}\n" | sort > /disk/packages.tsv
     umask 077
     truncate -s "$SIZE" /disk/system.img
     mkfs.ext4 -q -F -L vfm-root -d $R /disk/system.img
     du -sh $R | cut -f1 > /disk/rootfs.size
+    chown "$OWNER" /disk/system.img /disk/packages.tsv /disk/rootfs.size
   '
+mv "$stage/disk/rootfs.size" "$out/rootfs.size"
+mv "$stage/disk/packages.tsv" "$out/packages.tsv"
+if [ -n "$output" ]; then
+  mv "$stage/disk/system.img" "$output"
+  echo "rootfs: $output ($size, tree $(cat "$out/rootfs.size"))"
+  exit 0
+fi
 # Publish the finished image without replacing a disk created by another invocation.
 # Docker Desktop's file sharing can keep the file it wrote open, and the launcher
 # refuses a disk that any process has open, so publish an APFS clone (a new file
 # with the same blocks) instead of the written file itself.
 cp -c "$stage/disk/system.img" "$stage/system.img"
 ln -h "$stage/system.img" "$disk_dir/"
-mv "$stage/disk/rootfs.size" "$out/rootfs.size"
 echo "rootfs: $disk (logical $(du -h -A "$disk" 2>/dev/null | cut -f1 || echo "$size"), allocated $(du -h "$disk" | cut -f1), tree $(cat "$out/rootfs.size"))"
