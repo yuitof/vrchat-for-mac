@@ -50,18 +50,27 @@ tar -C "$artifacts/app" -cf "$dist/homebrew-sources.tar" homebrew-sources
 
 # Source packages of the Fedora packages in the system image and in FEX's x86-64 runtime, and of
 # Ubuntu's glibc in vfm-airconv. Split below GitHub's 2 GiB limit per release file.
-srpms=$(cut -f4 "$dist/guest-packages.tsv" "$dist/fex-mesa-packages.tsv" | grep '\.src\.rpm$' | sort -u | sed 's/\.src\.rpm$//')
+srpms=$(cut -f4 "$dist/guest-packages.tsv" "$dist/fex-mesa-packages.tsv" | grep '\.src\.rpm$' | sort -u)
 mkdir -p "$work/fedora-sources"
-# shellcheck disable=SC2086 # one word per package
+# dnf resolves each binary package (name-version-release.arch) to its source package.
+nevras() { awk -F'\t' '$4 ~ /\.src\.rpm$/ { print $1 "-" $2 }' "$1"; }
+# shellcheck disable=SC2046 # one word per package
 docker run --rm -v "$work/fedora-sources:/out" "${ROOTFS_BUILDER_IMAGE:-fedora:45}" sh -euc '
-  dnf -q -y install dnf5-plugins >/dev/null 2>&1 || true
-  dnf -q download --source --destdir /out "$@" >/dev/null
-  ls /out | wc -l' sh $srpms
-missing=$(for s in $srpms; do [ -f "$work/fedora-sources/$s.src.rpm" ] || echo "$s"; done)
+  arch=$1; shift
+  dnf -q download --srpm --forcearch="$arch" --destdir /out "$@" >/dev/null' \
+  sh aarch64 $(nevras "$dist/guest-packages.tsv")
+# shellcheck disable=SC2046
+docker run --rm -v "$work/fedora-sources:/out" "${ROOTFS_BUILDER_IMAGE:-fedora:45}" sh -euc '
+  arch=$1; shift
+  dnf -q download --srpm --forcearch="$arch" --destdir /out "$@" >/dev/null' \
+  sh x86_64 $(nevras "$dist/fex-mesa-packages.tsv")
+sudo -n chown -R "$(id -u):$(id -g)" "$work/fedora-sources" 2>/dev/null || true
+missing=$(for s in $srpms; do [ -f "$work/fedora-sources/$s" ] || echo "$s"; done)
 if [ -n "$missing" ]; then
   printf 'Fedora source packages that could not be downloaded:\n%s\n' "$missing" >&2
   exit 1
 fi
+echo "fedora sources: $(ls "$work/fedora-sources" | wc -l) packages, $(du -sh "$work/fedora-sources" | cut -f1)"
 tar -C "$work" -cf - fedora-sources | split -b 1900m -d -a 2 - "$dist/fedora-sources.tar.part"
 rm -rf "$work/fedora-sources"
 glibc=$(awk -F'\t' '$1 == "libc6-dev" { print $4 }' "$artifacts/guest/airconv-helper/objects/ubuntu-packages.tsv")
