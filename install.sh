@@ -226,6 +226,7 @@ prepare_app() {
 prepare_key() {
     [ -f "$key" ] && [ -f "$key.pub" ] && return 0
     [ ! -e "$key" ] && [ ! -e "$key.pub" ] || die "The SSH key pair in $instance_dir/ssh is incomplete."
+    mkdir -p -m 700 "$instance_dir"
     mkdir -p -m 700 "$instance_dir/ssh"
     ssh-keygen -q -t ed25519 -N '' -C "vrchat-for-mac@$instance" -f "$key" || die "Could not create the SSH key."
 }
