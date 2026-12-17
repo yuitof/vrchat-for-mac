@@ -99,9 +99,9 @@ docker run --rm --platform linux/arm64 \
     chmod 755 /objects/relink.sh
     # The Ubuntu packages linked in, and their license files, for the release notices and sources.
     dpkg-query -W -f="\${Package}\t\${Version}\t\${source:Package}\t\${source:Version}\n" \
-      libc6-dev libstdc++-13-dev llvm-15-dev libllvm15 zlib1g-dev libzstd-dev libncurses-dev > /objects/ubuntu-packages.tsv
+      libc6-dev libstdc++-13-dev llvm-15-dev zlib1g-dev libzstd-dev libncurses-dev > /objects/ubuntu-packages.tsv
     mkdir -p /objects/licenses
-    for pkg in libc6 libllvm15 libstdc++6 zlib1g libzstd1 libtinfo6; do
+    for pkg in libc6 llvm-15-dev libstdc++6 zlib1g libzstd1 libtinfo6; do
       [ -f /usr/share/doc/$pkg/copyright ] && cp /usr/share/doc/$pkg/copyright /objects/licenses/$pkg.copyright
     done
     chown -R "$OWNER" /out/vfm-airconv /objects'
