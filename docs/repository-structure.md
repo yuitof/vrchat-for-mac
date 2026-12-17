@@ -6,9 +6,10 @@ their first real content lands. Empty placeholder directories are not created.
 ```
 vrchat-for-mac/
 ├── README.md, LICENSE, CLAUDE.md, .gitignore, .gitattributes      [exists]
-├── install.sh                   source installer (curl … | sh): build and install VRChat.app [exists]
+├── install.sh                   installer (curl … | sh): download the release, install VRChat.app [exists]
+├── uninstall.sh                 uninstaller (curl … | sh): remove the app and, after asking, its data [exists]
 ├── deps/sources.lock            pinned upstreams (ADR-0001)                        [exists]
-├── scripts/                     fetch-deps.sh; later: build and test entry points   [exists]
+├── scripts/                     fetch-deps.sh, build, release and install scripts     [exists]
 ├── tools/hwprobe/               host capability probe (Swift)                      [exists]
 ├── docs/                        architecture, decisions, roadmap, risks, specs     [exists]
 │   ├── research/                upstream studies (DXMT, libkrun, ARM64EC/EAC, SteamAC)
@@ -28,6 +29,7 @@ vrchat-for-mac/
 ├── app/                         SwiftUI development launcher                        [M15]
 ├── site/                        project website, static HTML/CSS/JS (ADR-0027)      [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
+├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]
 ├── external/                    fetched upstream sources (ignored)
 └── build/                       build outputs (ignored)
 ```
