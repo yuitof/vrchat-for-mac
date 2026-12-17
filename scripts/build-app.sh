@@ -122,6 +122,10 @@ swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
 swiftc -O -target arm64-apple-macos15.0 "$root/app/IconTool.swift" -o "$macos/vfm-icon"
 plist="$app/Contents/Info.plist"
 cp "$root/app/Info.plist" "$plist"
+# Release builds carry the release's version (VFM_VERSION, e.g. 0.2.0).
+if [ -n "${VFM_VERSION:-}" ]; then
+    plutil -replace CFBundleShortVersionString -string "$VFM_VERSION" "$plist"
+fi
 resources="$app/Contents/Resources"
 mkdir -p "$resources/Runtime/build/guest" "$resources/Runtime/scripts"
 cp "$kernel" "$resources/Runtime/build/guest/Image"

@@ -206,6 +206,7 @@ jobs:
         run: |
           scripts/build-dxmt-host.sh 2>&1 | tee -a "$LOG"
           mkdir -p dist
+          case $GITHUB_REF in refs/tags/v*) export VFM_VERSION=${GITHUB_REF_NAME#v} ;; esac
           scripts/build-app.sh --no-artwork "$PWD/dist/VRChat.app" 2>&1 | tee -a "$LOG"
           # ditto keeps the bundle's signatures and symbolic links.
           ditto -c -k --keepParent dist/VRChat.app dist/VRChat.app.zip
