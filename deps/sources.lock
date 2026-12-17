@@ -10,7 +10,8 @@
 #
 # Columns (whitespace-separated, one source per line):
 #   name     directory under external/
-#   kind     git | archive | file (download + verify only, no unpack)
+#   kind     git | archive | file (download + verify only, no unpack) |
+#            git-archive (commit fetched without a checkout, saved as archives/NAME-REV.tar.gz)
 #   url      clone URL or archive URL
 #   rev      git: full 40-hex commit ID; archive/file: "-"
 #   sha256   archive/file: SHA-256 of the downloaded file; git: "-"
@@ -29,7 +30,8 @@ rutabaga_gfx    archive  https://static.crates.io/crates/rutabaga_gfx/rutabaga_g
 libkrunfw       git      https://github.com/containers/libkrunfw.git                                0197bbc420fdeed30831065ee83bc7450e23db03  -                                                                 reference
 v4l2loopback    git      https://github.com/v4l2loopback/v4l2loopback.git                             0f9ee86760b7f2bea174b7e3e7a1d38845da0ab4  -                                                                 build
 # libkrun's kernel fork, branch libkrunfw-linux-7.3.x at 546a7ae2 (Linux 7.3.6 + libkrun patches: TSI, TSO prctl, ...)
-linux           file     https://github.com/libkrun/linux/archive/546a7ae2603ff0771c3f0f1cfc88d2c0beebf4fb.tar.gz  -          870c2dc4458b186f445a369b05f5e4f95a82ea77ec9be1ecd503d1f7492405dc  build
+# Fetched with git: GitHub's generated archive of this tree answers CI runners with 429.
+linux           git-archive  https://github.com/libkrun/linux.git  546a7ae2603ff0771c3f0f1cfc88d2c0beebf4fb  -  build
 # LLVM 15.0.7 (exact major version required by DXMT's airconv), official macOS arm64 binaries for
 # the full host build (scripts/build-dxmt-host.sh --full; development only). The guest helper uses
 # Ubuntu 24.04's llvm-15-dev 1:15.0.7-14build3 (guest/airconv-helper/build.sh). No LLVM is compiled.

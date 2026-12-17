@@ -32,8 +32,9 @@ for name in dxmt libkrun libkrunfw v4l2loopback; do
 done
 git -C "$root/external/dxmt/include/native/directx" archive --format=tar.gz --prefix=mingw-directx-headers/ HEAD \
   > "$up/mingw-directx-headers.tar.gz"
-awk '$2 == "file" && ($1 == "linux" || $1 == "wine" || $1 == "wine-release") { print $3 }' "$root/deps/sources.lock" |
+awk '$2 == "file" && ($1 == "wine" || $1 == "wine-release") { print $3 }' "$root/deps/sources.lock" |
   while read -r url; do cp "$root/external/archives/$(basename "$url")" "$up/"; done
+cp "$root/external/archives/linux-$(awk '$1 == "linux" { print $4 }' "$root/deps/sources.lock").tar.gz" "$up/"
 # FEX as built by scripts/build-fex-eac.sh.
 fex_url=$(sed -n 's/^url=//p' "$root/scripts/build-fex-eac.sh")
 fex_rev=$(sed -n 's/^rev=\([0-9a-f]*\).*/\1/p' "$root/scripts/build-fex-eac.sh")

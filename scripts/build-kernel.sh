@@ -13,8 +13,8 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 "$root/scripts/fetch-deps.sh" linux libkrunfw v4l2loopback >/dev/null
-rev=$(awk '$1=="linux"{print $3}' "$root/deps/sources.lock" | sed 's#.*/##; s#\.tar\.gz##')
-tarball="$root/external/archives/$rev.tar.gz"
+rev=$(awk '$1=="linux"{print $4}' "$root/deps/sources.lock")
+tarball="$root/external/archives/linux-$rev.tar.gz"
 out="$root/build/guest"
 mkdir -p "$out"
 image=${KERNEL_BUILDER_IMAGE:-debian:trixie}

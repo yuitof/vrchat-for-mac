@@ -99,12 +99,35 @@ fetch_archive() { # name url sha256 [unpack=1]
   log "$1" "ok sha256:$3"
 }
 
+fetch_git_archive() { # name url rev -> archives/NAME-REV.tar.gz, made with git archive
+  # For trees too large for GitHub's generated archives (429 from CI) or with file names that
+  # collide on case-insensitive file systems: fetched into a bare repository, never checked out.
+  file="$ext/archives/$1-$3.tar.gz"
+  if [ ! -f "$file" ]; then
+    if [ "$mode" = verify ]; then err "$1: archive missing"; return; fi
+    mkdir -p "$ext/archives"
+    repo=$(mktemp -d "$ext/.$1.git.XXXXXX")
+    git init -q --bare --object-format=sha1 "$repo"
+    if ! git -C "$repo" fetch -q --depth 1 "$2" "$3"; then
+      rm -rf -- "$repo"; err "$1: could not fetch $3"; return
+    fi
+    if [ "$(git -C "$repo" rev-parse FETCH_HEAD)" != "$3" ]; then
+      rm -rf -- "$repo"; err "$1: fetched commit is not $3"; return
+    fi
+    git -C "$repo" archive --format=tar.gz --prefix="$1-$3/" FETCH_HEAD > "$file.part"
+    rm -rf -- "$repo"
+    mv "$file.part" "$file"
+  fi
+  log "$1" "ok $3 (archive)"
+}
+
 mkdir -p "$ext"
 grep -v '^#' "$lock" | sed '/^[[:space:]]*$/d' > "$ext/.sources.tmp"
 while read -r name kind url rev sha role; do
   wanted "$name" "$@" || continue
   case "$kind" in
   git) fetch_git "$name" "$url" "$rev" ;;
+  git-archive) fetch_git_archive "$name" "$url" "$rev" ;;
   archive) fetch_archive "$name" "$url" "$sha" ;;
   file) fetch_archive "$name" "$url" "$sha" 0 ;;
   *) err "$name: unknown kind '$kind'" ;;

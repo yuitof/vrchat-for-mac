@@ -21,7 +21,8 @@ supported.
 
 1. **Manifest.** `deps/sources.lock` lists each upstream:
    - `name`;
-   - `kind` (`git` or `archive`);
+   - `kind` (`git`, `archive`, `file`, or `git-archive`: a commit fetched into a bare repository
+     and saved with `git archive`, for trees whose GitHub archives are rate-limited in CI);
    - URL;
    - the full 40-hex commit (git) or SHA-256 (archive);
    - its role.
