@@ -73,6 +73,17 @@ docker run --rm -v "$work/ubuntu-sources:/out" -e GLIBC="$glibc" "${AIRCONV_BUIL
   ls /out'
 tar -C "$work" -cf "$dist/ubuntu-sources.tar" ubuntu-sources
 
+# Rust crates compiled into the app, from Cargo.lock.
+cargo metadata --format-version 1 --locked --manifest-path "$root/Cargo.toml" | python3 -I -c '
+import json, sys
+meta = json.load(sys.stdin)
+print("crate\tversion\tlicense\trepository")
+for p in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
+    if p.get("source") is None:
+        continue
+    print("\t".join([p["name"], p["version"], p.get("license") or "see crate", p.get("repository") or ""]))
+' > "$dist/rust-crates.tsv"
+
 # ---- Notices ------------------------------------------------------------------------------
 notices="$dist/THIRD-PARTY-NOTICES.md"
 {
@@ -98,7 +109,7 @@ install time and is not part of this release (\`docs/licensing.md\` §5–6).
 | FEX | \`system.img\` | MIT | \`upstream-sources.tar\` |
 | Fedora 45 packages | \`system.img\` | see \`guest-packages.tsv\` and \`fex-mesa-packages.tsv\` | \`fedora-sources.tar.part*\` (join with \`cat fedora-sources.tar.part* > fedora-sources.tar\`) |
 | Homebrew libraries (libslirp, GLib, gettext's libintl, PCRE2) | \`VRChat.app/Contents/Frameworks\` | see \`homebrew-libraries.tsv\` in \`homebrew-sources.tar\` | \`homebrew-sources.tar\` |
-| Rust crates | \`VRChat.app\` | mostly MIT or Apache-2.0 | \`Cargo.lock\` in the project source |
+| Rust crates (from crates.io) | \`VRChat.app\` | see \`rust-crates.tsv\` (mostly MIT or Apache-2.0) | \`Cargo.lock\` in the project source; crates.io |
 
 The LGPL libraries in \`VRChat.app/Contents/Frameworks\` are separate dynamic libraries that can be
 replaced; re-sign the app ad hoc afterwards (\`codesign --force --sign - VRChat.app\`).

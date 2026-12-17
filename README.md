@@ -18,43 +18,50 @@ Start with the [documentation index](docs/README.md).
 
 ## Installing
 
-You need an Apple silicon Mac with macOS 15 or later and at least 60 GB of free space. VRChat
-needs more space once Steam downloads it. Install Xcode and open it once, then install
-[Homebrew](https://brew.sh) and [Docker Desktop](https://www.docker.com/products/docker-desktop/).
-Docker Desktop must store images with containerd (**Settings → General → Use containerd for
-pulling and storing images**, on by default). Start Docker Desktop and run:
+You need an Apple silicon Mac with macOS 15 or later and at least 20 GB of free space. VRChat
+needs more space once Steam downloads it. No developer tools are needed. Run:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh
 ```
 
-The installer checks the Mac and offers to install missing Homebrew packages (`libslirp`, `meson`,
-`ninja` and `rust`). It clones `main` into a temporary folder and builds the
-guest and the app. Then it installs `/Applications/VRChat.app` and deletes the clone. Build
-containers are removed as each step ends.
+The installer downloads the latest [release](https://github.com/yuitof/vrchat-for-mac/releases),
+which GitHub Actions builds from this repository (`.github/workflows/release.yml`, ADR-0031):
+`VRChat.app.zip` and `system.img.tar.xz`, the Linux system for the virtual machine (about
+300 MB together). It checks both against the release's `SHA256SUMS`. Then it adds the Press Kit
+artwork and the Steam logo for the icon, splash and sign-in window on your Mac
+(`scripts/install-artwork.sh`, shipped in the app); the release never contains them. See
+[Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks). A new install
+unpacks the virtual disk into `~/Library/Application Support/VRChat for Mac/Instances/default/`
+with a new SSH key pair, and installs `/Applications/VRChat.app`. The log goes to
+`~/Library/Logs/VRChat for Mac/`.
 
-On each install or update, Docker Buildx looks up the current images for `fedora:45` and
-`debian:trixie`. The installer logs their digests and uses them for the whole build, leaving
-your local release tags in place. It tags each download in `vfm-ephemeral/`.
-If you already have an image for one architecture, only the added architecture gets a tag.
-The installer labels new build volumes with `org.vfm.installer=ephemeral`. It removes the
-tagged images and labelled volumes after a successful or failed build. After an interruption,
-the next run also cleans up those Docker resources and the abandoned build folder.
+Quit VRChat, then run the same command to update. An update starts the existing virtual disk
+once with the new system attached read-only and copies VRChat for Mac's files from it
+(`/usr/libexec/vfm/update-system`). The Steam sign-in and VRChat stay on the disk. The app is
+replaced only after the disk update succeeded. To pass options, run `curl -fsSL … | sh -s -- OPTIONS`:
 
-The build takes a long time. Progress goes to a log in `~/Library/Logs/VRChat for Mac/`.
-At the end, it adds the Press Kit artwork and the Steam logo for the icon, splash and sign-in
-window to the installed app (`scripts/install-artwork.sh`). The app itself never contains them.
-See [Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks).
-
-Quit VRChat, then run the same command to update. An update builds everything again, replaces the
-app, and starts the existing virtual disk once to install the new VRChat for Mac files
-(`scripts/guest-install-dev.sh`). The Steam sign-in and VRChat stay on the disk.
-To pass options, run `curl -fsSL … | sh -s -- OPTIONS`:
-
-- `--check` checks the Mac and the build tools without building.
-- `--yes` installs missing Homebrew packages without asking.
+- `--check` checks the Mac without installing.
 - `--app PATH` installs the app somewhere other than `/Applications/VRChat.app`.
 - `--press-kit DIR` uses local Press Kit files, as described below.
+- `--version TAG` installs that release instead of the latest one.
+- `--from-source` builds everything on your Mac instead (`scripts/install-from-source.sh`).
+  It needs Xcode with its Metal toolchain, [Homebrew](https://brew.sh) and
+  [Docker Desktop](https://www.docker.com/products/docker-desktop/) storing images with
+  containerd, and at least 60 GB free. It resolves the `fedora:45`, `debian:trixie` and
+  `ubuntu:24.04` builder images once, tags what it pulls in `vfm-ephemeral/`, labels its build
+  volumes `org.vfm.installer=ephemeral` and removes both afterwards.
+
+To remove VRChat for Mac, run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh
+```
+
+It quits VRChat and removes the app, logs, shader cache, settings and camera and microphone
+permissions. It asks before deleting the virtual disk, which holds the Steam sign-in and VRChat;
+`--keep-data` keeps it and `--yes` deletes it without asking. Docker data from source installs is
+removed too. Your screenshots folder stays.
 
 ## Trying it (development)
 

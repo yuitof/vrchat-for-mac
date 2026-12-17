@@ -537,3 +537,37 @@ DLLs and `vfm-airconv` come from different compilers than before and still need 
 (**[U]**). Ubuntu's LLVM carries Debian's packaging patches. Installs from source no longer need
 Homebrew `cmake` or `mingw-w64`, or the `vfm-llvm15-aarch64` volume. Supersedes the build
 environment of ADR-0014.
+
+## ADR-0031: Install from prebuilt releases built by GitHub Actions (requested by the project owner, 2026-12-17)
+
+**Context.** Installing built everything on the user's Mac: Xcode, Homebrew, Docker Desktop, 60 GB
+and a long build. The project owner asked for installs with as little work on the Mac as
+possible, with the builds done by GitHub Actions and a prebuilt `system.img`.
+
+**Decision.**
+- `.github/workflows/release.yml` builds the release on GitHub-hosted runners: the Metal shaders
+  and the app on macOS, the guest pieces on Linux arm64 and x86-64, then the system image
+  (`build-rootfs.sh --image`, 4 GB sparse, xz-compressed to about 260 MB **[V]** locally). A tag
+  `v*` publishes the release; other runs keep artifacts.
+- `install.sh` downloads `VRChat.app.zip` and `system.img.tar.xz`, checks `SHA256SUMS`, adds the
+  artwork on the Mac (ADR-0029) and installs the app. It needs no developer tools.
+- The image carries no SSH key, machine ID, host keys or random seed. `vfm-vmm
+  --ssh-authorized-key` passes the instance's public key on the kernel command line, and
+  `vfm-ssh-key.service` installs it. A preset file keeps our services enabled through systemd's
+  first-boot presets. The root file system grows to the sparse disk (`x-systemd.growfs`).
+- Updates keep the user's disk. The installer boots it with the new image attached read-only
+  (`--update-image`, `/dev/vdb`), and the new image's `update-system` copies the files listed in
+  `usr/share/vfm/system-files`, removes files a newer list drops, installs packages the new image
+  adds and enables its services. Fedora packages already on the disk are not upgraded.
+- Each release includes the license notices and corresponding sources: the project, the pinned
+  upstreams, the Fedora and Ubuntu source packages, the bundled Homebrew libraries and the
+  relinkable objects of `vfm-airconv`, plus package and crate manifests.
+- `install.sh --from-source` keeps the full local build (`scripts/install-from-source.sh`).
+  `uninstall.sh` removes the app, its data after asking, and source-install Docker leftovers.
+
+**Consequences.** **[V]** Measured on the M1 Max with a locally built image
+(`docs/measurements/2026-12-17-no-llvm-build.md`): first boot with the key from the command line
+answers SSH in about 4 s, `/` grows to 63 GB on a 64 GB disk, and `update-system` runs from a
+read-only `/dev/vdb`. The project now distributes binaries; `docs/licensing.md` §4 records how
+each obligation is met. Releases depend on GitHub Actions and on the distribution mirrors at
+build time. The Fedora packages on an existing disk age until a new install.

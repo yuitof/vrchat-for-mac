@@ -144,6 +144,9 @@ docker run --rm --platform linux/arm64 \
     } > $R/etc/systemd/system-preset/10-vfm.preset
     chroot $R systemctl mask systemd-firstboot.service >/dev/null 2>&1 || true
     dnf -q --installroot=$R clean all >/dev/null
+    # Steam installs Steam, VRChat and EAC on the user'"'"'s disk. None may ship in an image.
+    proprietary=$(find $R \( -ipath "*steamapps*" -o -iname "*easyanticheat*" -o -iname "vrchat*.exe" -o -iname "steam.sh" \) -print | head -5)
+    if [ -n "$proprietary" ]; then echo "proprietary files in the image: $proprietary" >&2; exit 1; fi
     chown -R 1000:1000 $R/home/vfm
     # Nothing that must differ between machines: systemd creates the machine ID, sshd-keygen
     # the host keys and systemd-random-seed the seed at first boot.

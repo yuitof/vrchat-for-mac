@@ -59,7 +59,8 @@ by the user as a separate macOS executable.
 
    Required: a third-party notices file, and source for the GPL/LGPL parts, either included or by
    written offer. The DXMT dylibs must be replaceable by the user. Mac App Store distribution is not
-   a goal and conflicts with some of these terms. Use direct distribution with notarization.
+   a goal and conflicts with some of these terms. Releases (ADR-0031) include the sources; the app
+   is signed ad hoc, not notarized, and installed with `curl`, which sets no quarantine.
 
 3. **Guest image.** Never contains Steam, VRChat or EAC files. A first-boot provisioning step lets
    Steam install them under the user's account. A release image built by us needs a license manifest
@@ -71,16 +72,32 @@ by the user as a separate macOS executable.
    - FEX: check its contribution policy (`external/FEX/AGENTS.md`, `CLAUDE.md` exist **[V]**, not yet
      reviewed) before submitting.
 
-## 4. Release checklist (to complete before any binary release)
+## 4. Release checklist
 
-- [ ] Notices for every Rust crate, generated from `Cargo.lock`.
-- [ ] DXMT source tarball at the pinned commit, our patches, and build instructions.
-- [ ] Kernel source, config and patches. BusyBox and glibc sources, or Buildroot `legal-info`.
-- [ ] mingw-directx-headers license verified.
-- [ ] Exclude proprietary runtime files (check `steamapps`, `*.exe` and EAC paths).
+Releases are built by `.github/workflows/release.yml` (ADR-0031). `scripts/release-assemble.sh`
+adds the items below to every release.
+
+- [x] Notices: `THIRD-PARTY-NOTICES.md` (components, licenses, where each source is) and
+      `rust-crates.tsv`, generated from `Cargo.lock`.
+- [x] DXMT source at the pinned commit (`upstream-sources.tar`), our patches and build scripts
+      (`vrchat-for-mac-<version>-source.tar.gz`).
+- [x] Kernel source (libkrun's tree), base config (libkrunfw), our config fragment, v4l2loopback.
+- [x] Wine sources for the static Wine libraries in `winemetal.dll` and the audio modules.
+- [x] Fedora 45 package manifests (`guest-packages.tsv`, `fex-mesa-packages.tsv`) and their
+      source RPMs (`fedora-sources.tar.part*`).
+- [x] `vfm-airconv` (static glibc and DXMT): Ubuntu's glibc source (`ubuntu-sources.tar`) and
+      relinkable objects with a relink script (`vfm-airconv-objects.tar.gz`).
+- [x] Homebrew libraries in the app (libslirp, GLib, libintl, PCRE2): sources and versions
+      (`homebrew-sources.tar`). They remain replaceable dylibs.
+- [x] mingw-directx-headers: header-only, and the README notes that projects using them are not
+      bound by the LGPL; their source is included anyway.
+- [x] Proprietary runtime files excluded: `build-rootfs.sh` fails if the image contains Steam,
+      VRChat or EAC files.
 - [ ] Use “VRChat” descriptively and state the launcher’s unofficial status. Check bundled
       resources, repository media and published artifacts for third-party logos and artwork. Verify
       documented permission for any included asset. See [Press Kit artwork and marks](#5-press-kit-artwork-and-marks).
+      Release files contain no VRChat or Steam artwork (ADR-0029). The app's display name
+      "VRChat" is the project owner's open decision.
 
 ## 5. Press Kit artwork and marks
 
