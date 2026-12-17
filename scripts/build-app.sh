@@ -87,11 +87,13 @@ trap 'exit 143' TERM
 if [ "$download_press_kit" = yes ]; then
     press_kit="$build_temp/Press Kit"
     sh "$root/scripts/fetch-press-kit.sh" "$press_kit"
-    # Pin Valve's About page SVG alongside the other downloaded artwork.
+    # Pin Valve's About page SVG alongside the other downloaded artwork. Check it with Unix line
+    # endings: on 2026-12-17 the CDN served the pinned file with CRLF.
     steam_logo="$build_temp/steam.svg"
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-        --connect-timeout 10 --max-time 30 --retry 2 --output "$steam_logo" \
+        --connect-timeout 10 --max-time 30 --retry 2 --output "$steam_logo.download" \
         'https://cdn.akamai.steamstatic.com/store/about/logo_steam.svg'
+    tr -d '\r' < "$steam_logo.download" > "$steam_logo"
     sum=$(shasum -a 256 < "$steam_logo")
     if [ "${sum%% *}" != 9720a2b19519e0d51f44f91d7dd0cd57ccee7347efe38f5815acc6d984f79a8b ]; then
         printf 'Steam logo checksum mismatch.\n' >&2
