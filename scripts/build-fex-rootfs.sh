@@ -5,7 +5,7 @@
 # x86-64, plus graphics_provider.json (steam-runtime-tools format v0,
 # external/steam-runtime-tools/docs/steam-runtime-graphics-provider.json.5.md).
 #
-#   scripts/build-fex-rootfs.sh   -> build/guest/fex-mesa.tar
+#   scripts/build-fex-rootfs.sh   -> build/guest/fex-mesa.tar, build/guest/fex-mesa-packages.tsv
 #
 # Mesa here is software rendering only (llvmpipe, diagnostic). The product
 # graphics path is vfm-gpu, which does not use this Mesa.
@@ -26,6 +26,8 @@ docker run --rm --platform linux/amd64 -v "$out:/out" "$image" sh -euc '
     mesa-dri-drivers mesa-libGL mesa-libEGL mesa-libgbm libglvnd libglvnd-glx libglvnd-egl \
     libdrm libX11 libXext libxcb libxshmfence libwayland-client expat \
     >/dev/null
+  # Name, version, license and source RPM of each package, for the release license manifest.
+  rpm --root $R -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}.%{ARCH}\t%{LICENSE}\t%{SOURCERPM}\n" | sort > /out/fex-mesa-packages.tsv
   dnf -q --installroot=$R clean all >/dev/null
   rm -rf $R/var/cache/* $R/var/log/* $R/usr/share/doc $R/usr/share/man
   chroot $R /usr/sbin/ldconfig

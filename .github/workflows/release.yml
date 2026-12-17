@@ -1,0 +1,228 @@
+# SPDX-License-Identifier: MIT
+#
+# Builds VRChat for Mac's prebuilt release (ADR-0031): VRChat.app without artwork, the guest
+# system image, the license notices and corresponding sources. A tag v* publishes a GitHub
+# release, which install.sh downloads. Other runs keep the files as workflow artifacts.
+# No LLVM is compiled (ADR-0030); the Mac jobs only compile Metal shaders and the app.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    # Temporary, while the prebuilt install is developed on this branch.
+    branches: [prebuilt-install]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # A failing step's log tail becomes an annotation (readable without signing in).
+  LOG: ${{ github.workspace }}/../build.log
+
+jobs:
+  shaders:
+    runs-on: macos-26
+    steps:
+      - &clone
+        name: Clone the repository
+        # The repository uses SHA-256 object IDs (ADR-0001); actions/checkout cannot clone it.
+        working-directory: ${{ runner.temp }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          rm -rf "$GITHUB_WORKSPACE" && mkdir -p "$GITHUB_WORKSPACE"
+          git -c "http.extraHeader=Authorization: Basic $auth" clone --depth 1 --no-tags \
+            --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_WORKSPACE"
+          echo "Commit $(git -C "$GITHUB_WORKSPACE" rev-parse HEAD) ($(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format))"
+      - name: Install Xcode's Metal toolchain
+        run: xcodebuild -downloadComponent MetalToolchain > "$LOG" 2>&1 || { tail -40 "$LOG"; exit 1; }
+      - name: Compile DXMT's Metal shaders
+        run: scripts/build-metal-shaders.sh 2>&1 | tee -a "$LOG"
+      - uses: actions/upload-artifact@v4
+        with: { name: metal-shaders, path: build/metal-shaders, retention-days: 3 }
+      - &report
+        name: Report the failing step
+        if: failure()
+        run: |
+          [ -f "$LOG" ] || exit 0
+          tail -n 80 "$LOG" | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN { printf "::error title=Build log::" } { printf "%s%%0A", $0 } END { print "" }'
+
+  kernel:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - *clone
+      - name: Build the guest kernel
+        run: scripts/build-kernel.sh 2>&1 | tee -a "$LOG"
+      - run: sudo chown -R "$(id -u):$(id -g)" build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel
+          retention-days: 3
+          path: |
+            build/guest/Image
+            build/guest/kernel.config
+            build/guest/kernel.release
+      - *report
+
+  fex:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - *clone
+      - name: Build FEX
+        run: scripts/build-fex-eac.sh 2>&1 | tee -a "$LOG"
+      - run: sudo chown -R "$(id -u):$(id -g)" build
+      - uses: actions/upload-artifact@v4
+        with: { name: fex-eac, path: build/guest/fex-eac.tar, retention-days: 3 }
+      - *report
+
+  x86:
+    runs-on: ubuntu-24.04
+    steps:
+      - *clone
+      - name: Build the x86-64 graphics runtime for FEX
+        run: scripts/build-fex-rootfs.sh 2>&1 | tee -a "$LOG"
+      - name: Build the Wine audio modules
+        run: scripts/build-wine-audio.sh 2>&1 | tee -a "$LOG"
+      - run: sudo chown -R "$(id -u):$(id -g)" build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: x86
+          retention-days: 3
+          path: |
+            build/guest/fex-mesa.tar
+            build/guest/fex-mesa-packages.tsv
+            build/wine-audio
+      - *report
+
+  guest:
+    needs: shaders
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - *clone
+      - uses: actions/download-artifact@v4
+        with: { name: metal-shaders, path: build/metal-shaders }
+      - name: Allow x86-64 containers
+        run: docker run --privileged --rm tonistiigi/binfmt --install amd64 2>&1 | tee -a "$LOG"
+      - name: Build the Wine pieces and DXMT's Windows DLLs
+        run: scripts/build-dxmt-pe.sh 2>&1 | tee -a "$LOG"
+      - name: Build the guest shader compiler
+        run: guest/airconv-helper/build.sh 2>&1 | tee -a "$LOG"
+      - name: Build the guest graphics client
+        run: gpu/client/guest/build.sh 2>&1 | tee -a "$LOG"
+      - name: Build the guest input agent
+        run: guest/input-agent/build.sh 2>&1 | tee -a "$LOG"
+      - run: sudo chown -R "$(id -u):$(id -g)" build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guest
+          retention-days: 3
+          path: |
+            build/dxmt-pe/x86_64-windows
+            build/airconv-helper/linux-aarch64
+            build/airconv-helper/objects
+            build/guest-client
+            build/guest/vfm-input-agent
+      - *report
+
+  rootfs:
+    needs: [fex, x86, guest]
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - *clone
+      - uses: actions/download-artifact@v4
+        with: { name: fex-eac, path: build/guest }
+      - uses: actions/download-artifact@v4
+        with: { name: x86, path: build }
+      - uses: actions/download-artifact@v4
+        with: { name: guest, path: build }
+      - name: Lay out the downloaded pieces
+        run: |
+          find build -maxdepth 3 | sort
+          # Artifacts do not keep file modes.
+          chmod +x build/guest/vfm-input-agent build/airconv-helper/linux-aarch64/vfm-airconv
+          # The audio build is redone when its patch is newer than its output.
+          touch build/wine-audio/*
+      - name: Build the system image
+        run: |
+          mkdir -p dist
+          scripts/build-rootfs.sh --image dist/system.img 2>&1 | tee -a "$LOG"
+      - name: Compress the system image
+        run: |
+          cd dist
+          tar -cSf - system.img | xz -T0 -6 > system.img.tar.xz
+          ls -l system.img.tar.xz
+          cp ../build/guest/packages.tsv guest-packages.tsv
+          cp ../build/guest/fex-mesa-packages.tsv fex-mesa-packages.tsv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: system-image
+          retention-days: 7
+          compression-level: 0
+          path: |
+            dist/system.img.tar.xz
+            dist/guest-packages.tsv
+            dist/fex-mesa-packages.tsv
+      - *report
+
+  app:
+    needs: kernel
+    runs-on: macos-26
+    steps:
+      - *clone
+      - uses: actions/download-artifact@v4
+        with: { name: kernel, path: build/guest }
+      - name: Install the build tools
+        run: brew install libslirp meson ninja 2>&1 | tee -a "$LOG"
+      - name: Build VRChat.app
+        run: |
+          scripts/build-dxmt-host.sh 2>&1 | tee -a "$LOG"
+          mkdir -p dist
+          scripts/build-app.sh --no-artwork "$PWD/dist/VRChat.app" 2>&1 | tee -a "$LOG"
+          # ditto keeps the bundle's signatures and symbolic links.
+          ditto -c -k --keepParent dist/VRChat.app dist/VRChat.app.zip
+          ls -l dist/VRChat.app.zip
+      - name: Collect the sources of bundled Homebrew libraries
+        run: scripts/release-homebrew-sources.sh dist/VRChat.app dist/homebrew-sources 2>&1 | tee -a "$LOG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          retention-days: 7
+          path: |
+            dist/VRChat.app.zip
+            dist/homebrew-sources
+      - *report
+
+  release:
+    needs: [app, rootfs, kernel, guest]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - *clone
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - name: Assemble the release files
+        run: scripts/release-assemble.sh artifacts dist 2>&1 | tee -a "$LOG"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with: { name: release, path: dist, retention-days: 7, compression-level: 0 }
+      - name: Publish the GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+            --title "VRChat for Mac $GITHUB_REF_NAME" --notes-file dist/RELEASE-NOTES.md
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" dist/*
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - *report

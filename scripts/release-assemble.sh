@@ -1,0 +1,128 @@
+#!/bin/sh
+# Assemble the files of a GitHub release from the workflow's artifacts (.github/workflows/release.yml):
+# the app, the system image, the license notices, the corresponding sources and SHA256SUMS.
+#
+#   scripts/release-assemble.sh ARTIFACTS_DIR OUTPUT_DIR
+#
+# Runs on Linux with Docker (for the distribution source packages).
+# SPDX-License-Identifier: MIT
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+artifacts=$(CDPATH= cd -- "${1:?usage: release-assemble.sh ARTIFACTS OUTPUT}" && pwd)
+mkdir -p "${2:?usage: release-assemble.sh ARTIFACTS OUTPUT}"
+dist=$(CDPATH= cd -- "$2" && pwd)
+version=${GITHUB_REF_NAME:-$(git -C "$root" rev-parse --short HEAD)}
+commit=$(git -C "$root" rev-parse HEAD)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+cp "$artifacts/app/VRChat.app.zip" "$artifacts/system-image/system.img.tar.xz" "$dist/"
+cp "$artifacts/system-image/guest-packages.tsv" "$artifacts/system-image/fex-mesa-packages.tsv" "$dist/"
+
+# ---- Corresponding sources ---------------------------------------------------------------
+# This project, with its patches to the upstreams below.
+git -C "$root" archive --format=tar.gz --prefix="vrchat-for-mac-$version/" HEAD > "$dist/vrchat-for-mac-$version-source.tar.gz"
+
+# Upstream sources at the pinned versions of the shipped binaries.
+"$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx libkrun libkrunfw v4l2loopback linux wine wine-release
+up="$work/upstream-sources"
+mkdir -p "$up"
+for name in dxmt libkrun libkrunfw v4l2loopback; do
+  git -C "$root/external/$name" archive --format=tar.gz --prefix="$name/" HEAD > "$up/$name.tar.gz"
+done
+git -C "$root/external/dxmt/include/native/directx" archive --format=tar.gz --prefix=mingw-directx-headers/ HEAD \
+  > "$up/mingw-directx-headers.tar.gz"
+awk '$2 == "file" && ($1 == "linux" || $1 == "wine" || $1 == "wine-release") { print $3 }' "$root/deps/sources.lock" |
+  while read -r url; do cp "$root/external/archives/$(basename "$url")" "$up/"; done
+# FEX as built by scripts/build-fex-eac.sh.
+fex_url=$(sed -n 's/^url=//p' "$root/scripts/build-fex-eac.sh")
+fex_rev=$(sed -n 's/^rev=\([0-9a-f]*\).*/\1/p' "$root/scripts/build-fex-eac.sh")
+git init -q "$work/fex"
+git -C "$work/fex" fetch -q --depth 1 "$fex_url" "$fex_rev"
+git -C "$work/fex" archive --format=tar.gz --prefix=FEX/ FETCH_HEAD > "$up/FEX-$fex_rev.tar.gz"
+tar -C "$work" -cf "$dist/upstream-sources.tar" upstream-sources
+
+# vfm-airconv links glibc and DXMT's airconv (LGPL) statically: its objects, to relink it.
+tar -C "$artifacts/guest/airconv-helper" -czf "$dist/vfm-airconv-objects.tar.gz" objects
+# The Homebrew libraries bundled in the app.
+tar -C "$artifacts/app" -cf "$dist/homebrew-sources.tar" homebrew-sources
+
+# Source packages of the Fedora packages in the system image and in FEX's x86-64 runtime, and of
+# Ubuntu's glibc in vfm-airconv. Split below GitHub's 2 GiB limit per release file.
+srpms=$(cut -f4 "$dist/guest-packages.tsv" "$dist/fex-mesa-packages.tsv" | grep '\.src\.rpm$' | sort -u | sed 's/\.src\.rpm$//')
+mkdir -p "$work/fedora-sources"
+# shellcheck disable=SC2086 # one word per package
+docker run --rm -v "$work/fedora-sources:/out" "${ROOTFS_BUILDER_IMAGE:-fedora:45}" sh -euc '
+  dnf -q -y install dnf5-plugins >/dev/null 2>&1 || true
+  dnf -q download --source --destdir /out "$@" >/dev/null
+  ls /out | wc -l' sh $srpms
+missing=$(for s in $srpms; do [ -f "$work/fedora-sources/$s.src.rpm" ] || echo "$s"; done)
+if [ -n "$missing" ]; then
+  printf 'Fedora source packages that could not be downloaded:\n%s\n' "$missing" >&2
+  exit 1
+fi
+tar -C "$work" -cf - fedora-sources | split -b 1900m -d -a 2 - "$dist/fedora-sources.tar.part"
+rm -rf "$work/fedora-sources"
+glibc=$(awk -F'\t' '$1 == "libc6-dev" { print $4 }' "$artifacts/guest/airconv-helper/objects/ubuntu-packages.tsv")
+mkdir -p "$work/ubuntu-sources"
+docker run --rm -v "$work/ubuntu-sources:/out" -e GLIBC="$glibc" "${AIRCONV_BUILDER_IMAGE:-ubuntu:24.04}" sh -euc '
+  sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/ubuntu.sources
+  apt-get -qq update >/dev/null && apt-get -qq install -y dpkg-dev >/dev/null
+  cd /out && apt-get -qq source --download-only "glibc=$GLIBC" >/dev/null
+  chown -R '"$(id -u):$(id -g)"' /out
+  ls /out'
+tar -C "$work" -cf "$dist/ubuntu-sources.tar" ubuntu-sources
+
+# ---- Notices ------------------------------------------------------------------------------
+notices="$dist/THIRD-PARTY-NOTICES.md"
+{
+  cat <<EOF
+# VRChat for Mac $version: third-party software
+
+VRChat for Mac's own code is MIT-licensed (\`LICENSE\` in \`vrchat-for-mac-$version-source.tar.gz\`,
+commit \`$commit\`). The release also contains the software below under its own licenses. Each
+component's source is a file of this release. VRChat, Steam and Easy Anti-Cheat are not included:
+Steam installs them on the user's Mac. The VRChat and Steam artwork is downloaded on each Mac at
+install time and is not part of this release (\`docs/licensing.md\` §5–6).
+
+| Component | Where | License | Source in this release |
+|---|---|---|---|
+| DXMT (with \`patches/dxmt\`) | \`system.img\` (Windows DLLs, \`vfm-airconv\`), \`VRChat.app\` (\`winemetal_noairconv.dylib\`) | LGPL-2.1-or-later | \`upstream-sources.tar\` (dxmt, mingw-directx-headers) and the project source |
+| \`vfm-airconv\` and \`winemetal.so\` (our code with DXMT's) | \`system.img\` | LGPL-2.1-or-later as a combined work | project source; relinkable objects in \`vfm-airconv-objects.tar.gz\` |
+| LLVM 15.0.7 (Ubuntu \`llvm-15-dev\`) | \`vfm-airconv\` | Apache-2.0 WITH LLVM-exception | see \`vfm-airconv-objects.tar.gz\` (\`licenses/\`, \`ubuntu-packages.tsv\`) |
+| GNU C Library (Ubuntu) | \`vfm-airconv\` (static) | LGPL-2.1-or-later | \`ubuntu-sources.tar\`; objects in \`vfm-airconv-objects.tar.gz\` |
+| Wine (\`libwinecrt0\`, \`libntdll\`, \`libdbghelp\`; audio modules) | \`system.img\` | LGPL-2.1-or-later | \`upstream-sources.tar\` (WineHQ 11.0 and Valve Wine archives), project source (\`patches/wine\`) |
+| Linux kernel (libkrun's tree) | \`VRChat.app\` (\`Contents/Resources/Runtime/build/guest/Image\`) | GPL-2.0-only WITH Linux-syscall-note | \`upstream-sources.tar\` (linux archive, libkrunfw base config), project source (\`guest/kernel\`) |
+| v4l2loopback | built for the guest kernel | GPL-2.0-or-later | \`upstream-sources.tar\` |
+| libkrun | \`VRChat.app\` | Apache-2.0 | \`upstream-sources.tar\`, project source (\`patches/libkrun\`) |
+| FEX | \`system.img\` | MIT | \`upstream-sources.tar\` |
+| Fedora 45 packages | \`system.img\` | see \`guest-packages.tsv\` and \`fex-mesa-packages.tsv\` | \`fedora-sources.tar.part*\` (join with \`cat fedora-sources.tar.part* > fedora-sources.tar\`) |
+| Homebrew libraries (libslirp, GLib, gettext's libintl, PCRE2) | \`VRChat.app/Contents/Frameworks\` | see \`homebrew-libraries.tsv\` in \`homebrew-sources.tar\` | \`homebrew-sources.tar\` |
+| Rust crates | \`VRChat.app\` | mostly MIT or Apache-2.0 | \`Cargo.lock\` in the project source |
+
+The LGPL libraries in \`VRChat.app/Contents/Frameworks\` are separate dynamic libraries that can be
+replaced; re-sign the app ad hoc afterwards (\`codesign --force --sign - VRChat.app\`).
+
+EOF
+  for file in "$root/LICENSE:VRChat for Mac" "$root/external/libkrun/LICENSE:libkrun" \
+      "$root/external/dxmt/LICENSE:DXMT" "$root/external/v4l2loopback/COPYING:v4l2loopback"; do
+    path=${file%%:*}
+    [ -f "$path" ] || continue
+    printf '\n## %s license\n\n```\n' "${file#*:}"
+    cat "$path"
+    printf '```\n'
+  done
+} > "$notices"
+
+cat > "$dist/RELEASE-NOTES.md" <<EOF
+Prebuilt VRChat for Mac $version (commit \`$commit\`). Install or update with:
+
+    curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh
+
+The installer downloads \`VRChat.app.zip\` and \`system.img.tar.xz\`, checks them against
+\`SHA256SUMS\`, and adds the VRChat and Steam artwork on your Mac. See \`THIRD-PARTY-NOTICES.md\`
+for the licenses and the source files of this release.
+EOF
+
+(cd "$dist" && shasum -a 256 -- * | grep -v ' SHA256SUMS$' > SHA256SUMS)
+ls -l "$dist"

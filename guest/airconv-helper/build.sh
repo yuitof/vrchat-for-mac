@@ -4,6 +4,7 @@
 # the VM and the Mac only receives finished AIR (ADR-0014).
 #
 #   guest/airconv-helper/build.sh           -> build/airconv-helper/linux-aarch64/vfm-airconv
+#                                              build/airconv-helper/objects/ (relinkable objects)
 #   guest/airconv-helper/build.sh --macos   also build/airconv-helper/macos-arm64/vfm-airconv
 #
 # Linux: static aarch64 binary (runs natively under FEX-translated games, inside
@@ -33,7 +34,7 @@ dx="$root/external/dxmt"
 shaders="$root/build/metal-shaders"
 "$root/scripts/apply-dxmt-patches.sh"
 [ -f "$shaders/air_msad.h" ] || "$root/scripts/build-metal-shaders.sh" >/dev/null
-mkdir -p "$out/linux-aarch64"
+mkdir -p "$out/linux-aarch64" "$out/objects"
 
 airconv_src="airconv_context.cpp air_type.cpp air_signature.cpp dxbc_binding_sm50.cpp dxbc_binding_rootsig.cpp
 dxbc_converter.cpp dxbc_converter_gs.cpp dxbc_converter_ts.cpp dxbc_converter_basicblock.cpp
@@ -56,6 +57,7 @@ LLVMRemarks LLVMBitstreamReader LLVMBinaryFormat LLVMSupport LLVMDemangle"
 docker run --rm --platform linux/arm64 \
   -v "$dx:/dxmt:ro" -v "$root/guest/airconv-helper:/src:ro" -v "$root/gpu/client:/client:ro" \
   -v "$root/patches/llvm-project:/patches:ro" -v "$shaders:/gen:ro" -v "$out/linux-aarch64:/out" \
+  -v "$out/objects:/objects" \
   -e LLVM_VERSION="$llvm_version" -e AIRCONV_SRC="$airconv_src" -e CXXFLAGS_AC="$cxxflags" \
   -e CXXFLAGS_LIBS="$libs_cxxflags" -e LLVM_LIBS="$llvm_libs" -e OWNER="$(id -u):$(id -g)" \
   "$image" sh -euc '
@@ -85,9 +87,24 @@ docker run --rm --platform linux/arm64 \
     wait
     libs=""; for l in $LLVM_LIBS; do libs="$libs -l$l"; done
     # Ubuntu builds LLVM with zlib, zstd and terminfo (llvm-config-15 --system-libs).
+    link="g++ -static -O2 -o vfm-airconv *.o -L/usr/lib/llvm-15/lib $libs -lz -lzstd -ltinfo -lpthread"
     g++ -static -O2 -o /out/vfm-airconv $objs -L/usr/lib/llvm-15/lib $libs -lz -lzstd -ltinfo -lpthread
     strip /out/vfm-airconv
-    chown "$OWNER" /out/vfm-airconv'
+    # The binary links glibc and DXMT code (LGPL) statically: ship the objects to relink it with.
+    rm -f /objects/*.o
+    cp $objs /objects/
+    printf "%s\n" "#!/bin/sh" "# Relink vfm-airconv from these objects in an Ubuntu 24.04 arm64 system with" \
+      "# llvm-15-dev $LLVM_VERSION, zlib1g-dev, libzstd-dev and libncurses-dev installed." \
+      "set -eu" "cd \"\$(dirname -- \"\$0\")\"" "$link" > /objects/relink.sh
+    chmod 755 /objects/relink.sh
+    # The Ubuntu packages linked in, and their license files, for the release notices and sources.
+    dpkg-query -W -f="\${Package}\t\${Version}\t\${source:Package}\t\${source:Version}\n" \
+      libc6-dev libstdc++-13-dev llvm-15-dev libllvm15 zlib1g-dev libzstd-dev libncurses-dev > /objects/ubuntu-packages.tsv
+    mkdir -p /objects/licenses
+    for pkg in libc6 libllvm15 libstdc++6 zlib1g libzstd1 libtinfo6; do
+      [ -f /usr/share/doc/$pkg/copyright ] && cp /usr/share/doc/$pkg/copyright /objects/licenses/$pkg.copyright
+    done
+    chown -R "$OWNER" /out/vfm-airconv /objects'
 file "$out/linux-aarch64/vfm-airconv"
 [ "$macos" = yes ] || exit 0
 
