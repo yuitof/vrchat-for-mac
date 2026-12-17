@@ -122,8 +122,9 @@ logo fill to black for the sign-in window. Dark Mode displays it in white.
 See [Steam logo licensing](docs/licensing.md#6-steam-sign-in-logo) before using the artwork.
 
 The app's `vfm-icon` tool (`app/IconTool.swift`) places the wordmark on the blue gradient
-as an Icon Composer package. With Xcode 26 installed, `actool` compiles it into the Liquid
-Glass icon and its macOS 15 fallback. Without Xcode, `vfm-icon` draws a plain icon with the same
+as an Icon Composer package. With Xcode 26 or later installed (any name or folder,
+whichever `xcode-select` points to), `actool` compiles it into the Liquid Glass icon and its
+macOS 15 fallback. Without Xcode, or if it fails, `vfm-icon` draws a plain icon with the same
 design. A file that cannot be downloaded is left out with a warning, and the app shows the
 plain splash or sign-in window. Running the script again replaces what it can download.
 

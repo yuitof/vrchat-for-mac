@@ -10,8 +10,8 @@
 #   install-artwork.sh [--press-kit DIR] VRChat.app
 #
 # --press-kit DIR uses local copies of the four Press Kit files (README) and leaves out the
-# Steam logo. With Xcode installed, the icon is the Liquid Glass icon compiled by actool;
-# without it, vfm-icon draws a plain icon with the same design.
+# Steam logo. With any Xcode installed, the icon is the Liquid Glass icon compiled by actool;
+# without one, or if actool fails, vfm-icon draws a plain icon with the same design.
 #
 # SPDX-License-Identifier: MIT
 set -eu
@@ -108,20 +108,38 @@ icon_name=
 if [ -f "$work/VRChat Logo Black.svg" ]; then
     mkdir "$icon_dir"
     "$icon_tool" prepare "$work/VRChat Logo Black.svg" "$icon_dir/Blue Gradient.icon"
-    if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
-        DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-        export DEVELOPER_DIR
-    fi
-    if xcrun --find actool >/dev/null 2>&1; then
-        if xcrun actool --compile "$icon_dir" --platform macosx --minimum-deployment-target 15.0 \
-            --app-icon 'Blue Gradient' --target-device mac \
-            --output-partial-info-plist "$icon_dir/IconInfo.plist" "$icon_dir/Blue Gradient.icon" >/dev/null &&
+    # Any installed Xcode compiles the Liquid Glass icon (Xcode 26 or later reads .icon files):
+    # first the one DEVELOPER_DIR or xcode-select names, then the others in /Applications and
+    # wherever Spotlight finds them. The Command Line Tools have no actool.
+    {
+        [ -z "${DEVELOPER_DIR:-}" ] || printf '%s\n' "$DEVELOPER_DIR"
+        xcode-select -p 2>/dev/null || true
+        for xcode in /Applications/Xcode*.app; do
+            [ -d "$xcode" ] && printf '%s\n' "$xcode/Contents/Developer"
+        done
+        mdfind "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'" 2>/dev/null |
+            sed 's|$|/Contents/Developer|'
+    } | awk '!seen[$0]++' > "$work/xcodes"
+    tried_xcode=no
+    while IFS= read -r developer; do
+        [ -x "$developer/usr/bin/actool" ] || continue
+        tried_xcode=yes
+        if DEVELOPER_DIR=$developer xcrun actool --compile "$icon_dir" --platform macosx \
+            --minimum-deployment-target 15.0 --app-icon 'Blue Gradient' --target-device mac \
+            --output-partial-info-plist "$icon_dir/IconInfo.plist" "$icon_dir/Blue Gradient.icon" \
+            >/dev/null 2>"$work/actool.log" &&
             [ -s "$icon_dir/Assets.car" ] && [ -s "$icon_dir/Blue Gradient.icns" ]; then
             icon_name=$(plutil -extract CFBundleIconName raw "$icon_dir/IconInfo.plist")
             mv "$icon_dir/Blue Gradient.icns" "$icon_dir/AppIcon.icns"
-        else
-            printf 'Xcode could not compile the Liquid Glass icon. Using the plain icon.\n' >&2
-            rm -f -- "$icon_dir/Assets.car"
+            break
+        fi
+        rm -f -- "$icon_dir/Assets.car" "$icon_dir/Blue Gradient.icns" "$icon_dir/IconInfo.plist"
+    done < "$work/xcodes"
+    if [ "$tried_xcode" = yes ] && [ -z "$icon_name" ]; then
+        printf 'Xcode could not compile the Liquid Glass icon. Using the plain icon.\n' >&2
+        tail -n 5 "$work/actool.log" >&2 2>/dev/null || true
+        if grep -qi license "$work/actool.log" 2>/dev/null; then
+            printf 'Accept the Xcode license (sudo xcodebuild -license accept), then run the installer again.\n' >&2
         fi
     fi
     [ -n "$icon_name" ] || "$icon_tool" render "$icon_dir/Blue Gradient.icon" "$icon_dir/AppIcon.icns"

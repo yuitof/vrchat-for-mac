@@ -495,8 +495,11 @@ has no working `python3` or `actool`.
 the app, downloads the files on each Mac, checks their SHA-256 hashes (SVG files with Unix line
 endings), adds them to the installed app and signs the app again ad hoc. The app's `vfm-icon`
 tool (`app/IconTool.swift`, replacing `prepare-app-icon.py`) prepares the Icon Composer package.
-With Xcode, `actool` compiles the Liquid Glass icon; without it, `vfm-icon` draws a plain `.icns`
-with the same shape and layout (**[V]** bounds within 1 px of actool's fallback at 256 px). A failed
+With Xcode, `actool` compiles the Liquid Glass icon. The script tries any installed Xcode: the
+one `DEVELOPER_DIR` or `xcode-select` names, then `/Applications/Xcode*.app` and those Spotlight
+finds, so an Xcode under another name or with `xcode-select` on the Command Line Tools still
+counts. Without a working Xcode, `vfm-icon` draws a plain `.icns` as the fallback, with the same
+shape and layout (**[V]** bounds within 1 px of actool's fallback at 256 px). A failed
 download leaves that piece out with a warning. The app does not download artwork itself.
 
 **Consequences.** The app reads the artwork from its bundle as before, so the first launch shows
