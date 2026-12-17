@@ -43,7 +43,8 @@ supported.
    patched crates use `[patch.crates-io]` pointing into `external/`. Use `cargo vendor` for offline
    release builds.
 6. **Build-only toolchains.** Archive sources retain their SHA-256 pins. Docker builders follow
-   the `fedora:45` and `debian:trixie` release tags (ADR-0028). **[V]** `install.sh` resolves each
+   the `fedora:45`, `debian:trixie` and `ubuntu:24.04` release tags (ADR-0028). The guest shader
+   helper pins Ubuntu's `llvm-15-dev` package version (ADR-0030). **[V]** `install.sh` resolves each
    tag once per install, logs the digest and exports the digest reference to the build scripts.
    To repeat a build with the same base images, use the logged `*_BUILDER_IMAGE` values as
    environment overrides. Package versions from live distribution mirrors can still change.

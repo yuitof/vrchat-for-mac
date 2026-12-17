@@ -19,7 +19,7 @@ D3D11 app ─ DXMT PE DLLs (d3d11/dxgi/d3d10core/winemetal.dll, x86-64) ─ __wi
 
 | Part | What | Status |
 |---|---|---|
-| A | Toolchain: mingw-w64, meson, ninja, cmake (Homebrew); LLVM 15.0.7 static arm64 (`scripts/build-llvm15.sh`) | ✅ (79 static libraries in build/llvm15/install) |
+| A | Toolchain: mingw-w64, meson, ninja, cmake (Homebrew); LLVM 15.0.7 static arm64 (`scripts/build-llvm15.sh`) | ✅ (79 static libraries in build/llvm15/install). Superseded by ADR-0030: no LLVM is compiled |
 | B | Wine pieces for DXMT's cross build: x86-64 PE import libs (`libwinecrt0.a`, `libntdll.a`, `libdbghelp.a`) from the WineHQ 11.0 release tarball (Proton 11's base; Proton's git tree lacks generated sources), built in an arm64 Linux container (`scripts/build-wine-pieces.sh`); `winebuild` compiled natively for macOS from the same sources | ✅ |
 | C | DXMT x86-64 PE DLLs, pinned DXMT + `patches/dxmt/`, `-Dwine_builtin_dll=false` (Proton loads d3d11/dxgi/d3d10core as native DLLs; winemetal.dll stays builtin) — `scripts/build-dxmt-pe.sh` | ✅ |
 | D | Build DXMT's Unix-side Metal functions for arm64 macOS as a dylib (LGPL, dynamically loaded, ADR-0011) | ✅ `scripts/build-dxmt-host.sh` builds `winemetal_noairconv.dylib` for the executor and the full native DXMT build for reference tests |

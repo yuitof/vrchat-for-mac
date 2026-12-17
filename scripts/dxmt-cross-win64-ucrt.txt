@@ -1,0 +1,19 @@
+# Meson cross file for scripts/build-dxmt-pe.sh: DXMT's build-win64.txt with Fedora's
+# UCRT mingw-w64 toolchain (ucrt64-gcc). DXMT links the Universal C Runtime
+# (api-ms-win-crt-*), the default of the Homebrew mingw-w64 its own file names.
+# SPDX-License-Identifier: MIT
+[binaries]
+c = 'x86_64-w64-mingw32ucrt-gcc'
+cpp = 'x86_64-w64-mingw32ucrt-g++'
+ar = 'x86_64-w64-mingw32ucrt-ar'
+strip = 'x86_64-w64-mingw32ucrt-strip'
+windres = 'x86_64-w64-mingw32ucrt-windres'
+
+[properties]
+needs_exe_wrapper = true
+
+[host_machine]
+system = 'windows'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'

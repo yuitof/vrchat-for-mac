@@ -1,10 +1,11 @@
 #!/bin/sh
 # Build and run the D3D11 reference triangle against DXMT's native build
-# (scripts/build-dxmt-host.sh): the baseline for the remoted runs.
+# (scripts/build-dxmt-host.sh --full): the baseline for the remoted runs.
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 D="$root/build/dxmt-host/src"
+[ -f "$D/d3d11/d3d11.dylib" ] || "$root/scripts/build-dxmt-host.sh" --full >/dev/null
 X="$root/external/dxmt/include"
 [ -f "$root/build/d3d11-triangle/vs.dxbc" ] || "$root/gpu/tests/d3d11-triangle/gen-dxbc.sh"
 clang++ -std=c++20 -O1 -DNOMINMAX -Wno-extern-c-compat -I "$X/native/windows" -I "$X/native/directx" -I "$X" \

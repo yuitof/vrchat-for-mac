@@ -33,15 +33,15 @@ assume_yes=no
 # Estimate for the clone with its build outputs, Docker's images and build volumes, and the
 # guest disk before Steam downloads VRChat.
 min_free_gib=60
-formulae="cmake libslirp meson mingw-w64 ninja"
+formulae="libslirp meson ninja"
 # Named volumes of the build scripts. Their containers run with --rm.
-docker_volumes="vfm-kernel-build vfm-fex-build vfm-wine-build-arm64 vfm-llvm15-aarch64"
+docker_volumes="vfm-kernel-build vfm-fex-build vfm-wine-build-arm64"
 # The builder images the installer's steps run, as VARIABLE:platform. Each build script reads its
 # image from the variable, with a release tag on its image= line. gpu/client/guest/build.sh
 # runs ROOTFS_BUILDER_IMAGE for both platforms.
 builder_pairs="KERNEL_BUILDER_IMAGE:linux/arm64 FEX_ROOTFS_BUILDER_IMAGE:linux/amd64
     FEX_BUILDER_IMAGE:linux/arm64 WINE_BUILDER_IMAGE:linux/arm64 ROOTFS_BUILDER_IMAGE:linux/arm64
-    ROOTFS_BUILDER_IMAGE:linux/amd64 WINE_AUDIO_BUILDER_IMAGE:linux/amd64"
+    ROOTFS_BUILDER_IMAGE:linux/amd64 WINE_AUDIO_BUILDER_IMAGE:linux/amd64 AIRCONV_BUILDER_IMAGE:linux/arm64"
 # Images the installer pulls get a tag in this repository and volumes it creates get this label.
 # Cleanup selects by them, so it also finds what an interrupted run left behind.
 ephemeral_repository=vfm-ephemeral
@@ -610,9 +610,11 @@ main() {
     run_step "Building the guest kernel" scripts/build-kernel.sh
     run_step "Building the x86-64 graphics runtime for FEX" scripts/build-fex-rootfs.sh
     run_step "Building FEX" scripts/build-fex-eac.sh
-    run_step "Building DXMT for macOS (includes LLVM 15)" scripts/build-dxmt-host.sh
+    run_step "Building DXMT for macOS" scripts/build-dxmt-host.sh
+    run_step "Compiling DXMT's Metal shaders" scripts/build-metal-shaders.sh
     run_step "Building Wine libraries for DXMT" scripts/build-wine-pieces.sh
     run_step "Building DXMT for Windows" scripts/build-dxmt-pe.sh
+    run_step "Building the guest shader compiler" guest/airconv-helper/build.sh
     run_step "Building the guest graphics client" gpu/client/guest/build.sh
     run_step "Building the guest input agent" guest/input-agent/build.sh
     run_step "Building the virtual machine runtime" scripts/build-vmm.sh

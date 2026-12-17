@@ -503,3 +503,37 @@ download leaves that piece out with a warning. The app does not download artwork
 it. Changing the bundle after the build requires ad hoc re-signing, which works for apps
 downloaded with `curl` (no quarantine). A future notarized release would need the artwork outside
 the bundle. `build-app.sh` adds the artwork by default; `--no-artwork` builds the published form.
+
+## ADR-0030: Compile no LLVM; build DXMT's Windows side on Linux (requested by the project owner, 2026-12-17)
+
+**Context.** Builds compiled LLVM 15.0.7 twice: for macOS (`build-llvm15.sh`, 1.1 GB) and for
+the guest helper in a Fedora container. DXMT's Windows DLLs were cross-built on the Mac with
+Homebrew mingw-w64, because DXMT's meson build compiles one Metal shader with `xcrun`. CI and
+installs should keep the Mac's share small. **[V]** The executor's `winemetal_noairconv.dylib`
+does not link LLVM, the Windows DLLs only use airconv's headers, and the only macOS-only inputs
+are four Metal shaders (`dxmt_command.metal` and airconv's three helper shaders).
+
+**Decision.**
+- `scripts/build-metal-shaders.sh` compiles the four shaders on a Mac into headers, with the
+  commands of DXMT's meson generators, from copies in a neutral folder (**[V]** AIR records the
+  source's absolute path, which revealed the home folder).
+- `patches/dxmt/0009` adds `-Dnative_airconv=false` (no airconv, no LLVM) and
+  `-Dmetal_shader_headers=DIR` (no `xcrun`). `build-dxmt-host.sh` builds only
+  `winemetal_noairconv.dylib` by default; `--full` builds the reference libraries with the
+  official LLVM 15.0.7 macOS release binaries (pinned in `deps/sources.lock`).
+- `build-dxmt-pe.sh` cross-builds the DLLs in the `fedora:45` arm64 image of
+  `build-wine-pieces.sh` with Fedora's UCRT mingw-w64 (`scripts/dxmt-cross-win64-ucrt.txt`).
+  **[V]** Fedora's default `mingw64` toolchain links `msvcrt.dll`; DXMT's DLLs import the UCRT
+  (`api-ms-win-crt-*`) as Homebrew's toolchain did.
+- `guest/airconv-helper/build.sh` builds `vfm-airconv` in `ubuntu:24.04` against Ubuntu's
+  `llvm-15-dev` `1:15.0.7-14build3` (pinned), with zlib, zstd and terminfo linked statically.
+- `scripts/apply-dxmt-patches.sh` applies the DXMT patches for all of these.
+
+**Consequences.** **[V]** Measured on the M1 Max (`docs/measurements/2026-12-17-no-llvm-build.md`):
+the default host build takes 5 s and produces a `winemetal_noairconv.dylib` with the same
+exports and dependencies; the DLLs have the same exports and imports (`winemetal.dll` imports one
+UCRT module fewer); `vfm-airconv` produces byte-identical AIR for the five sample shaders. The
+DLLs and `vfm-airconv` come from different compilers than before and still need a run in VRChat
+(**[U]**). Ubuntu's LLVM carries Debian's packaging patches. Installs from source no longer need
+Homebrew `cmake` or `mingw-w64`, or the `vfm-llvm15-aarch64` volume. Supersedes the build
+environment of ADR-0014.

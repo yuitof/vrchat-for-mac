@@ -28,8 +28,8 @@ pulling and storing images**, on by default). Start Docker Desktop and run:
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh
 ```
 
-The installer checks the Mac and offers to install missing Homebrew packages (`cmake`, `libslirp`,
-`meson`, `mingw-w64`, `ninja` and `rust`). It clones `main` into a temporary folder and builds the
+The installer checks the Mac and offers to install missing Homebrew packages (`libslirp`, `meson`,
+`ninja` and `rust`). It clones `main` into a temporary folder and builds the
 guest and the app. Then it installs `/Applications/VRChat.app` and deletes the clone. Build
 containers are removed as each step ends.
 
@@ -58,18 +58,25 @@ To pass options, run `curl -fsSL … | sh -s -- OPTIONS`:
 
 ## Trying it (development)
 
-Needs Xcode (with its Metal toolchain), Docker Desktop, Rust and Homebrew (`cmake`, `libslirp`,
-`mingw-w64`, `meson`, `ninja`). The scripts fetch pinned sources into `external/` and build into `build/`.
+Needs Xcode (with its Metal toolchain), Docker Desktop, Rust and Homebrew (`libslirp`, `meson`,
+`ninja`). The scripts fetch pinned sources into `external/` and build into `build/`.
 When run directly, the scripts use locally cached release tags if available. To refresh them,
-run `docker pull fedora:45` and `docker pull debian:trixie` before building.
+run `docker pull fedora:45`, `docker pull debian:trixie` and `docker pull ubuntu:24.04` before building.
 
 ```sh
 scripts/build-kernel.sh && scripts/build-fex-rootfs.sh && scripts/build-fex-eac.sh
-scripts/build-dxmt-host.sh && scripts/build-wine-pieces.sh && scripts/build-dxmt-pe.sh
+scripts/build-dxmt-host.sh && scripts/build-metal-shaders.sh
+scripts/build-wine-pieces.sh && scripts/build-dxmt-pe.sh && guest/airconv-helper/build.sh
 gpu/client/guest/build.sh && guest/input-agent/build.sh
 scripts/build-rootfs.sh            # once: creates the guest disk in Application Support
 scripts/build-app.sh
 ```
+
+No LLVM is compiled (ADR-0030). The Mac only compiles DXMT's four Metal shaders
+(`build-metal-shaders.sh`) and the executor's `winemetal_noairconv.dylib`. The DXMT Windows DLLs
+are cross-built with Fedora's UCRT mingw-w64 in a container, and `vfm-airconv` links Ubuntu
+24.04's LLVM 15.0.7 package. `scripts/build-dxmt-host.sh --full` builds the native DXMT
+reference libraries for the host test loop with the official LLVM 15.0.7 macOS binaries.
 
 `build-app.sh` calls `build-vmm.sh` and embeds the VM executable, GPU executor and host libraries
 in `VRChat.app`. It also copies the guest kernel and the helper scripts the app runs, so the app

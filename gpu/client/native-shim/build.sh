@@ -17,6 +17,7 @@ mkdir -p "$out/d3d11" "$out/dxgi" "$out/nativemetal" "$out/src"
 # DXMT's thunk sources include "wineunixlib.h" with quotes, which searches their own
 # directory first: compile copies next to our header instead.
 cp "$dx/src/winemetal/winemetal_thunks.c" "$dx/src/winemetal/airconv_thunks.c" "$root/gpu/client/native-shim/wineunixlib.h" "$out/src/"
+[ -f "$root/build/dxmt-host/src/d3d11/d3d11.dylib" ] || "$root/scripts/build-dxmt-host.sh" --full >/dev/null
 cp "$root/build/dxmt-host/src/d3d11/d3d11.dylib" "$out/d3d11/"
 cp "$root/build/dxmt-host/src/dxgi/dxgi.dylib" "$out/dxgi/"
 clang -std=gnu11 -O2 -g -Wall -Wno-unused-function -Wno-ignored-attributes -dynamiclib \
@@ -28,7 +29,7 @@ clang -std=gnu11 -O2 -g -Wall -Wno-unused-function -Wno-ignored-attributes -dyna
   "$root/gpu/client/vfmg_client.c" "$root/gpu/client/native-shim/transport_shm.c"
 # the shader compiler helper runs next to the client (ADR-0014)
 helper="$root/build/airconv-helper/macos-arm64/vfm-airconv"
-[ -x "$helper" ] || "$root/guest/airconv-helper/build.sh"
+[ -x "$helper" ] || "$root/guest/airconv-helper/build.sh" --macos
 # a new file, renamed into place: overwriting a signed binary in place gets it killed
 # at its next launch (the kernel caches the old signature for that file)
 if ! cmp -s "$helper" "$out/nativemetal/vfm-airconv"; then

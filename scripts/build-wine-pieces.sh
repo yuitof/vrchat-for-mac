@@ -3,7 +3,7 @@
 # from the WineHQ 11.0 release (Proton 11's base; deps/sources.lock "wine-release"):
 #   dlls/winecrt0/x86_64-windows/libwinecrt0.a
 #   dlls/ntdll/x86_64-windows/libntdll.a, dlls/dbghelp/x86_64-windows/libdbghelp.a
-#   include/ (generated headers), tools/winebuild sources + config.h
+#   tools/winebuild/winebuild (for this image; scripts/build-dxmt-pe.sh runs it in the same one)
 # in a native arm64 Linux container (x86-64 PE code is cross-built with mingw;
 # Wine source has case-colliding file names, so not on the macOS file system).
 #
@@ -18,7 +18,7 @@ mkdir -p "$out"
 image=${WINE_BUILDER_IMAGE:-fedora:45}
 docker run --rm --platform linux/arm64 -v vfm-wine-build-arm64:/work \
   -v "$root/external/archives/wine-11.0.tar.xz:/in/wine.tar.xz:ro" -v "$out:/out" \
-  -e JOBS="${JOBS:-$(sysctl -n hw.ncpu)}" "$image" sh -euc '
+  -e JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN)}" -e OWNER="$(id -u):$(id -g)" "$image" sh -euc '
   dnf -q -y install gcc make flex bison mingw64-gcc perl autoconf automake >/dev/null
   src=/work/wine-11.0
   if [ ! -f $src/.unpacked ]; then
@@ -39,11 +39,9 @@ docker run --rm --platform linux/arm64 -v vfm-wine-build-arm64:/work \
            dlls/dbghelp/x86_64-windows/libdbghelp.a; do
     install -D -m 644 $f /out/tree/$f
   done
-  # sources and config.h to build winebuild natively on macOS
-  mkdir -p /out/winebuild-src
-  cp -a $src/tools/winebuild $src/tools/tools.h /out/winebuild-src/
-  cp -a $src/include /out/winebuild-src/include
-  cp include/config.h /out/winebuild-src/config.h
+  install -D -m 755 tools/winebuild/winebuild /out/tree/tools/winebuild/winebuild
+  rm -rf /out/winebuild-src
+  chown -R "$OWNER" /out
   ls -la /out/tree/*/*/*/
 '
 echo "wine pieces: $out"

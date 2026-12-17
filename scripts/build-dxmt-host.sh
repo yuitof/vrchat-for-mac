@@ -1,45 +1,49 @@
 #!/bin/sh
-# Build DXMT natively for macOS arm64 (no Wine): winemetal_noairconv.dylib (DXMT's
-# unix-side Metal functions without the shader compiler, patches/dxmt/0003) for the
-# vfm-gpu executor; winemetal.dylib (with airconv, LLVM 15) and the native
-# d3d11/dxgi/d3d10core dylibs for host-side reference runs and the macOS helper.
+# Build DXMT natively for macOS arm64 (no Wine).
 #
-#   scripts/build-dxmt-host.sh     -> build/dxmt-host/src/{nativemetal,d3d11,dxgi,d3d10}/*.dylib
+#   scripts/build-dxmt-host.sh          -> build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib
+#       DXMT's unix-side Metal functions without the shader compiler (patches/dxmt/0003), the
+#       library the vfm-gpu executor loads and the app ships. Needs no LLVM (patches/dxmt/0009).
+#   scripts/build-dxmt-host.sh --full   -> also build/dxmt-host/src/{nativemetal,d3d11,dxgi,d3d10}/*.dylib
+#       with airconv: winemetal.dylib and the native d3d11/dxgi/d3d10core dylibs for host-side
+#       reference runs and the macOS test helper (guest/airconv-helper/build.sh --macos). Links
+#       LLVM 15.0.7 from the official macOS arm64 release binaries (deps/sources.lock llvm-macos).
 #
-# Needs Xcode's Metal toolchain (xcodebuild -downloadComponent MetalToolchain)
-# and LLVM 15 (scripts/build-llvm15.sh).
+# Needs Xcode's Metal toolchain (xcodebuild -downloadComponent MetalToolchain).
 #
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+case "${1:-}" in
+  '') full=no ;;
+  --full) full=yes ;;
+  *) echo "usage: $0 [--full]" >&2; exit 2 ;;
+esac
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
-"$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx >/dev/null
-[ -x "$root/build/llvm15/install/bin/llvm-tblgen" ] || "$root/scripts/build-llvm15.sh"
-# Find the applied patches by undoing them newest first in a temporary index.
-# This also recognizes earlier patches when a later patch changes the same hunk.
-dxmt="$root/external/dxmt"
-patch_state=$(mktemp -d)
-trap 'rm -r "$patch_state"' EXIT
-dxmt_index() { GIT_INDEX_FILE="$patch_state/index" git -C "$dxmt" "$@"; }
-dxmt_index read-tree HEAD
-dxmt_index add -A -- src
-set --
-for patch in "$root"/patches/dxmt/*.patch; do set -- "$patch" "$@"; done
-for patch do
-  if dxmt_index apply --cached --reverse "$patch" 2>/dev/null; then
-    touch "$patch_state/$(basename "$patch")"
+"$root/scripts/apply-dxmt-patches.sh"
+build="$root/build/dxmt-host"
+llvm="$root/build/llvm15-macos"
+if [ "$full" = yes ]; then
+  "$root/scripts/fetch-deps.sh" llvm-macos >/dev/null
+  if [ ! -f "$llvm/.unpacked" ]; then
+    rm -rf "$llvm"
+    mkdir -p "$llvm"
+    # Headers and static libraries only; the release also carries clang and the tools.
+    tar -xJf "$root/external/archives/clang%2Bllvm-15.0.7-arm64-apple-darwin22.0.tar.xz" -C "$llvm" \
+      --strip-components=1 '*/include' '*/lib/libLLVM*.a'
+    touch "$llvm/.unpacked"
   fi
-done
-for patch in "$root"/patches/dxmt/*.patch; do
-  [ ! -e "$patch_state/$(basename "$patch")" ] || continue
-  if ! git -C "$dxmt" apply "$patch"; then
-    echo "dxmt: $(basename "$patch") neither applies nor is applied" >&2
-    exit 1
-  fi
-done
-if [ ! -f "$root/build/dxmt-host/build.ninja" ]; then
-  meson setup "$root/build/dxmt-host" "$root/external/dxmt" \
-    -Dnative_llvm_path="$root/build/llvm15/install" --buildtype release >/dev/null
 fi
-meson compile -C "$root/build/dxmt-host"
-ls -la "$root"/build/dxmt-host/src/*/*.dylib
+if [ ! -f "$build/build.ninja" ]; then
+  meson setup "$build" "$root/external/dxmt" -Dnative_airconv="$( [ "$full" = yes ] && echo true || echo false)" \
+    -Dnative_llvm_path="$llvm" --buildtype release >/dev/null
+elif [ "$full" = yes ]; then
+  meson configure "$build" -Dnative_airconv=true -Dnative_llvm_path="$llvm" >/dev/null
+fi
+if [ "$full" = yes ]; then
+  meson compile -C "$build"
+  ls -la "$build"/src/*/*.dylib
+else
+  meson compile -C "$build" winemetal_noairconv
+  ls -la "$build/src/nativemetal/winemetal_noairconv.dylib"
+fi

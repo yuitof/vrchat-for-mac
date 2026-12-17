@@ -1,0 +1,162 @@
+From: VRChat for Mac
+Subject: [PATCH] meson: build without xcrun or LLVM where they are not needed
+
+Two options so the parts VRChat for Mac ships build without compiling LLVM
+and the Windows DLLs build on Linux:
+
+- native_airconv=false leaves out the native shader compiler (airconv,
+  LLVM) and what links it: the macOS winemetal library and DXMT's own
+  unix side. Native builds then link winemetal_noairconv.
+- metal_shader_headers=DIR takes dxmt_command.h from DIR instead of
+  compiling dxmt_command.metal with xcrun. A Mac makes the header with the
+  same commands beforehand. xcrun and xxd are then not required.
+
+Defaults keep the upstream build.
+
+Local patch (DXMT does not accept AI-generated contributions; ADR-0011).
+SPDX-License-Identifier: LGPL-2.1-or-later
+---
+diff --git a/meson.options b/meson.options
+--- a/meson.options
++++ b/meson.options
+@@ -1,5 +1,9 @@
+ option('native_llvm_path', type : 'string', value: '/usr/local/opt/llvm@15')
+ option('build_airconv_for_windows', type : 'boolean', value : false)
++option('native_airconv', type : 'boolean', value : true,
++  description : 'Build the native shader compiler (airconv, LLVM) and the libraries that link it')
++option('metal_shader_headers', type : 'string', value : '',
++  description : 'Directory of prebuilt shader headers (dxmt_command.h), instead of compiling with xcrun')
+ option('dxmt_debug', type : 'boolean', value : false)
+ option('dxmt_native', type : 'boolean', value : false, deprecated : true)
+ option('wine_build_path', type : 'string')
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -112,8 +112,16 @@
+   wrc_generator = generator(wrc, output : [ '@BASENAME@_ignored.h' ], arguments : [ '@OUTPUT@' ] )
+ endif
+ 
+-xcrun = find_program('xcrun')
++native_airconv = get_option('native_airconv')
++metal_shader_headers = get_option('metal_shader_headers')
++if metal_shader_headers != '' and native_airconv
++  error('metal_shader_headers needs -Dnative_airconv=false: airconv embeds shaders compiled with xcrun')
++endif
+ 
++xcrun = find_program('xcrun', required : metal_shader_headers == '')
++
++if xcrun.found()
++
+ metalir_generator = generator(xcrun,
+   output    : [ '@BASENAME@.air'],
+   arguments : [ '-sdk', 'macosx', 'metal', '-o', '@OUTPUT@', '-c', '@INPUT@', '@EXTRA_ARGS@'],
+@@ -131,6 +139,8 @@
+   arguments : [ '-n', '@BASENAME@', '-i', '@INPUT@', '@OUTPUT@'],
+ )
+ 
++endif
++
+ dxmt_debug = get_option('dxmt_debug')
+ 
+ if dxmt_debug
+diff --git a/src/airconv/meson.build b/src/airconv/meson.build
+--- a/src/airconv/meson.build
++++ b/src/airconv/meson.build
+@@ -67,6 +67,8 @@
+   include_directories : [ dxmt_include_path, include_directories('.') ],
+ )
+ 
++if native_airconv
++
+ airconv_shaders = [
+   'shaders/air_msad.metal',
+   'shaders/air_samplepos.metal',
+@@ -81,6 +83,8 @@
+ 
+ airconv_src += airconv_shaders_header
+ 
++endif
++
+ build_airconv_for_windows = get_option('build_airconv_for_windows')
+ 
+ if build_airconv_for_windows
+@@ -111,6 +115,6 @@
+ 
+ endif
+ 
+-if cpu_family == 'x86_64' or cpu_family == 'aarch64' or not dxmt_crossbuild
++if native_airconv and (cpu_family == 'x86_64' or cpu_family == 'aarch64' or not dxmt_crossbuild)
+   subdir('darwin')
+ endif
+\ No newline at end of file
+diff --git a/src/dxmt/meson.build b/src/dxmt/meson.build
+--- a/src/dxmt/meson.build
++++ b/src/dxmt/meson.build
+@@ -29,11 +29,20 @@
+   'dxmt_command.metal'
+ ]
+ 
+-dxmt_shaders_ir = metalir_generator.process(dxmt_shaders)
++if metal_shader_headers != ''
++  # The header xxd writes from the metallib xcrun compiles, made on a Mac beforehand.
++  dxmt_shaders_header = configure_file(
++    input  : join_paths(metal_shader_headers, 'dxmt_command.h'),
++    output : 'dxmt_command.h',
++    copy   : true,
++  )
++else
++  dxmt_shaders_ir = metalir_generator.process(dxmt_shaders)
+ 
+-dxmt_shaders_lib = metallib_generator.process(dxmt_shaders_ir)
++  dxmt_shaders_lib = metallib_generator.process(dxmt_shaders_ir)
+ 
+-dxmt_shaders_header = hexdump_generator.process(dxmt_shaders_lib)
++  dxmt_shaders_header = hexdump_generator.process(dxmt_shaders_lib)
++endif
+ 
+ dxmt_lib = static_library('dxmt', dxmt_src, dxmt_shaders_header, dxmt_version,
+   dependencies        : [ util_dep, airconv_forward_dep, winemetal_dep ],
+diff --git a/src/nativemetal/meson.build b/src/nativemetal/meson.build
+--- a/src/nativemetal/meson.build
++++ b/src/nativemetal/meson.build
+@@ -13,6 +13,8 @@
+   '-lsqlite3',
+ ]
+ 
++if native_airconv
++
+ winemetal_dll = shared_library('winemetal', winemetal_src,
+   name_prefix         : '',
+   dependencies        : [ airconv_dep_darwin ],
+@@ -27,6 +29,8 @@
+   include_directories : [ include_directories('../winemetal') ],
+ )
+ 
++endif
++
+ # The same library without the shader compiler (airconv, LLVM): for hosts that
+ # translate DXBC elsewhere (vfm-gpu translates in the guest). The SM50 entry
+ # points are stubs that fail; the unix call table keeps its layout.
+@@ -37,3 +41,10 @@
+   link_args           : winemetal_ld_args,
+   build_rpath         : '@loader_path/:@loader_path/../../',
+ )
++
++if not native_airconv
++  winemetal_dep = declare_dependency(
++    link_with           : [ winemetal_noairconv_dll ],
++    include_directories : [ include_directories('../winemetal') ],
++  )
++endif
+diff --git a/src/winemetal/meson.build b/src/winemetal/meson.build
+--- a/src/winemetal/meson.build
++++ b/src/winemetal/meson.build
+@@ -57,6 +57,7 @@
+   build_by_default : true
+ )
+ 
+-if cpu_family == 'x86_64' or cpu_family == 'aarch64'
++# The unix side links the native airconv.
++if native_airconv and (cpu_family == 'x86_64' or cpu_family == 'aarch64')
+   subdir('unix')
+ endif
