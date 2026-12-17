@@ -152,6 +152,7 @@ docker run --rm --platform linux/arm64 \
     # What update-system copies to an existing disk (the overlay and our directories) and the
     # services it enables.
     install -d $R/usr/share/vfm
+    rpm --root $R -qa --qf "%{NAME}\n" | grep -v "^gpg-pubkey$" | sort -u > $R/usr/share/vfm/packages
     { (cd /in/rootfs/overlay && find . \( -type f -o -type l \) | sed "s|^\./||")
       (cd $R && find usr/share/vfm usr/libexec/vfm usr/share/guestos \( -type f -o -type l \) 2>/dev/null)
       echo usr/share/vfm/system-files; echo usr/share/vfm/enabled-units

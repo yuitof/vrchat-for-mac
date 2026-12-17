@@ -1,7 +1,8 @@
 #!/bin/sh
-# Install VRChat for Mac from source on an Apple silicon Mac:
+# Install VRChat for Mac from source on an Apple silicon Mac (development; install.sh downloads
+# the prebuilt release instead):
 #
-#   curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh -s -- --from-source
 #
 # The installer checks the Mac and the build tools and offers to install missing Homebrew
 # packages. It clones the project into a temporary folder, builds the guest and VRChat.app,
@@ -77,8 +78,8 @@ problem() {
 }
 
 usage() {
-    say "Usage: install.sh [--check] [--yes] [--app PATH] [--press-kit DIR]"
-    say "       curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh -s -- [options]"
+    say "Usage: install.sh --from-source [--check] [--yes] [--app PATH] [--press-kit DIR]"
+    say "       curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh -s -- --from-source [options]"
 }
 
 # Prompts read the terminal because the script itself arrives on standard input.

@@ -15,7 +15,7 @@ new=${1:?usage: update-system NEWROOT}
 list=usr/share/vfm/system-files
 units=usr/share/vfm/enabled-units
 [ "$(id -u)" = 0 ] || { echo "update-system: run as root" >&2; exit 1; }
-[ -f "$new/$list" ] && [ -f "$new/$units" ] || { echo "update-system: $new is not a VRChat for Mac image" >&2; exit 1; }
+[ -f "$new/$list" ] && [ -f "$new/$units" ] && [ -f "$new/usr/share/vfm/packages" ] || { echo "update-system: $new is not a VRChat for Mac image" >&2; exit 1; }
 case $new in /*) ;; *) echo "update-system: NEWROOT must be absolute" >&2; exit 1 ;; esac
 
 # Paths in the list are relative and plain. Refuse anything else before touching the disk.
@@ -38,7 +38,7 @@ fi
 cp "$new/$list" "/$list.installed"
 
 rpm -qa --qf '%{NAME}\n' | sort -u > /tmp/vfm-old-packages
-missing=$(rpm --root "$new" -qa --qf '%{NAME}\n' | sort -u | comm -13 /tmp/vfm-old-packages - | grep -v '^gpg-pubkey$' || true)
+missing=$(comm -13 /tmp/vfm-old-packages "$new/usr/share/vfm/packages" || true)
 rm -f /tmp/vfm-old-packages
 if [ -n "$missing" ]; then
   echo "update-system: installing packages: $(echo $missing)"

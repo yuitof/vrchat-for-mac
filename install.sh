@@ -1,0 +1,325 @@
+#!/bin/sh
+# Install or update VRChat for Mac on an Apple silicon Mac:
+#
+#   curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh
+#
+# The installer downloads the latest release, which GitHub Actions builds
+# (.github/workflows/release.yml): VRChat.app and the Linux system for the virtual machine. It
+# checks both against the release's SHA256SUMS and adds the VRChat and Steam artwork on this Mac,
+# because the release does not contain it. A new install unpacks the virtual disk. An update
+# starts the existing disk once with the new system attached and copies VRChat for Mac's files
+# from it; the Steam sign-in and VRChat stay. Then it installs /Applications/VRChat.app. Nothing
+# is compiled, and no developer tools, Homebrew or Docker are needed.
+#
+# Options (pass them after "sh -s --" when piping):
+#   --check           only check the Mac
+#   --app PATH        install the app at PATH instead of /Applications/VRChat.app
+#   --press-kit DIR   use local copies of the Press Kit files (README) instead of downloading them
+#   --version TAG     install the release TAG instead of the latest one
+#   --from-source     build everything on this Mac instead (scripts/install-from-source.sh)
+#
+# VFM_REPO selects another GitHub repository (owner/name), VFM_BRANCH the branch that
+# --from-source builds. VFM_INSTANCE selects another virtual machine instance.
+#
+# SPDX-License-Identifier: MIT
+
+set -eu
+
+repo=${VFM_REPO:-yuitof/vrchat-for-mac}
+case $repo in
+    https://github.com/*) repo=${repo#https://github.com/}; repo=${repo%.git} ;;
+esac
+
+# --from-source hands every other option to the source installer.
+from_source=no
+for arg do
+    shift
+    if [ "$arg" = --from-source ]; then from_source=yes; else set -- "$@" "$arg"; fi
+done
+if [ "$from_source" = yes ]; then
+    script=$(mktemp "${TMPDIR:-/tmp}/vrchat-for-mac-install-from-source.XXXXXX")
+    curl -fsSL --proto '=https' -o "$script" \
+        "https://raw.githubusercontent.com/$repo/${VFM_BRANCH:-main}/scripts/install-from-source.sh"
+    VFM_REPO="https://github.com/$repo.git"
+    export VFM_REPO
+    status=0
+    sh "$script" "$@" || status=$?
+    rm -f "$script"
+    exit "$status"
+fi
+
+app=/Applications/VRChat.app
+press_kit=
+version=
+check_only=no
+# The disk starts at about 2.5 GB and grows as Steam installs VRChat.
+min_free_gib=20
+disk_capacity=64G
+support="$HOME/Library/Application Support/VRChat for Mac"
+logs="$HOME/Library/Logs/VRChat for Mac"
+instance=${VFM_INSTANCE:-default}
+case $instance in
+    ''|*[!a-z0-9-]*) printf 'Error: Invalid VFM_INSTANCE: %s\n' "$instance" >&2; exit 1 ;;
+esac
+instance_dir="$support/Instances/$instance"
+disk="$instance_dir/system.img"
+key="$instance_dir/ssh/id_ed25519"
+work=
+log=
+vm_pid=
+problems=
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+die() {
+    printf 'Error: %s\n' "$*" >&2
+    exit 1
+}
+problem() {
+    problems="$problems
+  - $*"
+}
+
+usage() {
+    say "Usage: install.sh [--check] [--app PATH] [--press-kit DIR] [--version TAG] [--from-source]"
+    say "       curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | sh -s -- [options]"
+}
+
+parse_arguments() {
+    while [ "$#" -gt 0 ]; do
+        case $1 in
+            --check) check_only=yes ;;
+            --yes) ;;   # accepted for compatibility; nothing is installed with Homebrew
+            --app)
+                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+                app=$2
+                shift ;;
+            --press-kit)
+                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+                press_kit=$2
+                shift ;;
+            --version)
+                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+                version=$2
+                shift ;;
+            -h|--help) usage; exit 0 ;;
+            *) usage >&2; exit 2 ;;
+        esac
+        shift
+    done
+    case $app in
+        *.app) ;;
+        *) die "The app path must end in .app: $app" ;;
+    esac
+    case $app in
+        /*) ;;
+        *) app="$(pwd)/$app" ;;
+    esac
+    if [ -n "$press_kit" ]; then
+        [ -d "$press_kit" ] || die "Press Kit folder not found: $press_kit"
+        press_kit=$(CDPATH= cd -- "$press_kit" && pwd)
+    fi
+    case $version in
+        *[!A-Za-z0-9._-]*) die "Invalid release: $version" ;;
+    esac
+}
+
+check_mac() {
+    step "Checking this Mac"
+    [ "$(uname -s)" = Darwin ] || die "VRChat for Mac runs on macOS."
+    [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ] ||
+        die "VRChat for Mac needs a Mac with Apple silicon."
+    [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" != 1 ] ||
+        die "This Terminal runs under Rosetta. Open Terminal without Rosetta and run the installer again."
+    macos=$(sw_vers -productVersion)
+    [ "${macos%%.*}" -ge 15 ] || die "VRChat for Mac needs macOS 15 or later. This Mac runs macOS $macos."
+    free_kib=$(df -Pk "$HOME" | awk 'NR == 2 { print $4 }')
+    free_gib=$((free_kib / 1048576))
+    [ "$free_gib" -ge "$min_free_gib" ] ||
+        problem "Free at least $min_free_gib GB on the startup disk ($free_gib GB free). VRChat needs the space once Steam downloads it."
+    if pgrep -x vfm-vmm >/dev/null 2>&1 || pgrep -x VRChatForMac >/dev/null 2>&1 ||
+        { [ -f "$disk" ] && lsof -t -- "$disk" >/dev/null 2>&1; }; then
+        problem "Quit VRChat and shut down any running VRChat for Mac virtual machine."
+    fi
+    if lsof -nP -iTCP:2222 -sTCP:LISTEN >/dev/null 2>&1; then
+        problem "Another program uses port 2222, which the installer needs to update the virtual disk. Quit it."
+    fi
+    app_parent=$(dirname -- "$app")
+    [ -d "$app_parent" ] && [ -w "$app_parent" ] || problem "Cannot write the app to $app_parent. Choose an existing folder you can write to."
+    if [ -n "$problems" ]; then
+        printf '\nFix these, then run the installer again:%s\n' "$problems" >&2
+        exit 1
+    fi
+    say "This Mac is ready for VRChat for Mac."
+}
+
+release_url() {
+    if [ -n "$version" ]; then
+        printf 'https://github.com/%s/releases/download/%s/%s\n' "$repo" "$version" "$1"
+    else
+        printf 'https://github.com/%s/releases/latest/download/%s\n' "$repo" "$1"
+    fi
+}
+
+# Downloads release file NAME into the work folder and checks it against SHA256SUMS.
+fetch() {
+    name=$1
+    file="$work/$name"
+    progress=--silent
+    [ "${2:-}" = progress ] && progress=--progress-bar
+    curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 \
+        $progress --show-error --output "$file" "$(release_url "$name")" ||
+        die "Could not download $name from the release. See https://github.com/$repo/releases"
+    [ "$name" = SHA256SUMS ] && return 0
+    expected=$(awk -v name="$name" '$2 == name || $2 == "*" name { print $1 }' "$work/SHA256SUMS")
+    [ -n "$expected" ] || die "SHA256SUMS does not list $name."
+    actual=$(shasum -a 256 < "$file" | cut -d' ' -f1)
+    [ "$actual" = "$expected" ] || die "Checksum mismatch for $name. Run the installer again."
+}
+
+ssh_guest() {
+    ssh -q -i "$key" -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        -o ConnectTimeout=5 vfm@127.0.0.1 "$@" < /dev/null
+}
+
+stop_vm() {
+    [ -n "$vm_pid" ] || return 0
+    ssh_guest 'sudo -n systemctl poweroff' >> "$log" 2>&1 || true
+    tries=0
+    while kill -0 "$vm_pid" 2>/dev/null; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge 180 ]; then
+            kill "$vm_pid" 2>/dev/null || true
+            sleep 2
+            break
+        fi
+        sleep 1
+    done
+    vm_pid=
+}
+
+cleanup() {
+    status=$?
+    trap - EXIT
+    stop_vm
+    [ -z "$work" ] || rm -rf -- "$work"
+    exit "$status"
+}
+
+prepare_app() {
+    step "Downloading VRChat for Mac${version:+ $version}"
+    fetch SHA256SUMS
+    fetch VRChat.app.zip progress
+    ditto -x -k "$work/VRChat.app.zip" "$work/app" || die "Could not unpack VRChat.app.zip."
+    new_app="$work/app/VRChat.app"
+    [ -x "$new_app/Contents/MacOS/vfm-vmm" ] || die "The downloaded app is incomplete."
+    rm -f "$work/VRChat.app.zip"
+    step "Adding the VRChat and Steam artwork"
+    artwork="$new_app/Contents/Resources/Runtime/scripts/install-artwork.sh"
+    if [ -n "$press_kit" ]; then
+        sh "$artwork" --press-kit "$press_kit" "$new_app" || die "Could not add the artwork. See the messages above."
+    else
+        sh "$artwork" "$new_app" || die "Could not add the artwork. See the messages above."
+    fi
+}
+
+prepare_key() {
+    [ -f "$key" ] && [ -f "$key.pub" ] && return 0
+    [ ! -e "$key" ] && [ ! -e "$key.pub" ] || die "The SSH key pair in $instance_dir/ssh is incomplete."
+    mkdir -p -m 700 "$instance_dir/ssh"
+    ssh-keygen -q -t ed25519 -N '' -C "vrchat-for-mac@$instance" -f "$key" || die "Could not create the SSH key."
+}
+
+fetch_system() {
+    step "Downloading the Linux system for the virtual machine"
+    fetch system.img.tar.xz progress
+    mkdir "$work/system"
+    tar -xf "$work/system.img.tar.xz" -C "$work/system" system.img || die "Could not unpack the system image."
+    rm -f "$work/system.img.tar.xz"
+}
+
+create_disk() {
+    fetch_system
+    step "Creating the virtual disk"
+    mkdir -p -m 700 "$instance_dir"
+    # Publish the disk only when it is complete.
+    mv "$work/system/system.img" "$instance_dir/.system.img.new"
+    # Sparse: the file only takes the space the guest uses. The guest grows its file system.
+    truncate -s "$disk_capacity" "$instance_dir/.system.img.new"
+    mv -n "$instance_dir/.system.img.new" "$disk"
+    [ ! -e "$instance_dir/.system.img.new" ] || die "Another installer created $disk at the same time."
+    say "    $disk"
+}
+
+update_disk() {
+    fetch_system
+    step "Updating the system files on the virtual disk"
+    say "    The virtual machine starts once. The Steam sign-in and VRChat stay on the disk."
+    "$new_app/Contents/MacOS/vfm-vmm" --kernel "$new_app/Contents/Resources/Runtime/build/guest/Image" \
+        --disk "$disk" --dev-ssh --no-gpu --no-snd --ssh-authorized-key "$key.pub" \
+        --update-image "$work/system/system.img" < /dev/null >> "$log" 2>&1 &
+    vm_pid=$!
+    tries=0
+    until ssh_guest true >> "$log" 2>&1; do
+        kill -0 "$vm_pid" 2>/dev/null || die "The virtual machine stopped while starting. See $log"
+        tries=$((tries + 1))
+        [ "$tries" -lt 120 ] || die "The virtual machine did not start. See $log"
+        sleep 2
+    done
+    ssh_guest 'set -e
+        sudo -n mkdir -p /run/vfm-update
+        sudo -n mount -o ro,noload /dev/vdb /run/vfm-update
+        status=0
+        sudo -n /run/vfm-update/usr/libexec/vfm/update-system /run/vfm-update || status=$?
+        sudo -n umount /run/vfm-update
+        exit $status' >> "$log" 2>&1 || die "Could not update the virtual disk. See $log"
+    step "Shutting down the virtual machine"
+    stop_vm
+}
+
+install_app() {
+    step "Installing $app"
+    parent=$(dirname -- "$app")
+    old=
+    if [ -e "$app" ]; then
+        old="$parent/.VRChat-previous.$$.app"
+        mv "$app" "$old" || die "Could not move the previous app aside."
+    fi
+    if ! mv "$new_app" "$app"; then
+        [ -z "$old" ] || mv "$old" "$app"
+        die "Could not install the app at $app."
+    fi
+    [ -z "$old" ] || rm -rf -- "$old"
+}
+
+main() {
+    parse_arguments "$@"
+    check_mac
+    [ "$check_only" = no ] || exit 0
+    mkdir -p "$logs"
+    log="$logs/install-$(date +%Y%m%d-%H%M%S).log"
+    : > "$log"
+    work=$(mktemp -d "${TMPDIR:-/tmp}/vrchat-for-mac-install.XXXXXX")
+    trap cleanup EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    caffeinate -i -w $$ 2>/dev/null &
+
+    prepare_app
+    prepare_key
+    if [ -f "$disk" ]; then
+        update_disk
+    else
+        create_disk
+    fi
+    install_app
+
+    printf '\nVRChat for Mac is installed at %s.\n' "$app"
+    say "Open it from Finder. The first launch installs Steam in the virtual machine and asks you to"
+    say "sign in to Steam, then downloads VRChat. To use voice chat, allow microphone access when asked."
+    say "To remove VRChat for Mac, run:"
+    say "  curl -fsSL https://raw.githubusercontent.com/$repo/main/uninstall.sh | sh"
+}
+
+main "$@"
