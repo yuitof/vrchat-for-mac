@@ -69,6 +69,11 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
 ## Commands
 - `scripts/fetch-deps.sh [names…] | --verify | --list`: fetch and verify upstream sources.
 - `swift tools/hwprobe/hwprobe.swift`: print host capabilities as JSON.
+- Releases: `.github/workflows/release.yml` builds them on GitHub Actions; a tag `v*` publishes.
+  `install.sh` installs the latest release, `install.sh --from-source` builds locally,
+  `uninstall.sh` removes everything (ADR-0031). No LLVM is compiled (ADR-0030).
+- Prebuilt image locally: `scripts/build-rootfs.sh --image FILE`. Test it as a separate instance
+  (`VFM_INSTANCE=name`); never overwrite the default instance's disk.
 
 ## Current state
 See `docs/roadmap.md`, `docs/measurements/2026-12-12-m10-m13.md` and `2026-12-13-f2-airconv.md`.

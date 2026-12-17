@@ -29,4 +29,12 @@ uses the UCRT toolchain.
 DXBC samples in `build/d3d11-samples/` (`cs_main`, `ps_color`, `ps_tex`, `vs_rect`, `vs_tri`)
 through the helper protocol (`gpu/client/vfmg_airconv.h`) to byte-identical AIR.
 
-Not yet measured: VRChat with the new DLLs and helper in the VM.
+## VRChat with the new guest files
+
+The default instance's disk had exactly the previous builds (same SHA-256 for the four DLLs,
+`vfm-airconv` and `winemetal.so`). Only the four DLLs and `vfm-airconv` were replaced (backup in
+the guest at `/usr/share/vfm/dxmt.before-adr0030`), then `install-proton-dxmt` refreshed the
+compatibility tool. The installed launcher started VRChat into the home world. VRChat's log showed
+the same kinds of errors as before (API 401/404, an Udon exception in the world, missing UI atlas)
+and none about graphics. With `VFMG_STATS=1`, the executor reported 58.2-59.8 fps over 30 s in the
+home world (about 593 calls and 14 synchronous calls per frame, 1.21 GB GPU memory).
