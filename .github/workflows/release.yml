@@ -27,6 +27,9 @@ defaults:
 env:
   # A failing step's log tail becomes an annotation (readable without signing in).
   LOG: ${{ github.workspace }}/../build.log
+  # scripts/fetch-deps.sh sends it with github.com archive downloads, which are rate-limited
+  # without it. Read-only (permissions above).
+  GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
   shaders:

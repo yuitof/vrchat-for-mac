@@ -70,8 +70,22 @@ fetch_archive() { # name url sha256 [unpack=1]
   if [ ! -f "$file" ]; then
     if [ "$mode" = verify ]; then err "$1: archive missing"; return; fi
     mkdir -p "$ext/archives"
-    # --retry-all-errors: GitHub answers archive downloads from CI with 429 when busy.
-    curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors -o "$file.part" "$2"
+    # GitHub answers anonymous archive downloads from CI runners with 429. In GitHub Actions the
+    # workflow's read-only token (GITHUB_TOKEN) raises the limit; it is sent to GitHub only.
+    retry="--retry 8 --retry-delay 20 --retry-all-errors"
+    case $2 in
+      https://github.com/*)
+        if [ -n "${GITHUB_TOKEN:-}" ]; then
+          # shellcheck disable=SC2086 # one word per option
+          curl -fsSL $retry --location-trusted -H "Authorization: Bearer $GITHUB_TOKEN" -o "$file.part" "$2"
+        else
+          # shellcheck disable=SC2086
+          curl -fsSL $retry -o "$file.part" "$2"
+        fi ;;
+      *)
+        # shellcheck disable=SC2086
+        curl -fsSL $retry -o "$file.part" "$2" ;;
+    esac
     mv "$file.part" "$file"
   fi
   sum=$(shasum -a 256 "$file" | cut -d' ' -f1)
