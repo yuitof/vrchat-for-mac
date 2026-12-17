@@ -42,8 +42,9 @@ tagged images and labelled volumes after a successful or failed build. After an 
 the next run also cleans up those Docker resources and the abandoned build folder.
 
 The build takes a long time. Progress goes to a log in `~/Library/Logs/VRChat for Mac/`.
-Like `scripts/build-app.sh`, it downloads the Press Kit artwork and the Steam logo for the icon,
-splash and sign-in window. See [Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks).
+At the end, it adds the Press Kit artwork and the Steam logo for the icon, splash and sign-in
+window to the installed app (`scripts/install-artwork.sh`). The app itself never contains them.
+See [Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks).
 
 Quit VRChat, then run the same command to update. An update builds everything again, replaces the
 app, and starts the existing virtual disk once to install the new VRChat for Mac files
@@ -96,20 +97,28 @@ The native game window replaces the splash as soon as it is ready to appear. Dur
 sign-in the launcher appears in the Dock and app switcher. The game owns the Dock entry
 and app menu during play.
 
-The standard app build uses Python 3 and Xcode 26 to create the gradient icon and illustrated
-splash. It downloads four files from the official [VRChat Press Kit](https://hello.vrchat.com/press)
-and the [Steam logo](https://cdn.akamai.steamstatic.com/store/about/logo_steam.svg),
-checks their SHA-256 hashes and removes the temporary downloads and icon files when the build exits.
-The build changes the logo fill to black for the sign-in window. Dark Mode displays it in white.
+The app is built without VRChat or Steam artwork. `build-app.sh` then adds it the way the
+installer does, with `scripts/install-artwork.sh`. That script ships inside the app
+(`Contents/Resources/Runtime/scripts/`) so the installer can run it on each Mac. It downloads four
+files from the official [VRChat Press Kit](https://hello.vrchat.com/press) and the
+[Steam logo](https://cdn.akamai.steamstatic.com/store/about/logo_steam.svg), checks their SHA-256
+hashes (SVG files with Unix line endings) and removes the downloads when it exits. It changes the
+logo fill to black for the sign-in window. Dark Mode displays it in white.
 See [Steam logo licensing](docs/licensing.md#6-steam-sign-in-logo) before using the artwork.
-The finished app displays the artwork from its bundle. To choose an output path, run:
+
+The app's `vfm-icon` tool (`app/IconTool.swift`) places the wordmark on the blue gradient
+as an Icon Composer package. With Xcode 26 installed, `actool` compiles it into the Liquid
+Glass icon and its macOS 15 fallback. Without Xcode, `vfm-icon` draws a plain icon with the same
+design. A file that cannot be downloaded is left out with a warning, and the app shows the
+plain splash or sign-in window. Running the script again replaces what it can download.
 
 ```sh
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-  scripts/build-app.sh --download-press-kit "$HOME/VRChat.app"
+scripts/build-app.sh "$HOME/VRChat.app"              # adds downloaded artwork
+scripts/build-app.sh --no-artwork "$HOME/VRChat.app" # as published, without artwork
+scripts/install-artwork.sh /Applications/VRChat.app  # add or refresh the artwork of an app
 ```
 
-For a build using your own local copies, open each file in Google Drive and click **Download**.
+To use your own local copies, open each file in Google Drive and click **Download**.
 Save the four originals together outside the checkout and keep their filenames.
 
 - [VRChat Logo Black.svg](https://drive.google.com/file/d/1cFZ5AFkMBX_vwPk4MXPXNtOU1XDaS9Hm/view)
@@ -117,19 +126,16 @@ Save the four originals together outside the checkout and keep their filenames.
 - [VRC_Campfire_1440.png](https://drive.google.com/file/d/14fEtqFJOg5A9St62lnvLSdJHHfs_cqtQ/view)
 - [VRC_Treehouse_5_1440.png](https://drive.google.com/file/d/1DN78zdSY9C6UZzlZHOPeeZAwJTqnReqM/view)
 
-Pass that folder to the build:
+Pass that folder with `--press-kit` to `build-app.sh`, `install-artwork.sh` or `install.sh`:
 
 ```sh
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-  scripts/build-app.sh --press-kit "$HOME/Downloads/VRChat Press Kit" "$HOME/VRChat.app"
+scripts/build-app.sh --press-kit "$HOME/Downloads/VRChat Press Kit" "$HOME/VRChat.app"
 ```
 
-Both commands produce the signed app, including its macOS 15 icon fallback. The manual build keeps
-the files in the supplied folder. The manual and custom icon builds skip the Steam logo download
-and use the original sign-in layout. See
-[Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks) before sharing the
-resulting bundle. The script also accepts a custom `fallback.icns` and optional `app-icon.icon`
-after the output app path. For custom icon builds, `VFM_SPLASH_ART_DIR` supplies the three splash images.
+`--press-kit` keeps the files in the supplied folder and leaves out the Steam logo, so the
+sign-in window uses its original layout. See
+[Press Kit artwork and marks](docs/licensing.md#5-press-kit-artwork-and-marks) before sharing an
+app with the artwork added.
 
 The first time the app opens, it shows Settings before starting the VM. Review the settings,
 then click **Launch VRChat** to save them and start. **Quit** or the red close button exits without

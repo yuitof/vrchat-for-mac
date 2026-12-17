@@ -108,10 +108,12 @@ Reviewed 2026-12-14 for the unofficial macOS launcher’s Dock icon and startup 
   relationship clear to its readers. Authorization to redistribute the images remains a separate
   question.
 
-The default app build downloads the files from VRChat's official Press Kit to a temporary local
-folder, packages the assets on the user's Mac and removes the temporary files. The `--press-kit`
-option reads files the user supplies. Use of the artwork remains subject to the applicable VRChat
-terms and brand guidelines.
+**[V]** The app is built and published without the artwork. On each Mac, the installer runs
+`scripts/install-artwork.sh` from the app. It downloads the files from VRChat's official Press Kit
+to a temporary local folder, adds the splash images and the icon made from the wordmark to the
+installed app, signs it again and removes the temporary files. The `--press-kit` option reads files
+the user supplies. Use of the artwork remains subject to the applicable VRChat terms and brand
+guidelines.
 
 Before making an asset exception, document the rights holder’s published license or written grant,
 the assets and approved treatments (including the crop, splash overlays and wordmark rendering),
@@ -123,10 +125,13 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
 
 ## 6. Steam sign-in logo
 
-- **[V]** The default build and `--download-press-kit` fetch the
+- **[V]** On each Mac, `scripts/install-artwork.sh` (run by the installer and by default by
+  `scripts/build-app.sh`) fetches the
   [SVG from Valve’s About page](https://cdn.akamai.steamstatic.com/store/about/logo_steam.svg).
-  After SHA-256 verification, `scripts/build-app.sh` changes the white fill to black and packages
-  `Contents/Resources/SteamLogo.svg` locally. The window displays the logo in white in Dark Mode
+  It checks the SHA-256 hash with Unix line endings: on 2026-12-17 the CDN served the file with
+  CRLF, and the pinned hash matches the same bytes with LF. It changes the white fill to black and
+  adds `Contents/Resources/SteamLogo.svg` to the installed app. Published apps do not contain it.
+  The window displays the logo in white in Dark Mode
   and includes [Valve’s attribution](https://partner.steamgames.com/doc/marketing/branding/attribution).
   Neither SVG belongs in Git. The logo is outside the project’s MIT license.
 - **[V]** The [Steam Brand Guidelines](https://shared.akamai.steamstatic.com/community_assets/images/steamworks_docs/english/steam_brandGuidelines.pdf#page=5)
@@ -134,6 +139,7 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
   and minimum size for games. The [general guidelines](https://partner.steamgames.com/doc/marketing/branding)
   restrict prominent placement and uses suggesting Valve endorsement.
 - **[I]** No permission is documented for this unofficial launcher’s sign-in form, the fill
-  change or distribution of the bundle. Downloading during a local build does not establish
-  permission. Use `--press-kit` or a custom icon build to omit the Steam logo. Confirm rights
-  with Valve at `steambranding@valvesoftware.com` before using or distributing the branded version.
+  change or distribution of a bundle containing it. Downloading on the user's Mac does not
+  establish permission. Use `--press-kit` or `scripts/build-app.sh --no-artwork` to omit the
+  Steam logo. Confirm rights with Valve at `steambranding@valvesoftware.com` before using or
+  distributing the branded version.

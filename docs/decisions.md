@@ -483,3 +483,23 @@ anonymous limit of 100 per hour).
 on different days. Pulling by digest preserves local release tags. Temporary Docker tags
 record the parent digest so cleanup can find an interrupted build's images after a release
 tag moves. Direct builds use Docker's local cache until developers refresh the tags.
+
+## ADR-0029: Add the VRChat and Steam artwork on each Mac at install time (requested by the project owner, 2026-12-17)
+
+**Context.** Installs are moving to prebuilt apps built by GitHub Actions. The splash images,
+the wordmark for the icon and the Steam logo have no documented redistribution permission
+(`docs/licensing.md` §5–6), so a published app cannot contain them. A Mac without developer tools
+has no working `python3` or `actool`.
+
+**Decision.** Build and publish the app without artwork. `scripts/install-artwork.sh`, shipped in
+the app, downloads the files on each Mac, checks their SHA-256 hashes (SVG files with Unix line
+endings), adds them to the installed app and signs the app again ad hoc. The app's `vfm-icon`
+tool (`app/IconTool.swift`, replacing `prepare-app-icon.py`) prepares the Icon Composer package.
+With Xcode, `actool` compiles the Liquid Glass icon; without it, `vfm-icon` draws a plain `.icns`
+with the same shape and layout (**[V]** bounds within 1 px of actool's fallback at 256 px). A failed
+download leaves that piece out with a warning. The app does not download artwork itself.
+
+**Consequences.** The app reads the artwork from its bundle as before, so the first launch shows
+it. Changing the bundle after the build requires ad hoc re-signing, which works for apps
+downloaded with `curl` (no quarantine). A future notarized release would need the artwork outside
+the bundle. `build-app.sh` adds the artwork by default; `--no-artwork` builds the published form.

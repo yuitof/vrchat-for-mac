@@ -626,7 +626,7 @@ main() {
     if [ -n "$press_kit" ]; then
         run_step "Building and installing VRChat.app" scripts/build-app.sh --press-kit "$press_kit" "$app"
     else
-        run_step "Building and installing VRChat.app" scripts/build-app.sh --download-press-kit "$app"
+        run_step "Building and installing VRChat.app" scripts/build-app.sh "$app"
     fi
 
     report_untagged_pulls
