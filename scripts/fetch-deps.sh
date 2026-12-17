@@ -70,7 +70,8 @@ fetch_archive() { # name url sha256 [unpack=1]
   if [ ! -f "$file" ]; then
     if [ "$mode" = verify ]; then err "$1: archive missing"; return; fi
     mkdir -p "$ext/archives"
-    curl -fsSL --retry 3 -o "$file.part" "$2"
+    # --retry-all-errors: GitHub answers archive downloads from CI with 429 when busy.
+    curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors -o "$file.part" "$2"
     mv "$file.part" "$file"
   fi
   sum=$(shasum -a 256 "$file" | cut -d' ' -f1)

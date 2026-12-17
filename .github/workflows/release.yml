@@ -61,6 +61,12 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - *clone
+      - &archives
+        name: Cache the pinned source archives
+        uses: actions/cache@v4
+        with:
+          path: external/archives
+          key: archives-${{ hashFiles('deps/sources.lock') }}
       - name: Build the guest kernel
         run: scripts/build-kernel.sh 2>&1 | tee -a "$LOG"
       - run: sudo chown -R "$(id -u):$(id -g)" build
@@ -89,6 +95,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - *clone
+      - *archives
       - name: Build the x86-64 graphics runtime for FEX
         run: scripts/build-fex-rootfs.sh 2>&1 | tee -a "$LOG"
       - name: Build the Wine audio modules
@@ -109,6 +116,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - *clone
+      - *archives
       - uses: actions/download-artifact@v4
         with: { name: metal-shaders, path: build/metal-shaders }
       - name: Allow x86-64 containers
@@ -209,6 +217,7 @@ jobs:
       contents: write
     steps:
       - *clone
+      - *archives
       - uses: actions/download-artifact@v4
         with: { path: artifacts }
       - name: Assemble the release files
