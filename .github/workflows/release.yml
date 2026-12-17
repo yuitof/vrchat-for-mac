@@ -9,8 +9,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    # Temporary, while the prebuilt install is developed on this branch.
-    branches: [prebuilt-install]
   workflow_dispatch:
 
 permissions:
