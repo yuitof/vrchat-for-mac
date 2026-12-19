@@ -185,6 +185,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     let hardware = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
     let host = HostResources.current
     private static let bytesPerGiB: Int64 = 1 << 30
+    private static let lowStorageGiB: Int64 = 20
+    /// The low-storage warning is shown once per launcher session.
+    private var warnedAboutStorage = false
 
     /// The guest kernel and helper scripts that build-app.sh copies into the bundle.
     private let workspace = Bundle.main.bundleURL
@@ -436,6 +439,25 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 : "Instances/\(name) is missing its SSH key in ssh/id_ed25519.")
             return
         }
+        if !warnedAboutStorage, let warning = lowStorageWarning() {
+            warnedAboutStorage = true
+            // Give the splash time to appear before entering the modal event loop.
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "This Mac is low on storage."
+                alert.informativeText = warning
+                alert.addButton(withTitle: "Continue")
+                alert.addButton(withTitle: "Quit").keyEquivalent = "\u{1b}"
+                NSApp.activate()
+                if alert.runModal() == .alertFirstButtonReturn {
+                    self.start()
+                } else {
+                    self.closeSession()
+                }
+            }
+            return
+        }
         busy = true
         setMilestone(.checkingGuestImage)
         Task {
@@ -449,6 +471,22 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 failStartup("Could not check the guest disk. \(error.localizedDescription)")
             }
         }
+    }
+
+    /// A warning when the guest disk could fill this Mac: free space on its volume is below what the
+    /// disk can still grow (it is sparse) and below 20 GiB. If the volume fills, guest writes fail and
+    /// Linux can stop writing to the disk.
+    private func lowStorageWarning() -> String? {
+        guard let values = try? disk.resourceValues(forKeys: [
+            .fileSizeKey, .totalFileAllocatedSizeKey, .volumeAvailableCapacityForImportantUsageKey,
+        ]), let free = values.volumeAvailableCapacityForImportantUsage else { return nil }
+        let capacity = max(Int64(values.fileSize ?? 0), Int64(launchConfiguration.diskCapacityGiB) * Self.bytesPerGiB)
+        let growth = max(0, capacity - Int64(values.totalFileAllocatedSize ?? 0))
+        guard free < min(growth, Self.lowStorageGiB * Self.bytesPerGiB) else { return nil }
+        let format = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+        return "Only \(format(free)) is free. The VRChat disk can grow by up to \(format(growth)) as Steam updates "
+            + "and VRChat’s cache fill it. If the Mac runs out of space, the game can stop working and Linux may "
+            + "stop writing to the disk. Free space in System Settings > General > Storage before playing."
     }
 
     private func configurationError(_ configuration: VMConfiguration) -> String? {

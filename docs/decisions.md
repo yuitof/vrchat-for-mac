@@ -661,7 +661,8 @@ than the Mac has.
   that holds it. The disk is sparse, so its capacity is a ceiling it reaches only as data is
   written; space the user frees on the Mac later stays usable, which a limit at today's free space
   would forbid. New disks stay 64 GiB (`install.sh`). Running out of space on the Mac can happen
-  under any limit; a warning at launch when free space is low is the remedy (not yet built).
+  under any limit, so the launcher warns before booting when the volume's free space is below both
+  what the disk can still grow and 20 GiB (Continue or Quit; once per launcher session).
 - Saved values outside this Mac's limits load as the nearest allowed value. Settings labels show
   the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
   their help.
