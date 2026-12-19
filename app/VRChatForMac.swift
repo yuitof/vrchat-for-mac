@@ -22,6 +22,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     enum Milestone: Int, Comparable {
+        case checkingForUpdates, updatingApp
         case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, expandingDisk, mountingShare
         case checkingInternet, installingSteam, waitingForSteam, waitingForSteamSignIn
         case restartingSteam, restoringSteamSignIn
@@ -58,6 +59,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
         var progress: Double {
             switch self {
+            case .checkingForUpdates: 0.02
+            case .updatingApp: 0.04
             case .checkingLauncherFiles: 0.05
             case .checkingGuestImage: 0.10
             case .preparingVM: 0.16
@@ -88,6 +91,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
         var message: String {
             switch self {
+            case .checkingForUpdates: "Checking for updates…"
+            case .updatingApp: "Updating VRChat for Mac…"
             case .checkingLauncherFiles: "Checking launcher files and settings…"
             case .checkingGuestImage: "Checking that the guest disk is available…"
             case .preparingVM: "Starting the virtual machine…"
@@ -129,6 +134,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Set when the user starts VRChat from the first-run Settings window.
     private static let completedFirstRunSetupKey = "completedFirstRunSetup"
+    /// Release builds look for a newer release at each launch unless this is false (ADR-0033).
+    private static let checkForUpdatesKey = "checkForUpdatesAtLaunch"
+    /// Each launch checks once, before the VM starts.
+    private var updateCheckDone = false
+    private var updater: Process?
 
     @Published private(set) var savedConfiguration: VMConfiguration
     // The launcher starts one VM per process with the configuration it was saved with.
@@ -196,6 +206,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         .appending(path: "Library/Logs/VRChat for Mac", directoryHint: .isDirectory)
     var log: URL { Self.logs.appending(path: "app-vm.log") }
     private var launchLog: URL { Self.logs.appending(path: "app-launch.log") }
+    private var updateLog: URL { Self.logs.appending(path: "app-update.log") }
     private let applicationSupport = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/VRChat for Mac")
     private var instances: URL { applicationSupport.appending(path: "Instances", directoryHint: .isDirectory) }
@@ -403,6 +414,24 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func start() {
+        if !updateCheckDone {
+            updateCheckDone = true
+            if let repository = ReleaseCheck.repository,
+               UserDefaults.standard.object(forKey: Self.checkForUpdatesKey) as? Bool ?? true,
+               appFolderWritable {
+                busy = true
+                setMilestone(.checkingForUpdates)
+                Task {
+                    let latest = await ReleaseCheck.latestVersion(of: repository)
+                    if let latest, ReleaseCheck.isNewer(latest, than: ReleaseCheck.appVersion) {
+                        update(to: latest, from: repository)
+                    } else {
+                        start()
+                    }
+                }
+                return
+            }
+        }
         let files = FileManager.default
         guard files.isExecutableFile(atPath: vmExecutable.path), files.fileExists(atPath: gpuProvider.path) else {
             failStartup("The app is missing its VM runtime. Rebuild VRChat.app.")
@@ -742,19 +771,133 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             return
         }
         do {
-            let relaunch = Process()
-            relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
-            // The helper has no UI and reopens this bundle after the launcher exits.
-            relaunch.arguments = ["-c", """
-                while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.1; done
-                exec /usr/bin/open -n -- "$2"
-                """, "vfm-relaunch", String(getpid()), Bundle.main.bundleURL.path]
-            relaunch.standardInput = FileHandle.nullDevice
-            relaunch.standardOutput = FileHandle.nullDevice
-            try relaunch.run()
+            try relaunchAfterExit()
             closeSession()
         } catch {
             failStartup(error.localizedDescription, title: "VRChat couldn’t restart")
+        }
+    }
+
+    /// Starts a helper without UI that reopens this bundle path after the launcher exits, with
+    /// the same arguments. After an update the path holds the new version.
+    private func relaunchAfterExit() throws {
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = ["-c", """
+            pid=$1 app=$2
+            shift 2
+            while /bin/kill -0 "$pid" 2>/dev/null; do /bin/sleep 0.1; done
+            if [ "$#" -gt 0 ]; then exec /usr/bin/open -n -- "$app" --args "$@"; fi
+            exec /usr/bin/open -n -- "$app"
+            """, "vfm-relaunch", String(getpid()), Bundle.main.bundleURL.path]
+            + CommandLine.arguments.dropFirst()
+        relaunch.standardInput = FileHandle.nullDevice
+        relaunch.standardOutput = FileHandle.nullDevice
+        try relaunch.run()
+    }
+
+    /// An update replaces the bundle, so its folder must be writable. A translocated or
+    /// read-only copy keeps its version.
+    private var appFolderWritable: Bool {
+        let app = Bundle.main.bundleURL
+        guard !app.path.contains("/AppTranslocation/") else { return false }
+        return FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path)
+    }
+
+    /// Runs the installer that this app carries against this app: it downloads the release,
+    /// checks it, adds the artwork, updates the virtual disk and replaces the bundle. Then the
+    /// new version starts. The VM has not started yet, and the installer waits for nothing else.
+    private func update(to version: String, from repository: String) {
+        setMilestone(.updatingApp)
+        status = "Updating VRChat for Mac to \(version)…"
+        do {
+            try FileManager.default.createDirectory(at: Self.logs, withIntermediateDirectories: true)
+            guard FileManager.default.createFile(atPath: updateLog.path, contents: nil,
+                                                 attributes: [.posixPermissions: 0o600]),
+                  let log = try? FileHandle(forWritingTo: updateLog) else { throw POSIXError(.EACCES) }
+            let sink = UpdateOutput(log: log)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = [workspace.appending(path: "install.sh").path,
+                                 "--version", "v\(version)", "--app", Bundle.main.bundleURL.path,
+                                 "--launcher-pid", String(getpid())]
+            var environment = ProcessInfo.processInfo.environment
+            environment["VFM_INSTANCE"] = launchConfiguration.instance
+            environment["VFM_REPO"] = repository
+            process.environment = environment
+            process.standardInput = FileHandle.nullDevice
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = output
+            output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let data = handle.availableData
+                guard !data.isEmpty else {
+                    handle.readabilityHandler = nil
+                    return
+                }
+                guard let step = sink.append(data) else { return }
+                let text = "Updating VRChat for Mac to \(version): \(step)…"
+                Task { @MainActor in
+                    guard let self, self.milestone == .updatingApp else { return }
+                    self.status = text
+                }
+            }
+            process.terminationHandler = { [weak self] process in
+                let succeeded = process.terminationReason == .exit && process.terminationStatus == 0
+                // The installer's output ends with it; keep what the handler has not read yet.
+                output.fileHandleForReading.readabilityHandler = nil
+                _ = sink.append(output.fileHandleForReading.readDataToEndOfFile())
+                let reason = sink.finish()
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.updater = nil
+                    if succeeded {
+                        self.finishUpdate(to: version)
+                    } else {
+                        self.reportUpdateFailure(version, reason)
+                    }
+                }
+            }
+            try process.run()
+            updater = process
+        } catch {
+            updater = nil
+            reportUpdateFailure(version, error.localizedDescription)
+        }
+    }
+
+    private func finishUpdate(to version: String) {
+        status = "Starting VRChat for Mac \(version)…"
+        do {
+            try relaunchAfterExit()
+            closeSession()
+        } catch {
+            failStartup("VRChat for Mac \(version) is installed. Open it again. \(error.localizedDescription)",
+                        title: "VRChat for Mac couldn’t restart")
+        }
+    }
+
+    /// The current version can still start: the installer replaces the app only after the disk
+    /// update succeeded.
+    private func reportUpdateFailure(_ version: String, _ reason: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "VRChat for Mac couldn’t update to \(version)"
+        alert.informativeText = "\(reason.isEmpty ? "The installer stopped." : reason)\n\n"
+            + "You can start version \(ReleaseCheck.appVersion) now. The next launch tries the update again."
+        alert.addButton(withTitle: "Start VRChat")
+        alert.addButton(withTitle: "Show Log")
+        let quit = alert.addButton(withTitle: "Quit")
+        quit.keyEquivalent = "\u{1b}"
+        NSApp.activate()
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            start()
+        case .alertSecondButtonReturn:
+            NSWorkspace.shared.activateFileViewerSelecting([updateLog])
+            reportUpdateFailure(version, reason)
+        default:
+            closeSession()
         }
     }
 
@@ -1152,6 +1295,46 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 try process.run()
             } catch { continuation.resume(returning: -1) }
         }
+    }
+}
+
+/// Writes the installer's output to the update log and keeps its latest step and error lines.
+/// The pipe's handler and the termination handler call it from different threads.
+private final class UpdateOutput: @unchecked Sendable {
+    private let lock = NSLock()
+    private let log: FileHandle
+    private var partial = Data()
+    private var errors: [String] = []
+
+    init(log: FileHandle) { self.log = log }
+
+    /// Returns the latest "==> " step among the complete lines in DATA.
+    func append(_ data: Data) -> String? {
+        lock.withLock {
+            guard !data.isEmpty else { return nil }
+            try? log.write(contentsOf: data)
+            partial.append(data)
+            guard let end = partial.lastIndex(of: UInt8(ascii: "\n")) else { return nil }
+            let lines = String(decoding: partial[..<end], as: UTF8.self).split(separator: "\n").map(String.init)
+            partial.removeSubrange(...end)
+            note(lines)
+            return lines.last(where: { $0.hasPrefix("==> ") }).map { String($0.dropFirst(4)) }
+        }
+    }
+
+    /// Closes the log and returns the installer's last error lines.
+    func finish() -> String {
+        lock.withLock {
+            note([String(decoding: partial, as: UTF8.self)])
+            partial.removeAll()
+            try? log.close()
+            return errors.joined(separator: "\n")
+        }
+    }
+
+    private func note(_ lines: [String]) {
+        let found = lines.filter { $0.hasPrefix("Error: ") || $0.hasPrefix("  - ") }
+        if !found.isEmpty { errors = Array((errors + found).suffix(4)) }
     }
 }
 

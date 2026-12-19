@@ -638,3 +638,40 @@ app, with a separate instance holding a v0.1.0 disk, booted that disk inside Hom
 and `update-system` copied 1749 files; `brew uninstall` ran the wait script. Homebrew can
 tighten its sandbox again; the steps then fail with the installer's log in
 `~/Library/Logs/VRChat for Mac/`, and `install.sh` still works directly.
+
+## ADR-0033: Update the app from its release at each launch (requested by the project owner, 2026-12-19)
+
+**Context.** The project owner asked the app to check for updates at each launch and install
+them. An update is more than a new bundle: the artwork is added on the Mac (ADR-0029), and the
+virtual disk gets the new release's system files by booting it with the new image attached
+(ADR-0031). `install.sh` already does all of this, and must not run while VRChat runs.
+
+**Decision.**
+- Release builds carry `VFMUpdateRepository` (owner/name) in `Info.plist`; the release workflow
+  sets it with `VFM_UPDATE_REPOSITORY` for tags. Builds without it, such as builds from source,
+  never update themselves. `defaults write org.vfm.launcher checkForUpdatesAtLaunch -bool false`
+  turns the check off.
+- Before the VM starts, the launcher reads where `github.com/OWNER/NAME/releases/latest`
+  redirects (a HEAD request that stops at the redirect, 8 s timeout, no API rate limit), takes
+  the tag `vX.Y.Z` and compares it numerically with `CFBundleShortVersionString`. Offline or
+  unexpected answers start VRChat as usual (`app/Updater.swift`).
+- For a newer release it runs its bundled `install.sh --version vX.Y.Z --app <its bundle>
+  --launcher-pid <its PID>` for the selected instance. `--launcher-pid` keeps the waiting
+  launcher from counting as a running VRChat. The splash shows the installer's steps and the
+  output goes to `app-update.log`. On success a helper reopens the bundle path, now the new
+  version, with the same arguments, and the old launcher quits. On failure an alert offers to
+  start the current version (the installer replaces the app only after the disk update
+  succeeded), show the log or quit; the next launch tries again.
+- An app whose folder is not writable, or that runs translocated, keeps its version.
+- The Homebrew cask is marked `auto_updates true`, so `brew upgrade` leaves the app to update
+  itself (ADR-0032).
+
+**Consequences.** **[V]** On the M1 Max (2026-12-19): an app built from this code and labelled
+0.1.0, launched with a separate instance holding a v0.1.0 disk, found v0.1.1 in under 3 s,
+ran the installer (download, artwork, `update-system` copied 1749 files, app replaced) and
+reopened as v0.1.1 with the same arguments in about 100 s; that version then booted the updated
+disk. `app/Updater.swift` passed tests for tag parsing, other hosts and repositories, a
+repository without releases and version ordering. The first release that updates itself is
+0.1.2; earlier apps update by hand or with Homebrew. Only the selected instance's disk gets the new system; another instance chosen
+later in Settings keeps its older system files until the installer runs for it. Updates replace
+the app in place, so Homebrew's recorded version can lag behind the installed one.

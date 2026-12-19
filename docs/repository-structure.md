@@ -27,7 +27,7 @@ vrchat-for-mac/
 │   ├── rootfs/                  baseline rootfs build (container) → later buildroot/
 │   ├── agent/                   guest agent (lifecycle, launch, focus/cursor info)
 │   └── buildroot/               configuration and boot probe for the minimal guest [M16]
-├── app/                         SwiftUI development launcher                        [M15]
+├── app/                         SwiftUI launcher; Updater.swift checks for releases (ADR-0033) [M15]
 ├── site/                        project website, static HTML/CSS/JS (ADR-0027)      [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]

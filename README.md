@@ -37,7 +37,16 @@ unpacks the virtual disk into `~/Library/Application Support/VRChat for Mac/Inst
 with a new SSH key pair, and installs `/Applications/VRChat.app`. The log goes to
 `~/Library/Logs/VRChat for Mac/`.
 
-Quit VRChat, then run the same command to update. An update starts the existing virtual disk
+From version 0.1.2 on, the app updates itself: each launch checks for a newer release before
+the virtual machine starts and, if there is one, installs it the same way as the command above
+and opens the new version (ADR-0033). The splash shows each step; the log goes to
+`~/Library/Logs/VRChat for Mac/app-update.log`. If the update fails, you can start the current
+version, and the next launch tries again. Offline launches skip the check. Updating needs write
+access to the folder that holds the app. To turn it off, run
+`defaults write org.vfm.launcher checkForUpdatesAtLaunch -bool false`. Apps built from source never
+update themselves.
+
+To update by hand, quit VRChat, then run the same command. An update starts the existing virtual disk
 once with the new system attached read-only and copies VRChat for Mac's files from it
 (`/usr/libexec/vfm/update-system`). The Steam sign-in and VRChat stay on the disk. The app is
 replaced only after the disk update succeeded. To pass options, run `curl -fsSL … | sh -s -- OPTIONS`:
@@ -64,8 +73,9 @@ brew install --cask yuitof/tap/vrchat-for-mac
 The cask in [yuitof/homebrew-tap](https://github.com/yuitof/homebrew-tap) installs the same
 release's `VRChat.app`, then runs the `install.sh` inside the app with `--in-place`: it adds the
 artwork and creates or updates the virtual disk with the system of the same release, as above.
-The release workflow updates the cask for each release, so `brew upgrade` updates VRChat for Mac;
-quit VRChat first. The app is signed ad hoc, not notarized, so the cask removes the quarantine
+The release workflow updates the cask for each release. The app updates itself at launch, so the
+cask is marked `auto_updates` and `brew upgrade` skips it; `brew upgrade --greedy` still updates
+it (quit VRChat first). The app is signed ad hoc, not notarized, so the cask removes the quarantine
 attribute that Homebrew sets, as the `curl` installer never sets it. Homebrew's official cask
 repository does not accept apps that fail Gatekeeper (ADR-0032).
 

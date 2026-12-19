@@ -117,7 +117,7 @@ for binary in "$macos/vfm-vmm" "$macos/VRChat" "$frameworks"/*.dylib; do
 done
 swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \
-    "$root/app/VRChatForMac.swift" "$root/app/CameraPermission.swift" \
+    "$root/app/VRChatForMac.swift" "$root/app/Updater.swift" "$root/app/CameraPermission.swift" \
     "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
     -o "$macos/VRChatForMac"
@@ -127,6 +127,11 @@ cp "$root/app/Info.plist" "$plist"
 # Release builds carry the release's version (VFM_VERSION, e.g. 0.2.0).
 if [ -n "${VFM_VERSION:-}" ]; then
     plutil -replace CFBundleShortVersionString -string "$VFM_VERSION" "$plist"
+fi
+# Release builds also name the repository whose releases update them at launch
+# (VFM_UPDATE_REPOSITORY, owner/name; ADR-0033). Builds without it never update themselves.
+if [ -n "${VFM_UPDATE_REPOSITORY:-}" ]; then
+    plutil -insert VFMUpdateRepository -string "$VFM_UPDATE_REPOSITORY" "$plist"
 fi
 resources="$app/Contents/Resources"
 mkdir -p "$resources/Runtime/build/guest" "$resources/Runtime/scripts"

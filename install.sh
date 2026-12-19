@@ -20,6 +20,8 @@
 #   --in-place        keep the app already at --app (installed by Homebrew, for example): add the
 #                     artwork to it and create or update the virtual disk with the system of the
 #                     app's release. The app carries this script for that.
+#   --launcher-pid PID  the running app that started this update (ADR-0033); it does not
+#                     count as a running VRChat
 #
 # VFM_REPO selects another GitHub repository (owner/name), VFM_BRANCH the branch that
 # --from-source builds. VFM_INSTANCE selects another virtual machine instance.
@@ -56,6 +58,7 @@ press_kit=
 version=
 check_only=no
 in_place=no
+launcher_pid=
 for arg do
     case $arg in --in-place) in_place=yes ;; esac
 done
@@ -95,7 +98,8 @@ problem() {
 }
 
 usage() {
-    say "Usage: install.sh [--check] [--app PATH] [--press-kit DIR] [--version TAG] [--in-place] [--from-source]"
+    say "Usage: install.sh [--check] [--app PATH] [--press-kit DIR] [--version TAG] [--in-place]"
+    say "                  [--launcher-pid PID] [--from-source]"
     say "       curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | sh -s -- [options]"
 }
 
@@ -116,6 +120,10 @@ parse_arguments() {
             --version)
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
                 version=$2
+                shift ;;
+            --launcher-pid)
+                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+                launcher_pid=$2
                 shift ;;
             -h|--help) usage; exit 0 ;;
             *) usage >&2; exit 2 ;;
@@ -146,6 +154,9 @@ parse_arguments() {
     case $version in
         *[!A-Za-z0-9._-]*) die "Invalid release: $version" ;;
     esac
+    case $launcher_pid in
+        *[!0-9]*) die "Invalid launcher PID: $launcher_pid" ;;
+    esac
 }
 
 check_mac() {
@@ -161,7 +172,9 @@ check_mac() {
     free_gib=$((free_kib / 1048576))
     [ "$free_gib" -ge "$min_free_gib" ] ||
         problem "Free at least $min_free_gib GB on the startup disk ($free_gib GB free). VRChat needs the space once Steam downloads it."
-    if pgrep -x vfm-vmm >/dev/null 2>&1 || pgrep -x VRChatForMac >/dev/null 2>&1 ||
+    # The app that started this update waits for it and has not started its virtual machine.
+    launchers=$(pgrep -x VRChatForMac 2>/dev/null | grep -vx "${launcher_pid:-0}" || true)
+    if pgrep -x vfm-vmm >/dev/null 2>&1 || [ -n "$launchers" ] ||
         { [ -f "$disk" ] && lsof -t -- "$disk" >/dev/null 2>&1; }; then
         problem "Quit VRChat and shut down any running VRChat for Mac virtual machine."
     fi

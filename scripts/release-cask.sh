@@ -45,6 +45,8 @@ cask "vrchat-for-mac" do
     strategy :github_latest
   end
 
+  # The app installs newer releases itself at launch (ADR-0033); brew upgrade --greedy still can.
+  auto_updates true
   depends_on arch: :arm64
   depends_on macos: :sequoia
 
