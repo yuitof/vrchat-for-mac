@@ -93,9 +93,10 @@
   taglines[current]?.classList.add("is-current");
 
   // ---------- Opening ----------
-  // The title appears in the middle of the screen, rises to its place, and the photo window and
-  // the install options come up beneath it. The inline script in index.html sets
-  // .opening before the first paint, only on a fresh visit without reduced motion or a fragment.
+  // In order, with no overlap: the title fades in in the middle of the screen, the tagline
+  // writes itself in, the title rises to its place, and only then do the photo window and the
+  // install options come up beneath it. The inline script in index.html sets .opening before
+  // the first paint, only on a fresh visit without reduced motion or a fragment.
 
   const heroText = document.querySelector(".hero-text");
   const photoWindow = document.querySelector(".window");
@@ -108,46 +109,53 @@
     const navHeight = nav ? nav.offsetHeight : 0;
     const screenMiddle = navHeight + (window.innerHeight - navHeight) / 2;
     const offset = Math.max(0, screenMiddle - (rect.top + rect.height / 2));
-    const titleDuration = 2600;
-    const riseStart = 0.5;
+
+    const titleFadeIn = 700;
+    const lettersStart = 450;
+    const letterCount = taglineLetters[current]?.length ?? 0;
+    const lettersEnd = lettersStart + Math.max(0, letterCount - 1) * 28 + 170;
+    const riseStart = Math.max(titleFadeIn, lettersEnd) + 400;
+    const riseDuration = 1000;
+    const riseEnd = riseStart + riseDuration;
+    const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
 
     root.classList.remove("opening");
     openingAnimations.push(
       heroText.animate(
         [
-          { opacity: 0, transform: `translateY(${offset + 18}px)`, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
-          { opacity: 1, transform: `translateY(${offset}px)`, offset: 0.3 },
-          { opacity: 1, transform: `translateY(${offset}px)`, offset: riseStart, easing: "cubic-bezier(0.65, 0, 0.35, 1)" },
+          { opacity: 0, transform: `translateY(${offset + 18}px)`, easing: ease },
+          { opacity: 1, transform: `translateY(${offset}px)`, offset: titleFadeIn / riseEnd },
+          {
+            opacity: 1,
+            transform: `translateY(${offset}px)`,
+            offset: riseStart / riseEnd,
+            easing: "cubic-bezier(0.65, 0, 0.35, 1)",
+          },
           { opacity: 1, transform: "none" },
         ],
-        { duration: titleDuration }
+        { duration: riseEnd }
       ),
       photoWindow.animate(
         [
           { opacity: 0, transform: "translateY(72px) scale(0.98)" },
           { opacity: 1, transform: "none" },
         ],
-        {
-          duration: 1300,
-          delay: titleDuration * (riseStart + 0.12),
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-          fill: "backwards",
-        }
+        { duration: 1200, delay: riseEnd, easing: ease, fill: "backwards" }
       ),
       install.animate(
         [
           { opacity: 0, transform: "translateY(40px)" },
           { opacity: 1, transform: "none" },
         ],
-        {
-          duration: 1100,
-          delay: titleDuration * (riseStart + 0.24),
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-          fill: "backwards",
-        }
+        { duration: 1100, delay: riseEnd + 250, easing: ease, fill: "backwards" }
       )
     );
-    openingDuration = titleDuration;
+    openingDuration = riseEnd;
+
+    // The tagline writes itself in once the title has appeared.
+    fadeLetters(taglineLetters[current] ?? [], true, lettersStart).then((animations) =>
+      animations.forEach((animation) => animation.cancel())
+    );
 
     // Going to the install options skips the rest of the opening.
     const finishOpening = () => openingAnimations.forEach((animation) => animation.finish());
@@ -156,12 +164,6 @@
     root.classList.remove("opening");
   }
 
-  // During the opening, the first tagline writes itself in once the title has appeared.
-  if (openingDuration && taglines.length) {
-    fadeLetters(taglineLetters[current], true, 500).then((animations) =>
-      animations.forEach((animation) => animation.cancel())
-    );
-  }
   window.setTimeout(rotateTagline, openingDuration + taglinePeriod);
 
   // ---------- Gallery ----------
