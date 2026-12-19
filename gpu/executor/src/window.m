@@ -396,6 +396,8 @@ static NSCursor *invisible_cursor(void) {
 @interface VfmView : NSView <CALayerDelegate>
 @property(nonatomic) BOOL relativeMouse;
 @property(nonatomic) BOOL mouseArmed;
+@property(nonatomic) NSPoint relativeClickPoint;
+@property(nonatomic) NSTimeInterval relativeClickTime;
 @property(nonatomic) BOOL releaseShortcutHeld;
 @property(nonatomic) BOOL pointerInWindow;
 @property(nonatomic) BOOL hidesImageCursor;
@@ -711,6 +713,7 @@ static NSCursor *invisible_cursor(void) {
 - (void)setRelativeMouse:(BOOL)relativeMouse {
     if (relativeMouse == _relativeMouse) return;
     _relativeMouse = relativeMouse;
+    self.relativeClickTime = 0;
     self.recenterOffset = NSZeroSize;
     [self updateCursorVisibility];
 }
@@ -841,6 +844,13 @@ static NSCursor *invisible_cursor(void) {
 
 - (void)relativeMotion:(NSEvent *)event atPoint:(NSPoint)point inImage:(NSRect)image {
     CGFloat dx = event.deltaX, dy = event.deltaY;
+    if (self.relativeClickTime) {
+        // The first AppKit delta can include motion from before the click armed the mouse.
+        if (event.timestamp <= self.relativeClickTime) return;
+        dx = point.x - self.relativeClickPoint.x;
+        dy = self.relativeClickPoint.y - point.y;
+        self.relativeClickTime = 0;
+    }
     NSSize offset = self.recenterOffset;
     if (!NSEqualSizes(offset, NSZeroSize) && event.timestamp >= self.recenterTime) {
         // Queued events from before the warp carry ordinary movement. Reconcile the
@@ -889,12 +899,16 @@ static NSCursor *invisible_cursor(void) {
     if (![self acceptsGameInput] || [self releaseMouseAtWindowControls:e.locationInWindow]) return;
     self.pointerInWindow = YES;
     if (!self.relativeMouse) {
-        if (![self position:e]) return;
+        NSPoint point = [self convertPoint:e.locationInWindow fromView:nil];
+        if (!NSPointInRect(point, [self gameInputRect])) return;
         self.mouseArmed = YES;
         if (!(self.guestCursor & CURSOR_FREE)) {
             self.relativeMouse = YES;
+            self.relativeClickPoint = point;
+            self.relativeClickTime = e.timestamp;
             return;  // the first gameplay click engages the mouse
         }
+        if (![self position:e]) return;
     }
     self.heldButtons |= 1 << button;
     [self sendGameInput:EV_BUTTON down:1 value:button payload:0];
