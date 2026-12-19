@@ -632,7 +632,9 @@ home folder except listed writable paths, and no network unless allowed.
 carrying the new `install.sh` and a separate instance: `brew install` removed the quarantine,
 added the artwork, downloaded and checked v0.1.0's system image and created the disk and SSH key
 in the real Application Support folder from inside the sandbox; `brew style` reports no
-offenses. The first release with this `install.sh` in the app is the first one the cask can
-install. `brew upgrade` boots the existing disk in Homebrew's sandbox to update it. Homebrew can
+offenses. **[V]** v0.1.1 (2026-12-19), the first release the cask can install: the release job
+wrote the cask to the tap; `brew upgrade` from a v0.1.0 test install to the published v0.1.1
+app, with a separate instance holding a v0.1.0 disk, booted that disk inside Homebrew's sandbox
+and `update-system` copied 1749 files; `brew uninstall` ran the wait script. Homebrew can
 tighten its sandbox again; the steps then fail with the installer's log in
 `~/Library/Logs/VRChat for Mac/`, and `install.sh` still works directly.
