@@ -286,9 +286,30 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         return nil
     }
 
+    /// The settings a new installation has on this Mac. The disk capacity stays: a disk cannot shrink.
+    /// The default guest disk is chosen only when it exists.
+    func defaultConfiguration(from configuration: VMConfiguration) -> VMConfiguration {
+        VMConfiguration(
+            instance: isDisk(diskURL(Self.defaultInstance)) ? Self.defaultInstance : configuration.instance,
+            cpus: host.defaultCPUs,
+            memoryGiB: host.defaultMemoryGiB,
+            share: "",
+            screenshotsFolder: Self.defaultScreenshotsFolder,
+            diskCapacityGiB: configuration.diskCapacityGiB
+        )
+    }
+
     func apply(_ configuration: VMConfiguration) -> String? {
         if let message = settingsError(configuration) { return message }
         let preferences = UserDefaults.standard
+        // A default value is stored as no value, so a later default (another Mac, a new release) applies.
+        func store<Value: Equatable>(_ key: String, _ value: Value, default defaultValue: Value) {
+            if value == defaultValue {
+                preferences.removeObject(forKey: key)
+            } else {
+                preferences.set(value, forKey: key)
+            }
+        }
         if configuration.instance != savedConfiguration.instance {
             if configuration.instance == Self.defaultInstance {
                 preferences.removeObject(forKey: "instance")
@@ -297,16 +318,16 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             }
         }
         if configuration.cpus != savedConfiguration.cpus {
-            preferences.set(configuration.cpus, forKey: "cpus")
+            store("cpus", configuration.cpus, default: host.defaultCPUs)
         }
         if configuration.memoryGiB != savedConfiguration.memoryGiB {
-            preferences.set(configuration.memoryGiB, forKey: "memoryGiB")
+            store("memoryGiB", configuration.memoryGiB, default: host.defaultMemoryGiB)
         }
         if configuration.share != savedConfiguration.share {
-            preferences.set(configuration.share, forKey: "share")
+            store("share", configuration.share, default: "")
         }
         if configuration.screenshotsFolder != savedConfiguration.screenshotsFolder {
-            preferences.set(configuration.screenshotsFolder, forKey: "screenshotsFolder")
+            store("screenshotsFolder", configuration.screenshotsFolder, default: Self.defaultScreenshotsFolder)
         }
         if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
             preferences.set(configuration.diskCapacityGiB, forKey: "diskCapacityGiB")
@@ -1377,7 +1398,10 @@ struct RuntimeSettings: View {
     @State private var applyError: String?
     @State private var didApply = false
     @State private var instances: [String]
-    @AppStorage("cameraQuality") private var cameraQuality = "balanced"
+    @AppStorage("cameraQuality") private var cameraQuality = Self.defaultCameraQuality
+    /// Restore Defaults also resets camera quality, which otherwise applies at once, when Apply is chosen.
+    @State private var restoreCameraQuality = false
+    private static let defaultCameraQuality = "balanced"
 
     init(runtime: Runtime) {
         self.runtime = runtime
@@ -1396,7 +1420,19 @@ struct RuntimeSettings: View {
 
     private var capacityEdited: Bool { capacityText != savedCapacityText }
 
-    private var hasChanges: Bool { draft != runtime.savedConfiguration || capacityEdited }
+    private var hasChanges: Bool { draft != runtime.savedConfiguration || capacityEdited || restoreCameraQuality }
+
+    private var showsDefaults: Bool {
+        draft == runtime.defaultConfiguration(from: draft) && !capacityEdited
+            && (cameraQuality == Self.defaultCameraQuality || restoreCameraQuality)
+    }
+
+    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
+    private func restoreDefaults() {
+        draft = runtime.defaultConfiguration(from: draft)
+        capacityText = savedCapacityText
+        restoreCameraQuality = cameraQuality != Self.defaultCameraQuality
+    }
 
     private var capacityHelp: String {
         let range = runtime.diskCapacityRange(draft.instance)
@@ -1496,6 +1532,7 @@ struct RuntimeSettings: View {
                     Text("High (400 × 300, 15 fps)").tag("high")
                 }
                 .onChange(of: cameraQuality) { _, quality in
+                    restoreCameraQuality = false
                     runtime.updateCameraQuality(quality)
                 }
                 Text("Quality changes apply while VRChat is running. Choose your camera in VRChat.")
@@ -1529,6 +1566,9 @@ struct RuntimeSettings: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             HStack {
+                Button("Restore Defaults", action: restoreDefaults)
+                    .disabled(showsDefaults)
+                    .help("Use this Mac’s recommended settings. The disk keeps its capacity. Apply saves them.")
                 Spacer()
                 if runtime.firstRunSetup {
                     Button("Quit", action: runtime.closeSettings)
@@ -1586,11 +1626,19 @@ struct RuntimeSettings: View {
     private func launch() {
         guard let configuration = editedConfiguration() else { return }
         applyError = runtime.completeFirstRunSetup(configuration)
+        if applyError == nil { applyCameraQualityRestore() }
+    }
+
+    private func applyCameraQualityRestore() {
+        guard restoreCameraQuality else { return }
+        cameraQuality = Self.defaultCameraQuality
+        restoreCameraQuality = false
     }
 
     private func save(_ configuration: VMConfiguration) {
         applyError = runtime.apply(configuration)
         guard applyError == nil else { return }
+        applyCameraQualityRestore()
         draft = configuration
         capacityText = savedCapacityText
         didApply = true
