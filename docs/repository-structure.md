@@ -6,7 +6,8 @@ their first real content lands. Empty placeholder directories are not created.
 ```
 vrchat-for-mac/
 ├── README.md, LICENSE, CLAUDE.md, .gitignore, .gitattributes      [exists]
-├── install.sh                   installer (curl … | sh): download the release, install VRChat.app [exists]
+├── install.sh                   installer (curl … | sh): download the release, install VRChat.app;
+│                                --in-place for the Homebrew cask (ADR-0032)                [exists]
 ├── uninstall.sh                 uninstaller (curl … | sh): remove the app and, after asking, its data [exists]
 ├── deps/sources.lock            pinned upstreams (ADR-0001)                        [exists]
 ├── scripts/                     fetch-deps.sh, build, release and install scripts     [exists]

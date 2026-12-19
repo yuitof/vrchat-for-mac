@@ -247,4 +247,32 @@ jobs:
             --title "VRChat for Mac $GITHUB_REF_NAME" --notes-file dist/RELEASE-NOTES.md
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" dist/*
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: Update the Homebrew cask
+        # Writes Casks/vrchat-for-mac.rb in the tap (ADR-0032). HOMEBREW_TAP_TOKEN is a
+        # fine-grained token with write access to the tap's contents and nothing else.
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP: ${{ vars.HOMEBREW_TAP || format('{0}/homebrew-tap', github.repository_owner) }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning title=Homebrew cask::HOMEBREW_TAP_TOKEN is not set, so $TAP was not updated."
+            exit 0
+          fi
+          sha=$(awk '$2 == "VRChat.app.zip" { print $1 }' dist/SHA256SUMS)
+          auth=$(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          tap="$RUNNER_TEMP/tap"
+          git -c "http.extraHeader=Authorization: Basic $auth" clone --depth 1 "https://github.com/$TAP.git" "$tap"
+          mkdir -p "$tap/Casks"
+          scripts/release-cask.sh "$GITHUB_REPOSITORY" "${GITHUB_REF_NAME#v}" "$sha" > "$tap/Casks/vrchat-for-mac.rb"
+          git -C "$tap" add Casks/vrchat-for-mac.rb
+          if git -C "$tap" diff --cached --quiet; then
+            echo "The cask is already up to date."
+            exit 0
+          fi
+          git -C "$tap" -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "vrchat-for-mac ${GITHUB_REF_NAME#v}"
+          git -C "$tap" -c "http.extraHeader=Authorization: Basic $auth" push origin HEAD:refs/heads/main
       - *report

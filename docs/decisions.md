@@ -596,3 +596,43 @@ answers SSH in about 4 s, `/` grows to 63 GB on a 64 GB disk, and `update-system
 read-only `/dev/vdb`. The project now distributes binaries; `docs/licensing.md` §4 records how
 each obligation is met. Releases depend on GitHub Actions and on the distribution mirrors at
 build time. The Fedora packages on an existing disk age until a new install.
+
+## ADR-0032: Install with a Homebrew cask in our own tap (requested by the project owner, 2026-12-19)
+
+**Context.** The project owner asked for installs with Homebrew. Homebrew's official cask
+repository does not accept apps that fail Gatekeeper (Homebrew 7's `fails_gatekeeper_check`), and
+`VRChat.app` is signed ad hoc, not notarized. The install also needs more than the app: the
+artwork is added on each Mac (ADR-0029), and the virtual disk is created or updated from the
+release's system image (ADR-0031). Homebrew 7 deprecates `postflight` blocks for
+`postflight_steps`, which run in Homebrew's sandbox with a temporary `HOME`, no access to the
+home folder except listed writable paths, and no network unless allowed.
+
+**Decision.**
+- The cask lives in the tap `yuitof/homebrew-tap` (`Casks/vrchat-for-mac.rb`), so users run
+  `brew install --cask yuitof/tap/vrchat-for-mac`; naming the cask trusts it for Homebrew's tap
+  trust. `scripts/release-cask.sh` writes the cask. The release job writes it to the tap after
+  publishing, with the secret `HOMEBREW_TAP_TOKEN` (a fine-grained token that can write only the
+  tap's contents); without the secret it skips this with a warning. `vars.HOMEBREW_TAP` names
+  another tap.
+- The cask installs the release's `VRChat.app.zip`, which carries `install.sh`
+  (`Contents/Resources/Runtime/install.sh`). Its `postflight_steps` remove the quarantine
+  attribute and run `install.sh --in-place --app {{appdir}}/VRChat.app` with network access and
+  the writable paths `~/Library/Application Support/VRChat for Mac` and
+  `~/Library/Logs/VRChat for Mac`. `--in-place` keeps the app where Homebrew put it, installs the
+  system of the app's own release (`v` + `CFBundleShortVersionString`), and finds the real home
+  folder with `id -P`, because the sandbox sets `HOME` to a temporary folder and denies `dscl`.
+- Removing the quarantine attribute keeps the trust model of the `curl` installer, which never
+  sets it: the user trusts this project's releases, verified by checksum. Without it Gatekeeper
+  blocks `vfm-vmm` and the app.
+- `uninstall` quits the launcher (`org.vfm.launcher`), which shuts Steam and the VM down, and
+  waits up to 3 minutes for `VRChatForMac` and `vfm-vmm` to exit. `zap` moves the instances,
+  logs, shader cache and settings to the Trash. A plain uninstall keeps the disk.
+
+**Consequences.** **[V]** Homebrew 7.0.21 on the M1 Max, with a local tap, the v0.1.0 app
+carrying the new `install.sh` and a separate instance: `brew install` removed the quarantine,
+added the artwork, downloaded and checked v0.1.0's system image and created the disk and SSH key
+in the real Application Support folder from inside the sandbox; `brew style` reports no
+offenses. The first release with this `install.sh` in the app is the first one the cask can
+install. `brew upgrade` boots the existing disk in Homebrew's sandbox to update it. Homebrew can
+tighten its sandbox again; the steps then fail with the installer's log in
+`~/Library/Logs/VRChat for Mac/`, and `install.sh` still works directly.

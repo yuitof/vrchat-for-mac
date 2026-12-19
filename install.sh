@@ -17,6 +17,9 @@
 #   --press-kit DIR   use local copies of the Press Kit files (README) instead of downloading them
 #   --version TAG     install the release TAG instead of the latest one
 #   --from-source     build everything on this Mac instead (scripts/install-from-source.sh)
+#   --in-place        keep the app already at --app (installed by Homebrew, for example): add the
+#                     artwork to it and create or update the virtual disk with the system of the
+#                     app's release. The app carries this script for that.
 #
 # VFM_REPO selects another GitHub repository (owner/name), VFM_BRANCH the branch that
 # --from-source builds. VFM_INSTANCE selects another virtual machine instance.
@@ -52,11 +55,22 @@ app=/Applications/VRChat.app
 press_kit=
 version=
 check_only=no
+in_place=no
+for arg do
+    case $arg in --in-place) in_place=yes ;; esac
+done
+# Homebrew runs the cask's steps with a temporary HOME; the disk belongs in the user's own.
+home=$HOME
+if [ "$in_place" = yes ]; then
+    # The user's record: name:password:uid:gid:class:change:expire:gecos:home:shell.
+    home=$(id -P 2>/dev/null | cut -d: -f9)
+    [ -n "$home" ] || home=$HOME
+fi
 # The disk starts at about 2.5 GB and grows as Steam installs VRChat.
 min_free_gib=20
 disk_capacity=64G
-support="$HOME/Library/Application Support/VRChat for Mac"
-logs="$HOME/Library/Logs/VRChat for Mac"
+support="$home/Library/Application Support/VRChat for Mac"
+logs="$home/Library/Logs/VRChat for Mac"
 instance=${VFM_INSTANCE:-default}
 case $instance in
     ''|*[!a-z0-9-]*) printf 'Error: Invalid VFM_INSTANCE: %s\n' "$instance" >&2; exit 1 ;;
@@ -81,7 +95,7 @@ problem() {
 }
 
 usage() {
-    say "Usage: install.sh [--check] [--app PATH] [--press-kit DIR] [--version TAG] [--from-source]"
+    say "Usage: install.sh [--check] [--app PATH] [--press-kit DIR] [--version TAG] [--in-place] [--from-source]"
     say "       curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | sh -s -- [options]"
 }
 
@@ -89,6 +103,7 @@ parse_arguments() {
     while [ "$#" -gt 0 ]; do
         case $1 in
             --check) check_only=yes ;;
+            --in-place) ;;   # read above
             --yes) ;;   # accepted for compatibility; nothing is installed with Homebrew
             --app)
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
@@ -119,6 +134,15 @@ parse_arguments() {
         [ -d "$press_kit" ] || die "Press Kit folder not found: $press_kit"
         press_kit=$(CDPATH= cd -- "$press_kit" && pwd)
     fi
+    if [ "$in_place" = yes ]; then
+        [ -x "$app/Contents/MacOS/vfm-vmm" ] || die "No VRChat for Mac app at $app."
+        # The app's release, so the system on the disk matches the app.
+        if [ -z "$version" ]; then
+            version=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist" 2>/dev/null) ||
+                die "Cannot read the version of $app."
+            version=v$version
+        fi
+    fi
     case $version in
         *[!A-Za-z0-9._-]*) die "Invalid release: $version" ;;
     esac
@@ -133,7 +157,7 @@ check_mac() {
         die "This Terminal runs under Rosetta. Open Terminal without Rosetta and run the installer again."
     macos=$(sw_vers -productVersion)
     [ "${macos%%.*}" -ge 15 ] || die "VRChat for Mac needs macOS 15 or later. This Mac runs macOS $macos."
-    free_kib=$(df -Pk "$HOME" | awk 'NR == 2 { print $4 }')
+    free_kib=$(df -Pk "$home" | awk 'NR == 2 { print $4 }')
     free_gib=$((free_kib / 1048576))
     [ "$free_gib" -ge "$min_free_gib" ] ||
         problem "Free at least $min_free_gib GB on the startup disk ($free_gib GB free). VRChat needs the space once Steam downloads it."
@@ -145,6 +169,7 @@ check_mac() {
         problem "Another program uses port 2222, which the installer needs to update the virtual disk. Quit it."
     fi
     app_parent=$(dirname -- "$app")
+    [ "$in_place" = yes ] && app_parent=$app
     [ -d "$app_parent" ] && [ -w "$app_parent" ] || problem "Cannot write the app to $app_parent. Choose an existing folder you can write to."
     if [ -n "$problems" ]; then
         printf '\nFix these, then run the installer again:%s\n' "$problems" >&2
@@ -214,6 +239,11 @@ prepare_app() {
     new_app="$work/app/VRChat.app"
     [ -x "$new_app/Contents/MacOS/vfm-vmm" ] || die "The downloaded app is incomplete."
     rm -f "$work/VRChat.app.zip"
+    add_artwork
+}
+
+# Adds the artwork to $new_app and signs it again.
+add_artwork() {
     step "Adding the VRChat and Steam artwork"
     artwork="$new_app/Contents/Resources/Runtime/scripts/install-artwork.sh"
     if [ -n "$press_kit" ]; then
@@ -307,18 +337,25 @@ main() {
     trap 'exit 143' TERM
     caffeinate -i -w $$ 2>/dev/null &
 
-    prepare_app
+    if [ "$in_place" = yes ]; then
+        fetch SHA256SUMS
+        new_app=$app
+        add_artwork
+    else
+        prepare_app
+    fi
     prepare_key
     if [ -f "$disk" ]; then
         update_disk
     else
         create_disk
     fi
-    install_app
+    [ "$in_place" = yes ] || install_app
 
     printf '\nVRChat for Mac is installed at %s.\n' "$app"
     say "Open it from Finder. The first launch installs Steam in the virtual machine and asks you to"
     say "sign in to Steam, then downloads VRChat. To use voice chat, allow microphone access when asked."
+    [ "$in_place" = yes ] && return 0
     say "To remove VRChat for Mac, run:"
     say "  curl -fsSL https://raw.githubusercontent.com/$repo/main/uninstall.sh | sh"
 }

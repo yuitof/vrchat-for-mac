@@ -140,6 +140,10 @@ Prebuilt VRChat for Mac $version (commit \`$commit\`). Install or update with:
 
     curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh
 
+or with Homebrew (\`brew upgrade\` updates it):
+
+    brew install --cask ${GITHUB_REPOSITORY%%/*}/tap/vrchat-for-mac
+
 The installer downloads \`VRChat.app.zip\` and \`system.img.tar.xz\`, checks them against
 \`SHA256SUMS\`, and adds the VRChat and Steam artwork on your Mac. See \`THIRD-PARTY-NOTICES.md\`
 for the licenses and the source files of this release.

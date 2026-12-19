@@ -46,6 +46,8 @@ replaced only after the disk update succeeded. To pass options, run `curl -fsSL 
 - `--app PATH` installs the app somewhere other than `/Applications/VRChat.app`.
 - `--press-kit DIR` uses local Press Kit files, as described below.
 - `--version TAG` installs that release instead of the latest one.
+- `--in-place` keeps the app already at `--app` and only adds the artwork and creates or updates
+  the disk for the app's release. The Homebrew cask uses it.
 - `--from-source` builds everything on your Mac instead (`scripts/install-from-source.sh`).
   It needs Xcode with its Metal toolchain, [Homebrew](https://brew.sh) and
   [Docker Desktop](https://www.docker.com/products/docker-desktop/) storing images with
@@ -53,7 +55,28 @@ replaced only after the disk update succeeded. To pass options, run `curl -fsSL 
   `ubuntu:24.04` builder images once, tags what it pulls in `vfm-ephemeral/`, labels its build
   volumes `org.vfm.installer=ephemeral` and removes both afterwards.
 
-To remove VRChat for Mac, run:
+### With Homebrew
+
+```sh
+brew install --cask yuitof/tap/vrchat-for-mac
+```
+
+The cask in [yuitof/homebrew-tap](https://github.com/yuitof/homebrew-tap) installs the same
+release's `VRChat.app`, then runs the `install.sh` inside the app with `--in-place`: it adds the
+artwork and creates or updates the virtual disk with the system of the same release, as above.
+The release workflow updates the cask for each release, so `brew upgrade` updates VRChat for Mac;
+quit VRChat first. The app is signed ad hoc, not notarized, so the cask removes the quarantine
+attribute that Homebrew sets, as the `curl` installer never sets it. Homebrew's official cask
+repository does not accept apps that fail Gatekeeper (ADR-0032).
+
+`brew uninstall --cask vrchat-for-mac` quits VRChat and removes the app but keeps the virtual
+disk with the Steam sign-in and VRChat. `brew uninstall --zap --cask vrchat-for-mac` moves the
+disk, logs, shader cache and settings to the Trash too. Use either Homebrew or the scripts for
+one installation: `uninstall.sh` does not tell Homebrew that the app is gone.
+
+### Removing
+
+To remove VRChat for Mac installed with the command above, run:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh
