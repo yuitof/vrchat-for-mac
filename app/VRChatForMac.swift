@@ -124,8 +124,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = Runtime()
     static let defaultScreenshotsFolder = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Pictures/VRChat", directoryHint: .isDirectory).path
-    static let defaultCPUs = min(6, ProcessInfo.processInfo.activeProcessorCount)
-    static let defaultMemoryGiB = max(2, min(24, Int(ProcessInfo.processInfo.physicalMemory / (2 << 30))))
 
     /// Set when the user starts VRChat from the first-run Settings window.
     private static let completedFirstRunSetupKey = "completedFirstRunSetup"
@@ -185,8 +183,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var forceStartupShutdown = false
 
     let hardware = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
-    let memoryGiB = ProcessInfo.processInfo.physicalMemory / (1 << 30)
-    let logicalCores = ProcessInfo.processInfo.activeProcessorCount
+    let host = HostResources.current
     private static let bytesPerGiB: Int64 = 1 << 30
 
     /// The guest kernel and helper scripts that build-app.sh copies into the bundle.
@@ -210,11 +207,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     private override init() {
         let preferences = UserDefaults.standard
-        preferences.register(defaults: ["cpus": Self.defaultCPUs, "memoryGiB": Self.defaultMemoryGiB])
+        let host = HostResources.current
+        preferences.register(defaults: ["cpus": host.defaultCPUs, "memoryGiB": host.defaultMemoryGiB])
+        // A value saved on another Mac may exceed this one: use the nearest value this Mac allows.
         let configuration = VMConfiguration(
             instance: preferences.string(forKey: "instance") ?? Self.defaultInstance,
-            cpus: preferences.integer(forKey: "cpus"),
-            memoryGiB: preferences.integer(forKey: "memoryGiB"),
+            cpus: host.cpuRange.clamp(preferences.integer(forKey: "cpus")),
+            memoryGiB: host.memoryRange.clamp(preferences.integer(forKey: "memoryGiB")),
             share: preferences.string(forKey: "share") ?? "",
             screenshotsFolder: preferences.string(forKey: "screenshotsFolder") ?? Self.defaultScreenshotsFolder,
             diskCapacityGiB: preferences.integer(forKey: "diskCapacityGiB")
@@ -254,6 +253,18 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         return Int(bytes / Self.bytesPerGiB + (bytes % Self.bytesPerGiB == 0 ? 0 : 1))
     }
 
+    /// Capacities a disk can be given: no smaller than it is (the file system only grows) and no
+    /// larger than the volume that holds it. The disk is sparse and grows as data is written, so
+    /// space freed on the Mac later stays usable.
+    func diskCapacityRange(_ name: String) -> ClosedRange<Int> {
+        let minimum = max(1, diskCapacityGiB(name))
+        let total = [diskURL(name), instances, FileManager.default.homeDirectoryForCurrentUser].lazy
+            .compactMap { try? $0.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity }
+            .first
+        guard let total else { return minimum...minimum }
+        return minimum...max(minimum, total / Int(Self.bytesPerGiB))
+    }
+
     var displayedDiskCapacityGiB: Int {
         max(diskCapacityGiB(savedConfiguration.instance), savedConfiguration.diskCapacityGiB)
     }
@@ -264,13 +275,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             return "Choose a guest disk in Application Support."
         }
         if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
-            let minimum = max(1, diskCapacityGiB(configuration.instance))
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            let total = (try? diskURL(configuration.instance).resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
-                ?? (try? home.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
-            let maximum = max(minimum, total.map { $0 / Int(Self.bytesPerGiB) } ?? Int(Int64.max / Self.bytesPerGiB))
-            guard (minimum...maximum).contains(configuration.diskCapacityGiB) else {
-                return "Enter a maximum data capacity between \(minimum) and \(maximum) GiB."
+            let range = diskCapacityRange(configuration.instance)
+            guard range.contains(configuration.diskCapacityGiB) else {
+                return "Enter a maximum data capacity between \(range.lowerBound) and \(range.upperBound) GiB, the size of the volume that holds the disk."
             }
         }
         return nil
@@ -454,8 +461,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
             return "The app is missing \(missing). Rebuild VRChat.app."
         }
-        guard (1...logicalCores).contains(configuration.cpus),
-              configuration.memoryGiB >= 2, configuration.memoryGiB <= Int(memoryGiB) - 2 else {
+        guard host.cpuRange.contains(configuration.cpus), host.memoryRange.contains(configuration.memoryGiB) else {
             return "Choose a CPU count and memory size supported by this Mac."
         }
         if !configuration.share.isEmpty {
@@ -1354,6 +1360,20 @@ struct RuntimeSettings: View {
 
     private var hasChanges: Bool { draft != runtime.savedConfiguration || capacityEdited }
 
+    private var capacityHelp: String {
+        let range = runtime.diskCapacityRange(draft.instance)
+        return "The disk uses space only as data is written. It can be expanded up to \(range.upperBound) GiB, the size of the volume that holds it."
+    }
+
+    private var cpuHelp: String {
+        let host = runtime.host
+        let efficiency = host.logicalCores - host.performanceCores
+        let cores = efficiency > 0
+            ? "This Mac has \(host.performanceCores) performance and \(efficiency) efficiency cores."
+            : "This Mac has \(host.logicalCores) cores."
+        return "\(cores) Recommended: \(host.defaultCPUs), leaving performance cores for macOS and graphics."
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             settingsForm
@@ -1373,18 +1393,20 @@ struct RuntimeSettings: View {
                 }
             }
             Section("Virtual machine") {
-                LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.memoryGiB) GB")
+                LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.host.memoryGiB) GB")
                 Picker(selection: $draft.instance) {
                     ForEach(instances, id: \.self) { Text($0).tag($0) }
                 } label: {
                     settingLabel("Guest disk", pending: pending(\.instance))
                         .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
                 }
-                Stepper(value: $draft.cpus, in: 1...runtime.logicalCores) {
-                    settingLabel("CPU cores: \(draft.cpus)", pending: pending(\.cpus))
+                Stepper(value: $draft.cpus, in: runtime.host.cpuRange) {
+                    settingLabel("CPU cores: \(draft.cpus) of \(runtime.host.logicalCores)", pending: pending(\.cpus))
+                        .help(cpuHelp)
                 }
-                Stepper(value: $draft.memoryGiB, in: 2...max(2, Int(runtime.memoryGiB) - 2)) {
-                    settingLabel("Guest memory: \(draft.memoryGiB) GB", pending: pending(\.memoryGiB))
+                Stepper(value: $draft.memoryGiB, in: runtime.host.memoryRange) {
+                    settingLabel("Guest memory: \(draft.memoryGiB) of \(runtime.host.memoryGiB) GB", pending: pending(\.memoryGiB))
+                        .help("Up to \(runtime.host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(runtime.host.defaultMemoryGiB) GB.")
                 }
                 LabeledContent {
                     HStack {
@@ -1396,7 +1418,7 @@ struct RuntimeSettings: View {
                     }
                 } label: {
                     settingLabel("Maximum data capacity", pending: !capacityEdited && pending(\.diskCapacityGiB))
-                        .help("The disk uses space as needed. Existing disks can be expanded.")
+                        .help(capacityHelp)
                 }
                 if runtime.diskExpansionFailed {
                     Text("Linux could not expand the file system. VRChat will retry at the next launch.")

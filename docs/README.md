@@ -22,6 +22,7 @@
 | [research/steam-arm64.md](research/steam-arm64.md) | Native ARM64 Steam client in the guest: install, requirements, findings |
 | [research/steamac-study.md](research/steamac-study.md) | What we learned from SteamAC / SteamAC Lite and where we differ |
 | [measurements/2026-12-13-m11-m18.md](measurements/2026-12-13-m11-m18.md) | D3D11 and VRChat baselines, storage tests, launcher checks, hardware coverage and profiling |
+| [measurements/2026-12-19-vm-resources.md](measurements/2026-12-19-vm-resources.md) | VM vCPU and memory sizes for VRChat: frame pacing, CPU and memory per setting (ADR-0033) |
 
 Conventions: **[V]** verified against pinned source, SDK headers or our own measurement;
 **[R]** reported by a third party, not reproduced; **[I]** inference. Source citations use

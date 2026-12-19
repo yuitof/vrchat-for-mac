@@ -74,14 +74,15 @@ const VNC_HOST_PORT: u16 = 5905;
 const BYTES_PER_GIB: u64 = 1 << 30;
 
 fn parse_args() -> Args {
+    let host = Host::current();
     let mut a = Args {
         kernel: String::new(),
         disk: String::new(),
         disk_capacity_gib: None,
         shared_directory: None,
         screenshots_directory: None,
-        cpus: default_cpus(),
-        ram_mib: default_ram_mib(),
+        cpus: host.default_cpus(),
+        ram_mib: host.default_ram_mib(),
         cmdline_extra: Vec::new(),
         selftest: false,
         net: true,
@@ -173,6 +174,15 @@ fn parse_args() -> Args {
     }
     if a.camera_settings.is_some() && a.camera_devices.is_empty() {
         bad("--camera-settings");
+    }
+    if !host.cpus().contains(&(a.cpus as u64)) {
+        eprintln!("--cpus must be between 1 and {}, the processors of this Mac", host.cpus().end());
+        exit(2)
+    }
+    if !host.ram_mib().contains(&(a.ram_mib as u64)) {
+        eprintln!("--ram-mib must be between {} and {} on this Mac ({} MiB, {} MiB kept for macOS)",
+            host.ram_mib().start(), host.ram_mib().end(), host.memory_mib, HOST_RESERVE_MIB);
+        exit(2)
     }
     a
 }
@@ -288,17 +298,49 @@ fn sysctl_u64(name: &str) -> Option<u64> {
     String::from_utf8(out.stdout).ok()?.trim().parse().ok()
 }
 
-/// Default vCPUs: the performance cores (at least 2), as measured by sysctl.
-fn default_cpus() -> u8 {
-    let p = sysctl_u64("hw.perflevel0.physicalcpu").or_else(|| sysctl_u64("hw.ncpu")).unwrap_or(4);
-    p.clamp(2, 16) as u8
+/// This Mac's processors and memory, and the VM sizes they allow. The app applies the same
+/// rules (app/HostResources.swift); a size the Mac cannot provide is refused.
+struct Host {
+    logical: u64,
+    performance: u64,
+    memory_mib: u64,
 }
 
-/// Default RAM: half of physical memory, between 4 and 24 GiB.
-fn default_ram_mib() -> u32 {
-    let mib = sysctl_u64("hw.memsize").unwrap_or(8 << 30) >> 20;
-    // VRChat in a busy instance uses 12 GB and more (the guest's OOM killer ended it at 16).
-    (mib / 2).clamp(4096, 24576) as u32
+/// Memory kept for macOS, the GPU executor and Metal resources, which live outside the guest.
+const HOST_RESERVE_MIB: u64 = 4096;
+
+impl Host {
+    fn current() -> Host {
+        let logical = sysctl_u64("hw.activecpu").or_else(|| sysctl_u64("hw.ncpu")).unwrap_or(4).max(1);
+        let performance = sysctl_u64("hw.perflevel0.physicalcpu").unwrap_or(logical).clamp(1, logical);
+        let memory_mib = (sysctl_u64("hw.memsize").unwrap_or(8 << 30) >> 20).max(1);
+        Host { logical, performance, memory_mib }
+    }
+
+    fn cpus(&self) -> std::ops::RangeInclusive<u64> {
+        1..=self.logical.min(u8::MAX as u64)
+    }
+
+    /// Development runs may use tiny guests; the app's minimum is 2 GiB.
+    fn ram_mib(&self) -> std::ops::RangeInclusive<u64> {
+        128..=self.memory_mib.saturating_sub(HOST_RESERVE_MIB).max(2048)
+    }
+
+    /// Two performance cores left to macOS and the GPU executor, between 6 and 8 vCPUs
+    /// (VRChat did not start with 4). Smaller values stay possible for development guests.
+    fn default_cpus(&self) -> u8 {
+        clamp(self.performance.saturating_sub(2).clamp(6, 8), self.cpus()) as u8
+    }
+
+    /// Everything but 8 GiB for macOS and Metal, between 8 and 24 GiB.
+    fn default_ram_mib(&self) -> u32 {
+        // VRChat in a busy instance uses 12 GB and more (the guest's OOM killer ended it at 16).
+        clamp(self.memory_mib.saturating_sub(8192).clamp(8192, 24576), self.ram_mib()) as u32
+    }
+}
+
+fn clamp(value: u64, range: std::ops::RangeInclusive<u64>) -> u64 {
+    value.clamp(*range.start(), *range.end())
 }
 
 /// Eight random characters from [A-Za-z0-9] (VNC passwords are at most 8 bytes).
