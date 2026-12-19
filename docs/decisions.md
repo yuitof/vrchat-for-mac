@@ -636,3 +636,35 @@ offenses. The first release with this `install.sh` in the app is the first one t
 install. `brew upgrade` boots the existing disk in Homebrew's sandbox to update it. Homebrew can
 tighten its sandbox again; the steps then fail with the installer's log in
 `~/Library/Logs/VRChat for Mac/`, and `install.sh` still works directly.
+
+## ADR-0033: Relay the game's own Discord Rich Presence to Discord on the Mac (requested by the project owner, 2026-12-19)
+
+**Context.** The project owner asked for VRChat for Mac sessions to show as a status on
+Discord. VRChat ships the Discord Social SDK and sets its own Rich Presence through Discord's
+local IPC (`\\?\pipe\discord-ipc-N` on Windows) **[V]**. Here Discord runs on the Mac, outside
+the VM and outside Wine. A status set by the launcher would need an application of our own and
+would lack the game's details, so the owner chose to relay the game's own status instead.
+
+**Decision.**
+- A Windows pipe bridge (`vfm-discord-bridge.exe`, ours, C, MIT) serves `discord-ipc-0` in the
+  game's Wine session. It connects to a guest relay (`vfm-discord`) over loopback TCP, because
+  Wine's Winsock at the pin has no `AF_UNIX`. The relay forwards over vsock to `vfm-vmm`, which
+  connects to `$TMPDIR/discord-ipc-N` on the Mac.
+- The bridge is a Wine system process, as Proton's `steam.exe` is, so it never keeps the game
+  "running" in Steam. The derived `proton-dxmt` tool's manifest runs `vfm-proton`, which starts
+  the bridge with `proton runinprefix` once Proton's `steam.exe` runs, then runs Proton
+  unchanged. Steam's own Proton files, VRChat and EAC are not modified, and nothing is injected
+  into the game process.
+- `vfm-vmm` treats every guest frame as untrusted. It forwards only the handshake and the
+  Rich Presence commands, each rebuilt from validated fields. It replaces the guest's `pid`
+  with its own and refuses everything else, including the OAuth commands `AUTHORIZE` and
+  `AUTHENTICATE` (`docs/discord.md`).
+- On by default. `vfm-vmm --no-discord` turns it off.
+
+**Consequences.** Three small components (bridge, relay, host proxy) and a wrapper in the
+compatibility tool. Discord features beyond Rich Presence that the SDK may use through the
+client, such as account linking, lobbies and invites sent from the game, are refused until a
+reviewed decision adds them. The refusals are logged by command name. If Proton changes its
+manifest's command, `install-proton-dxmt` keeps Proton's own command and Rich Presence is off.
+**[V]** 2026-12-19: VRChat connects, receives READY and subscribes to join and invite events
+through the relay, but sends no `SET_ACTIVITY`, so Discord shows nothing yet (`docs/discord.md`).

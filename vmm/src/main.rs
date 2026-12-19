@@ -4,7 +4,7 @@
 //! launching terminal, virtio-net on user-mode NAT (libslirp; TSI is not used
 //! because Steam inspects its loopback TCP connections with lsof, which cannot
 //! see TSI sockets), a virtio-gpu device (2D scanout, plus the vfm-gpu context
-//! through the provider), vsock audio and webcam services, and a virtio-balloon that only does free
+//! through the provider), vsock audio, webcam and Discord services, and a virtio-balloon that only does free
 //! page reporting (freed guest memory goes back to macOS).
 //!
 //! SPDX-License-Identifier: MIT
@@ -15,6 +15,7 @@ use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::process::{Command, exit};
 
 mod camera;
+mod discord;
 
 struct Args {
     kernel: String,
@@ -29,6 +30,7 @@ struct Args {
     net: bool,
     gpu: bool,
     snd: bool,
+    discord: bool,
     camera: Option<String>,
     camera_devices: Vec<camera::Device>,
     camera_quality: Option<camera::Quality>,
@@ -44,7 +46,7 @@ struct Args {
 }
 
 const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] [--ram-mib N]
-               [--selftest] [--no-net] [--no-gpu] [--no-snd] [--cmdline 'extra kernel args']
+               [--selftest] [--no-net] [--no-gpu] [--no-snd] [--no-discord] [--cmdline 'extra kernel args']
                [--forward GUEST_PORT:HOST_PORT]... [--vnc] [--geometry WxH] [--dev-ssh]
                [--ssh-authorized-key FILE] [--update-image FILE]
                [--share DIRECTORY] [--screenshots DIRECTORY] [--camera SOURCE]
@@ -66,7 +68,8 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --camera-permission SOCKET  request camera authorization from the macOS launcher
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
-  --no-snd  disable Mac audio forwarding";
+  --no-snd  disable Mac audio forwarding
+  --no-discord  disable the game's Discord Rich Presence on the Mac";
 
 /// VNC port on the Mac for the development desktop (guest 5900).
 const INPUT_PORT: u16 = 7002;
@@ -87,6 +90,7 @@ fn parse_args() -> Args {
         net: true,
         gpu: true,
         snd: true,
+        discord: true,
         camera: None,
         camera_devices: Vec::new(),
         camera_quality: None,
@@ -129,6 +133,7 @@ fn parse_args() -> Args {
             "--no-net" => a.net = false,
             "--no-gpu" => a.gpu = false,
             "--no-snd" => a.snd = false,
+            "--no-discord" => a.discord = false,
             "--camera" => a.camera = Some(camera_source(value("--camera"), "--camera")),
             "--camera-device" => {
                 let source = camera_source(value("--camera-device"), "--camera-device");
@@ -380,6 +385,9 @@ fn main() {
     if args.snd {
         cmdline.push("vfm.audio".into());
     }
+    if args.discord {
+        cmdline.push("vfm.discord".into());
+    }
     let camera_catalog = !args.camera_devices.is_empty();
     if args.camera.is_some() || camera_catalog {
         cmdline.push("vfm.camera".into());
@@ -540,7 +548,11 @@ fn main() {
                               args.camera_settings.map(Into::into))
             .unwrap_or_else(|e| fail("start camera service", e))
     });
-    if audio_bridge.is_some() || camera_bridge.is_some() {
+    // Rich Presence is optional: the VM starts without it.
+    let discord_bridge = args.discord.then(discord::Bridge::start).and_then(|bridge| {
+        bridge.inspect_err(|e| eprintln!("vfm-vmm: Discord Rich Presence unavailable: {e}")).ok()
+    });
+    if audio_bridge.is_some() || camera_bridge.is_some() || discord_bridge.is_some() {
         let mut vsock = krun::VsockDevice::new(3, krun::TsiFlags::empty())
             .unwrap_or_else(|e| fail("media vsock", e));
         if let Some(audio) = &audio_bridge {
@@ -550,6 +562,9 @@ fn main() {
             for (port, path) in camera.sockets() {
                 vsock.add_unix_port(port, path, false);
             }
+        }
+        if let Some(discord) = &discord_bridge {
+            vsock.add_unix_port(discord::PORT, discord.path(), false);
         }
         vsock.set_proxy_limit(40);
         vsock.set_send_queue_budget(512 * 1024);

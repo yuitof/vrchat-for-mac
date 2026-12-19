@@ -202,6 +202,9 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
 - **Audio:** The host Core Audio service publishes device names and carries PCM over a libkrun
   vsock-to-Unix-socket mapping. The guest audio service exposes each device through PipeWire and
   its PulseAudio interface for Proton. See [audio forwarding](audio.md) and ADR-0018.
+- **Discord Rich Presence:** A pipe bridge in the game's Wine session and a guest relay carry
+  the game's Discord IPC over vsock. `vfm-vmm` validates each frame and talks to Discord on the
+  Mac. See [Discord Rich Presence](discord.md) and ADR-0033.
 - **Networking:** VRChat needs UDP (Photon) and Steam needs TCP and UDP. Options are libkrun TSI,
   virtio-net + gvproxy/passt, or vmnet. Chosen in M12 by testing.
 
@@ -211,6 +214,7 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
 |---|---|---|
 | Guest → vmm (virtio) | guest kernel and userland | libkrun device emulation, our context proxy bounds checks |
 | Guest → executor (protocol) | any guest process that can open the render node | copy-then-validate, typed generation-checked handles, arena bounds, opcode and enum whitelists, quotas, sticky error state, no guest paths or Mach ports, executor sandbox |
+| Guest → Discord (via vfm-vmm) | any guest process that can reach the relay | whole frames read and size-checked, handshake and Rich Presence commands only, rebuilt from validated fields, guest `pid` replaced with the host's, no guest paths (`docs/discord.md`) |
 | Guest-controlled GPU addresses | DXMT argument buffers | CPU-side protocol checks do not establish what memory GPU work can reach. Per-process GPU memory isolation is unverified (R-SEC-1) |
 | Guest AIR → Metal's compiler | shader code (DXBC is translated in the guest, ADR-0014) | AIR reaches Apple's compiler service. The executor sandbox limits CPU-side access and leaves Mach services and IOKit unrestricted (R-GPU-1, ADR-0015) |
 | App ↔ vmm ↔ executor | n/a (same user) | narrow IPC, explicit message schemas |
