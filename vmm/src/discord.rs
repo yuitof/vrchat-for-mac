@@ -330,6 +330,16 @@ fn command(payload: &[u8], host_pid: u32) -> Command {
             Some(user) => forward(json!({ "user_id": user }), None),
             None => Command::Invalid,
         },
+        // Sent before the game's first status, with the user's own Discord ID.
+        "SET_SUPPRESS_NOTIFICATIONS" => match (
+            args.get("suppress_notifications").and_then(Value::as_bool),
+            args.get("target_user_id").and_then(snowflake),
+        ) {
+            (Some(suppress), Some(user)) => {
+                forward(json!({ "suppress_notifications": suppress, "target_user_id": user }), None)
+            }
+            _ => Command::Invalid,
+        },
         _ => {
             eprintln!("vfm-discord: refused {}", name.escape_debug().take(64).collect::<String>());
             refuse(INVALID_COMMAND, "VRChat for Mac relays Rich Presence only")
@@ -381,6 +391,20 @@ mod tests {
             command(br#"{"cmd":"SUBSCRIBE","evt":"MESSAGE_CREATE","nonce":"2"}"#, 1),
             Command::Refuse(reply) if reply["data"]["code"] == INVALID_EVENT && reply["nonce"] == "2"
         ));
+    }
+
+    #[test]
+    fn notification_suppression_keeps_its_two_fields() {
+        let frame = br#"{"cmd":"SET_SUPPRESS_NOTIFICATIONS","nonce":"3","args":{"suppress_notifications":false,"target_user_id":"123456789012345678","x":1}}"#;
+        assert_eq!(
+            command(frame, 1),
+            Command::Forward(json!({
+                "cmd": "SET_SUPPRESS_NOTIFICATIONS", "nonce": "3",
+                "args": { "suppress_notifications": false, "target_user_id": "123456789012345678" },
+            }))
+        );
+        let bad = br#"{"cmd":"SET_SUPPRESS_NOTIFICATIONS","nonce":"4","args":{"suppress_notifications":"no","target_user_id":"1"}}"#;
+        assert_eq!(command(bad, 1), Command::Invalid);
     }
 
     #[test]

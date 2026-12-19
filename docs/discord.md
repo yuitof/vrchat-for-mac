@@ -11,8 +11,7 @@ started publishing its status after the user linked the VRChat account to a Disc
 outside the VM. That the link is the condition is an inference **[I]**. Without the link, VRChat
 connects, receives READY and subscribes to `ACTIVITY_JOIN`, `ACTIVITY_JOIN_REQUEST` and
 `ACTIVITY_INVITE`, but sends no `SET_ACTIVITY`. With the link, it also sends
-`SET_SUPPRESS_NOTIFICATIONS`, which the proxy refuses (see below), and then `SET_ACTIVITY`,
-which Discord accepts.
+`SET_SUPPRESS_NOTIFICATIONS` and then `SET_ACTIVITY`.
 
 You need the Discord desktop app running on the Mac and a VRChat account linked to Discord.
 Discord shows a status only while activity sharing is on (**Settings → Activity Privacy**). When Discord starts after VRChat, the
@@ -66,6 +65,7 @@ from the validated fields:
 | `SET_ACTIVITY` | the guest's `activity` (an object or null) and **this VM's host `pid`** |
 | `SUBSCRIBE`, `UNSUBSCRIBE` | only `ACTIVITY_JOIN`, `ACTIVITY_SPECTATE`, `ACTIVITY_JOIN_REQUEST`, `ACTIVITY_INVITE` |
 | `SEND_ACTIVITY_JOIN_INVITE`, `CLOSE_ACTIVITY_REQUEST` | `user_id` (digits) only |
+| `SET_SUPPRESS_NOTIFICATIONS` | `suppress_notifications` (a boolean) and `target_user_id` (digits) only |
 | Ping, pong, close | the payload re-encoded as JSON |
 | Any other command | not sent; the guest gets an `ERROR` reply (code 4002 or 4004), and the log names the command |
 
@@ -75,9 +75,10 @@ then clears the status when the VM stops. Frames from Discord go to the guest af
 size check. They include the READY event, which carries the user's public Discord profile as
 on Windows. At most four game connections are open at once.
 
-VRChat sends `SET_SUPPRESS_NOTIFICATIONS` before its first status. The proxy refuses it, and
-VRChat's status still appears. What VRChat would suppress in the Discord client is not
-documented, so it stays refused until that is known. The proxy also refuses `AUTHORIZE` and `AUTHENTICATE`. These are the steps by which an app gains
+VRChat sends `SET_SUPPRESS_NOTIFICATIONS` before its first status, with
+`suppress_notifications` false and the user's own Discord ID **[V]**. Discord does not document
+the command. It passes because the project owner chose to allow it (2026-12-19), with only those
+two fields. The proxy refuses `AUTHORIZE` and `AUTHENTICATE`. These are the steps by which an app gains
 OAuth access to the user's account through the Discord client.
 
 ## Logs

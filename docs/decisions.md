@@ -667,5 +667,6 @@ client, such as account linking, lobbies and invites sent from the game, are ref
 reviewed decision adds them. The refusals are logged by command name. If Proton changes its
 manifest's command, `install-proton-dxmt` keeps Proton's own command and Rich Presence is off.
 **[V]** 2026-12-19: with the VRChat account linked to Discord, Discord on the Mac shows
-VRChat's status with details. Without the link, VRChat sends no `SET_ACTIVITY`. Its
-`SET_SUPPRESS_NOTIFICATIONS` is refused and does not prevent the status (`docs/discord.md`).
+VRChat's status with details. Without the link, VRChat sends no `SET_ACTIVITY`. The owner
+chose to allow VRChat's undocumented `SET_SUPPRESS_NOTIFICATIONS` too, limited to its two fields
+(`docs/discord.md`).
