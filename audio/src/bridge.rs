@@ -25,6 +25,13 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 
 type Inventory = RwLock<Arc<Vec<Device>>>;
 
+// <pthread/qos.h>: QOS_CLASS_USER_INTERACTIVE.
+const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+
+unsafe extern "C" {
+    fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+}
+
 pub struct Bridge {
     socket: PathBuf,
     stop: Arc<AtomicBool>,
@@ -105,6 +112,10 @@ fn serve(listener: UnixListener, stop: &Arc<AtomicBool>) {
                 .name("vfm-audio-client".into())
                 .spawn(move || {
                     let _lease = lease;
+                    // Each PCM period has to cross this thread within the Mac ring's 20 ms.
+                    // At the default QoS, other Mac processes delay it past that under load.
+                    // SAFETY: sets the QoS class of the calling thread only.
+                    unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
                     // Guest disconnects, malformed requests and timeouts are local
                     // to the connection. Core Audio device failures are logged below.
                     let _ = client(socket, &inventory, &stop);
