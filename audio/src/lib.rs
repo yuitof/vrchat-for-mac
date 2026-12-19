@@ -10,8 +10,16 @@ pub use bridge::{Bridge, PORT};
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
+
+static OUTPUT_MUTED: AtomicBool = AtomicBool::new(false);
+
+/// Plays silence on the Mac instead of the VM's output. The VM's audio keeps its pace.
+pub fn set_output_muted(muted: bool) {
+    OUTPUT_MUTED.store(muted, Ordering::Relaxed);
+}
 
 // ---- AudioToolbox -------------------------------------------------------------------------
 
@@ -127,7 +135,11 @@ extern "C" fn output_callback(user: *mut c_void, aq: AudioQueueRef, buf: AudioQu
         *dst = src;
     }
     drop(ring);
-    out[n..].fill(0); // underrun: silence
+    if OUTPUT_MUTED.load(Ordering::Relaxed) {
+        out.fill(0);
+    } else {
+        out[n..].fill(0); // underrun: silence
+    }
     b.size = b.capacity;
     s.changed.notify_all();
     unsafe { AudioQueueEnqueueBuffer(aq, buf, 0, ptr::null()) };

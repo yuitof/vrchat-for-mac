@@ -217,6 +217,35 @@ unsafe extern "C" {
     fn CGDisplayModeRelease(mode: *mut std::ffi::c_void);
 }
 
+// libnotify, part of libSystem.
+unsafe extern "C" {
+    fn notify_register_check(name: *const std::ffi::c_char, token: *mut i32) -> u32;
+    fn notify_check(token: i32, check: *mut i32) -> u32;
+    fn notify_cancel(token: i32) -> u32;
+}
+
+/// Unmutes the Mac audio output when the host posts `event`, or at once if it cannot listen.
+fn unmute_audio_on(event: String) {
+    std::thread::spawn(move || {
+        let mut token = 0;
+        let registered = std::ffi::CString::new(event)
+            .is_ok_and(|name| unsafe { notify_register_check(name.as_ptr(), &mut token) } == 0);
+        if registered {
+            let mut posted = 0;
+            // The first check after registering always reports a change.
+            unsafe { notify_check(token, &mut posted) };
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if unsafe { notify_check(token, &mut posted) } != 0 || posted != 0 {
+                    break;
+                }
+            }
+            unsafe { notify_cancel(token) };
+        }
+        vfm_audio::set_output_muted(false);
+    });
+}
+
 fn desktop_geometry() -> String {
     let (mut width, mut height) = (1920, 1080);
     let mut displays = [0u32; 32];
@@ -493,6 +522,14 @@ fn main() {
     let audio_bridge = args.snd.then(|| {
         vfm_audio::Bridge::start().unwrap_or_else(|e| fail("start audio service", e))
     });
+    if audio_bridge.is_some() {
+        // The launcher hands the screen to the game window with "<event>.show". Until then,
+        // Steam's sounds behind the splash stay silent on the Mac.
+        if let Some(event) = std::env::var_os("VFM_WINDOW_READY_EVENT") {
+            vfm_audio::set_output_muted(true);
+            unmute_audio_on(format!("{}.show", event.to_string_lossy()));
+        }
+    }
     let mut camera_devices = args.camera_devices;
     if let Some(source) = args.camera {
         camera_devices.push(camera::Device { source, name: "VFM Webcam".into() });
