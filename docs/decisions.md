@@ -779,8 +779,11 @@ in whoever scans it.
 **Decision.**
 - `site/guide.html` follows the layout of Apple Support how-to articles (support.apple.com, studied
   2026-12-19): one text column, plain numbered steps, screenshots left-aligned at the window's size
-  inside the steps, notes in small grey type, a "Learn more" list and a published date. The sizes
-  and spacing follow that site's stylesheet. It uses no Apple code, fonts or images.
+  inside the steps, notes in small grey type, commands in bordered code boxes, a "Learn more" list
+  and a published date. The sizes and spacing follow that site's stylesheet and its measured layout.
+  The statement that the project is unofficial sits in the small print at the end of the article,
+  where Apple Support places its notice about products it does not make. It uses no Apple code,
+  fonts or images.
 - It has two screenshots (`site/guide/*.webp`), of the launcher's own windows as the app looks
   without the artwork: first-run Settings and Steam sign-in. The owner chose to leave out the
   splash, the Terminal output and the game window. Text describes those steps.
