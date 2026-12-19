@@ -132,8 +132,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = Runtime()
     static let defaultScreenshotsFolder = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Pictures/VRChat", directoryHint: .isDirectory).path
-    static let defaultCPUs = min(6, ProcessInfo.processInfo.activeProcessorCount)
-    static let defaultMemoryGiB = max(2, min(24, Int(ProcessInfo.processInfo.physicalMemory / (2 << 30))))
 
     /// Set when the user starts VRChat from the first-run Settings window.
     private static let completedFirstRunSetupKey = "completedFirstRunSetup"
@@ -199,9 +197,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var forceStartupShutdown = false
 
     let hardware = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
-    let memoryGiB = ProcessInfo.processInfo.physicalMemory / (1 << 30)
-    let logicalCores = ProcessInfo.processInfo.activeProcessorCount
+    let host = HostResources.current
     private static let bytesPerGiB: Int64 = 1 << 30
+    private static let lowStorageGiB: Int64 = 20
+    /// The low-storage warning is shown once per launcher session.
+    private var warnedAboutStorage = false
 
     /// The guest kernel and helper scripts that build-app.sh copies into the bundle.
     private let workspace = Bundle.main.bundleURL
@@ -225,11 +225,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     private override init() {
         let preferences = UserDefaults.standard
-        preferences.register(defaults: ["cpus": Self.defaultCPUs, "memoryGiB": Self.defaultMemoryGiB])
+        let host = HostResources.current
+        preferences.register(defaults: ["cpus": host.defaultCPUs, "memoryGiB": host.defaultMemoryGiB])
+        // A value saved on another Mac may exceed this one: use the nearest value this Mac allows.
         let configuration = VMConfiguration(
             instance: preferences.string(forKey: "instance") ?? Self.defaultInstance,
-            cpus: preferences.integer(forKey: "cpus"),
-            memoryGiB: preferences.integer(forKey: "memoryGiB"),
+            cpus: host.cpuRange.clamp(preferences.integer(forKey: "cpus")),
+            memoryGiB: host.memoryRange.clamp(preferences.integer(forKey: "memoryGiB")),
             share: preferences.string(forKey: "share") ?? "",
             screenshotsFolder: preferences.string(forKey: "screenshotsFolder") ?? Self.defaultScreenshotsFolder,
             diskCapacityGiB: preferences.integer(forKey: "diskCapacityGiB")
@@ -269,6 +271,18 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         return Int(bytes / Self.bytesPerGiB + (bytes % Self.bytesPerGiB == 0 ? 0 : 1))
     }
 
+    /// Capacities a disk can be given: no smaller than it is (the file system only grows) and no
+    /// larger than the volume that holds it. The disk is sparse and grows as data is written, so
+    /// space freed on the Mac later stays usable.
+    func diskCapacityRange(_ name: String) -> ClosedRange<Int> {
+        let minimum = max(1, diskCapacityGiB(name))
+        let total = [diskURL(name), instances, FileManager.default.homeDirectoryForCurrentUser].lazy
+            .compactMap { try? $0.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity }
+            .first
+        guard let total else { return minimum...minimum }
+        return minimum...max(minimum, total / Int(Self.bytesPerGiB))
+    }
+
     var displayedDiskCapacityGiB: Int {
         max(diskCapacityGiB(savedConfiguration.instance), savedConfiguration.diskCapacityGiB)
     }
@@ -279,21 +293,38 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             return "Choose a guest disk in Application Support."
         }
         if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
-            let minimum = max(1, diskCapacityGiB(configuration.instance))
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            let total = (try? diskURL(configuration.instance).resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
-                ?? (try? home.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
-            let maximum = max(minimum, total.map { $0 / Int(Self.bytesPerGiB) } ?? Int(Int64.max / Self.bytesPerGiB))
-            guard (minimum...maximum).contains(configuration.diskCapacityGiB) else {
-                return "Enter a maximum data capacity between \(minimum) and \(maximum) GiB."
+            let range = diskCapacityRange(configuration.instance)
+            guard range.contains(configuration.diskCapacityGiB) else {
+                return "Enter a maximum data capacity between \(range.lowerBound) and \(range.upperBound) GiB, the size of the volume that holds the disk."
             }
         }
         return nil
     }
 
+    /// The settings a new installation has on this Mac. The disk capacity stays: a disk cannot shrink.
+    /// The default guest disk is chosen only when it exists.
+    func defaultConfiguration(from configuration: VMConfiguration) -> VMConfiguration {
+        VMConfiguration(
+            instance: isDisk(diskURL(Self.defaultInstance)) ? Self.defaultInstance : configuration.instance,
+            cpus: host.defaultCPUs,
+            memoryGiB: host.defaultMemoryGiB,
+            share: "",
+            screenshotsFolder: Self.defaultScreenshotsFolder,
+            diskCapacityGiB: configuration.diskCapacityGiB
+        )
+    }
+
     func apply(_ configuration: VMConfiguration) -> String? {
         if let message = settingsError(configuration) { return message }
         let preferences = UserDefaults.standard
+        // A default value is stored as no value, so a later default (another Mac, a new release) applies.
+        func store<Value: Equatable>(_ key: String, _ value: Value, default defaultValue: Value) {
+            if value == defaultValue {
+                preferences.removeObject(forKey: key)
+            } else {
+                preferences.set(value, forKey: key)
+            }
+        }
         if configuration.instance != savedConfiguration.instance {
             if configuration.instance == Self.defaultInstance {
                 preferences.removeObject(forKey: "instance")
@@ -302,16 +333,16 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             }
         }
         if configuration.cpus != savedConfiguration.cpus {
-            preferences.set(configuration.cpus, forKey: "cpus")
+            store("cpus", configuration.cpus, default: host.defaultCPUs)
         }
         if configuration.memoryGiB != savedConfiguration.memoryGiB {
-            preferences.set(configuration.memoryGiB, forKey: "memoryGiB")
+            store("memoryGiB", configuration.memoryGiB, default: host.defaultMemoryGiB)
         }
         if configuration.share != savedConfiguration.share {
-            preferences.set(configuration.share, forKey: "share")
+            store("share", configuration.share, default: "")
         }
         if configuration.screenshotsFolder != savedConfiguration.screenshotsFolder {
-            preferences.set(configuration.screenshotsFolder, forKey: "screenshotsFolder")
+            store("screenshotsFolder", configuration.screenshotsFolder, default: Self.defaultScreenshotsFolder)
         }
         if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
             preferences.set(configuration.diskCapacityGiB, forKey: "diskCapacityGiB")
@@ -462,6 +493,25 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 : "Instances/\(name) is missing its SSH key in ssh/id_ed25519.")
             return
         }
+        if !warnedAboutStorage, let warning = lowStorageWarning() {
+            warnedAboutStorage = true
+            // Give the splash time to appear before entering the modal event loop.
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "This Mac is low on storage."
+                alert.informativeText = warning
+                alert.addButton(withTitle: "Continue")
+                alert.addButton(withTitle: "Quit").keyEquivalent = "\u{1b}"
+                NSApp.activate()
+                if alert.runModal() == .alertFirstButtonReturn {
+                    self.start()
+                } else {
+                    self.closeSession()
+                }
+            }
+            return
+        }
         busy = true
         setMilestone(.checkingGuestImage)
         Task {
@@ -477,6 +527,22 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
+    /// A warning when the guest disk could fill this Mac: free space on its volume is below what the
+    /// disk can still grow (it is sparse) and below 20 GiB. If the volume fills, guest writes fail and
+    /// Linux can stop writing to the disk.
+    private func lowStorageWarning() -> String? {
+        guard let values = try? disk.resourceValues(forKeys: [
+            .fileSizeKey, .totalFileAllocatedSizeKey, .volumeAvailableCapacityForImportantUsageKey,
+        ]), let free = values.volumeAvailableCapacityForImportantUsage else { return nil }
+        let capacity = max(Int64(values.fileSize ?? 0), Int64(launchConfiguration.diskCapacityGiB) * Self.bytesPerGiB)
+        let growth = max(0, capacity - Int64(values.totalFileAllocatedSize ?? 0))
+        guard free < min(growth, Self.lowStorageGiB * Self.bytesPerGiB) else { return nil }
+        let format = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+        return "Only \(format(free)) is free. The VRChat disk can grow by up to \(format(growth)) as Steam updates "
+            + "and VRChat’s cache fill it. If the Mac runs out of space, the game can stop working and Linux may "
+            + "stop writing to the disk. Free space in System Settings > General > Storage before playing."
+    }
+
     private func configurationError(_ configuration: VMConfiguration) -> String? {
         let files = FileManager.default
         guard Self.validInstanceName(configuration.instance) else {
@@ -488,8 +554,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
             return "The app is missing \(missing). Rebuild VRChat.app."
         }
-        guard (1...logicalCores).contains(configuration.cpus),
-              configuration.memoryGiB >= 2, configuration.memoryGiB <= Int(memoryGiB) - 2 else {
+        guard host.cpuRange.contains(configuration.cpus), host.memoryRange.contains(configuration.memoryGiB) else {
             return "Choose a CPU count and memory size supported by this Mac."
         }
         if !configuration.share.isEmpty {
@@ -1564,7 +1629,10 @@ struct RuntimeSettings: View {
     @State private var applyError: String?
     @State private var didApply = false
     @State private var instances: [String]
-    @AppStorage("cameraQuality") private var cameraQuality = "balanced"
+    @AppStorage("cameraQuality") private var cameraQuality = Self.defaultCameraQuality
+    /// Restore Defaults also resets camera quality, which otherwise applies at once, when Apply is chosen.
+    @State private var restoreCameraQuality = false
+    private static let defaultCameraQuality = "balanced"
 
     init(runtime: Runtime) {
         self.runtime = runtime
@@ -1583,7 +1651,33 @@ struct RuntimeSettings: View {
 
     private var capacityEdited: Bool { capacityText != savedCapacityText }
 
-    private var hasChanges: Bool { draft != runtime.savedConfiguration || capacityEdited }
+    private var hasChanges: Bool { draft != runtime.savedConfiguration || capacityEdited || restoreCameraQuality }
+
+    private var showsDefaults: Bool {
+        draft == runtime.defaultConfiguration(from: draft) && !capacityEdited
+            && (cameraQuality == Self.defaultCameraQuality || restoreCameraQuality)
+    }
+
+    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
+    private func restoreDefaults() {
+        draft = runtime.defaultConfiguration(from: draft)
+        capacityText = savedCapacityText
+        restoreCameraQuality = cameraQuality != Self.defaultCameraQuality
+    }
+
+    private var capacityHelp: String {
+        let range = runtime.diskCapacityRange(draft.instance)
+        return "The disk uses space only as data is written. It can be expanded up to \(range.upperBound) GiB, the size of the volume that holds it."
+    }
+
+    private var cpuHelp: String {
+        let host = runtime.host
+        let efficiency = host.logicalCores - host.performanceCores
+        let cores = efficiency > 0
+            ? "This Mac has \(host.performanceCores) performance and \(efficiency) efficiency cores."
+            : "This Mac has \(host.logicalCores) cores."
+        return "\(cores) Recommended: \(host.defaultCPUs), leaving performance cores for macOS and graphics."
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1604,18 +1698,20 @@ struct RuntimeSettings: View {
                 }
             }
             Section("Virtual machine") {
-                LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.memoryGiB) GB")
+                LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.host.memoryGiB) GB")
                 Picker(selection: $draft.instance) {
                     ForEach(instances, id: \.self) { Text($0).tag($0) }
                 } label: {
                     settingLabel("Guest disk", pending: pending(\.instance))
                         .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
                 }
-                Stepper(value: $draft.cpus, in: 1...runtime.logicalCores) {
-                    settingLabel("CPU cores: \(draft.cpus)", pending: pending(\.cpus))
+                Stepper(value: $draft.cpus, in: runtime.host.cpuRange) {
+                    settingLabel("CPU cores: \(draft.cpus) of \(runtime.host.logicalCores)", pending: pending(\.cpus))
+                        .help(cpuHelp)
                 }
-                Stepper(value: $draft.memoryGiB, in: 2...max(2, Int(runtime.memoryGiB) - 2)) {
-                    settingLabel("Guest memory: \(draft.memoryGiB) GB", pending: pending(\.memoryGiB))
+                Stepper(value: $draft.memoryGiB, in: runtime.host.memoryRange) {
+                    settingLabel("Guest memory: \(draft.memoryGiB) of \(runtime.host.memoryGiB) GB", pending: pending(\.memoryGiB))
+                        .help("Up to \(runtime.host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(runtime.host.defaultMemoryGiB) GB.")
                 }
                 LabeledContent {
                     HStack {
@@ -1627,7 +1723,7 @@ struct RuntimeSettings: View {
                     }
                 } label: {
                     settingLabel("Maximum data capacity", pending: !capacityEdited && pending(\.diskCapacityGiB))
-                        .help("The disk uses space as needed. Existing disks can be expanded.")
+                        .help(capacityHelp)
                 }
                 if runtime.diskExpansionFailed {
                     Text("Linux could not expand the file system. VRChat will retry at the next launch.")
@@ -1667,6 +1763,7 @@ struct RuntimeSettings: View {
                     Text("High (400 × 300, 15 fps)").tag("high")
                 }
                 .onChange(of: cameraQuality) { _, quality in
+                    restoreCameraQuality = false
                     runtime.updateCameraQuality(quality)
                 }
                 Text("Quality changes apply while VRChat is running. Choose your camera in VRChat.")
@@ -1700,6 +1797,9 @@ struct RuntimeSettings: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             HStack {
+                Button("Restore Defaults", action: restoreDefaults)
+                    .disabled(showsDefaults)
+                    .help("Use this Mac’s recommended settings. The disk keeps its capacity. Apply saves them.")
                 Spacer()
                 if runtime.firstRunSetup {
                     Button("Quit", action: runtime.closeSettings)
@@ -1757,11 +1857,19 @@ struct RuntimeSettings: View {
     private func launch() {
         guard let configuration = editedConfiguration() else { return }
         applyError = runtime.completeFirstRunSetup(configuration)
+        if applyError == nil { applyCameraQualityRestore() }
+    }
+
+    private func applyCameraQualityRestore() {
+        guard restoreCameraQuality else { return }
+        cameraQuality = Self.defaultCameraQuality
+        restoreCameraQuality = false
     }
 
     private func save(_ configuration: VMConfiguration) {
         applyError = runtime.apply(configuration)
         guard applyError == nil else { return }
+        applyCameraQualityRestore()
         draft = configuration
         capacityText = savedCapacityText
         didApply = true

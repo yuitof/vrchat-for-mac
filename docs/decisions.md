@@ -793,3 +793,52 @@ changing what Settings, the splash or the sign-in window show. It needs Screen R
 for the terminal and a Mac left alone for about half a minute. Settings shows the capturing Mac's
 chip and memory, so the caption says so. The Pages workflow now checks local references in every
 HTML page.
+
+## ADR-0038: Size the VM from this Mac's cores and memory, as measured with VRChat (requested by the project owner, 2026-12-19)
+
+**Context.** The defaults lived in three places and disagreed: the app gave `min(6, all cores)`
+vCPUs and half the memory (2–24 GiB), `vfm-vmm` gave the performance cores (2–16) and half the
+memory (4–24 GiB), and `apple-silicon-compatibility.md` described a third rule. Settings allowed
+1 vCPU and 2 GiB, and guest memory up to the Mac's memory minus 2 GiB. A value saved on a larger Mac stopped the launch with an error. The project owner asked for
+defaults chosen by measurement and for limits that follow the Mac, so that no setting asks for more
+than the Mac has.
+
+**Decision.**
+- `app/HostResources.swift` holds the rules; `vfm-vmm` applies the same ones (`Host` in
+  `vmm/src/main.rs`).
+- vCPUs: default = performance cores − 2, between 6 and 8; Settings allows 6 up to all cores
+  (fewer only on a Mac with fewer). VRChat never reached a world with 4 vCPUs (0 of 3); it is
+  limited by its main thread, so more than 6 did not raise the frame rate while the VMM used more of
+  the Mac's CPU.
+- Guest memory: default = physical − 8 GiB, between 8 and 24 GiB; Settings allows 4 GiB up to
+  physical − 4 GiB, the memory kept for macOS, the GPU executor and Metal resources. Free page
+  reporting returns unused guest memory, so a larger guest costs the Mac little until the game uses
+  it.
+- Disk: no smaller than the disk is (the file system only grows), and no larger than the volume
+  that holds it. The disk is sparse, so its capacity is a ceiling it reaches only as data is
+  written; space the user frees on the Mac later stays usable, which a limit at today's free space
+  would forbid. New disks stay 64 GiB (`install.sh`). Running out of space on the Mac can happen
+  under any limit, so the launcher warns before booting when the volume's free space is below both
+  what the disk can still grow and 20 GiB (Continue or Quit; once per launcher session).
+- Saved values outside this Mac's limits load as the nearest allowed value. Settings labels show
+  the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
+  their help.
+- **Restore Defaults** in Settings fills the form with this Mac's defaults: vCPUs, guest memory, no
+  shared folder, the standard screenshots folder, the `default` guest disk (when it exists) and
+  Balanced camera quality; the disk keeps its capacity. Apply saves them and Cancel discards them.
+  A setting equal to its default is stored as no value, so a later default (another Mac, a new
+  release) applies to it.
+- `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory minus
+  4 GiB; development guests may still be smaller than the app allows.
+- vCPU threads run with user-interactive QoS (`patches/libkrun/0004`), so macOS prefers
+  performance cores for the game's main thread, which limits the frame rate. The project owner
+  chose this after one run with it gave the lowest 99th-percentile frame interval (16.2 ms); it
+  needs repeated runs to show its size. It does not pin threads: under load macOS still uses
+  efficiency cores.
+
+**Consequences.** **[V]** On the M1 Max (8P + 2E, 64 GB) the defaults are 6 vCPUs and 24 GiB
+([measurements](measurements/2026-12-19-vm-resources.md)). Values already saved in Settings are
+kept, so existing users see a change only when theirs exceed the new limits. On an 8 GB Mac the
+guest gets 4 GiB, below anything measured; those Macs remain unsupported in practice (R-ENV-8).
+Base chips with 4 performance cores get 6 vCPUs, so two run on efficiency cores. Not measured:
+busy instances, other Mac models and why 4 vCPUs fails.
