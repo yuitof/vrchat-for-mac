@@ -222,6 +222,9 @@ struct Stats {
     bytes: u64,
     presents: u64,
     drawables: u64,
+    /// Time of the last present (kept across windows) and the intervals since, in ms.
+    last_present: Option<std::time::Instant>,
+    intervals: Vec<f32>,
 }
 
 /// UTC wall-clock time of day, to line the statistics up with what the user saw.
@@ -232,7 +235,17 @@ fn clock() -> String {
 
 impl Stats {
     fn new() -> Stats {
-        Stats { since: std::time::Instant::now(), calls: vec![(0, 0, 0); t::CALLS], sync: 0, bytes: 0, presents: 0, drawables: 0 }
+        Stats { since: std::time::Instant::now(), calls: vec![(0, 0, 0); t::CALLS], sync: 0, bytes: 0, presents: 0, drawables: 0, last_present: None, intervals: Vec::new() }
+    }
+
+    /// "p50/p95/p99/max" of the present intervals in this window, in ms.
+    fn pacing(&mut self) -> String {
+        if self.intervals.is_empty() {
+            return "none".into();
+        }
+        self.intervals.sort_by(f32::total_cmp);
+        let at = |q: f64| self.intervals[((self.intervals.len() - 1) as f64 * q).round() as usize];
+        format!("{:.1}/{:.1}/{:.1}/{:.1} ms", at(0.5), at(0.95), at(0.99), at(1.0))
     }
 
     fn record(&mut self, index: usize, bytes: usize, sync: bool, took: std::time::Duration) {
@@ -245,6 +258,10 @@ impl Stats {
         self.bytes += bytes as u64;
         if t::CALL_TABLE.get(index).is_some_and(|c| c.name.starts_with("_MTLCommandBuffer_presentDrawable")) {
             self.presents += 1;
+            let now = std::time::Instant::now();
+            if let Some(last) = self.last_present.replace(now) {
+                self.intervals.push(now.duration_since(last).as_secs_f32() * 1e3);
+            }
         }
         if t::CALL_TABLE.get(index).is_some_and(|c| c.name == "_MetalLayer_nextDrawable") {
             self.drawables += 1;
@@ -284,7 +301,10 @@ impl Stats {
             top.join(", ")
         );
         eprintln!("vfmg-stats: sync calls per frame: {}", syncs.join(", "));
+        eprintln!("vfmg-stats: present interval p50/p95/p99/max: {}", self.pacing());
+        let last_present = self.last_present;
         *self = Stats::new();
+        self.last_present = last_present;
     }
 }
 
