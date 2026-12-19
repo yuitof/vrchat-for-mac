@@ -75,8 +75,6 @@ class LoginPage(SteamPage):
         self.set_remember(remember)
         self.type_text("user", username)
         self.type_text("password", password)
-        if not check("remember-sign-in" if remember else "transient-sign-in"):
-            raise ConnectionError("Could not record whether to retain this Steam session")
         if not self.evaluate("if (!submit || submit.disabled) return false; submit.click(); return true"):
             raise ConnectionError("Steam's Sign In button is unavailable")
 

@@ -43,8 +43,10 @@ steam_running() {
 }
 
 start_steam() {
-  # steam_mode is either empty or the fixed guest-local debugger argument.
-  "$ssh" 'version='"$steam_version"' mode='"$steam_mode"'
+  # Steam keeps its guest-local debugger for the whole session: the sign-in and
+  # agreement helpers use it, and restarting Steam to close it slowed startup and
+  # discarded one-time sign-ins.
+  "$ssh" 'version='"$steam_version"'
     set -eu
     export DISPLAY=:0
     pgrep -x steam >/dev/null && exit 0
@@ -65,7 +67,7 @@ start_steam() {
     if [ "$("$helper" compat-tool)" != "$tool" ]; then
       /usr/libexec/vfm/steam-set-compat-tool 438100 "$tool"
     fi
-    setsid -f /usr/libexec/vfm/steam --network-checked "$version" ${mode:+"$mode"} </dev/null >/dev/null 2>&1
+    setsid -f /usr/libexec/vfm/steam --network-checked "$version" -cef-enable-debugging </dev/null >/dev/null 2>&1
   '
 }
 
@@ -104,7 +106,6 @@ restart_steam() {
 }
 
 progress N
-steam_mode=-cef-enable-debugging
 if ! "$ssh" 'test -x /usr/libexec/vfm/steam-startup'; then
   echo "guest-launch-vrchat: missing steam-startup in the development guest" >&2
   exit 18
@@ -266,14 +267,9 @@ for i in $(seq 900); do
   sleep 2
 done
 
-if steam_check transient-session; then
-  # Restarting discards a session signed in without Remember me. Preserve it;
-  # the mapping is set before Steam starts, so this restart is a fallback only.
-  if [ "$(steam_check compat-tool)" != proton-dxmt ]; then
-    restart_steam || exit 10
-  fi
-else
-  steam_mode=
+# Steam reads the tool mapping only when it starts. start_steam sets it first, so this
+# restart is a fallback only; it discards a one-time sign-in.
+if [ "$(steam_check compat-tool)" != proton-dxmt ]; then
   restart_steam || exit 10
 fi
 wait_for_steam X || exit 10

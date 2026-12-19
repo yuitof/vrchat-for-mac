@@ -67,8 +67,8 @@ windows now use `moveToActiveSpace`.
 records a one-time session only for a password submitted with **Remember me** off. The script
 restarted Steam (`LogOff()` at 06:15:16), which discarded the session, so Steam asked again and
 the user signed in a second time at 06:16:05. A later launch repeated this (06:30:52, then
-06:32:13 with `persistence: 1`). `steam-startup transient-session` now also reads the latest
-logon's persistence for the running Steam process.
+06:32:13 with `persistence: 1`). The launcher now keeps Steam's debugger for the whole session
+and no longer restarts Steam before requesting the game (ADR-0021, 2026-12-19).
 
 **[V] Game window.** With no saved frame, the guest requested VRChat's default 1024×768 pixels,
 which the executor applied as a 512×384-point window at `(116, 509)` in AppKit coordinates on the

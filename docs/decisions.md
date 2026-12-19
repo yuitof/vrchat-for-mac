@@ -361,18 +361,26 @@ Experimental in the same session (ADR-0025).
 signed-in account. The launcher checks app 438100 before installation or launch. When Steam
 requests a document, the Mac window loads its Steam Store page and lets the user agree or
 disagree. The guest helper sends only the explicitly accepted document ID and version to Steam
-and checks whether Steam recorded the decision. The launcher normally restarts Steam with the
-debugger off before requesting the game. A one-time sign-in keeps the current Steam
-process and guest-local debugger, because a restart would discard it: a password sign-in with
-**Remember me** off, or any sign-in whose logon Steam's connection log records with
-`persistence: 0`, such as a QR sign-in without **Remember me** **[V]**
-([measurements](measurements/2026-12-19-startup-window-placement.md#real-app-on-a-fresh-disk)). The tool mapping is set before Steam starts, so
+and checks whether Steam recorded the decision. The tool mapping is set before Steam starts, so
 a fresh installation no longer restarts Steam to select it (ADR-0025).
 Declining, closing the agreement or sign-in window, or failing to load or confirm an agreement
 stops startup and shuts down the VM before the app quits.
 
+**2026-12-19 (requested by the project owner).** Steam always runs with its guest-local
+debugger (`-cef-enable-debugging`), and the launcher no longer restarts Steam before requesting
+the game. Earlier, it restarted Steam with the debugger off unless the session was a one-time
+sign-in. A QR sign-in without **Remember me** was not recognized as one, so the restart
+discarded it and Steam asked to sign in a second time in the same launch **[V]**
+([measurements](measurements/2026-12-19-startup-window-placement.md#real-app-on-a-fresh-disk)).
+Keeping the debugger removes that restart and its sign-in round trip from every launch, and the
+launcher no longer tracks whether a session is one-time. A restart remains only as a fallback
+when VRChat's tool mapping is missing, and when a running Steam lacks the debugger.
+
 **Consequences.** Steam can change its sign-in markup, log format or console commands. The
-development desktop remains available via the VMM's loopback VNC forward. The launcher uses the
+development desktop remains available via the VMM's loopback VNC forward. Steam's debugger
+listens on guest loopback during play, so any process in the guest, including the game under
+Wine, could drive the signed-in Steam client. It is not forwarded to the Mac or the network,
+and the guest runs only Steam and VRChat. The launcher uses the
 regular macOS activation policy for Dock and app-switcher access until the game window appears,
 including while the sign-in and agreement windows are open. See the
 [launcher measurements](measurements/2026-12-13-m11-m18.md) for verified behavior.
