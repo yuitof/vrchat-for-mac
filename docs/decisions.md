@@ -668,11 +668,15 @@ than the Mac has.
   their help.
 - `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory minus
   4 GiB; development guests may still be smaller than the app allows.
+- vCPU threads run with user-interactive QoS (`patches/libkrun/0004`), so macOS prefers
+  performance cores for the game's main thread, which limits the frame rate. The project owner
+  chose this after one run with it gave the lowest 99th-percentile frame interval (16.2 ms); it
+  needs repeated runs to show its size. It does not pin threads: under load macOS still uses
+  efficiency cores.
 
 **Consequences.** **[V]** On the M1 Max (8P + 2E, 64 GB) the defaults are 6 vCPUs and 24 GiB
 ([measurements](measurements/2026-12-19-vm-resources.md)). Values already saved in Settings are
 kept, so existing users see a change only when theirs exceed the new limits. On an 8 GB Mac the
 guest gets 4 GiB, below anything measured; those Macs remain unsupported in practice (R-ENV-8).
 Base chips with 4 performance cores get 6 vCPUs, so two run on efficiency cores. Not measured:
-busy instances, other Mac models and why 4 vCPUs fails. User-interactive QoS for vCPU threads
-looked promising in one run and needs repeated runs before a libkrun patch.
+busy instances, other Mac models and why 4 vCPUs fails.

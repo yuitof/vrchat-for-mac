@@ -1,0 +1,28 @@
+From: VRChat for Mac
+Subject: [PATCH] vmm/macos: run vCPU threads with user-interactive QoS
+
+vCPU threads are created with the default QoS class, so macOS may run
+them on efficiency cores. A game in the guest is limited by its main
+thread, which runs on one vCPU at a time: give vCPU threads the
+user-interactive class so that performance cores are preferred.
+
+Assisted-by: Claude Code: claude-opus-5-5
+---
+diff --git a/src/libkrun/src/vmm/macos/vstate.rs b/src/libkrun/src/vmm/macos/vstate.rs
+index 88079393..d13e8a31 100644
+--- a/src/libkrun/src/vmm/macos/vstate.rs
++++ b/src/libkrun/src/vmm/macos/vstate.rs
+@@ -458,6 +458,13 @@ impl Vcpu {
+         let vcpu_thread = thread::Builder::new()
+             .name(format!("fc_vcpu {}", self.cpu_index()))
+             .spawn(move || {
++                // Guest work such as a game's main thread runs on these threads. Default
++                // QoS lets macOS run them on efficiency cores; user-interactive QoS makes
++                // performance cores preferred.
++                // SAFETY: sets the QoS class of the calling thread only.
++                unsafe {
++                    libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
++                }
+                 self.init_thread_local_data()
+                     .expect("Cannot cleanly initialize vcpu TLS.");
+ 

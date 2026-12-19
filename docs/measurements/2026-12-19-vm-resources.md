@@ -79,6 +79,7 @@ Memory, from the same runs:
 - vCPUs: performance cores − 2, between 6 and 8 (6 on this Mac); Settings allows 6 up to all cores.
 - Guest memory: physical − 8 GiB, between 8 and 24 GiB (24 on this Mac); Settings allows 4 GiB up
   to physical − 4 GiB.
+- vCPU threads with user-interactive QoS (`patches/libkrun/0004`).
 
 ## Not measured
 
