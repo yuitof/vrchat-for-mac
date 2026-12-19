@@ -201,6 +201,11 @@ The first game window opens at 16:9, about 80% of the display, centered on the s
 After that, the game window remembers its size, position, and fullscreen mode between launches.
 **Settings…** in the game's app menu (Command-comma) opens Settings in front of the game, centered
 on the game window's display. The launcher's windows open on the desktop you are viewing.
+**Clear Cache…** in the same menu asks for confirmation, then quits VRChat, deletes its caches of
+downloaded worlds, avatars and images (the `*Cache-WindowsPlayer` folders, and
+`Cache-WindowsPlayer` under `cache_directory` when `config.json` names one) and starts VRChat
+again. The VM and Steam keep running, so Steam stays signed in. The splash shows the restart on
+the game window's display (`scripts/guest-quit-vrchat.sh --clear-cache`).
 Sound from the VM stays muted on the Mac until the game window appears, so Steam's sounds
 during startup are silent.
 Quit from inside VRChat, press Command-Q, or click the game window’s red close button

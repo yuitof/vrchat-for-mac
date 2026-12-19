@@ -1086,6 +1086,25 @@ static BOOL focus_game_window(void) {
     return NO;
 }
 
+// The window of the guest's current swapchain, if it is on screen.
+static NSWindow *current_game_window(void) {
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.contentView isKindOfClass:[VfmView class]]) continue;
+        VfmView *view = (VfmView *)window.contentView;
+        if (view.gameLayer.delegate == view && window.isVisible) return window;
+    }
+    return nil;
+}
+
+// Posts a launcher request whose state names `window`'s display (0 for none).
+static void post_launcher_request(NSString *event, NSWindow *window) {
+    int token;
+    BOOL registered = notify_register_check(event.UTF8String, &token) == NOTIFY_STATUS_OK;
+    if (registered) notify_set_state(token, window.screen ? screen_id(window.screen) : 0);
+    if (notify_post(event.UTF8String) != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: %s failed\n", event.UTF8String);
+    if (registered) notify_cancel(token);
+}
+
 static void request_game_shutdown(NSWindow *window, const char *event) {
     if ([window.contentView isKindOfClass:[VfmView class]]) {
         VfmView *view = (VfmView *)window.contentView;
@@ -1123,12 +1142,28 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
         if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:launcher];
     }
     // The state names the game window's display, where the launcher centers Settings.
-    NSWindow *window = NSApp.keyWindow ?: NSApp.mainWindow;
-    int token;
-    BOOL registered = notify_register_check(event.UTF8String, &token) == NOTIFY_STATUS_OK;
-    if (registered) notify_set_state(token, window.screen ? screen_id(window.screen) : 0);
-    if (notify_post(event.UTF8String) != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: settings request failed\n");
-    if (registered) notify_cancel(token);
+    post_launcher_request(event, NSApp.keyWindow ?: NSApp.mainWindow);
+}
+// The launcher quits VRChat, deletes its cache and starts it again in the same VM.
+- (void)clearVRChatCache:(id)sender {
+    (void)sender;
+    const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
+    NSWindow *window = current_game_window();
+    if (!readyEvent || !window || window.attachedSheet) {
+        NSBeep();
+        return;
+    }
+    NSString *event = [NSString stringWithFormat:@"%s.clear-cache", readyEvent];
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"Clear VRChat’s cache?";
+    alert.informativeText = @"VRChat quits, deletes the worlds, avatars and images it has downloaded, and starts "
+                            @"again. It downloads them again when you need them.";
+    [alert addButtonWithTitle:@"Clear Cache and Restart"];
+    [alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\e";
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
+        // The splash shows the restart on the game window's display.
+        if (response == NSAlertFirstButtonReturn) post_launcher_request(event, window);
+    }];
 }
 - (void)windowDidBecomeKey:(NSNotification *)n {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
@@ -1494,6 +1529,8 @@ void vfmx_app_run(void) {
         NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"VRChat"];
         NSMenuItem *settings = [appMenu addItemWithTitle:@"Settings…" action:@selector(openLauncherSettings:) keyEquivalent:@","];
         settings.target = delegate;
+        [appMenu addItem:NSMenuItem.separatorItem];
+        [appMenu addItemWithTitle:@"Clear Cache…" action:@selector(clearVRChatCache:) keyEquivalent:@""].target = delegate;
         [appMenu addItem:NSMenuItem.separatorItem];
         [appMenu addItemWithTitle:@"Quit VRChat" action:@selector(terminate:) keyEquivalent:@"q"];
         appItem.submenu = appMenu;

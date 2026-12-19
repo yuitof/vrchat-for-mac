@@ -37,7 +37,7 @@ fi
 # install-artwork.sh and find-xcode.sh are for the installer, which runs them from the app.
 # install.sh itself is for the Homebrew cask, which runs it with --in-place after installing the app.
 kernel="$root/build/guest/Image"
-runtime_scripts="guest-disk.sh guest-ssh.sh guest-poweroff.sh guest-launch-vrchat.sh
+runtime_scripts="guest-disk.sh guest-ssh.sh guest-poweroff.sh guest-launch-vrchat.sh guest-quit-vrchat.sh
     guest-mount-share.sh guest-mount-screenshots.sh guest-export-screenshots.py install-artwork.sh
     find-xcode.sh"
 if [ ! -f "$kernel" ]; then

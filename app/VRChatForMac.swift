@@ -24,6 +24,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     enum Milestone: Int, Comparable {
         case checkingForUpdates, updatingApp
         case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, expandingDisk, mountingShare
+        case clearingCache
         case checkingInternet, installingSteam, waitingForSteam, waitingForSteamSignIn
         case restartingSteam, restoringSteamSignIn
         case checkingAgreement, waitingForAgreement, preparingRuntime
@@ -67,6 +68,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .bootingVM: 0.25
             case .expandingDisk: 0.30
             case .mountingShare: 0.35
+            case .clearingCache: 0.36
             case .checkingInternet: 0.38
             case .installingSteam: 0.41
             case .waitingForSteam: 0.43
@@ -99,6 +101,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .bootingVM: "Waiting for the Linux guest…"
             case .expandingDisk: "Applying the virtual disk capacity…"
             case .mountingShare: "Mounting shared folders…"
+            case .clearingCache: "Quitting VRChat and clearing its cache…"
             case .checkingInternet: "Checking the VM’s connection to Steam…"
             case .installingSteam: "Installing Steam…"
             case .waitingForSteam: "Starting Steam and checking for client updates…"
@@ -168,6 +171,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var closeToken: Int32?
     private var windowReadyToken: Int32?
     private var settingsToken: Int32?
+    private var clearCacheToken: Int32?
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow? {
         didSet { updateSplashVisibility() }
@@ -479,7 +483,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             return "Guest disk folder names use lowercase letters, digits and hyphens."
         }
         let required = ["build/guest/Image", "scripts/guest-disk.sh", "scripts/guest-ssh.sh",
-                        "scripts/guest-poweroff.sh", "scripts/guest-launch-vrchat.sh"]
+                        "scripts/guest-poweroff.sh", "scripts/guest-launch-vrchat.sh",
+                        "scripts/guest-quit-vrchat.sh"]
         if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
             return "The app is missing \(missing). Rebuild VRChat.app."
         }
@@ -602,6 +607,19 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 return
             }
             settingsToken = token
+            let clearCacheResult = notify_register_dispatch("\(windowReadyEvent).clear-cache", &token, .main) { [weak self] token in
+                MainActor.assumeIsolated {
+                    guard let self, self.clearCacheToken == token else { return }
+                    // The game window names its display, where the splash shows the restart.
+                    self.restartGameClearingCache(on: Self.screen(notifiedBy: token))
+                }
+            }
+            guard clearCacheResult == NOTIFY_STATUS_OK else {
+                cancelWindowEvents()
+                failStartup("Could not listen for cache clearing requests.")
+                return
+            }
+            clearCacheToken = token
             var environment = process.environment ?? ProcessInfo.processInfo.environment
             let password = String((0..<8).map { _ in
                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".randomElement()!
@@ -1029,15 +1047,47 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         if let closeToken { notify_cancel(closeToken) }
         if let windowReadyToken { notify_cancel(windowReadyToken) }
         if let settingsToken { notify_cancel(settingsToken) }
+        if let clearCacheToken { notify_cancel(clearCacheToken) }
         closeToken = nil
         windowReadyToken = nil
         settingsToken = nil
+        clearCacheToken = nil
         gameActivationEvent = nil
     }
 
     func focusGameWindow() -> Bool {
         guard startup == .ready, !stopping, let gameActivationEvent else { return false }
         return notify_post(gameActivationEvent) == NOTIFY_STATUS_OK
+    }
+
+    /// Quits VRChat, deletes its cache and starts it again in the same VM, so Steam stays
+    /// signed in. The splash shows the progress until the new game window opens.
+    private func restartGameClearingCache(on screen: NSScreen?) {
+        guard startup == .ready, running, !stopping, let process = vm else { return }
+        cancelGameLaunch()
+        startup = .inProgress
+        setMilestone(.clearingCache)
+        if let splashWindow, let target = screen ?? splashScreen {
+            let visible = target.visibleFrame
+            let size = splashWindow.frame.size
+            splashWindow.setFrameOrigin(CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
+        }
+        splashWindow?.orderFront(nil)
+        NSApp.activate()
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.guestCommand("scripts/guest-quit-vrchat.sh", ["--clear-cache"])
+            guard self.vm === process, !self.stopping, self.startup == .inProgress,
+                  self.milestone == .clearingCache else { return }
+            let title = "VRChat couldn’t restart"
+            switch result {
+            case 0: self.launchGame()
+            case 1: self.failStartup("VRChat did not quit.", title: title)
+            case 2: self.failStartup("Steam did not finish closing VRChat.", title: title)
+            case 3: self.failStartup("VRChat quit, but its cache could not be deleted.", title: title)
+            default: self.failStartup("The virtual machine did not respond.", title: title)
+            }
+        }
     }
 
     private func launchGame() {
@@ -1404,7 +1454,6 @@ private struct SplashWindowBinding: NSViewRepresentable {
 
 struct StartupSplash: View {
     @ObservedObject var runtime: Runtime
-    @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var artworkIndex = 0
 
@@ -1417,9 +1466,8 @@ struct StartupSplash: View {
         loadingView
         .frame(width: 660, height: 357)
         .background(SplashWindowBinding())
-        .onChange(of: runtime.startup, initial: true) { _, startup in
-            if startup == .ready { dismissWindow(id: "startup") }
-        }
+        // The game window's arrival orders the splash out without dismissing it: clearing
+        // VRChat's cache restarts the game and shows the splash again.
         .onDisappear {
             // Ordering the splash out for Steam Sign-In or an agreement is not a dismissal.
             if runtime.startup == .inProgress && !runtime.splashHiddenForReview { runtime.closeSession() }
