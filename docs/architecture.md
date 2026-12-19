@@ -204,7 +204,7 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
   its PulseAudio interface for Proton. See [audio forwarding](audio.md) and ADR-0018.
 - **Discord Rich Presence:** A pipe bridge in the game's Wine session and a guest relay carry
   the game's Discord IPC over vsock. `vfm-vmm` validates each frame and talks to Discord on the
-  Mac. See [Discord Rich Presence](discord.md) and ADR-0034.
+  Mac. See [Discord Rich Presence](discord.md), ADR-0034 and ADR-0036.
 - **Networking:** VRChat needs UDP (Photon) and Steam needs TCP and UDP. Options are libkrun TSI,
   virtio-net + gvproxy/passt, or vmnet. Chosen in M12 by testing.
 
