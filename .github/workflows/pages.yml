@@ -41,11 +41,13 @@ jobs:
         run: |
           cd src/site
           test -f index.html
-          # Every local file the page references must exist.
-          grep -oE '(href|src)="[^"#:]+"' index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u |
-            while read -r path; do
-              test -f "$path" || { echo "::error file=site/index.html::missing $path"; exit 1; }
-            done
+          # Every local file a page references must exist.
+          for page in *.html; do
+            grep -oE '(href|src)="[^"#:]+"' "$page" | sed -E 's/^[a-z]+="//; s/"$//' | sort -u |
+              while read -r path; do
+                test -f "$path" || { echo "::error file=site/$page::missing $path"; exit 1; }
+              done
+          done
 
       - uses: actions/configure-pages@v5
 

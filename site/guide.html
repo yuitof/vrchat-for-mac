@@ -1,0 +1,266 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Install Guide · VRChat for Mac</title>
+  <meta name="description" content="Step by step, with screenshots: install VRChat for Mac, sign in to Steam and start VRChat on an Apple silicon Mac.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="Install Guide · VRChat for Mac">
+  <meta property="og:description" content="Install VRChat for Mac, sign in to Steam and start VRChat on an Apple silicon Mac.">
+  <meta property="og:type" content="article">
+  <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add("js");</script>
+  <script src="script.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" id="nav">
+    <div class="nav-inner">
+      <a class="nav-title" href="index.html">VRChat for Mac</a>
+      <nav aria-label="Sections">
+        <ul class="nav-links">
+          <li><a href="guide.html" aria-current="page">Guide</a></li>
+          <li><a href="https://github.com/yuitof/vrchat-for-mac">GitHub</a></li>
+        </ul>
+      </nav>
+      <a class="pill pill-small" href="index.html#install">Install</a>
+    </div>
+  </header>
+
+  <main id="main" class="guide">
+    <header class="guide-header">
+      <div class="container narrow">
+        <p class="eyebrow">Install Guide</p>
+        <h1 class="guide-title">From install to your first world.</h1>
+        <p class="guide-lede">Install the app with one command, sign in to Steam once, and let the app download VRChat. Each step shows what you’ll see on your Mac.</p>
+        <nav class="guide-toc" aria-label="Steps">
+          <ol>
+            <li><a href="#before">Before you start</a></li>
+            <li><a href="#install-app">Install the app</a></li>
+            <li><a href="#open">Open VRChat</a></li>
+            <li><a href="#settings">Review the settings</a></li>
+            <li><a href="#vm">Let the virtual machine start</a></li>
+            <li><a href="#sign-in">Sign in to Steam</a></li>
+            <li><a href="#terms">Accept VRChat’s terms</a></li>
+            <li><a href="#download">Let Steam download VRChat</a></li>
+            <li><a href="#play">Play</a></li>
+          </ol>
+        </nav>
+      </div>
+    </header>
+
+    <div class="container narrow">
+      <section class="step" id="before" aria-labelledby="before-title">
+        <p class="step-number" aria-hidden="true">1</p>
+        <h2 id="before-title">Before you start</h2>
+        <p>You need:</p>
+        <ul class="checklist">
+          <li><strong>A Mac with Apple silicon</strong> running macOS&nbsp;15 or later.</li>
+          <li><strong>At least 20&nbsp;GB of free space</strong>, and more once Steam downloads VRChat.</li>
+          <li><strong>A Steam account.</strong> The Steam Mobile app on your phone is handy for signing in, but you can use your password instead.</li>
+          <li><strong>An internet connection</strong> for the installer, Steam and VRChat.</li>
+        </ul>
+        <p class="note">Optional: with <a href="https://developer.apple.com/xcode/">Xcode</a>&nbsp;26 or later installed and opened once, the installer gives the app a Liquid Glass icon. Without Xcode, it gets a plain icon. Nothing else changes.</p>
+      </section>
+
+      <section class="step" id="install-app" aria-labelledby="install-app-title">
+        <p class="step-number" aria-hidden="true">2</p>
+        <h2 id="install-app-title">Install the app</h2>
+        <p>Open <strong>Terminal</strong>: press <kbd>⌘</kbd>&nbsp;<kbd>Space</kbd>, type <em>Terminal</em> and press <kbd>Return</kbd>. If you use <a href="https://brew.sh">Homebrew</a>, paste this command and press <kbd>Return</kbd>:</p>
+        <div class="guide-command">
+          <div class="command-row">
+            <pre><code><span class="prompt" aria-hidden="true">$ </span>brew install --cask yuitof/tap/vrchat-for-mac</code></pre>
+            <button class="copy" type="button" data-copy="brew install --cask yuitof/tap/vrchat-for-mac" aria-label="Copy the Homebrew command">Copy</button>
+          </div>
+        </div>
+        <p>Without Homebrew, use this command instead. It installs the same app:</p>
+        <div class="guide-command">
+          <div class="command-row">
+            <pre><code><span class="prompt" aria-hidden="true">$ </span>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh</code></pre>
+            <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh" aria-label="Copy the Terminal command">Copy</button>
+          </div>
+        </div>
+        <p>The installer checks your Mac and puts <strong>VRChat</strong> in your Applications folder. It downloads the Linux system for the virtual machine and creates the virtual disk where Steam and VRChat will live. That’s about 300&nbsp;MB in all. It also downloads the VRChat artwork for the app’s icon and splash. When it’s done, it says <em>VRChat for Mac is installed</em>, and you can close Terminal.</p>
+        <figure class="shot">
+          <div class="term" role="img" aria-label="Terminal after the Homebrew install finishes">
+            <div class="window-bar" aria-hidden="true">
+              <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
+              <span class="window-title">Terminal</span>
+            </div>
+<pre class="term-body" aria-hidden="true"><span class="term-prompt">$ </span>brew install --cask yuitof/tap/vrchat-for-mac
+<span class="term-dim">…</span>
+<b>==&gt;</b> Installing Cask <b>vrchat-for-mac</b>
+<b>==&gt;</b> Moving App 'VRChat.app' to '/Applications/VRChat.app'
+
+<b>==&gt;</b> Checking this Mac
+This Mac is ready for VRChat for Mac.
+
+<b>==&gt;</b> Adding the VRChat and Steam artwork
+Downloading VRChat Logo Black.svg from the VRChat Press Kit
+<span class="term-dim">…</span>
+<b>==&gt;</b> Downloading the Linux system for the virtual machine
+
+<b>==&gt;</b> Creating the virtual disk
+    /Users/you/Library/Application Support/VRChat for Mac/Instances/default/system.img
+
+VRChat for Mac is installed at /Applications/VRChat.app.
+Open it from Finder. The first launch installs Steam in the virtual machine and asks you to
+sign in to Steam, then downloads VRChat. To use voice chat, allow microphone access when asked.
+<span class="term-dim">…</span>
+🍺  vrchat-for-mac was successfully installed!</pre>
+          </div>
+          <figcaption>The installer’s messages after the Homebrew command (abridged). The Terminal command prints the same steps.</figcaption>
+        </figure>
+        <p class="note">If the installer stops with <em>Fix these, then run the installer again</em>, it lists what to change, such as free space or a VRChat that is still running. Fix those, then run the same command again.</p>
+      </section>
+
+      <section class="step" id="open" aria-labelledby="open-title">
+        <p class="step-number" aria-hidden="true">3</p>
+        <h2 id="open-title">Open VRChat</h2>
+        <p>Open <strong>VRChat</strong> from the Applications folder in Finder, from Launchpad, or with Spotlight: press <kbd>⌘</kbd>&nbsp;<kbd>Space</kbd>, type <em>VRChat</em> and press <kbd>Return</kbd>.</p>
+        <p>Each time it opens, the app checks for a newer release of VRChat for Mac and installs it before anything else starts. You don’t need to update it yourself.</p>
+      </section>
+
+      <section class="step" id="settings" aria-labelledby="settings-title">
+        <p class="step-number" aria-hidden="true">4</p>
+        <h2 id="settings-title">Review the settings</h2>
+        <p>The first time, <strong>VRChat Settings</strong> opens before anything starts. The defaults suit your Mac, so you can usually go straight to <strong>Launch VRChat</strong>.</p>
+        <figure class="shot">
+          <img class="shot-window" src="guide/settings-first-run.webp" width="530" height="592" alt="The VRChat Settings window on first launch. It asks you to review the settings before VRChat starts for the first time. It shows the Mac, the guest disk, CPU cores, guest memory, maximum data capacity, shared folder and screenshots folder, with Quit and Launch VRChat buttons.">
+          <figcaption>Your Mac, core count and memory appear in place of these.</figcaption>
+        </figure>
+        <dl class="terms">
+          <dt>CPU cores and Guest memory</dt>
+          <dd>How much of your Mac the virtual machine may use while VRChat runs.</dd>
+          <dt>Maximum data capacity</dt>
+          <dd>How large the virtual disk may grow. It only takes the space it uses, and you can raise the limit later.</dd>
+          <dt>Shared folder</dt>
+          <dd>Optional. A Mac folder that Linux in the virtual machine can read and write.</dd>
+          <dt>Screenshots</dt>
+          <dd>Where VRChat photos and screenshots appear on your Mac, <code>~/Pictures/VRChat</code> unless you choose another folder.</dd>
+          <dt>Webcam</dt>
+          <dd>Further down: the quality of the Mac camera, if you use it in VRChat.</dd>
+        </dl>
+        <p>Click <strong>Launch VRChat</strong> to save the settings and start. <strong>Quit</strong> exits without starting, and Settings opens again next time. To change the settings later, choose <strong>VRChat&nbsp;→ Settings…</strong> (<kbd>⌘</kbd>&nbsp;<kbd>,</kbd>) while VRChat runs.</p>
+      </section>
+
+      <section class="step" id="vm" aria-labelledby="vm-title">
+        <p class="step-number" aria-hidden="true">5</p>
+        <h2 id="vm-title">Let the virtual machine start</h2>
+        <p>A splash shows what the app is doing. It starts the Linux virtual machine, then installs and starts Steam inside it. On the first launch, installing Steam takes a few minutes. Later launches skip it.</p>
+        <div class="shot-pair">
+          <figure class="shot">
+            <img class="shot-splash" src="guide/splash-vm.webp" width="660" height="357" alt="The startup splash with a short progress bar and the message “Waiting for the Linux guest…”">
+            <figcaption>The virtual machine starts.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img class="shot-splash" src="guide/splash-steam.webp" width="660" height="357" alt="The startup splash with the message “Installing Steam…”">
+            <figcaption>The first launch installs Steam.</figcaption>
+          </figure>
+        </div>
+        <p class="note">Your splash shows VRChat artwork, which the installer adds on your Mac. The screenshots in this guide show the app without it.</p>
+      </section>
+
+      <section class="step" id="sign-in" aria-labelledby="sign-in-title">
+        <p class="step-number" aria-hidden="true">6</p>
+        <h2 id="sign-in-title">Sign in to Steam</h2>
+        <p>When Steam needs you to sign in, <strong>Steam Sign-In — VRChat</strong> opens where the splash was. The window sends what you enter to Steam, which runs inside the virtual machine on your Mac. Sign in either way:</p>
+        <ul class="checklist">
+          <li><strong>With your password:</strong> enter your Steam account name and password, then click <strong>Sign In</strong>.</li>
+          <li><strong>With the QR code:</strong> open the Steam Mobile app on your phone, tap the Steam Guard shield, choose to scan a QR code, and point the camera at the code in the window. Then approve the sign-in on your phone.</li>
+        </ul>
+        <figure class="shot">
+          <img class="shot-window" src="guide/sign-in.webp" width="410" height="544" alt="The Steam Sign-In — VRChat window. It has fields for the Steam account name and password, a Remember me checkbox, a Sign In button, and below “or”, a QR code with the text “Scan with Steam Mobile and approve the sign-in.”">
+          <figcaption>The QR code here is a sample and won’t sign anyone in. Scan the one in your own window.</figcaption>
+        </figure>
+        <p>Leave <strong>Remember me</strong> on so that Steam keeps you signed in on the virtual disk. Without it, Steam asks again at the next launch.</p>
+        <p>If your account uses Steam Guard, Steam then asks you to confirm. Type the code from your email or the Steam Mobile app and click <strong>Verify</strong>, or approve the sign-in on your phone. The window waits until you do.</p>
+        <div class="shot-pair">
+          <figure class="shot">
+            <img class="shot-window" src="guide/sign-in-code.webp" width="410" height="544" alt="The sign-in window asking: “Enter the Steam Guard code Steam requested.” with a code field and a Verify button.">
+            <figcaption>Steam asks for a Steam Guard code.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img class="shot-window" src="guide/sign-in-approve.webp" width="410" height="544" alt="The sign-in window with a spinner and the text “Approve the sign-in in the Steam Mobile app.”">
+            <figcaption>Steam waits for approval on your phone.</figcaption>
+          </figure>
+        </div>
+        <p class="note">If Steam rejects the password or code, the window stays open so you can try again. Closing it cancels the startup and quits the app.</p>
+      </section>
+
+      <section class="step" id="terms" aria-labelledby="terms-title">
+        <p class="step-number" aria-hidden="true">7</p>
+        <h2 id="terms-title">Accept VRChat’s terms, if asked</h2>
+        <p>If your Steam account hasn’t yet accepted VRChat’s current agreement, <strong>VRChat Terms and Policies</strong> opens with the agreement from Steam. Read it and click <strong>Agree</strong> to continue. <strong>Disagree</strong>, or closing the window, shuts the virtual machine down and quits the app.</p>
+      </section>
+
+      <section class="step" id="download" aria-labelledby="download-title">
+        <p class="step-number" aria-hidden="true">8</p>
+        <h2 id="download-title">Let Steam download VRChat</h2>
+        <p>On the first launch, Steam downloads the Windows version of VRChat into the virtual machine. That’s several gigabytes, so it may take a while, depending on your connection. Later launches only download updates. Then Steam starts VRChat.</p>
+        <div class="shot-pair">
+          <figure class="shot">
+            <img class="shot-splash" src="guide/splash-installing.webp" width="660" height="357" alt="The startup splash with the message “Installing VRChat through Steam…”">
+            <figcaption>Steam downloads VRChat.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img class="shot-splash" src="guide/splash-window.webp" width="660" height="357" alt="The startup splash, nearly complete, with the message “Waiting for the VRChat window…”">
+            <figcaption>VRChat is about to appear.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="step" id="play" aria-labelledby="play-title">
+        <p class="step-number" aria-hidden="true">9</p>
+        <h2 id="play-title">Play</h2>
+        <p>VRChat’s window replaces the splash, and VRChat runs on your Mac’s GPU. Sign in to your VRChat account in the game as you would on Windows.</p>
+        <figure class="shot">
+          <div class="window shot-game">
+            <div class="window-bar" aria-hidden="true">
+              <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
+              <span class="window-title">VRChat</span>
+            </div>
+            <a class="shot-photo" href="https://www.flickr.com/photos/200341931@N07/53616639567/"><img src="https://live.staticflickr.com/65535/53616639567_38712443b2_b.jpg" width="1024" height="576" loading="lazy" alt="A rainy autumn street at night in the world Carnelian Town, lit by rows of globe lamps"><span class="credit">SilverTideVR on Flickr</span></a>
+          </div>
+          <figcaption>A player’s photo of the world Carnelian Town, shown in place of the game.</figcaption>
+        </figure>
+        <ul class="tips">
+          <li><strong>Click the window</strong> to control VRChat with the mouse. Press <kbd>⇧</kbd>&nbsp;<kbd>⌘</kbd>&nbsp;<kbd>Esc</kbd> to get the pointer back, or open an in-game menu.</li>
+          <li><strong>Voice chat:</strong> when macOS asks whether VRChat may use the microphone, click <strong>Allow</strong>. To change your answer later, open System Settings&nbsp;→ Privacy &amp; Security&nbsp;→ Microphone.</li>
+          <li><strong>Full screen:</strong> click the green button, or use <strong>Graphics&nbsp;→ Full Screen</strong> in VRChat.</li>
+          <li><strong>Smooth frames:</strong> in VRChat’s <strong>Settings&nbsp;→ Graphics</strong>, set <strong>FPS</strong> to <strong>VSync</strong> to match your display.</li>
+          <li><strong>Copy and paste</strong> text between VRChat and your Mac with <kbd>⌘</kbd>&nbsp;<kbd>C</kbd> and <kbd>⌘</kbd>&nbsp;<kbd>V</kbd>.</li>
+          <li><strong>Photos</strong> you take in VRChat appear in <code>~/Pictures/VRChat</code> within a few seconds.</li>
+          <li><strong>To quit,</strong> exit from VRChat’s menu, press <kbd>⌘</kbd>&nbsp;<kbd>Q</kbd>, or click the red close button. The app shuts down VRChat, Steam and the virtual machine.</li>
+        </ul>
+        <p>Next time, just open VRChat. Steam remembers you, VRChat is already installed, and the game starts straight away.</p>
+      </section>
+
+      <section class="step step-aside" aria-labelledby="help-title">
+        <h2 id="help-title">If something goes wrong</h2>
+        <p>If VRChat can’t start, the app shows an alert. <strong>Try Again</strong> starts over. <strong>Open Settings</strong> lets you open the <strong>VM Log</strong> and the <strong>Launch Log</strong>. The logs are in <code>~/Library/Logs/VRChat&nbsp;for&nbsp;Mac/</code>. If the problem stays, <a href="https://github.com/yuitof/vrchat-for-mac/issues">open an issue on GitHub</a> and describe what you saw.</p>
+        <h2 class="aside-heading">Removing VRChat for Mac</h2>
+        <p>If you installed with Homebrew, run <code>brew uninstall --cask vrchat-for-mac</code>. It keeps the virtual disk with your Steam sign-in and VRChat. Add <code>--zap</code> to remove that too. If you used the Terminal command, the <a href="https://github.com/yuitof/vrchat-for-mac#removing">README</a> has the matching uninstall command, which asks before it deletes the virtual disk.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. The screenshots show VRChat for Mac’s own windows with sample data and without VRChat artwork. The photo in the last step is by a VRChat player, embedded from Flickr; it belongs to its photographer and links to the original.</p>
+      <div class="footer-row">
+        <p>Original code is available under the <a href="https://github.com/yuitof/vrchat-for-mac/blob/main/LICENSE">MIT License</a>. Third-party components keep their own licenses.</p>
+        <ul class="footer-links">
+          <li><a href="https://github.com/yuitof/vrchat-for-mac">Source</a></li>
+          <li><a href="https://github.com/yuitof/vrchat-for-mac/blob/main/docs/README.md">Documentation</a></li>
+          <li><a href="https://github.com/yuitof/vrchat-for-mac/blob/main/docs/architecture.md">Architecture</a></li>
+          <li><a href="https://github.com/yuitof/vrchat-for-mac/issues">Issues</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
