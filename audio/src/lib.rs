@@ -10,7 +10,7 @@ pub use bridge::{Bridge, PORT};
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
@@ -108,8 +108,36 @@ const PERIOD_FRAMES: usize = 480;
 struct QueueState {
     aq: AudioQueueRef,
     capacity: usize,
-    ring: Mutex<VecDeque<u8>>,
+    ring: Mutex<Ring>,
     changed: Condvar,
+    /// Playback buffers that Core Audio had to pad with silence.
+    underruns: AtomicU32,
+}
+
+#[derive(Default)]
+struct Ring {
+    samples: VecDeque<u8>,
+    /// Playback holds silence until the ring is full again, so that one late period
+    /// costs one clean gap instead of a run of fragments.
+    priming: bool,
+}
+
+impl Ring {
+    /// Fills one playback buffer. Returns true if it had to pad with silence.
+    fn play_into(&mut self, out: &mut [u8], capacity: usize) -> bool {
+        if self.priming && self.samples.len() < capacity {
+            out.fill(0);
+            return false;
+        }
+        self.priming = false;
+        let n = self.samples.len().min(out.len());
+        for (dst, src) in out.iter_mut().zip(self.samples.drain(..n)) {
+            *dst = src;
+        }
+        out[n..].fill(0);
+        self.priming = n < out.len();
+        self.priming
+    }
 }
 
 // Core Audio can call back until immediate disposal returns. The queue stays at a
@@ -129,16 +157,11 @@ extern "C" fn output_callback(user: *mut c_void, aq: AudioQueueRef, buf: AudioQu
     let s = unsafe { &*(user as *const QueueState) };
     let b = unsafe { &mut *buf };
     let out = unsafe { std::slice::from_raw_parts_mut(b.data as *mut u8, b.capacity as usize) };
-    let mut ring = s.ring.lock().unwrap();
-    let n = ring.len().min(out.len());
-    for (dst, src) in out.iter_mut().zip(ring.drain(..n)) {
-        *dst = src;
+    if s.ring.lock().unwrap().play_into(out, s.capacity) {
+        s.underruns.fetch_add(1, Ordering::Relaxed);
     }
-    drop(ring);
     if OUTPUT_MUTED.load(Ordering::Relaxed) {
         out.fill(0);
-    } else {
-        out[n..].fill(0); // underrun: silence
     }
     b.size = b.capacity;
     s.changed.notify_all();
@@ -159,9 +182,9 @@ extern "C" fn input_callback(
     let data = unsafe { std::slice::from_raw_parts(b.data as *const u8, b.size as usize) };
     let mut ring = s.ring.lock().unwrap();
     let data = &data[data.len().saturating_sub(s.capacity)..];
-    let excess = (ring.len() + data.len()).saturating_sub(s.capacity);
-    ring.drain(..excess); // keep the newest audio
-    ring.extend(data);
+    let excess = (ring.samples.len() + data.len()).saturating_sub(s.capacity);
+    ring.samples.drain(..excess); // keep the newest audio
+    ring.samples.extend(data);
     drop(ring);
     s.changed.notify_all();
     unsafe { AudioQueueEnqueueBuffer(aq, buf, 0, ptr::null()) };
@@ -187,8 +210,12 @@ impl Queue {
         let mut queue = Self(Box::new(QueueState {
             aq: ptr::null_mut(),
             capacity,
-            ring: Mutex::new(VecDeque::with_capacity(capacity)),
+            ring: Mutex::new(Ring {
+                samples: VecDeque::with_capacity(capacity),
+                priming: true,
+            }),
             changed: Condvar::new(),
+            underruns: AtomicU32::new(0),
         }));
         let user = (&mut *queue.0 as *mut QueueState).cast();
         let mut aq = ptr::null_mut();
@@ -248,14 +275,19 @@ impl Queue {
         let (mut ring, _) = s
             .changed
             .wait_timeout_while(ring, Duration::from_millis(60), |r| {
-                r.len() + data.len() > s.capacity
+                r.samples.len() + data.len() > s.capacity
             })
             .unwrap();
-        if ring.len() + data.len() > s.capacity {
+        if ring.samples.len() + data.len() > s.capacity {
             return false;
         }
-        ring.extend(data);
+        ring.samples.extend(data);
         true
+    }
+
+    /// Playback buffers padded with silence since the queue opened.
+    fn underruns(&self) -> u32 {
+        self.0.underruns.load(Ordering::Relaxed)
     }
 
     fn capture(&self, data: &mut [u8]) {
@@ -263,10 +295,12 @@ impl Queue {
         let ring = s.ring.lock().unwrap();
         let (mut ring, _) = s
             .changed
-            .wait_timeout_while(ring, Duration::from_millis(12), |r| r.len() < data.len())
+            .wait_timeout_while(ring, Duration::from_millis(12), |r| {
+                r.samples.len() < data.len()
+            })
             .unwrap();
-        let n = ring.len().min(data.len()) & !1;
-        for (dst, src) in data.iter_mut().zip(ring.drain(..n)) {
+        let n = ring.samples.len().min(data.len()) & !1;
+        for (dst, src) in data.iter_mut().zip(ring.samples.drain(..n)) {
             *dst = src;
         }
         data[n..].fill(0);
@@ -280,6 +314,45 @@ fn check(status: i32) -> Result<(), i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ring(bytes: &[u8], priming: bool) -> Ring {
+        Ring {
+            samples: bytes.iter().copied().collect(),
+            priming,
+        }
+    }
+
+    #[test]
+    fn playback_waits_for_a_full_ring_before_it_starts() {
+        let mut r = ring(&[1; 4], true);
+        let mut out = [9; 4];
+        assert!(!r.play_into(&mut out, 8));
+        assert_eq!(out, [0; 4]);
+        assert_eq!(r.samples.len(), 4, "priming keeps what has arrived");
+
+        r.samples.extend([2; 4]);
+        assert!(!r.play_into(&mut out, 8));
+        assert_eq!(out, [1; 4]);
+        assert!(!r.play_into(&mut out, 8));
+        assert_eq!(out, [2; 4]);
+    }
+
+    #[test]
+    fn an_underrun_pads_once_and_then_primes_again() {
+        let mut r = ring(&[1; 2], false);
+        let mut out = [9; 4];
+        assert!(r.play_into(&mut out, 8));
+        assert_eq!(out, [1, 1, 0, 0]);
+        assert!(r.priming);
+
+        // A partial refill is held back instead of being played as another fragment.
+        r.samples.extend([3; 4]);
+        assert!(!r.play_into(&mut out, 8));
+        assert_eq!(out, [0; 4]);
+        r.samples.extend([4; 4]);
+        assert!(!r.play_into(&mut out, 8));
+        assert_eq!(out, [3; 4]);
+    }
 
     #[test]
     #[ignore = "plays an audible tone on the Mac's default output"]

@@ -21,6 +21,7 @@ const NAME_BYTES: usize = 128;
 const MAX_CLIENTS: usize = 32;
 const TICK: Duration = Duration::from_millis(100);
 const TIMEOUT: Duration = Duration::from_secs(2);
+const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 
 type Inventory = RwLock<Arc<Vec<Device>>>;
 
@@ -221,10 +222,30 @@ fn stream(
     let mut playback = [0; PERIOD_FRAMES * 4];
     let mut capture = [0; PERIOD_FRAMES * 2];
     let period = Duration::from_millis(10);
+    // Underruns counted when the next period arrives, so the end of a stream is not one.
+    let (mut seen, mut unreported, mut since) = (0, 0, Instant::now());
+    // Periods received since the last report, to tell a slow guest from a late one.
+    let mut received = 0u64;
     while !stop.load(Ordering::Relaxed) && still_connected(inventory, device) {
         if output {
             socket.read_exact(&mut playback)?;
+            received += 1;
             if let Some(queue) = &queue {
+                let underruns = queue.underruns();
+                unreported += underruns - seen;
+                seen = underruns;
+                let elapsed = since.elapsed();
+                if unreported > 0 && elapsed >= REPORT_INTERVAL {
+                    let rate = received as f64 * period.as_secs_f64() / elapsed.as_secs_f64();
+                    eprintln!(
+                        "vfm-audio: {} ran dry {unreported} times in {} s; the guest was late \
+                         and sent {:.1}% of real time",
+                        device.name,
+                        elapsed.as_secs(),
+                        rate * 100.0
+                    );
+                    (unreported, received, since) = (0, 0, Instant::now());
+                }
                 if !queue.play(&playback) {
                     break;
                 }
