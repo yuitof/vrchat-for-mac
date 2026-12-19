@@ -7,7 +7,8 @@
  *   1 key       X keysym b, pressed if down
  *   2 button    X button a, pressed if down
  *   3 motion    relative: dx = (int16) a, dy = (int16) b
- *   4 position  absolute in the focused toplevel window: x = a / 65535, y = b / 65535
+ *   4 position  warp within the focused toplevel window: x = a / 65535, y = b / 65535
+ *               (no raw motion, so games reading raw input see no movement)
  *   5 desktop   set the output and desktop to a by b pixels; reply with the
  *               actual width and height as two little-endian u32s, or zero on failure
  *               down=1 requests feature flags in the high bits of the reply
@@ -490,7 +491,12 @@ static bool handle(int connection, struct cursor_stream *stream, const uint8_t m
             Screen *s = DefaultScreenOfDisplay(dpy);
             x = 0; y = 0; w = WidthOfScreen(s); h = HeightOfScreen(s);
         }
-        XTestFakeMotionEvent(dpy, -1, x + (int)((uint64_t)a * w / 65536), y + (int)((uint64_t)b * h / 65536), 0);
+        /* Warp instead of an absolute XTest motion. The X server reports an absolute XTest
+         * motion's desktop coordinates as raw valuators of the relative XTest pointer, and
+         * Wine forwards those as a raw mouse delta, so a click at (1500, 900) turned the
+         * camera by that much. A warp moves the cursor without a raw event. */
+        XWarpPointer(dpy, None, DefaultRootWindow(dpy), 0, 0, 0, 0,
+                     x + (int)((uint64_t)a * w / 65536), y + (int)((uint64_t)b * h / 65536));
         break;
     }
     case 5: {
