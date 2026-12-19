@@ -8,13 +8,61 @@
 
   // ---------- Taglines ----------
   // Start with a random tagline, then show the others in a shuffled order. Each new order
-  // leaves out the tagline on screen, so the same one never appears twice in a row.
+  // leaves out the tagline on screen, so the same one never appears twice in a row. Letters
+  // appear from left to right and leave from right to left.
 
   const taglines = Array.from(document.querySelectorAll(".taglines > span"));
   const taglinePeriod = 5000;
-  const taglineFadeOut = 650;
   let current = Math.floor(Math.random() * taglines.length);
   let upcoming = [];
+
+  // Split each tagline into letters, each with its slice of the gradient. Screen readers get
+  // the whole sentence from a hidden copy.
+  const taglineLetters = taglines.map((tagline) => {
+    const text = tagline.textContent.trim();
+    const letters = [];
+    const visible = document.createElement("span");
+    visible.setAttribute("aria-hidden", "true");
+    for (const word of text.split(/\s+/)) {
+      if (letters.length) visible.append(" ");
+      const wordSpan = document.createElement("span");
+      wordSpan.className = "tagline-word";
+      for (const character of word) {
+        const letter = document.createElement("span");
+        letter.className = "tagline-letter";
+        letter.textContent = character;
+        wordSpan.append(letter);
+        letters.push(letter);
+      }
+      visible.append(wordSpan);
+    }
+    tagline.style.setProperty("--letter-count", letters.length);
+    letters.forEach((letter, index) => {
+      const position = (index * 100) / Math.max(1, letters.length - 1);
+      letter.style.setProperty("--letter-position", `${position}%`);
+    });
+    const spoken = document.createElement("span");
+    spoken.className = "visually-hidden";
+    spoken.textContent = text;
+    tagline.replaceChildren(spoken, visible);
+    tagline.classList.add("has-letters");
+    return letters;
+  });
+
+  const fadeLetters = async (letters, appearing, startDelay = 0) => {
+    const startOpacity = appearing ? 0 : 1;
+    const animations = letters.map((letter, index) => {
+      const order = appearing ? index : letters.length - 1 - index;
+      return letter.animate([{ opacity: startOpacity }, { opacity: 1 - startOpacity }], {
+        duration: 170,
+        delay: startDelay + order * 28,
+        easing: "ease-out",
+        fill: "both",
+      });
+    });
+    await Promise.all(animations.map((animation) => animation.finished));
+    return animations;
+  };
 
   const shuffle = (items) => {
     for (let i = items.length - 1; i > 0; i--) {
@@ -29,12 +77,16 @@
     }
     return upcoming.shift();
   };
-  const rotateTagline = () => {
+  const rotateTagline = async () => {
     if (!motionPreference.matches && !document.hidden && taglines.length > 1) {
+      const outgoing = await fadeLetters(taglineLetters[current], false);
       taglines[current].classList.remove("is-current");
+      outgoing.forEach((animation) => animation.cancel());
+
       current = nextTagline();
-      const incoming = taglines[current];
-      window.setTimeout(() => incoming.classList.add("is-current"), taglineFadeOut);
+      taglines[current].classList.add("is-current");
+      const incoming = await fadeLetters(taglineLetters[current], true);
+      incoming.forEach((animation) => animation.cancel());
     }
     window.setTimeout(rotateTagline, taglinePeriod);
   };
@@ -104,30 +156,134 @@
     root.classList.remove("opening");
   }
 
+  // The first tagline writes itself in once the title has appeared.
+  if (!motionPreference.matches && taglines.length) {
+    fadeLetters(taglineLetters[current], true, openingDuration ? 500 : 0).then((animations) =>
+      animations.forEach((animation) => animation.cancel())
+    );
+  }
   window.setTimeout(rotateTagline, openingDuration + taglinePeriod);
 
   // ---------- Gallery ----------
 
+  // The photos advance by themselves and loop forward: a copy of the first photo follows the
+  // last, and once the gallery settles on the copy it jumps to the real first photo, which looks
+  // the same. Rotation pauses while the pointer or focus is in the gallery, while it is off
+  // screen or the page is hidden, and with reduced motion; the pause button stops it.
+
+  const gallery = document.querySelector(".gallery");
   const track = document.getElementById("gallery-track");
   const previous = document.querySelector(".gallery-nav.prev");
   const next = document.querySelector(".gallery-nav.next");
-  if (track && previous && next) {
-    const updateGalleryButtons = () => {
-      const end = track.scrollWidth - track.clientWidth;
-      previous.disabled = track.scrollLeft <= 2;
-      next.disabled = track.scrollLeft >= end - 2;
+  const playButton = document.querySelector(".gallery-play");
+  if (gallery && track && previous && next && playButton && track.children.length > 1) {
+    const photoCount = track.children.length;
+    const photoPeriod = 6000;
+    const loopCopy = track.firstElementChild.cloneNode(true);
+    loopCopy.setAttribute("aria-hidden", "true");
+    loopCopy.inert = true;
+    loopCopy.querySelector("img")?.removeAttribute("loading");
+    track.append(loopCopy);
+
+    const behavior = () => (motionPreference.matches ? "instant" : "smooth");
+    const slideWidth = () => track.clientWidth;
+    const currentPhoto = () => Math.round(track.scrollLeft / slideWidth());
+    const goTo = (index) => track.scrollTo({ left: index * slideWidth(), behavior: behavior() });
+
+    const goForward = () => {
+      if (currentPhoto() >= photoCount) {
+        track.scrollTo({ left: 0, behavior: "instant" });
+      }
+      goTo(currentPhoto() + 1);
     };
-    const step = (direction) => {
-      track.scrollBy({
-        left: direction * track.clientWidth,
-        behavior: motionPreference.matches ? "auto" : "smooth",
-      });
+    const goBack = () => {
+      if (currentPhoto() === 0) {
+        track.scrollTo({ left: photoCount * slideWidth(), behavior: "instant" });
+      }
+      goTo(currentPhoto() - 1);
     };
-    previous.addEventListener("click", () => step(-1));
-    next.addEventListener("click", () => step(1));
-    track.addEventListener("scroll", updateGalleryButtons, { passive: true });
-    window.addEventListener("resize", updateGalleryButtons, { passive: true });
-    updateGalleryButtons();
+
+    // Rotation.
+    let playing = !motionPreference.matches;
+    let pointerInside = false;
+    let focusInside = false;
+    let onScreen = true;
+    let timer = 0;
+    const schedule = (delay = photoPeriod) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(advance, delay);
+    };
+    function advance() {
+      if (playing && !pointerInside && !focusInside && onScreen && !document.hidden) {
+        goForward();
+      }
+      schedule();
+    }
+    const showPlayState = () => {
+      playButton.setAttribute("aria-label", playing ? "Pause photos" : "Play photos");
+      playButton.classList.toggle("is-paused", !playing);
+    };
+
+    // Jump from the copy to the real first photo once scrolling settles. Browsers without
+    // scrollend get there through the debounced scroll event.
+    const leaveCopy = () => {
+      if (currentPhoto() >= photoCount) track.scrollTo({ left: 0, behavior: "instant" });
+    };
+    let settle = 0;
+    track.addEventListener(
+      "scroll",
+      () => {
+        window.clearTimeout(settle);
+        settle = window.setTimeout(leaveCopy, 150);
+      },
+      { passive: true }
+    );
+    track.addEventListener("scrollend", leaveCopy);
+
+    previous.addEventListener("click", () => {
+      goBack();
+      schedule();
+    });
+    next.addEventListener("click", () => {
+      goForward();
+      schedule();
+    });
+    playButton.addEventListener("click", () => {
+      playing = !playing;
+      showPlayState();
+      schedule();
+    });
+    gallery.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse") pointerInside = true;
+    });
+    gallery.addEventListener("pointerleave", () => {
+      pointerInside = false;
+      schedule();
+    });
+    gallery.addEventListener("focusin", () => {
+      focusInside = true;
+    });
+    gallery.addEventListener("focusout", (event) => {
+      if (!gallery.contains(event.relatedTarget)) {
+        focusInside = false;
+        schedule();
+      }
+    });
+    // A swipe or trackpad scroll restarts the wait for the next photo.
+    track.addEventListener("pointerdown", () => schedule(), { passive: true });
+    track.addEventListener("wheel", () => schedule(), { passive: true });
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((entries) => {
+        onScreen = entries[entries.length - 1].isIntersecting;
+      }, { threshold: 0.5 }).observe(gallery);
+    }
+    motionPreference.addEventListener("change", () => {
+      if (motionPreference.matches) playing = false;
+      showPlayState();
+    });
+
+    showPlayState();
+    schedule(openingDuration + photoPeriod);
   }
 
   // ---------- Install options ----------

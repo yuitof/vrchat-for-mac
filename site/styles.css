@@ -112,11 +112,15 @@ p { margin: 0; }
   text-align: center;
 }
 .hero-text { padding: 0 22px; }
-.hero-title {
-  font-size: clamp(56px, 10vw, 112px);
+/* The title and the tagline share the original intro type. */
+.hero-title,
+.taglines {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 6.5vw, 76px);
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.06;
   letter-spacing: -0.04em;
+  text-wrap: balance;
 }
 /* Every tagline shares one grid cell, so the cell keeps the size of the largest and nothing
    around it moves when they change. */
@@ -124,34 +128,44 @@ p { margin: 0; }
   display: grid;
   align-items: start;
   justify-items: center;
-  margin-top: clamp(8px, 1.2vw, 14px);
-  font-family: var(--font-display);
-  font-size: clamp(26px, 4vw, 44px);
-  font-weight: 600;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
-  text-wrap: balance;
 }
 .taglines > span {
+  --tagline-gradient: linear-gradient(90deg, #1749c6, #1778ff 60%, #358cf4);
   grid-area: 1 / 1;
-  /* Pad the box so the gradient reaches past the last glyph, which the negative
-     letter-spacing pushes outside it, without moving the text. */
+  visibility: hidden;
+  /* Without script the whole tagline carries the gradient. Pad the box so the gradient reaches
+     past the last glyph, which the negative letter-spacing pushes outside it. */
   padding-inline: 0.1em;
   margin-inline: -0.1em;
-  background: linear-gradient(90deg, #1749c6, #1778ff 60%, #358cf4);
+  background-image: var(--tagline-gradient);
+  background-repeat: no-repeat;
   -webkit-background-clip: text; background-clip: text; color: transparent;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.6s var(--ease), visibility 0s linear 0.6s;
 }
-.taglines > .is-current {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity 0.8s var(--ease), visibility 0s;
+.taglines > :nth-child(4n + 2) { --tagline-gradient: linear-gradient(90deg, #095abb, #2686ee 55%, #4394e8); }
+.taglines > :nth-child(4n + 3) { --tagline-gradient: linear-gradient(90deg, #284eae, #366bde 55%, #557ad9); }
+.taglines > :nth-child(4n + 4) { --tagline-gradient: linear-gradient(90deg, #163b8b, #185bc5 55%, #297ee7); }
+.taglines > .is-current,
+html:not(.js) .taglines > :first-child { visibility: visible; }
+.taglines > .has-letters { background-image: none; padding-inline: 0; margin-inline: 0; }
+.tagline-word { display: inline-block; white-space: nowrap; }
+/* Each letter shows its slice of the tagline's gradient. Its box is padded the same way, so
+   the gradient covers the whole glyph. */
+.tagline-letter {
+  display: inline-block;
+  padding-inline: 0.1em;
+  margin-inline: -0.1em;
+  background-image: var(--tagline-gradient);
+  background-repeat: no-repeat;
+  background-size: calc(var(--letter-count) * 100%) 100%;
+  background-position: var(--letter-position) center;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-html:not(.js) .taglines > :first-child { opacity: 1; visibility: visible; }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
 @media (forced-colors: active) {
-  .taglines > span { color: CanvasText; background: none; }
+  .taglines > span, .tagline-letter { color: CanvasText; background: none; }
 }
 
 /* The opening hides the title, the window and the install options until script.js plays it. */
@@ -225,14 +239,35 @@ html:not(.js) .taglines > :first-child { opacity: 1; visibility: visible; }
   transition: opacity 0.25s var(--ease), background 0.2s var(--ease);
 }
 .gallery-nav:hover { background: rgba(255, 255, 255, 0.9); }
+
+.gallery-play {
+  position: absolute; right: 12px; bottom: 12px; z-index: 1;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: rgba(0, 0, 0, 0.38);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition: background 0.2s var(--ease);
+}
+.gallery-play:hover { background: rgba(0, 0, 0, 0.55); }
+/* Pause: two bars. Play: a triangle. */
+.gallery-play::before {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 8px; height: 10px; transform: translate(-50%, -50%);
+  border-left: 3px solid #fff; border-right: 3px solid #fff;
+}
+.gallery-play.is-paused::before {
+  width: 0; height: 0; margin-left: 1px;
+  border-style: solid; border-width: 5px 0 5px 8px;
+  border-color: transparent transparent transparent #fff;
+}
 .gallery-nav.prev { left: 14px; }
 .gallery-nav.next { right: 14px; }
-.gallery-nav[disabled] { opacity: 0; pointer-events: none; }
-html:not(.js) .gallery-nav { display: none; }
+html:not(.js) .gallery-nav,
+html:not(.js) .gallery-play { display: none; }
 @media (hover: hover) and (pointer: fine) {
-  .gallery-nav:not([disabled]) { opacity: 0; }
-  .gallery:hover .gallery-nav:not([disabled]),
-  .gallery-nav:not([disabled]):focus-visible { opacity: 1; }
+  .gallery-nav { opacity: 0; }
+  .gallery:hover .gallery-nav,
+  .gallery-nav:focus-visible { opacity: 1; }
 }
 @media (hover: none) {
   .gallery-nav { display: none; }
@@ -300,6 +335,7 @@ html:not(.js) .gallery-nav { display: none; }
 @media (max-width: 600px) {
   .container:has(> .window) { padding: 0 12px; }
   .credit { left: 8px; bottom: 8px; font-size: 11px; padding: 5px 8px; }
+  .gallery-play { right: 8px; bottom: 8px; }
 }
 
 /* ---------- What you'll need ---------- */
