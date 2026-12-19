@@ -50,7 +50,15 @@ Discord.app
   instead of `proton`, and writes a new file instead of changing Steam's hard-linked one.
   `vfm-proton` runs Proton with the same arguments. For the game's `waitforexitandrun`, it also
   waits for Proton's `steam.exe` (by process name), then runs the bridge with
-  `proton runinprefix` (`external/Proton/proton:2204`) in the same environment and container.
+  `proton runinprefix start.exe /unix` (`external/Proton/proton:2204`) in the same environment
+  and container. Given the bridge's Unix path directly, Proton's `wine` (a 64-bit loader; Proton
+  runs 32-bit code through WoW64) ran it from `start.exe /exec` (Valve Wine 957ac7cf
+  `dlls/ntdll/unix/loader.c:1985`). That `start.exe` ran as a 32-bit WoW64 process (it mapped
+  `wow64cpu.dll`) **[V]**. `/exec` makes it a user process that waits for the bridge
+  (`programs/start/start.c:509,662`) **[V]**, so the session never ended and Steam refused to
+  start VRChat again (`WaitingPrevProcess`, then `AppError_16`) **[V]**. Stopping that
+  `start.exe` ended the session within 3 s **[V]**. Without `/exec` or `/wait`, `start.exe`
+  exits once the bridge has started.
   Steam reads the manifest when it starts. The placeholder tool names `vfm-proton` already, and
   `guest-launch-vrchat.sh` runs `install-proton-dxmt` before starting Steam.
 - **Off switch.** `vfm-vmm --no-discord` leaves out the host socket, the vsock port and the

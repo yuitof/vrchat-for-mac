@@ -19,7 +19,10 @@ if [ "${1:-}" = waitforexitandrun ] && [ -f "$bridge" ]; then
       [ "$tries" -lt 240 ] || exit 0
       sleep 0.5
     done
-    exec "$here/proton" runinprefix "$bridge"
+    # Through start.exe without /wait: Wine's loader would otherwise run the 64-bit
+    # bridge from its 32-bit loader through "start.exe /exec", a user process that waits
+    # for the bridge and so kept the session open after the game exited.
+    exec "$here/proton" runinprefix start.exe /unix "$bridge"
   ) </dev/null >/dev/null 2>&1 &
 fi
 exec "$here/proton" "$@"
