@@ -282,6 +282,13 @@ after the move. Older events can still be queued and carry ordinary mouse moveme
 uses the event's post-recenter position to choose between the original and adjusted delta.
 [Measurements](measurements/2026-12-19-pointer-recentering.md)
 
+**Shake to locate.** The transparent cursor did not prevent macOS's enlarged "shake to locate"
+pointer, and macOS offers no per-app switch. The view also hides the system cursor while gameplay
+motion arrives. It shows it again after 0.3 s without motion, so the pointer returns in Mission
+Control. Once gameplay is engaged, motion outside the image or over the window controls still
+counts as relative input and recenters, so a large shake cannot leave gameplay.
+[Measurements](measurements/2026-12-19-shake-to-locate.md)
+
 **Confinement updates.** The focused view subscribes on its existing input connection. The guest
 sends a snapshot and subsequent changes based on X11 structure and cursor notifications. Closing
 the connection on focus loss releases guest input and ends the subscription. Refocusing gets a
