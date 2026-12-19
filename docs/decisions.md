@@ -276,6 +276,12 @@ relative gameplay or absolute menu input.
 macOS 26.6 probe, the game view received no movement events during the overview, so recentering
 stopped automatically **[V]**. [Measurements](measurements/2026-12-13-m11-m18.md#mission-control-and-gameplay-pointer)
 
+**Recenter correction.** Resume normal cursor movement immediately after each recenter. Measure
+the relocation from the live pointer position and account for it on the first event generated
+after the move. Older events can still be queued and carry ordinary mouse movement. The handler
+uses the event's post-recenter position to choose between the original and adjusted delta.
+[Measurements](measurements/2026-12-19-pointer-recentering.md)
+
 **Confinement updates.** The focused view subscribes on its existing input connection. The guest
 sends a snapshot and subsequent changes based on X11 structure and cursor notifications. Closing
 the connection on focus loss releases guest input and ends the subscription. Refocusing gets a

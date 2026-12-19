@@ -398,6 +398,7 @@ static NSCursor *invisible_cursor(void) {
 @property(nonatomic) BOOL hidesImageCursor;
 @property(nonatomic) NSPoint lastRecenter;
 @property(nonatomic) NSSize recenterOffset;
+@property(nonatomic) NSTimeInterval recenterTime;
 @property(nonatomic) BOOL inputSuspended;
 @property(nonatomic) BOOL guestInputInUse;
 @property(nonatomic) BOOL supportsCursorState;
@@ -817,26 +818,34 @@ static NSCursor *invisible_cursor(void) {
     NSPoint center = NSMakePoint(NSMidX(image), NSMidY(image));
     if (fabs(point.x - center.x) < marginX && fabs(point.y - center.y) < marginY) return;
     NSWindow *window = self.window;
+    // AppKit can deliver an older location than the cursor we are about to move.
+    point = [self convertPoint:window.mouseLocationOutsideOfEventStream fromView:nil];
+    if (!NSPointInRect(point, image) ||
+        (fabs(point.x - center.x) < marginX && fabs(point.y - center.y) < marginY)) return;
     NSScreen *screen = window.screen;
     NSPoint target = [window convertPointToScreen:[self convertPoint:center toView:nil]];
     if (!screen || !NSPointInRect(target, screen.frame)) return;
     CGPoint screenPoint = CGPointMake(target.x - NSMinX(screen.frame), NSMaxY(screen.frame) - target.y);
+    NSTimeInterval recenterTime = NSProcessInfo.processInfo.systemUptime;
     if (CGDisplayMoveCursorToPoint(screen_id(screen), screenPoint) != kCGErrorSuccess) return;
+    // Resume cursor movement immediately so the next event has an up-to-date location.
+    CGAssociateMouseAndMouseCursorPosition(true);
     self.lastRecenter = center;
     self.recenterOffset = NSMakeSize(center.x - point.x, point.y - center.y);
+    self.recenterTime = recenterTime;
 }
 
 - (void)relativeMotion:(NSEvent *)event atPoint:(NSPoint)point inImage:(NSRect)image {
     CGFloat dx = event.deltaX, dy = event.deltaY;
     NSSize offset = self.recenterOffset;
-    self.recenterOffset = NSZeroSize;
-    if (!NSEqualSizes(offset, NSZeroSize)) {
-        // The next movement can include the warp. Compare the reported delta with
-        // the displacement from the new cursor position before applying a correction.
+    if (!NSEqualSizes(offset, NSZeroSize) && event.timestamp >= self.recenterTime) {
+        // Queued events from before the warp carry ordinary movement. Reconcile the
+        // first newer event with its location because its delta may include the warp.
+        self.recenterOffset = NSZeroSize;
         CGFloat errorX = dx - (point.x - self.lastRecenter.x);
         CGFloat errorY = dy - (self.lastRecenter.y - point.y);
         CGFloat correctedError = hypot(errorX - offset.width, errorY - offset.height);
-        if (correctedError < 4 && correctedError < hypot(errorX, errorY)) {
+        if (correctedError < hypot(errorX, errorY)) {
             dx -= offset.width;
             dy -= offset.height;
         }
@@ -844,7 +853,7 @@ static NSCursor *invisible_cursor(void) {
     int16_t x = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, dx)));
     int16_t y = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, dy)));
     if (x || y) [self sendGameInput:EV_REL down:0 value:(uint16_t)x payload:(uint16_t)y];
-    [self recenterPointerFrom:point inImage:image];
+    if (NSEqualSizes(self.recenterOffset, NSZeroSize)) [self recenterPointerFrom:point inImage:image];
 }
 
 - (void)motion:(NSEvent *)e {
