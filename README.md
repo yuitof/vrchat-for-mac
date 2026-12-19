@@ -236,8 +236,8 @@ only the Steam launcher files.
 
 See [webcam forwarding](docs/camera.md) for the optional Mac camera setup and compatibility checks.
 
-VRChat's Discord connection is relayed to the Discord app on the Mac, for VRChat's own Rich
-Presence. VRChat does not publish a status through it yet; see
+When the Discord app is running on the Mac and your VRChat account is linked to Discord,
+VRChat's own Rich Presence appears as your Discord status, as on Windows. See
 [Discord Rich Presence](docs/discord.md).
 
 In VRChat's **Main Menu → Settings → Graphics**, set **FPS** to **VSync** to pace frames at

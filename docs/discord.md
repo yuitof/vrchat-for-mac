@@ -5,18 +5,17 @@ to Discord through the Discord Social SDK it ships
 (`VRChat_Data/Plugins/x86_64/discord_partner_sdk.dll` **[V]**). VRChat for Mac relays the SDK's
 local IPC connection from the VM to Discord, and modifies neither VRChat nor EAC.
 
-**Status (2026-12-19).** The relay works end to end, but no status appears yet. **[V]** On the
-M1 Max, with Discord running on the Mac, VRChat (in the Home world, then in a public world)
-connected through the bridge twice with application 1366854478250381462. Discord answered with
-READY, and VRChat subscribed to `ACTIVITY_JOIN`, `ACTIVITY_JOIN_REQUEST` and `ACTIVITY_INVITE`.
-It sent no `SET_ACTIVITY` and no other command, so the proxy refused nothing, and Discord showed
-no activity. What makes VRChat publish its status is open: a VRChat setting, a linked Discord
-account (which would need `AUTHORIZE`/`AUTHENTICATE`, refused today), or presence through
-Discord's servers instead of the local client. VRChat's `config.json` had no
-`disableRichPresence`.
+**Status (2026-12-19) [V].** On the M1 Max, with Discord running on the Mac, Discord shows
+VRChat's status with its details, as on Windows. VRChat (application 1366854478250381462)
+started publishing its status after the user linked the VRChat account to a Discord account,
+outside the VM. That the link is the condition is an inference **[I]**. Without the link, VRChat
+connects, receives READY and subscribes to `ACTIVITY_JOIN`, `ACTIVITY_JOIN_REQUEST` and
+`ACTIVITY_INVITE`, but sends no `SET_ACTIVITY`. With the link, it also sends
+`SET_SUPPRESS_NOTIFICATIONS`, which the proxy refuses (see below), and then `SET_ACTIVITY`,
+which Discord accepts.
 
-You need the Discord desktop app running on the Mac. Discord shows a status only while
-activity sharing is on (**Settings → Activity Privacy**). When Discord starts after VRChat, the
+You need the Discord desktop app running on the Mac and a VRChat account linked to Discord.
+Discord shows a status only while activity sharing is on (**Settings → Activity Privacy**). When Discord starts after VRChat, the
 SDK reconnects on its own schedule **[I]**.
 
 ## Path
@@ -76,7 +75,9 @@ then clears the status when the VM stops. Frames from Discord go to the guest af
 size check. They include the READY event, which carries the user's public Discord profile as
 on Windows. At most four game connections are open at once.
 
-The proxy refuses `AUTHORIZE` and `AUTHENTICATE`. These are the steps by which an app gains
+VRChat sends `SET_SUPPRESS_NOTIFICATIONS` before its first status. The proxy refuses it, and
+VRChat's status still appears. What VRChat would suppress in the Discord client is not
+documented, so it stays refused until that is known. The proxy also refuses `AUTHORIZE` and `AUTHENTICATE`. These are the steps by which an app gains
 OAuth access to the user's account through the Discord client.
 
 ## Logs
