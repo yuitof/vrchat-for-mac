@@ -206,7 +206,9 @@ impl Queue {
             bits_per_channel: 16,
             reserved: 0,
         };
-        let capacity = if output { 2 * period } else { 3 * period };
+        // The guest sends 1024-frame graph quanta about every 21 ms, as two or three periods
+        // at a time, so playback keeps four periods to cover a quantum that arrives late.
+        let capacity = if output { 4 * period } else { 3 * period };
         let mut queue = Self(Box::new(QueueState {
             aq: ptr::null_mut(),
             capacity,

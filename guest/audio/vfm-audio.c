@@ -28,7 +28,9 @@
 #define PERIOD_FRAMES 480
 #define PLAY_BYTES (PERIOD_FRAMES * 4)
 #define CAPTURE_BYTES (PERIOD_FRAMES * 2)
-#define RING_BYTES (PLAY_BYTES * 4)
+// The graph delivers 1024-frame quanta, several at once when it catches up after a delay
+// (90-vfm-quantum.conf). Overflow discards the oldest samples.
+#define RING_BYTES (PLAY_BYTES * 8)
 // PipeWire's client default (client.conf module-rt rt.prio).
 #define RT_PRIORITY 55
 

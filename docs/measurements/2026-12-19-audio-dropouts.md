@@ -48,18 +48,49 @@ Load: ten busy loops at nice 0 in the guest (about 70 % CPU pressure).
 | Only `audio_client_main` reniced to -11 by hand | — | 12 |
 | After the change | 0 (also 0 in a 90 s run) | 10, 7 |
 
-## Still open: the guest delivers less than real time
+## The remaining shortfall: Mac CPU contention
 
-- **[V]** After the change, the host still runs dry about once every 3 to 10 s while VRChat sits
-  in the home world at about 5 % CPU pressure. In twelve 10-second windows the guest delivered
-  96.6–99.9 % of real time, so the shortfall is audio that was never produced, not late audio.
-- **[V]** Raising the host ring from 2 to 5 periods did not help: 10 dry-outs in 90 s against 3
-  before, so it was reverted.
-- **[I]** The guest graph is dropping cycles. During a send gap, vfm-audio's loop kept running but
-  received no graph wake-up for about 20 ms, then three at once. The graph is driven by PipeWire's
-  timer driver on the guest clock, and missed cycles are not made up. strace slows a real-time
-  process, so the traced gap sizes are upper bounds. Next steps: per-node xrun counts with
-  `pw-top`, which is not installed in the guest, or a driver paced by the host.
+The first change left the host running dry every 3 to 10 s at times, with the guest delivering
+96.6–99.9 % of real time. That was audio the guest graph never produced.
+
+- **[V]** With VRChat in the home world and nothing else busy on the Mac, a later 5-minute run
+  had no dry-outs and 100 % delivery. Eight busy loops on the Mac (10 cores, the VM already using
+  about 3) brought back 21–27 dry-outs per 10 s at 92–94 % delivery. The guest timer driver
+  woke about 2 ms late on average, and xruns on VRChat's stream rose from 10 to 834 in 60 s
+  (`pw-top`, unpacked from `pipewire-utils` 1.6.12 into `/tmp`).
+- **[V]** The running launcher predated the vCPU user-interactive QoS patch
+  (`patches/libkrun/0004`). With it, and with the host's audio connection threads at the same
+  QoS, the same load still gave 12–24 dry-outs per 10 s at 93–98 %. The Mac is oversubscribed,
+  so priority alone does not keep the vCPUs running.
+- **[V]** PipeWire's timer driver schedules each cycle from the previous position, so after a
+  late wake-up it runs the missed cycles back to back (`spa/plugins/support/node-driver.c:472-505`
+  at 1.6.12). A driver that starts a cycle while the last one is unfinished abandons it and
+  counts an xrun for each node still running (`src/pipewire/impl-node.c:2098-2166`). The graph ran
+  at 256 frames, VRChat's request, so each cycle had 5.3 ms.
+- **[V]** Raising `clock.min-quantum` at runtime with the 8-loop load: at 512 frames, 84 VRChat
+  xruns in 60 s and 96.5–98.6 %. At 1024 frames, 11 xruns and 98.4–99.6 %, with 1–8 dry-outs per 10 s
+  left. Those matched the buffers: a 1024-frame quantum spans more than the host's 2-period ring,
+  and two catch-up quanta overflow the guest client's 4-period ring.
+
+### Change
+
+- `/etc/pipewire/pipewire.conf.d/90-vfm-quantum.conf`: `default.clock.quantum` and
+  `default.clock.min-quantum` 1024.
+- vfm-audio keeps 8 periods instead of 4. Host playback keeps 4 periods instead of 2.
+- The host's audio connection threads run at user-interactive QoS, like the vCPUs.
+
+### After the change (VRChat in the home world)
+
+| Mac load | Host dry-outs | Delivery per 10 s | New xruns (sink / VRChat) |
+|---|---|---|---|
+| None, 120 s | 0 | 100 % | 0 / 0 |
+| 4 busy loops, 60 s | 1 | 100 % | 2 / 0 |
+| 8 busy loops, 60 s | 8 | 99.0–99.9 % | 8 / 3 |
+
+For comparison, 8 busy loops gave about 140 dry-outs in 70 s before the change. **[I]** Output
+latency rises by about 35 ms (16 ms more graph quantum, 20 ms more host ring). The ring
+level is not measured.
+
 - **[V]** The hot-plug patch opens a new PulseAudio connection every 500 ms from inside the game,
   costing about 13 ms of CPU each time under FEX (266 ms of CPU in 10 s for
   `wine_mmdevapi_notification`). A subscription would avoid it.

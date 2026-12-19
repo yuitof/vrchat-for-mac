@@ -104,7 +104,8 @@ for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" 
          "$root/guest/rootfs/overlay/etc/systemd/system/vfm-zram.service" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/cache-trim" \
          "$root/guest/rootfs/overlay/etc/systemd/system/vfm-cache-trim.service" \
-         "$root/guest/rootfs/overlay/etc/security/limits.d/90-vfm-nice.conf"; do
+         "$root/guest/rootfs/overlay/etc/security/limits.d/90-vfm-nice.conf" \
+         "$root/guest/rootfs/overlay/etc/pipewire/pipewire.conf.d/90-vfm-quantum.conf"; do
   "$ssh" "cat > /tmp/vfm-dev/$(basename "$f")" < "$f"
 done
 "$ssh" 'set -e; cd /tmp/vfm-dev
@@ -121,6 +122,7 @@ done
   sudo -n install -m 644 vfm-zram.service vfm-cache-trim.service vfm-audio.service vfm-desktop.service \
     vfm-discord.service /etc/systemd/system/
   sudo -n install -m 644 90-vfm-nice.conf /etc/security/limits.d/
+  sudo -n install -D -m 644 -t /etc/pipewire/pipewire.conf.d 90-vfm-quantum.conf
   sudo -n systemctl daemon-reload
   sudo -n systemctl enable --now vfm-zram.service
   sudo -n systemctl enable vfm-cache-trim.service

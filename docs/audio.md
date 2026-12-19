@@ -47,12 +47,19 @@ streams are processed, at SCHED_FIFO 55. `/etc/security/limits.d/90-vfm-nice.con
 wineserver turn the game's Windows thread priorities into nice values in [-11, 11]. Its
 TIME_CRITICAL audio thread otherwise waits for a CPU longer than it runs.
 
+The guest graph runs at a fixed 1024-frame quantum
+(`/etc/pipewire/pipewire.conf.d/90-vfm-quantum.conf`). Its driver is a timer that catches up
+after the VM was descheduled on the Mac. PipeWire abandons a cycle that has not finished when the
+next one starts (`src/pipewire/impl-node.c:2098-2117` at PipeWire 1.6.12, read from its source) **[V]**, and that audio is
+lost. At VRChat's own 256-frame quantum a busy Mac cost several percent of the audio. The guest
+client keeps 8 periods so catch-up quanta fit, and host playback keeps 4 periods (40 ms) so a
+quantum that arrives late does not run it dry. This adds roughly 35 ms of output latency
+**[I]**. vCPU threads and the host's audio connection threads run at user-interactive QoS.
+
 After an underrun, host playback stays silent until its ring is full again. A late period then
 costs one gap rather than a run of fragments. The launcher log reports underruns that occur
 while the guest is still sending (`… ran dry N times in S s; the guest was late and sent P% of
-real time`). See [the 2026-12-19 measurements](measurements/2026-12-19-audio-dropouts.md):
-under load, game stream underruns fell from 46 to under 10 per minute. The guest still delivers
-96.6–99.9 % of real time, and the cause is open.
+real time`). See [the 2026-12-19 measurements](measurements/2026-12-19-audio-dropouts.md).
 
 ## Development and verification
 
