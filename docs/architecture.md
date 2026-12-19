@@ -171,7 +171,7 @@ launch while holding its disk lock. The launcher then asks the mounted ext4 file
 before starting Steam. The same request can run again after an interrupted expansion.
 
 The app bundle carries the guest kernel and the helper scripts the launcher runs
-(`Contents/Resources/Runtime`). Settings can point the launcher at a development checkout instead.
+(`Contents/Resources/Runtime`) and always runs those copies.
 The launcher mounts the
 Mac screenshot folder separately at `/mnt/vfm-screenshots`. The guest exports images from the
 Proton profile and the game installation to this share. See ADR-0007 for storage compatibility.

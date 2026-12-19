@@ -6,7 +6,6 @@ import Metal
 import SwiftUI
 
 struct VMConfiguration: Equatable {
-    var workspace: URL
     var cpus: Int
     var memoryGiB: Int
     var share: String
@@ -130,14 +129,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private static let completedFirstRunSetupKey = "completedFirstRunSetup"
 
     @Published private(set) var savedConfiguration: VMConfiguration
-    // The launcher starts one VM per process. Scripts, logs and shutdown use its original workspace.
+    // The launcher starts one VM per process with the configuration it was saved with.
     // Only first-run setup replaces it, before the VM starts.
     private var launchConfiguration: VMConfiguration
     /// Settings is open before the first launch and the VM has not started.
     @Published private(set) var firstRunSetup = false {
         didSet { updateSplashVisibility() }
     }
-    private var workspace: URL { launchConfiguration.workspace }
     @Published private(set) var startup = Startup.inProgress {
         didSet { updateSplashVisibility() }
     }
@@ -190,8 +188,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private static let bytesPerGiB: Int64 = 1 << 30
 
     /// The guest kernel and helper scripts that build-app.sh copies into the bundle.
-    /// Settings can point at a development checkout instead.
-    static let bundledWorkspace = Bundle.main.bundleURL
+    private let workspace = Bundle.main.bundleURL
         .appending(path: "Contents/Resources/Runtime", directoryHint: .isDirectory)
     private static let logs = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Logs/VRChat for Mac", directoryHint: .isDirectory)
@@ -210,9 +207,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private override init() {
         let preferences = UserDefaults.standard
         preferences.register(defaults: ["cpus": Self.defaultCPUs, "memoryGiB": Self.defaultMemoryGiB])
+        // Earlier builds could run the kernel and scripts from a development checkout.
+        preferences.removeObject(forKey: "workspace")
         let configuration = VMConfiguration(
-            workspace: preferences.string(forKey: "workspace").map { URL(fileURLWithPath: $0, isDirectory: true) }
-                ?? Self.bundledWorkspace,
             cpus: preferences.integer(forKey: "cpus"),
             memoryGiB: preferences.integer(forKey: "memoryGiB"),
             share: preferences.string(forKey: "share") ?? "",
@@ -251,13 +248,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     func apply(_ configuration: VMConfiguration) -> String? {
         if let message = settingsError(configuration) { return message }
         let preferences = UserDefaults.standard
-        if configuration.workspace != savedConfiguration.workspace {
-            if configuration.workspace == Self.bundledWorkspace {
-                preferences.removeObject(forKey: "workspace")
-            } else {
-                preferences.set(configuration.workspace.path, forKey: "workspace")
-            }
-        }
         if configuration.cpus != savedConfiguration.cpus {
             preferences.set(configuration.cpus, forKey: "cpus")
         }
@@ -357,8 +347,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }
         var isDirectory: ObjCBool = false
         guard files.fileExists(atPath: disk.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            if files.fileExists(atPath: applicationSupport.appending(path: "system.img").path) ||
-                files.fileExists(atPath: workspace.appending(path: "build/guest/system.img").path) {
+            if files.fileExists(atPath: applicationSupport.appending(path: "system.img").path) {
                 failStartup("Move the existing VM files with scripts/guest-disk.sh --migrate.")
             } else {
                 failStartup("Could not find the VRChat for Mac disk in Application Support. Run the installer again.")
@@ -392,8 +381,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         let files = FileManager.default
         let required = ["build/guest/Image", "scripts/guest-disk.sh", "scripts/guest-ssh.sh",
                         "scripts/guest-poweroff.sh", "scripts/guest-launch-vrchat.sh"]
-        if let missing = required.first(where: { !files.fileExists(atPath: configuration.workspace.appending(path: $0).path) }) {
-            return "Could not find \(missing). Check the project folder in Settings."
+        if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
+            return "The app is missing \(missing). Rebuild VRChat.app."
         }
         guard (1...logicalCores).contains(configuration.cpus),
               configuration.memoryGiB >= 2, configuration.memoryGiB <= Int(memoryGiB) - 2 else {
@@ -1294,21 +1283,6 @@ struct RuntimeSettings: View {
             }
             Section("Virtual machine") {
                 LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.memoryGiB) GB")
-                LabeledContent {
-                    HStack {
-                        Text(draft.workspace == Runtime.bundledWorkspace
-                             ? "Built-in" : (draft.workspace.path as NSString).abbreviatingWithTildeInPath)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(draft.workspace.path)
-                        Button("Choose…", action: chooseWorkspace)
-                        if draft.workspace != Runtime.bundledWorkspace {
-                            Button("Reset") { draft.workspace = Runtime.bundledWorkspace }
-                        }
-                    }
-                } label: {
-                    settingLabel("Project folder", pending: pending(\.workspace))
-                }
                 Stepper(value: $draft.cpus, in: 1...runtime.logicalCores) {
                     settingLabel("CPU cores: \(draft.cpus)", pending: pending(\.cpus))
                 }
@@ -1463,12 +1437,6 @@ struct RuntimeSettings: View {
         draft = configuration
         capacityText = savedCapacityText
         didApply = true
-    }
-
-    private func chooseWorkspace() {
-        if let url = chooseFolder(at: draft.workspace, message: "Choose the folder with the launcher’s kernel and scripts.") {
-            draft.workspace = url
-        }
     }
 
     private func chooseShare() {
