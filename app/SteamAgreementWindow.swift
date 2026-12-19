@@ -30,6 +30,8 @@ final class SteamAgreementWindow: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.title = "VRChat Terms and Policies"
         window.isReleasedWhenClosed = false
+        // Open on the desktop in view instead of switching to another one.
+        window.collectionBehavior = .moveToActiveSpace
         window.contentMinSize = NSSize(width: 460, height: 350)
         window.contentView = NSHostingView(rootView: AgreementView(
             url: document.url, agree: agree, cancel: cancel, failed: failed

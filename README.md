@@ -164,7 +164,12 @@ starting, and Settings appears again at the next launch. The app records the com
 `defaults delete org.vfm.launcher` to reset all launcher settings and show first-run Settings again.
 
 Click the game in the Dock to bring its window forward.
-The game window remembers its size, position, and fullscreen mode between launches.
+The first game window opens at 16:9, about 80% of the display, centered on the splash's display.
+After that, the game window remembers its size, position, and fullscreen mode between launches.
+**Settings…** in the game's app menu (Command-comma) opens Settings in front of the game, centered
+on the game window's display. The launcher's windows open on the desktop you are viewing.
+Sound from the VM stays muted on the Mac until the game window appears, so Steam's sounds
+during startup are silent.
 Quit from inside VRChat, press Command-Q, or click the game window’s red close button
 to shut down the game, Steam, and the VM.
 

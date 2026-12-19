@@ -372,6 +372,9 @@ static NSURL *game_window_state_url(void) {
     return path ? [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil] : nil;
 }
 
+// Saved states from earlier versions held VRChat's 1024x768-pixel startup size; ignore them once.
+static const NSInteger game_window_state_version = 2;
+
 static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     window.titlebarAppearsTransparent = windowed;
     window.titleVisibility = windowed ? NSWindowTitleHidden : NSWindowTitleVisible;
@@ -645,6 +648,7 @@ static NSCursor *invisible_cursor(void) {
     if (!fullscreen && !window.isMiniaturized) self.windowedFrame = window.stringWithSavedFrame;
     if (!self.windowedFrame) return;
     NSDictionary *state = @{
+        @"version": @(game_window_state_version),
         @"frame": self.windowedFrame,
         @"fullscreen": @(fullscreen),
         @"fullscreenDisplay": @(fullscreen ? screen_id(window.screen) : 0),
@@ -1051,8 +1055,23 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
 }
 - (void)openLauncherSettings:(id)sender {
     (void)sender;
-    NSString *event = [NSString stringWithFormat:@"%s.settings", getenv("VFM_WINDOW_READY_EVENT")];
+    const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
+    if (!readyEvent) return;
+    NSString *event = [NSString stringWithFormat:@"%s.settings", readyEvent];
+    // macOS activates the launcher only if the active app yields to it.
+    const char *launcherPID = getenv("VFM_LAUNCHER_PID");
+    NSRunningApplication *launcher = launcherPID
+        ? [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)atoi(launcherPID)] : nil;
+    if (launcher) {
+        if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:launcher];
+    }
+    // The state names the game window's display, where the launcher centers Settings.
+    NSWindow *window = NSApp.keyWindow ?: NSApp.mainWindow;
+    int token;
+    BOOL registered = notify_register_check(event.UTF8String, &token) == NOTIFY_STATUS_OK;
+    if (registered) notify_set_state(token, window.screen ? screen_id(window.screen) : 0);
     if (notify_post(event.UTF8String) != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: settings request failed\n");
+    if (registered) notify_cancel(token);
 }
 - (void)windowDidBecomeKey:(NSNotification *)n {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
@@ -1151,6 +1170,8 @@ static BOOL restore_game_window(NSWindow *window, VfmView *view) {
     NSDictionary *state = [NSDictionary dictionaryWithContentsOfURL:game_window_state_url()];
     NSString *descriptor = state[@"frame"];
     NSNumber *fullscreen = state[@"fullscreen"];
+    NSNumber *version = state[@"version"];
+    if (![version isKindOfClass:NSNumber.class] || version.integerValue != game_window_state_version) return NO;
     if (![descriptor isKindOfClass:NSString.class] || !descriptor.length ||
         ![fullscreen isKindOfClass:NSNumber.class]) return NO;
 
@@ -1176,6 +1197,25 @@ static BOOL restore_game_window(NSWindow *window, VfmView *view) {
     return fullscreen.boolValue;
 }
 
+// A game window without a saved frame opens at 16:9, 80% of the display's usable area,
+// centered on the splash's display. The game then renders at this size instead of
+// VRChat's 1024x768-pixel default, which is small on a Retina display.
+static void place_new_game_window(NSWindow *window, VfmView *view, CGDirectDisplayID display) {
+    NSScreen *target = NSScreen.screens.firstObject;
+    for (NSScreen *screen in NSScreen.screens) {
+        if (display && screen_id(screen) == display) target = screen;
+    }
+    if (!target) return;
+    NSRect visible = target.visibleFrame;
+    CGFloat width = floor(MIN(0.8 * NSWidth(visible), 0.8 * NSHeight(visible) * 16 / 9));
+    CGFloat height = floor(width * 9 / 16);
+    if (width < 1 || height < 1) return;
+    NSRect frame = NSMakeRect(floor(NSMidX(visible) - width / 2), floor(NSMidY(visible) - height / 2), width, height);
+    [window setFrame:frame display:NO];
+    // Publish this size before accepting the game's startup size, as for a restored window.
+    view.restoringWindow = YES;
+}
+
 // Opening the launcher again can forward focus to the existing game window.
 static void listen_for_game_activation(const char *readyEvent) {
     NSString *event = [NSString stringWithFormat:@"%s.activate", readyEvent];
@@ -1188,9 +1228,11 @@ static void listen_for_game_activation(const char *readyEvent) {
     }
 }
 
-// The packaged app orders the splash out before acknowledging the handoff.
+// The packaged app orders the splash out before acknowledging the handoff. The
+// acknowledgement's state names the splash's display (0 when unknown).
 // This runs on the executor thread so AppKit can keep servicing existing windows.
-static BOOL wait_for_splash_handoff(void) {
+static BOOL wait_for_splash_handoff(CGDirectDisplayID *splashDisplay) {
+    *splashDisplay = 0;
     const char *event = getenv("VFM_WINDOW_READY_EVENT");
     if (!event) return YES;
 
@@ -1206,6 +1248,8 @@ static BOOL wait_for_splash_handoff(void) {
     }
     BOOL ready = notify_post(event) == NOTIFY_STATUS_OK &&
                  dispatch_semaphore_wait(acknowledged, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0;
+    uint64_t state = 0;
+    if (ready && notify_get_state(token, &state) == NOTIFY_STATUS_OK) *splashDisplay = (CGDirectDisplayID)state;
     notify_cancel(token);
     if (!ready) fprintf(stderr, "vfm-window: splash handoff was not acknowledged\n");
     return ready;
@@ -1276,7 +1320,8 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         [v updateWindowLimit];
         window = w;
     });
-    if (!wait_for_splash_handoff()) {
+    CGDirectDisplayID splashDisplay;
+    if (!wait_for_splash_handoff(&splashDisplay)) {
         dispatch_sync(dispatch_get_main_queue(), ^{ [window close]; });
         return -1;
     }
@@ -1285,6 +1330,7 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
     dispatch_sync(dispatch_get_main_queue(), ^{
         NSWindow *w = window;
         VfmView *v = (VfmView *)w.contentView;
+        if (readyEvent && !v.restoringWindow) place_new_game_window(w, v, splashDisplay);
         NSRect restoredFrame = w.frame;
         __weak VfmView *weak = v;
         v.sizeTimer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) {

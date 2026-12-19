@@ -305,8 +305,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         return nil
     }
 
-    func showSettings() {
+    /// Opens Settings in front, centered on `screen` when it was closed: the game window's
+    /// display when the game asks, otherwise the splash's display or the primary display.
+    func showSettings(on screen: NSScreen? = nil) {
         let window: NSWindow
+        let wasVisible = settingsWindow?.isVisible == true
         if let settingsWindow {
             window = settingsWindow
             if !window.isVisible {
@@ -324,11 +327,33 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             window.contentMinSize = NSSize(width: 480, height: 400)
             window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self))
             window.delegate = self
-            window.center()
+            // Open on the desktop in view, or over the game in its fullscreen space.
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             settingsWindow = window
+        }
+        if !wasVisible, let target = screen ?? splashScreen ?? NSScreen.screens.first {
+            let visible = target.visibleFrame
+            let size = window.frame.size
+            window.setFrameOrigin(CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    /// Posts a notification whose state names a display for its host listeners (0 for none).
+    private static func post(_ name: String, display: CGDirectDisplayID?) {
+        var token: Int32 = 0
+        let registered = notify_register_check(name, &token) == NOTIFY_STATUS_OK
+        if registered { notify_set_state(token, UInt64(display ?? 0)) }
+        notify_post(name)
+        if registered { notify_cancel(token) }
+    }
+
+    /// The display a host process named in a notification's state, if it is connected.
+    private static func screen(notifiedBy token: Int32) -> NSScreen? {
+        var state: UInt64 = 0
+        guard notify_get_state(token, &state) == NOTIFY_STATUS_OK, state != 0 else { return nil }
+        return NSScreen.screens.first { $0.displayID == UInt32(truncatingIfNeeded: state) }
     }
 
     func closeSettings() {
@@ -523,7 +548,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     // The launcher is in the Dock during startup. The game's executor owns
                     // the Dock entry and app menu during play.
                     NSApp.setActivationPolicy(.accessory)
-                    notify_post("\(windowReadyEvent).show")
+                    // A new game window opens centered on the splash's display. The VM also
+                    // unmutes its Mac audio on this event, so Steam stays silent during startup.
+                    Self.post("\(windowReadyEvent).show", display: self.splashScreen?.displayID)
                 }
             }
             guard readyResult == NOTIFY_STATUS_OK else {
@@ -536,7 +563,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             let settingsResult = notify_register_dispatch("\(windowReadyEvent).settings", &token, .main) { [weak self] token in
                 MainActor.assumeIsolated {
                     guard let self, self.settingsToken == token, !self.stopping else { return }
-                    self.showSettings()
+                    // The game window names its display and yields activation to the launcher.
+                    self.showSettings(on: Self.screen(notifiedBy: token))
                 }
             }
             guard settingsResult == NOTIFY_STATUS_OK else {
@@ -552,6 +580,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             environment["VFM_VNC_PASSWORD"] = password
             environment["VFM_WINDOW_CLOSE_EVENT"] = closeEvent
             environment["VFM_WINDOW_READY_EVENT"] = windowReadyEvent
+            // The game window yields activation to this process when it opens Settings.
+            environment["VFM_LAUNCHER_PID"] = String(getpid())
             process.environment = environment
             process.terminationHandler = { [weak self] process in
                 let result = process.terminationStatus
@@ -997,17 +1027,23 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         previous?.close()
     }
 
-    /// Centers a new sign-in or agreement window where the splash was before it was hidden,
-    /// on the display the user left the splash on, kept inside that display's visible area.
-    /// Without a splash, the window centers on the primary display.
-    private func placeOverSplash(_ window: NSWindow) {
+    /// The display the user left the splash on, also while it is ordered out.
+    private var splashScreen: NSScreen? {
         func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
             let common = a.intersection(b)
             return common.isNull ? 0 : common.width * common.height
         }
         guard let splash = splashWindow?.frame,
               let screen = NSScreen.screens.max(by: { overlap($0.frame, splash) < overlap($1.frame, splash) }),
-              overlap(screen.frame, splash) > 0 else {
+              overlap(screen.frame, splash) > 0 else { return nil }
+        return screen
+    }
+
+    /// Centers a new sign-in or agreement window where the splash was before it was hidden,
+    /// on the display the user left the splash on, kept inside that display's visible area.
+    /// Without a splash, the window centers on the primary display.
+    private func placeOverSplash(_ window: NSWindow) {
+        guard let splash = splashWindow?.frame, let screen = splashScreen else {
             window.center()
             return
         }
@@ -1153,6 +1189,8 @@ private struct SplashWindowBinding: NSViewRepresentable {
             runtime.splashWindow = window
             // Stay transparent until placed so a splash on another display never flashes there.
             window.alphaValue = 0
+            // Reappear on the desktop in view after a sign-in or agreement window.
+            window.collectionBehavior.insert(.moveToActiveSpace)
 
             // SwiftUI applies the initial placement after attaching the content view.
             DispatchQueue.main.async { [weak window] in
@@ -1519,6 +1557,13 @@ struct RuntimeSettings: View {
         panel.directoryURL = currentFolder
         panel.message = message
         return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+extension NSScreen {
+    /// The Core Graphics display ID, shared with the game window's process.
+    var displayID: CGDirectDisplayID? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 }
 

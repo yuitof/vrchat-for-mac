@@ -18,6 +18,8 @@ final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.title = "Steam Sign-In — VRChat"
         window.isReleasedWhenClosed = false
+        // Open on the desktop in view instead of switching to another one.
+        window.collectionBehavior = .moveToActiveSpace
         window.contentMinSize = rect.size
         window.delegate = self
         let content = NSView(frame: rect)

@@ -84,7 +84,11 @@ Backing pixels follow the active macOS display configuration, including scaling.
    and the game's resolution choices should reflect that display's limit. Reopening Graphics
    settings should show choices bounded by the new mode. This limit does not require selecting
    the largest mode automatically. If the launcher restores a saved window frame, apply the
-   cap and monitor mode from the screen that actually contains the restored window.
+   cap and monitor mode from the screen that actually contains the restored window. Without a
+   saved frame, the window opens at 16:9, 80% of the splash display's visible area, centered.
+   Like a restored frame, that size reaches the game before the game's startup size request,
+   so VRChat's default of 1024×768 pixels does not shrink the window. Saved frames carry a
+   format version; frames saved before version 2 held that default and are ignored once.
 4. **Fullscreen.** Enter and leave native macOS fullscreen from either the green window button
    or VRChat's fullscreen control. A Mac-initiated transition should update VRChat's toggle when
    the game is focused in the guest. The fullscreen Mac window occupies the display area AppKit
