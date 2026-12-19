@@ -41,16 +41,17 @@
   taglines[current]?.classList.add("is-current");
 
   // ---------- Opening ----------
-  // The title appears in the middle of the screen, rises to its place, and the window with the
-  // photos and the install options comes up beneath it. The inline script in index.html sets
+  // The title appears in the middle of the screen, rises to its place, and the photo window and
+  // the install options come up beneath it. The inline script in index.html sets
   // .opening before the first paint, only without reduced motion, a fragment or a scroll position.
 
   const heroText = document.querySelector(".hero-text");
-  const installWindow = document.querySelector(".window");
+  const photoWindow = document.querySelector(".window");
+  const install = document.getElementById("install");
   const openingAnimations = [];
   let openingDuration = 0;
 
-  if (root.classList.contains("opening") && heroText && installWindow) {
+  if (root.classList.contains("opening") && heroText && photoWindow && install) {
     const rect = heroText.getBoundingClientRect();
     const navHeight = nav ? nav.offsetHeight : 0;
     const screenMiddle = navHeight + (window.innerHeight - navHeight) / 2;
@@ -69,7 +70,7 @@
         ],
         { duration: titleDuration }
       ),
-      installWindow.animate(
+      photoWindow.animate(
         [
           { opacity: 0, transform: "translateY(72px) scale(0.98)" },
           { opacity: 1, transform: "none" },
@@ -77,6 +78,18 @@
         {
           duration: 1300,
           delay: titleDuration * (riseStart + 0.12),
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "backwards",
+        }
+      ),
+      install.animate(
+        [
+          { opacity: 0, transform: "translateY(40px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        {
+          duration: 1100,
+          delay: titleDuration * (riseStart + 0.24),
           easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           fill: "backwards",
         }
@@ -118,14 +131,13 @@
   }
 
   // ---------- Install options ----------
-  // Each option shows its command beneath the buttons; only one is open at a time.
+  // The Homebrew command shows first; each option shows its own command in its place.
 
   const toggles = Array.from(document.querySelectorAll(".install-toggle"));
   toggles.forEach((toggle) => {
     toggle.addEventListener("click", () => {
-      const opening = toggle.getAttribute("aria-expanded") !== "true";
       toggles.forEach((other) => {
-        const isOpen = opening && other === toggle;
+        const isOpen = other === toggle;
         other.setAttribute("aria-expanded", String(isOpen));
         document.getElementById(other.getAttribute("aria-controls"))?.classList.toggle("is-open", isOpen);
       });

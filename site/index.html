@@ -60,7 +60,7 @@
       </div>
 
       <div class="container">
-        <section class="window" id="install" aria-labelledby="install-title">
+        <div class="window">
           <div class="window-bar" aria-hidden="true">
             <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
             <span class="window-title">VRChat for Mac</span>
@@ -80,27 +80,31 @@
               <li><a data-flickr-embed="true" href="https://www.flickr.com/photos/194855449@N06/52430679229/" title="VRChat_1280x720_2022-10-10_15-12-59.393 by clubprimephotography, on Flickr"><img src="https://live.staticflickr.com/65535/52430679229_8b33dc7671_b.jpg" width="1024" height="576" loading="lazy" alt="Avatars on red sofas in a club lit with red neon"><span class="credit">clubprimephotography on Flickr</span></a></li>
             </ul>
           </div>
+        </div>
+      </div>
+    </section>
 
-          <div class="install-panel">
-            <h2 class="install-title" id="install-title">Experience VRChat on Apple silicon.</h2>
-            <button class="pill install-toggle" type="button" aria-expanded="false" aria-controls="cmd-homebrew">Install with Homebrew</button>
-            <p class="install-alt">Don’t use Homebrew? <button class="link-button install-toggle" type="button" aria-expanded="false" aria-controls="cmd-terminal">Install from Terminal</button></p>
-            <div class="command" id="cmd-homebrew">
-              <p class="command-label">Homebrew</p>
-              <div class="command-row">
-                <pre><code><span class="prompt" aria-hidden="true">$ </span>brew install --cask yuitof/tap/vrchat-for-mac</code></pre>
-                <button class="copy" type="button" data-copy="brew install --cask yuitof/tap/vrchat-for-mac" aria-label="Copy the Homebrew command">Copy</button>
-              </div>
-            </div>
-            <div class="command" id="cmd-terminal">
-              <p class="command-label">Terminal</p>
-              <div class="command-row">
-                <pre><code><span class="prompt" aria-hidden="true">$ </span>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh</code></pre>
-                <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh" aria-label="Copy the Terminal command">Copy</button>
-              </div>
+    <section class="install" id="install" aria-labelledby="install-title">
+      <div class="container narrow">
+        <h2 class="install-title" id="install-title">Experience VRChat on Apple silicon.</h2>
+        <button class="pill install-toggle" type="button" aria-expanded="true" aria-controls="cmd-homebrew">Install with Homebrew</button>
+        <p class="install-alt">Don’t use Homebrew? <button class="link-button install-toggle" type="button" aria-expanded="false" aria-controls="cmd-terminal">Install from Terminal</button></p>
+        <div class="commands">
+          <div class="command is-open" id="cmd-homebrew">
+            <p class="command-label">Homebrew</p>
+            <div class="command-row">
+              <pre><code><span class="prompt" aria-hidden="true">$ </span>brew install --cask yuitof/tap/vrchat-for-mac</code></pre>
+              <button class="copy" type="button" data-copy="brew install --cask yuitof/tap/vrchat-for-mac" aria-label="Copy the Homebrew command">Copy</button>
             </div>
           </div>
-        </section>
+          <div class="command" id="cmd-terminal">
+            <p class="command-label">Terminal</p>
+            <div class="command-row">
+              <pre><code><span class="prompt" aria-hidden="true">$ </span>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh</code></pre>
+              <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh" aria-label="Copy the Terminal command">Copy</button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 

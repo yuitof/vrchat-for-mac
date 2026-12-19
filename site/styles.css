@@ -8,11 +8,9 @@
   --line: #d2d2d7;
   --blue: #0071e3;
   --blue-hover: #0077ed;
-  --blue-on-dark: #2997ff;
   --window-bg: #1e1e1e;
   --radius-md: 18px;
   --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --font: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-display: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
@@ -110,7 +108,7 @@ p { margin: 0; }
 /* ---------- Hero ---------- */
 
 .hero {
-  padding: clamp(56px, 10vh, 112px) 0 clamp(72px, 10vw, 120px);
+  padding: clamp(56px, 10vh, 112px) 0 0;
   text-align: center;
 }
 .hero-text { padding: 0 22px; }
@@ -156,11 +154,12 @@ html:not(.js) .taglines > :first-child { opacity: 1; visibility: visible; }
   .taglines > span { color: CanvasText; background: none; }
 }
 
-/* The opening hides the title and the window until script.js plays it. */
+/* The opening hides the title, the window and the install options until script.js plays it. */
 .opening .hero-text,
-.opening .window { opacity: 0; }
+.opening .window,
+.opening .install { opacity: 0; }
 
-/* ---------- Window: photos and install ---------- */
+/* ---------- Photo window ---------- */
 
 .window {
   margin-top: clamp(40px, 6vw, 72px);
@@ -239,55 +238,64 @@ html:not(.js) .gallery-nav { display: none; }
   .gallery-nav { display: none; }
 }
 
-.install-panel {
-  padding: clamp(36px, 6vw, 56px) 22px clamp(40px, 6vw, 60px);
+/* ---------- Install ---------- */
+
+.install {
+  padding: clamp(64px, 9vw, 104px) 0 0;
   text-align: center;
 }
 .install-title {
-  font-size: clamp(24px, 3vw, 32px); font-weight: 600;
-  line-height: 1.15; letter-spacing: -0.015em;
+  font-size: clamp(28px, 3.6vw, 40px); font-weight: 600;
+  line-height: 1.1; letter-spacing: -0.02em;
   margin-bottom: 28px;
   text-wrap: balance;
 }
-.install-alt { margin-top: 16px; font-size: 14px; color: #a1a1a6; letter-spacing: -0.01em; }
+.install-alt { margin-top: 16px; font-size: 14px; color: var(--text-2); letter-spacing: -0.01em; }
 .link-button {
-  font: inherit; letter-spacing: inherit; color: var(--blue-on-dark);
+  font: inherit; letter-spacing: inherit; color: var(--blue);
   background: none; border: 0; padding: 0; cursor: pointer;
 }
 .link-button:hover { text-decoration: underline; }
 
-.command { max-width: 680px; margin: 28px auto 0; text-align: left; }
-.js .command:not(.is-open) { display: none; }
+/* With script, the commands share one grid cell, so switching between them moves nothing. */
+.commands { max-width: 680px; margin: 32px auto 0; text-align: left; }
+.command + .command { margin-top: 20px; }
+.js .commands { display: grid; }
+.js .command {
+  grid-area: 1 / 1;
+  display: flex; flex-direction: column;
+  margin: 0;
+  opacity: 0; visibility: hidden;
+  transition: opacity 0.25s var(--ease), visibility 0s linear 0.25s;
+}
+.js .command.is-open {
+  opacity: 1; visibility: visible;
+  transition: opacity 0.4s var(--ease) 0.1s, visibility 0s;
+}
 .command-label {
-  font-size: 12px; font-weight: 600; color: #a1a1a6; margin: 0 0 8px 4px;
+  font-size: 12px; font-weight: 600; color: var(--text-2); margin: 0 0 8px 4px;
   letter-spacing: 0;
 }
 .js .command-label { display: none; }
 .command-row {
+  flex: 1;
   display: flex; align-items: center; gap: 16px;
   padding: 14px 14px 14px 18px; border-radius: 12px;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--bg-alt);
 }
 .command pre { margin: 0; flex: 1; min-width: 0; }
 .command code {
-  background: none; padding: 0; color: #f5f5f7; font-size: 14px; line-height: 1.6;
+  background: none; padding: 0; color: var(--text); font-size: 14px; line-height: 1.6;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.prompt { color: #30d158; user-select: none; -webkit-user-select: none; }
+.prompt { color: var(--text-2); user-select: none; -webkit-user-select: none; }
 .copy {
-  flex: none; font: 500 13px/1 var(--font); color: #f5f5f7; cursor: pointer;
-  background: rgba(255, 255, 255, 0.12); border: 0; border-radius: 980px; padding: 8px 14px;
+  flex: none; font: 500 13px/1 var(--font); color: var(--text); cursor: pointer;
+  background: rgba(0, 0, 0, 0.06); border: 0; border-radius: 980px; padding: 8px 14px;
   transition: background 0.2s var(--ease);
 }
-.copy:hover { background: rgba(255, 255, 255, 0.2); }
+.copy:hover { background: rgba(0, 0, 0, 0.1); }
 .copy.done { background: #30d158; color: #000; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .command.is-open { animation: command-in 0.45s var(--ease-out); }
-}
-@keyframes command-in {
-  from { opacity: 0; transform: translateY(-6px); }
-}
 
 @media (max-width: 600px) {
   .container:has(> .window) { padding: 0 12px; }
@@ -297,7 +305,7 @@ html:not(.js) .gallery-nav { display: none; }
 /* ---------- What you'll need ---------- */
 
 .section { padding: 120px 0; }
-.needs { padding-top: 24px; padding-bottom: 56px; }
+.needs { padding-top: clamp(72px, 10vw, 112px); padding-bottom: 56px; }
 
 .sub-title { font-size: clamp(34px, 5vw, 42px); font-weight: 600; text-align: center; margin: 0 0 24px; }
 

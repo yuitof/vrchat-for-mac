@@ -714,7 +714,7 @@ chose to allow VRChat's undocumented `SET_SUPPRESS_NOTIFICATIONS` too, limited t
 ## ADR-0035: Show players' VRChat photos from Flickr on the website (requested by the project owner, 2026-12-19)
 
 **Context.** The project owner asked for a landing page led by VRChat photography: a gallery of
-photos by VRChat players on Flickr, chosen by the owner, inside the same window as the install
+photos by VRChat players on Flickr, chosen by the owner, in a macOS-style window above the install
 options. ADR-0027 allowed no external requests and only original illustrations on the site.
 
 **Decision.**
