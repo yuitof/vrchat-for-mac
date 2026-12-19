@@ -128,16 +128,17 @@ p { margin: 0; }
   display: grid;
   align-items: start;
   justify-items: center;
-  font-size: clamp(28px, 5.5vw, 64px);
+  font-size: clamp(24px, 4.6vw, 54px);
 }
 .taglines > span {
   --tagline-gradient: linear-gradient(90deg, #1749c6, #1778ff 60%, #358cf4);
   grid-area: 1 / 1;
   visibility: hidden;
   /* Without script the whole tagline carries the gradient. Pad the box so the gradient reaches
-     past the last glyph, which the negative letter-spacing pushes outside it. */
-  padding-inline: 0.1em;
-  margin-inline: -0.1em;
+     the last glyph, which the negative letter-spacing pushes outside it, and the descenders,
+     which reach below the tight line height. */
+  padding: 0.2em 0.1em;
+  margin: -0.2em -0.1em;
   background-image: var(--tagline-gradient);
   background-repeat: no-repeat;
   -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -147,14 +148,14 @@ p { margin: 0; }
 .taglines > :nth-child(4n + 4) { --tagline-gradient: linear-gradient(90deg, #163b8b, #185bc5 55%, #297ee7); }
 .taglines > .is-current,
 html:not(.js) .taglines > :first-child { visibility: visible; }
-.taglines > .has-letters { background-image: none; padding-inline: 0; margin-inline: 0; }
+.taglines > .has-letters { background-image: none; padding: 0; margin: 0; }
 .tagline-word { display: inline-block; white-space: nowrap; }
 /* Each letter shows its slice of the tagline's gradient. Its box is padded the same way, so
-   the gradient covers the whole glyph. */
+   the gradient covers the whole glyph, descenders included. */
 .tagline-letter {
   display: inline-block;
-  padding-inline: 0.1em;
-  margin-inline: -0.1em;
+  padding: 0.2em 0.1em;
+  margin: -0.2em -0.1em;
   background-image: var(--tagline-gradient);
   background-repeat: no-repeat;
   background-size: calc(var(--letter-count) * 100%) 100%;

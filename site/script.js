@@ -95,7 +95,7 @@
   // ---------- Opening ----------
   // The title appears in the middle of the screen, rises to its place, and the photo window and
   // the install options come up beneath it. The inline script in index.html sets
-  // .opening before the first paint, only without reduced motion, a fragment or a scroll position.
+  // .opening before the first paint, only on a fresh visit without reduced motion or a fragment.
 
   const heroText = document.querySelector(".hero-text");
   const photoWindow = document.querySelector(".window");
@@ -156,9 +156,9 @@
     root.classList.remove("opening");
   }
 
-  // The first tagline writes itself in once the title has appeared.
-  if (!motionPreference.matches && taglines.length) {
-    fadeLetters(taglineLetters[current], true, openingDuration ? 500 : 0).then((animations) =>
+  // During the opening, the first tagline writes itself in once the title has appeared.
+  if (openingDuration && taglines.length) {
+    fadeLetters(taglineLetters[current], true, 500).then((animations) =>
       animations.forEach((animation) => animation.cancel())
     );
   }
