@@ -14,7 +14,11 @@
 # SPDX-License-Identifier: MIT
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
+DEVELOPER_DIR=$("$root/scripts/find-xcode.sh" --metal) || {
+  echo "build-metal-shaders: needs Xcode with its Metal toolchain (xcodebuild -downloadComponent MetalToolchain)" >&2
+  exit 1
+}
+export DEVELOPER_DIR
 "$root/scripts/apply-dxmt-patches.sh"
 dxmt="$root/external/dxmt"
 out="$root/build/metal-shaders"

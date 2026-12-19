@@ -60,7 +60,8 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
 ## Environment notes
 - Dev machine: M1 Max, macOS 26.6, Xcode 26.2 at `/Applications/Xcode.app`. `xcode-select` points to
   the Command Line Tools, which have no `metal` compiler, so use
-  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun metal`.
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun metal`. Scripts find Xcode with
+  `scripts/find-xcode.sh` (any name or folder; `--metal` for one whose Metal compiler works).
 - Rust 1.100 (Homebrew). Swift 6.3. Docker Desktop available for Linux builds. Homebrew: meson,
   ninja, mingw-w64, libslirp.
 - Host page size 16 KiB. Guest must use 4 KiB pages (FEX). Blobs mapped into the guest are 16 KiB

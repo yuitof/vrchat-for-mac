@@ -162,21 +162,59 @@ check_space() {
         problem "Free at least $min_free_gib GB on the startup disk ($free_gib GB free). The build, Docker and the virtual disk need the space, and VRChat needs more later."
 }
 
+# The developer directories of the copies of Xcode, best first: DEVELOPER_DIR, xcode-select,
+# /Applications/Xcode.app, the other /Applications/Xcode*.app, then any Spotlight finds. The same
+# search as scripts/find-xcode.sh, which is not here yet: this runs before the checkout.
+find_xcodes() {
+    {
+        [ -z "${DEVELOPER_DIR:-}" ] || printf '%s\n' "${DEVELOPER_DIR%/}"
+        env -u DEVELOPER_DIR xcode-select -p 2>/dev/null || true
+        printf '%s\n' /Applications/Xcode.app/Contents/Developer
+        for xcode in /Applications/Xcode*.app; do
+            printf '%s\n' "$xcode/Contents/Developer"
+        done
+        mdfind "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'" 2>/dev/null | sed 's|$|/Contents/Developer|'
+    } | awk '!seen[$0]++' | while IFS= read -r developer; do
+        if [ -x "$developer/usr/bin/xcodebuild" ]; then printf '%s\n' "$developer"; fi
+    done
+}
+
+# Each command runs the xcodebuild inside that Xcode, which works on it whatever xcode-select names.
+xcode_problem() {
+    xcodebuild_path="$1/usr/bin/xcodebuild"
+    if ! DEVELOPER_DIR=$1 "$xcodebuild_path" -license check >/dev/null 2>&1; then
+        printf 'Accept the Xcode license: sudo "%s" -license accept' "$xcodebuild_path"
+    elif ! DEVELOPER_DIR=$1 "$xcodebuild_path" -checkFirstLaunchStatus >/dev/null 2>&1; then
+        printf 'Finish setting up Xcode: sudo "%s" -runFirstLaunch' "$xcodebuild_path"
+    elif ! DEVELOPER_DIR=$1 xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+        printf 'Install Xcode'\''s Metal toolchain: "%s" -downloadComponent MetalToolchain' "$xcodebuild_path"
+    fi
+}
+
 check_xcode() {
-    developer=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
-    if [ ! -x "$developer/usr/bin/xcodebuild" ]; then
+    xcodes=$(find_xcodes)
+    if [ -z "$xcodes" ]; then
         problem "Install Xcode from the App Store and open it once."
         return
     fi
-    DEVELOPER_DIR=$developer
+    # Build with the first Xcode that is ready. If none is, say what the first one still needs.
+    first= ready= first_problem=
+    while IFS= read -r developer; do
+        xcode_issue=$(xcode_problem "$developer")
+        if [ -z "$first" ]; then
+            first=$developer
+            first_problem=$xcode_issue
+        fi
+        if [ -z "$xcode_issue" ]; then
+            ready=$developer
+            break
+        fi
+    done <<EOF
+$xcodes
+EOF
+    DEVELOPER_DIR=${ready:-$first}
     export DEVELOPER_DIR
-    if ! xcodebuild -license check >/dev/null 2>&1; then
-        problem "Accept the Xcode license: sudo xcodebuild -license accept"
-    elif ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
-        problem "Finish setting up Xcode: sudo xcodebuild -runFirstLaunch"
-    elif ! xcrun metal --version >/dev/null 2>&1; then
-        problem "Install Xcode's Metal toolchain: xcodebuild -downloadComponent MetalToolchain"
-    fi
+    [ -n "$ready" ] || problem "$first_problem"
     command -v git >/dev/null 2>&1 && git --version >/dev/null 2>&1 || problem "Git is unavailable. Check the Xcode installation."
     command -v python3 >/dev/null 2>&1 && python3 -c '' 2>/dev/null || problem "Python 3 is unavailable. Check the Xcode installation."
 }

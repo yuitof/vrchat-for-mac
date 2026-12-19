@@ -108,18 +108,9 @@ icon_name=
 if [ -f "$work/VRChat Logo Black.svg" ]; then
     mkdir "$icon_dir"
     "$icon_tool" prepare "$work/VRChat Logo Black.svg" "$icon_dir/Blue Gradient.icon"
-    # Any installed Xcode compiles the Liquid Glass icon (Xcode 26 or later reads .icon files):
-    # first the one DEVELOPER_DIR or xcode-select names, then the others in /Applications and
-    # wherever Spotlight finds them. The Command Line Tools have no actool.
-    {
-        [ -z "${DEVELOPER_DIR:-}" ] || printf '%s\n' "$DEVELOPER_DIR"
-        xcode-select -p 2>/dev/null || true
-        for xcode in /Applications/Xcode*.app; do
-            [ -d "$xcode" ] && printf '%s\n' "$xcode/Contents/Developer"
-        done
-        mdfind "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'" 2>/dev/null |
-            sed 's|$|/Contents/Developer|'
-    } | awk '!seen[$0]++' > "$work/xcodes"
+    # Any installed Xcode compiles the Liquid Glass icon (Xcode 26 or later reads .icon files),
+    # tried in find-xcode.sh's order. The Command Line Tools have no actool.
+    sh "$(dirname -- "$0")/find-xcode.sh" > "$work/xcodes" || true
     tried_xcode=no
     while IFS= read -r developer; do
         [ -x "$developer/usr/bin/actool" ] || continue

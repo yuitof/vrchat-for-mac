@@ -19,7 +19,11 @@ case "${1:-}" in
   --full) full=yes ;;
   *) echo "usage: $0 [--full]" >&2; exit 2 ;;
 esac
-export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
+DEVELOPER_DIR=$("$root/scripts/find-xcode.sh" --metal) || {
+  echo "build-dxmt-host: needs Xcode with its Metal toolchain (xcodebuild -downloadComponent MetalToolchain)" >&2
+  exit 1
+}
+export DEVELOPER_DIR
 "$root/scripts/apply-dxmt-patches.sh"
 build="$root/build/dxmt-host"
 llvm="$root/build/llvm15-macos"

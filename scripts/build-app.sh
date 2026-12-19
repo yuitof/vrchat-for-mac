@@ -29,15 +29,16 @@ if [ -n "$press_kit" ] && [ ! -d "$press_kit" ]; then
     printf 'Press Kit directory not found: %s\n' "$press_kit" >&2
     exit 1
 fi
-if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
-    DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+if developer=$("$root/scripts/find-xcode.sh" --first); then
+    DEVELOPER_DIR=$developer
     export DEVELOPER_DIR
 fi
 # The app carries the guest kernel and the helper scripts it runs, so it works without the checkout.
-# install-artwork.sh is for the installer, which runs it from the app.
+# install-artwork.sh and find-xcode.sh are for the installer, which runs them from the app.
 kernel="$root/build/guest/Image"
 runtime_scripts="guest-disk.sh guest-ssh.sh guest-poweroff.sh guest-launch-vrchat.sh
-    guest-mount-share.sh guest-mount-screenshots.sh guest-export-screenshots.py install-artwork.sh"
+    guest-mount-share.sh guest-mount-screenshots.sh guest-export-screenshots.py install-artwork.sh
+    find-xcode.sh"
 if [ ! -f "$kernel" ]; then
     printf 'Guest kernel not found: %s. Run scripts/build-kernel.sh.\n' "$kernel" >&2
     exit 1
