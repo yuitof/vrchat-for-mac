@@ -771,28 +771,31 @@ the clearing on another connection.
 ## ADR-0037: Show the launcher's own windows in an install guide on the website (requested by the project owner, 2026-12-19)
 
 **Context.** The owner asked for a detailed guide on the website, from installing the app to
-starting the game, with a screenshot of each step and a sample QR code on the Steam sign-in
-window. ADR-0027 allows only original images on the site, without VRChat Press Kit artwork or the
-Steam logo. A real sign-in window shows a live QR code that signs in whoever scans it.
+starting the game, with screenshots and a sample QR code on the Steam sign-in window, laid out
+like Apple's own support articles. ADR-0027 allows only original images on the site, without
+VRChat Press Kit artwork or the Steam logo. A real sign-in window shows a live QR code that signs
+in whoever scans it.
 
 **Decision.**
-- `site/guide.html` walks through the steps. Its screenshots (`site/guide/*.webp`) show only the
-  launcher's own windows as the app looks without the artwork: first-run Settings, the splash at
-  four milestones and three sign-in states. They are original images of this project's UI.
-- `tools/guide-screenshots/capture.sh` makes them. It compiles copies of `app/*.swift` with a
-  driver that opens each window with sample data and captures it with `screencapture`. The
-  harness has its own bundle identifier, starts no VM, does not contact Steam and does not write
-  the launcher's preferences. A shell loop answers the sign-in window in place of the guest,
-  with a QR code that encodes a sentence saying it is a sample, not a Steam sign-in.
-- The Terminal step is drawn in HTML from the installer's and Homebrew's messages. The last step
-  shows a player's photo from the gallery (ADR-0035) in a window frame instead of the game.
-  The guide has no screenshot of the game, of Steam's agreement or of macOS permission prompts.
+- `site/guide.html` follows the layout of Apple Support how-to articles (support.apple.com, studied
+  2026-12-19): one text column, plain numbered steps, screenshots left-aligned at the window's size
+  inside the steps, notes in small grey type, a "Learn more" list and a published date. The sizes
+  and spacing follow that site's stylesheet. It uses no Apple code, fonts or images.
+- It has two screenshots (`site/guide/*.webp`), of the launcher's own windows as the app looks
+  without the artwork: first-run Settings and Steam sign-in. The owner chose to leave out the
+  splash, the Terminal output and the game window. Text describes those steps.
+- `tools/guide-screenshots/capture.sh` makes the screenshots. It compiles copies of the launcher's
+  sources with a driver that opens each window with sample data and captures it with
+  `screencapture`. The harness has its own bundle identifier, starts no VM, does not contact
+  Steam and does not write the launcher's preferences. A shell loop answers the sign-in window in
+  place of the guest, with a QR code that encodes a sentence saying it is a sample, not a Steam
+  sign-in.
 
 **Consequences.** The screenshots go stale when the windows change: run `capture.sh` after
-changing what Settings, the splash or the sign-in window show. It needs Screen Recording permission
+changing what first-run Settings or the sign-in window show. It needs Screen Recording permission
 for the terminal and a Mac left alone for about half a minute. Settings shows the capturing Mac's
-chip and memory, so the caption says so. The Pages workflow now checks local references in every
-HTML page.
+chip, core count and memory. Update the guide's published date when its content changes. The Pages
+workflow checks local references in every HTML page.
 
 ## ADR-0038: Size the VM from this Mac's cores and memory, as measured with VRChat (requested by the project owner, 2026-12-19)
 

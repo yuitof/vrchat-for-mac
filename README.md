@@ -19,8 +19,8 @@ Start with the [documentation index](docs/README.md).
 
 ## Installing
 
-The [install guide](https://yuitof.github.io/vrchat-for-mac/guide.html) shows each step, from
-installing to the first launch, with screenshots.
+The [install guide](https://yuitof.github.io/vrchat-for-mac/guide.html) walks through each step,
+from installing to the first launch.
 
 You need an Apple silicon Mac with macOS 15 or later and at least 20 GB of free space. VRChat
 needs more space once Steam downloads it. No developer tools are needed. Run:
