@@ -1,10 +1,12 @@
 // PipeWire endpoints backed by the Mac's Core Audio devices.
 // SPDX-License-Identifier: MIT
 
+#define _GNU_SOURCE
 #include <endian.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <poll.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -27,6 +29,8 @@
 #define PLAY_BYTES (PERIOD_FRAMES * 4)
 #define CAPTURE_BYTES (PERIOD_FRAMES * 2)
 #define RING_BYTES (PLAY_BYTES * 4)
+// PipeWire's client default (client.conf module-rt rt.prio).
+#define RT_PRIORITY 55
 
 enum direction { OUTPUT, INPUT, CATALOG };
 
@@ -445,9 +449,20 @@ static const struct pw_core_events core_events = {
     .error = core_error,
 };
 
+// The streams' process callbacks and the host transfers run on this main loop, which
+// PipeWire's module-rt leaves at normal priority. The emulated game would otherwise
+// delay it by tens of milliseconds and starve the graph and the Mac's queue.
+static void acquire_realtime(void)
+{
+    struct sched_param param = { .sched_priority = RT_PRIORITY };
+    if (sched_setscheduler(0, SCHED_FIFO | SCHED_RESET_ON_FORK, &param) < 0)
+        fprintf(stderr, "vfm-audio: running without real-time priority: %s\n", strerror(errno));
+}
+
 int main(int argc, char **argv)
 {
     pw_init(&argc, &argv);
+    acquire_realtime();
     struct agent agent = { .catalog.fd = -1 };
     spa_list_init(&agent.endpoints);
     agent.loop = pw_main_loop_new(NULL);

@@ -11,6 +11,11 @@ User=vfm
 RuntimeDirectory=vfm-audio
 RuntimeDirectoryMode=0700
 Environment=XDG_RUNTIME_DIR=/run/vfm-audio
+# Let PipeWire's module-rt apply its configured priorities itself (data loops SCHED_FIFO
+# 60/55, main threads nice -11). RTKit is unreachable from this session. Without them, the
+# emulated game starves the audio graph for 50-200 ms at a time (docs/audio.md).
+LimitRTPRIO=60
+LimitNICE=-11
 ExecStart=/usr/bin/dbus-run-session -- /usr/libexec/vfm/audio-session
 Restart=on-failure
 RestartSec=1s
