@@ -486,6 +486,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     self.setMilestone(.ready)
                     self.startup = .ready
                     self.splashWindow?.orderOut(nil)
+                    // The launcher is in the Dock during startup. The game's executor owns
+                    // the Dock entry and app menu during play.
+                    NSApp.setActivationPolicy(.accessory)
                     notify_post("\(windowReadyEvent).show")
                 }
             }

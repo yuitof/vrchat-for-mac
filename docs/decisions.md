@@ -363,8 +363,9 @@ Declining, closing the agreement or sign-in window, or failing to load or confir
 stops startup and shuts down the VM before the app quits.
 
 **Consequences.** Steam can change its sign-in markup, log format or console commands. The
-development desktop remains available via the VMM's loopback VNC forward. The native sign-in
-window uses the regular macOS activation policy for Dock and app-switcher access. See the
+development desktop remains available via the VMM's loopback VNC forward. The launcher uses the
+regular macOS activation policy for Dock and app-switcher access until the game window appears,
+including while the sign-in and agreement windows are open. See the
 [launcher measurements](measurements/2026-12-13-m11-m18.md) for verified behavior.
 
 ## ADR-0022: Bundle the macOS VM runtime with the launcher

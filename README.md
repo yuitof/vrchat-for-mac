@@ -108,9 +108,9 @@ The launcher checks that the guest can reach Steam, then checks the Steam client
 installs or updates the client as needed. After Steam signs in, the launcher checks the installed
 Windows build of VRChat against Steam's catalog, queues any download, and prepares Proton and
 FEX. The splash reports each milestone through the game window handoff.
-The native game window replaces the splash as soon as it is ready to appear. During Steam
-sign-in the launcher appears in the Dock and app switcher. The game owns the Dock entry
-and app menu during play.
+The native game window replaces the splash as soon as it is ready to appear. Until then the
+launcher appears in the Dock and app switcher. The game owns the Dock entry and app menu during
+play.
 
 The app is built without VRChat or Steam artwork. `build-app.sh` then adds it the way the
 installer does, with `scripts/install-artwork.sh`. That script ships inside the app
