@@ -176,6 +176,10 @@ p { margin: 0; }
 .intro-word { display: inline-block; white-space: nowrap; }
 .intro-letter {
   display: inline-block;
+  /* The title's negative letter-spacing makes each box narrower than its glyph, and
+     background-clip: text paints only inside the box. Pad the box without moving the letters. */
+  padding-inline: 0.08em;
+  margin-inline: -0.08em;
   background-size: calc(var(--letter-count) * 100%) 100%;
   background-position: var(--letter-position) center;
 }
