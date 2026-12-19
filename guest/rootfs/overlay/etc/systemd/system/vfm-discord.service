@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# Relays the game's Discord IPC connections (vfm-discord-bridge.exe) to the Mac.
+[Unit]
+Description=VRChat for Mac Discord Rich Presence relay
+ConditionKernelCommandLine=vfm.discord
+Before=vfm-desktop.service
+
+[Service]
+User=vfm
+ExecStart=/usr/libexec/vfm/vfm-discord
+Restart=on-failure
+RestartSec=1s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_VSOCK

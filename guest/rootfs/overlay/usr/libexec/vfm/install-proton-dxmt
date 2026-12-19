@@ -6,6 +6,9 @@
 # modified: every file we change is unlinked and written anew. Re-run after
 # Proton Experimental updates (the steam launcher does this automatically).
 #
+# Steam runs the tool through vfm-proton (toolmanifest.vdf), which also starts
+# the Discord pipe bridge in the game's session (docs/discord.md).
+#
 # Before Proton Experimental is installed, the tool is registered as a
 # placeholder (its Steam manifests only) so that Steam, which reads
 # compatibilitytools.d when it starts, already knows proton-dxmt in its first
@@ -22,6 +25,23 @@ dxmt=${1:-/usr/share/vfm/dxmt}
 steam="$HOME/.local/share/Steam"
 src="$steam/steamapps/common/Proton - Experimental"
 dst="$steam/compatibilitytools.d/proton-dxmt"
+launcher=/usr/libexec/vfm/vfm-proton
+discord=/usr/share/vfm/discord/vfm-discord-bridge.exe
+# Steam reads the manifest with the tool list when it starts, so the placeholder already
+# names vfm-proton. A guest without it keeps Proton's own command.
+command=/proton
+[ -f "$launcher" ] && command=/vfm-proton
+install_launcher() {
+  cp "$launcher" "$dst/vfm-proton.new.$$"
+  chmod 755 "$dst/vfm-proton.new.$$"
+  mv -f "$dst/vfm-proton.new.$$" "$dst/vfm-proton"
+  if [ -f "$discord" ]; then
+    cp "$discord" "$dst/vfm-discord-bridge.exe.new.$$"
+    mv -f "$dst/vfm-discord-bridge.exe.new.$$" "$dst/vfm-discord-bridge.exe"
+  else
+    rm -f "$dst/vfm-discord-bridge.exe"
+  fi
+}
 tool_vdf() {
   cat > "$dst/compatibilitytool.vdf" <<VDF
 "compatibilitytools"
@@ -47,11 +67,11 @@ if [ ! -f "$src/proton" ]; then
   mkdir -p "$dst"
   # Proton 11's x86-64 manifest (external/Proton/toolmanifest_x86_64.vdf at the
   # pin); the copy of Steam's Proton replaces it.
-  cat > "$dst/toolmanifest.vdf" <<'VDF'
+  cat > "$dst/toolmanifest.vdf" <<VDF
 "manifest"
 {
   "version" "2"
-  "commandline" "/proton %verb%"
+  "commandline" "$command %verb%"
   "require_tool_appid" "4183110"
   "use_sessions" "1"
   "compatmanager_layer_name" "proton"
@@ -59,6 +79,7 @@ if [ ! -f "$src/proton" ]; then
 VDF
   # Steam keeps the name it reads at startup, so the placeholder's carries no version.
   tool_vdf
+  [ "$command" = /proton ] || install_launcher
   touch "$dst/.vfm-placeholder"
   echo "install-proton-dxmt: registered $dst until Proton Experimental is installed"
   exit 0
@@ -130,5 +151,17 @@ put "$dxmt/winemetal.so" "$lib/x86_64-unix/winemetal.so"
 # the client starts its shader compiler helper from its own directory (ADR-0014)
 put "$dxmt/vfm-airconv" "$lib/x86_64-unix/vfm-airconv"
 chmod 755 "$lib/x86_64-unix/vfm-airconv"
+# Proton's manifest with vfm-proton as the command. Without a match the tool keeps
+# Proton's own command and runs without Rich Presence.
+sed "s|\"/proton %verb%\"|\"$command %verb%\"|" "$src/toolmanifest.vdf" > "$dst/toolmanifest.vdf.new.$$"
+if [ "$command" = /proton ]; then
+  mv -f "$dst/toolmanifest.vdf.new.$$" "$dst/toolmanifest.vdf"
+elif grep -q '"/vfm-proton %verb%"' "$dst/toolmanifest.vdf.new.$$"; then
+  install_launcher
+  mv -f "$dst/toolmanifest.vdf.new.$$" "$dst/toolmanifest.vdf"
+else
+  rm -f "$dst/toolmanifest.vdf.new.$$"
+  echo "install-proton-dxmt: unexpected Proton manifest; Discord Rich Presence is off" >&2
+fi
 tool_vdf "$ver"
 echo "install-proton-dxmt: $dst ($ver)"

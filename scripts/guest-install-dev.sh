@@ -2,7 +2,7 @@
 # Development: install the GPU path into the running VM (over the dev SSH forward)
 # without rebuilding the image: DXMT's PE DLLs and the guest winemetal.so into
 # /usr/share/vfm/dxmt with the shader compiler helper (vfm-airconv), the proton-dxmt
-# compatibility tool, the input and audio services and the
+# compatibility tool, the input, audio and Discord services and the
 # guest scripts from the overlay. Images built by build-rootfs.sh carry the same.
 #
 #   scripts/guest-install-dev.sh [--steam-launcher | --input-agent]
@@ -68,6 +68,8 @@ fi
 pe="$root/build/dxmt-pe/x86_64-windows"
 so="$root/build/guest-client/x86_64/winemetal.so"
 audio="$root/build/guest/vfm-audio"
+discord="$root/build/guest/vfm-discord"
+discord_bridge="$root/build/guest/vfm-discord-bridge.exe"
 wine_audio="$root/build/wine-audio"
 airconv="$root/build/airconv-helper/linux-aarch64/vfm-airconv"
 [ -f "$pe/d3d11.dll" ] || "$root/scripts/build-dxmt-pe.sh"
@@ -76,6 +78,12 @@ build_input_agent
 if [ ! -x "$audio" ] || [ "$root/guest/audio/vfm-audio.c" -nt "$audio" ]; then
   "$root/guest/audio/build.sh"
 fi
+for source in "$root"/guest/discord/*; do
+  if [ ! -x "$discord" ] || [ ! -f "$discord_bridge" ] || [ "$source" -nt "$discord" ] || [ "$source" -nt "$discord_bridge" ]; then
+    "$root/guest/discord/build.sh"
+    break
+  fi
+done
 if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] || [ ! -f "$wine_audio/winepulse.so" ] ||
    [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ]; then
   "$root/scripts/build-wine-audio.sh"
@@ -84,6 +92,8 @@ fi
 install_steam_launcher
 "$ssh" 'rm -rf /tmp/vfm-dev && mkdir -p /tmp/vfm-dev'
 for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" "$so" "$agent" "$audio" "$airconv" \
+         "$discord" "$discord_bridge" "$root/guest/rootfs/overlay/usr/libexec/vfm/vfm-proton" \
+         "$root/guest/rootfs/overlay/etc/systemd/system/vfm-discord.service" \
          "$wine_audio/mmdevapi.dll" "$wine_audio/winepulse.so" "$wine_audio/proton-version" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/install-proton-dxmt" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/desktop" \
@@ -97,19 +107,24 @@ for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" 
   "$ssh" "cat > /tmp/vfm-dev/$(basename "$f")" < "$f"
 done
 "$ssh" 'set -e; cd /tmp/vfm-dev
-  sudo -n mkdir -p /usr/share/vfm/dxmt /usr/share/vfm/wine-audio
+  sudo -n mkdir -p /usr/share/vfm/dxmt /usr/share/vfm/wine-audio /usr/share/vfm/discord
+  sudo -n install -m 644 vfm-discord-bridge.exe /usr/share/vfm/discord/
   sudo -n install -m 644 d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so /usr/share/vfm/dxmt/
   sudo -n install -m 644 mmdevapi.dll winepulse.so proton-version /usr/share/vfm/wine-audio/
   sudo -n install -m 755 vfm-airconv /usr/share/vfm/dxmt/
   if ! rpm -q pipewire pipewire-pulseaudio wireplumber >/dev/null; then
     sudo -n dnf -y install pipewire pipewire-pulseaudio wireplumber
   fi
-  sudo -n install -m 755 install-proton-dxmt desktop vfm-input-agent vfm-audio audio-session zram-swap cache-trim /usr/libexec/vfm/
-  sudo -n install -m 644 vfm-zram.service vfm-cache-trim.service vfm-audio.service vfm-desktop.service /etc/systemd/system/
+  sudo -n install -m 755 install-proton-dxmt desktop vfm-input-agent vfm-audio audio-session zram-swap cache-trim \
+    vfm-discord vfm-proton /usr/libexec/vfm/
+  sudo -n install -m 644 vfm-zram.service vfm-cache-trim.service vfm-audio.service vfm-desktop.service \
+    vfm-discord.service /etc/systemd/system/
   sudo -n systemctl daemon-reload
   sudo -n systemctl enable --now vfm-zram.service
   sudo -n systemctl enable vfm-cache-trim.service
   sudo -n systemctl restart vfm-cache-trim.service
+  # Runs only in a VM started with vfm.discord (vfm-vmm without --no-discord).
+  sudo -n systemctl restart vfm-discord.service
   if /usr/libexec/vfm/steam-startup proton-installed; then
     /usr/libexec/vfm/install-proton-dxmt
   fi

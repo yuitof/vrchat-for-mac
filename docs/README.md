@@ -5,6 +5,7 @@
 | [architecture.md](architecture.md) | System architecture (host processes, guest, graphics, storage, trust boundaries) |
 | [audio.md](audio.md) | Mac audio forwarding, device discovery and hot-plug verification |
 | [camera.md](camera.md) | Webcam setup, frame transport and a test pattern |
+| [discord.md](discord.md) | Discord Rich Presence: the game's status relayed to Discord on the Mac |
 | [display-resolution.md](display-resolution.md) | Display sizing, resolution sync, fullscreen behavior, and acceptance checks |
 | [decisions.md](decisions.md) | Architecture decision records (ADR-0001 …) |
 | [roadmap.md](roadmap.md) | Milestones M1-M18 with success criteria and tests |

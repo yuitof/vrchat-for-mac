@@ -16,3 +16,5 @@ path = "src/main.rs"
 krun = { package = "libkrun-via-libc", path = "../external/libkrun/bindings/libkrun-via-libc", features = ["ffier-strong", "blk", "net", "gpu", "input"] }
 vfm-audio = { path = "../audio" }
 libc = "0.2"
+# Discord IPC payloads (src/discord.rs)
+serde_json = "1"

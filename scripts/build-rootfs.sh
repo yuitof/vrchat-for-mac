@@ -76,7 +76,7 @@ docker run --rm --platform linux/arm64 \
   -e SIZE="$size" \
   -e DEV_KEY="$dev_key" -e OWNER="$(id -u):$(id -g)" \
   "$image" sh -euc '
-    dnf -q -y install e2fsprogs gcc glibc-devel pkgconf-pkg-config pipewire-devel >/dev/null
+    dnf -q -y install e2fsprogs gcc glibc-devel pkgconf-pkg-config pipewire-devel ucrt64-gcc >/dev/null
     R=/rootfs
     dnf -q -y --installroot=$R --releasever=45 --use-host-config \
       --setopt=install_weak_deps=False install \
@@ -102,6 +102,12 @@ docker run --rm --platform linux/arm64 \
       $(pkg-config --cflags --libs libpipewire-0.3)
     install -d $R/usr/share/vfm/wine-audio
     install -m 644 /wine-audio/mmdevapi.dll /wine-audio/winepulse.so /wine-audio/proton-version $R/usr/share/vfm/wine-audio/
+    # Discord Rich Presence (docs/discord.md): the guest relay and the pipe bridge that
+    # install-proton-dxmt puts in the game'"'"'s compatibility tool
+    gcc -std=gnu11 -O2 -Wall -Wextra -pthread /in/discord/vfm-discord.c -o $R/usr/libexec/vfm/vfm-discord
+    install -d $R/usr/share/vfm/discord
+    x86_64-w64-mingw32ucrt-gcc -std=gnu11 -O2 -Wall -Wextra -mwindows -s /in/discord/vfm-discord-bridge.c \
+      -o $R/usr/share/vfm/discord/vfm-discord-bridge.exe -lws2_32
     # Steam FEX tool support (docs/research/steam-arm64.md): the x86-64 sysroot at the
     # SteamOS path, and the Linux-fidelity FEX build (ADR-0013), when built
     if [ -f /out/fex-mesa.tar ]; then
