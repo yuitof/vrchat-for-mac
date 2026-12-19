@@ -1,0 +1,44 @@
+# Startup window placement and Dock presence
+
+Checks for commits `f533d2d` (launcher in the Dock until the game window appears) and `cefe941`
+(splash on the primary display; sign-in and agreement windows over the splash). macOS 26.6,
+Stage Manager off. All coordinates are AppKit points.
+
+| Display | AppKit screen frame `(x, y, width, height)` |
+|---|---|
+| Built-in Retina (primary, menu bar) | `(0, 0, 1512, 982)` |
+| External A, above the built-in | `(0, 982, 1920, 1080)` |
+| External B, above and left | `(-1920, 982, 1920, 1080)` |
+
+**Method.** A separate probe bundle without a VM runtime compiled the real `SteamSignInWindow`
+and `SteamAgreementWindow` with verbatim copies of the splash scene (its `defaultWindowPlacement`
+and `screen(for:)`), `SplashWindowBinding` and `Runtime.placeOverSplash`, as in
+[the splash placement probe](2026-12-15-splash-placement.md). The agreement windows loaded an
+unreachable URL, so no Steam page was fetched. A background thread polled
+`CGWindowListCopyWindowInfo` every 2 ms for the first 1.5 s and logged the bounds and alpha
+of the probe's on-screen windows. A helper made a window key on the chosen display, then opened
+the probe. The probe's Info.plist had no `LSUIElement`.
+
+**[V] Splash on the primary display.** With the built-in display focused, the splash opened at
+`(426, 312, 660, 357)`, centered on the built-in display. With external A or B focused, SwiftUI's
+default display matched that external display. Its size-only placement put the splash at
+`(630, 346)` on the built-in display, and the binding moved it to `(426, 312)` before the window
+server first listed it. In all three runs the window server's first entry was already at the final
+bounds (alpha 0 at first with the built-in focused, alpha 1 on the externals), so the splash was
+never on screen at another position or on another display.
+
+**[V] Windows over the splash.** After the splash was moved to external B at
+`(-1720, 1482, 660, 357)` and ordered out, Steam Sign-In opened at
+`(-1595, 1388, 410, 544)` and the first agreement window at `(-1730, 1364, 680, 592)`. Both are
+centered on the splash's midpoint `(-1390, 1660.5)` (rounded to whole points). After the license
+window was moved and resized to `(300, 1132, 900, 760)` on external A, the next agreement window
+opened at exactly that frame. With the splash at external A's top-right corner
+`(1620, 1962, 660, 357)`, an agreement window opened at `(1240, 1440, 680, 592)`, inside that
+display's visible frame. Results were identical with each display focused at launch.
+
+**[V] Dock.** The activation policy was `regular` from launch through the sign-in and agreement
+windows and `accessory` after the game-window handoff call.
+
+**[V] Launch arguments.** The first probe passed a log path as a launch argument. AppKit treated
+it as a document to open, and SwiftUI then opened no windows at all, with or without
+`LSUIElement`. The launcher is opened without arguments, including its `open -n` relaunch.
