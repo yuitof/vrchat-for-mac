@@ -17,9 +17,9 @@ trap 'rm -rf -- "$work"' EXIT
 app="$work/Guide Screenshots.app"
 mkdir -p "$work/src" "$app/Contents/MacOS" "$work/png"
 
-for name in VRChatForMac Updater CameraPermission SteamDesktopConnection SteamDesktopZRLE \
-    SteamDesktopWindow SteamSignInWindow SteamAgreementWindow; do
-    cp "$root/app/$name.swift" "$work/src/"
+# The launcher's sources, as scripts/build-app.sh compiles them. IconTool.swift is a separate tool.
+for source in "$root"/app/*.swift; do
+    [ "$(basename -- "$source")" = IconTool.swift ] || cp "$source" "$work/src/"
 done
 # The driver brings its own entry point and sets the state the launcher reaches by itself.
 sed -i '' -e 's/^@main$//' -e 's/@Published private(set) var /@Published var /' "$work/src/VRChatForMac.swift"
@@ -37,6 +37,8 @@ codesign --force --sign - "$app" 2>/dev/null
 GUIDE_OUTPUT="$work/png" "$app/Contents/MacOS/GuideScreenshots"
 
 mkdir -p "$output"
+# The guide uses exactly these screenshots; drop any left from an earlier set.
+rm -f "$output"/*.webp
 count=0
 for png in "$work/png"/*.png; do
     [ -f "$png" ] || continue
@@ -45,5 +47,5 @@ for png in "$work/png"/*.png; do
     cwebp -quiet -lossless -z 9 "$png" -o "$output/$name.webp"
     count=$((count + 1))
 done
-[ "$count" -eq 8 ] || { printf 'Expected 8 screenshots, got %s.\n' "$count" >&2; exit 1; }
+[ "$count" -eq 2 ] || { printf 'Expected 2 screenshots, got %s.\n' "$count" >&2; exit 1; }
 printf 'Wrote %s screenshots to %s\n' "$count" "$output"

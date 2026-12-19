@@ -94,25 +94,6 @@ final class Driver: NSObject, NSApplicationDelegate {
         }
         runtime.firstRunSetup = false
 
-        // The splash as the app shows it without the Press Kit artwork.
-        let splash = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 357),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        splash.contentView = NSHostingView(rootView: StartupSplash(runtime: runtime))
-        center(splash)
-        splash.orderFront(nil)
-        let milestones: [(Runtime.Milestone, String)] = [
-            (.bootingVM, "splash-vm"), (.installingSteam, "splash-steam"),
-            (.installingGame, "splash-installing"), (.waitingForWindow, "splash-window"),
-        ]
-        for (milestone, name) in milestones {
-            runtime.milestone = milestone
-            runtime.status = milestone.message
-            try? await Task.sleep(for: .seconds(1))
-            await capture(splash, name)
-        }
-        // The splash's view ends the session when it disappears, so it moves away instead.
-        splash.setFrameOrigin(CGPoint(x: -10_000, y: -10_000))
-
         // Steam sign-in, fed by a shell loop instead of the guest. Without SteamLogo.svg in the
         // bundle, the window has the layout it has without the artwork.
         reply(#"{"state":"sign-in","qr":"\#(Self.sampleQRCode())","rememberMe":true}"#)
@@ -129,12 +110,6 @@ final class Driver: NSObject, NSApplicationDelegate {
         window.showWindow(nil)
         try? await Task.sleep(for: .seconds(2))
         await capture(signInWindow, "sign-in")
-        reply(#"{"state":"code"}"#)
-        try? await Task.sleep(for: .seconds(2))
-        await capture(signInWindow, "sign-in-code")
-        reply(#"{"state":"approve"}"#)
-        try? await Task.sleep(for: .seconds(2))
-        await capture(signInWindow, "sign-in-approve")
         signInWindow.orderOut(nil)
     }
 }

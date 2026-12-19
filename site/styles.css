@@ -298,8 +298,8 @@ html:not(.js) .gallery-nav { display: none; }
   padding: 14px 14px 14px 18px; border-radius: 12px;
   background: var(--bg-alt);
 }
-.command pre, .guide-command pre { margin: 0; flex: 1; min-width: 0; }
-.command code, .guide-command code {
+.command pre { margin: 0; flex: 1; min-width: 0; }
+.command code {
   background: none; padding: 0; color: var(--text); font-size: 14px; line-height: 1.6;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
@@ -367,109 +367,106 @@ html:not(.js) .gallery-nav { display: none; }
 .faq details p { padding: 0 40px 24px 0; color: var(--text-2); }
 
 /* ---------- Install guide ---------- */
+/* An article in the manner of Apple Support's how-to pages: one text column, plain numbered
+   steps, screenshots at their window's size inside the steps, notes in small grey type. */
 
 .nav-links a[aria-current="page"] { opacity: 1; }
 
-.guide-header { padding: clamp(56px, 9vw, 96px) 0 8px; }
-.eyebrow { font-size: 17px; font-weight: 600; color: var(--blue); margin-bottom: 8px; }
-.guide-title {
-  font-size: clamp(36px, 5.5vw, 56px); font-weight: 700;
-  line-height: 1.07; letter-spacing: -0.03em; text-wrap: balance;
+.article {
+  --article-link: #0066cc;
+  width: 816px; max-width: calc(100% - 2 * 22px);
+  margin: 64px auto 88px;
+  font-size: 17px; line-height: 1.47059; letter-spacing: -0.022em; color: var(--text);
 }
-.guide-lede { margin-top: 18px; font-size: 21px; line-height: 1.38; color: var(--text-2); letter-spacing: 0.011em; }
+.article a { color: var(--article-link); }
+.article p a, .article li a { text-decoration: underline; text-underline-offset: 0.12em; }
+.article h1 {
+  font-size: 48px; line-height: 1.08349; font-weight: 600; letter-spacing: -0.003em;
+}
+.article h2 {
+  margin-top: 52px;
+  font-size: 40px; line-height: 1.1; font-weight: 600; letter-spacing: 0;
+}
+.article p, .article .note { margin-top: 14px; }
+.article .subheader {
+  margin-top: 14px;
+  font-family: var(--font-display); font-size: 21px; line-height: 1.38100; letter-spacing: 0.011em;
+}
+.article ul, .article ol { margin: 14px 0 0; padding: 0 0 0 1.17647em; }
+.article ol { list-style: decimal; }
+.article li + li { margin-top: 0; }
+.article li > p:first-child { margin-top: 0; }
+.article li ul { margin-top: 0; }
+.article .note { font-size: 14px; line-height: 1.42859; letter-spacing: -0.016em; color: #6e6e73; }
+.article li > .note { margin-top: 0; }
 
-.guide-toc { margin-top: 36px; }
-.guide-toc ol {
-  list-style: none; counter-reset: toc; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px;
-}
-.guide-toc li { counter-increment: toc; }
-.guide-toc a {
-  display: flex; align-items: center; gap: 10px; height: 100%;
-  padding: 10px 14px; border-radius: 12px; background: var(--bg-alt);
-  color: var(--text); font-size: 15px; letter-spacing: -0.01em;
-}
-.guide-toc a::before {
-  content: counter(toc); flex: none;
-  width: 24px; height: 24px; border-radius: 50%;
-  display: inline-grid; place-items: center;
-  background: var(--text); color: var(--bg); font-size: 13px; font-weight: 600;
-}
-.guide-toc a:hover { text-decoration: none; background: #ebebef; }
-
-.step { position: relative; padding: 64px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 56px; }
-.step:last-child { border-bottom: 0; }
-.step-number {
-  width: 36px; height: 36px; border-radius: 50%; margin-bottom: 14px;
-  display: grid; place-items: center;
-  background: var(--blue); color: #fff; font-size: 17px; font-weight: 600; letter-spacing: 0;
-}
-.step h2 { font-size: clamp(28px, 3.6vw, 36px); font-weight: 600; line-height: 1.12; letter-spacing: -0.015em; margin-bottom: 16px; }
-.step p + p, .step ul + p, .step dl + p, .step p + ul, .step .guide-command + p { margin-top: 14px; }
-.step p { color: var(--text); }
-.step .step-number { color: #fff; }
-.step .shot + p, .step .shot-pair + p { margin-top: 28px; }
-.shot-pair .shot-window { max-width: min(100%, 340px); }
-
-.checklist, .tips { margin: 14px 0 0; padding-left: 1.2em; }
-.checklist li + li, .tips li + li { margin-top: 8px; }
-
-.note {
-  margin-top: 20px; padding: 14px 18px; border-radius: 12px;
-  background: var(--bg-alt); color: var(--text-2); font-size: 15px; line-height: 1.5;
-}
-.step p.note { color: var(--text-2); }
-
-kbd {
-  font: 500 0.82em/1 var(--font); letter-spacing: 0;
-  display: inline-block; min-width: 1.6em; padding: 0.22em 0.45em; text-align: center;
-  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--bg);
+/* The jump links under the subheader, each with a circled chevron as on Apple Support. */
+.article .jump-links { list-style: none; padding: 0; }
+.article .jump-links a { text-decoration: none; }
+.article .jump-links a:hover { text-decoration: underline; }
+.article .jump-links a::after {
+  content: ""; display: inline-block; vertical-align: -0.12em;
+  width: 0.82em; height: 0.82em; margin-left: 0.3em;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.25' fill='none' stroke='black' stroke-width='1.3'/%3E%3Cpath d='M4.9 6.6 8 9.6l3.1-3' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.25' fill='none' stroke='black' stroke-width='1.3'/%3E%3Cpath d='M4.9 6.6 8 9.6l3.1-3' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-.guide-command { margin: 14px 0 0; }
-
-.terms { margin: 24px 0 0; display: grid; grid-template-columns: minmax(160px, 30%) 1fr; gap: 10px 24px; }
-.terms dt { font-weight: 600; }
-.terms dd { margin: 0; color: var(--text-2); }
-@media (max-width: 600px) {
-  .terms { grid-template-columns: 1fr; gap: 2px; }
-  .terms dd + dt { margin-top: 12px; }
+.article .callout {
+  margin-top: 32px; padding: 40px 8.3333%;
+  border-radius: 15px; background: #fafafc;
 }
+.article .callout p:first-child { margin-top: 0; }
 
-/* Screenshots keep their window's size on wide screens and shrink to fit on narrow ones. */
-.shot { margin: 32px 0 0; text-align: center; }
-.shot img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
-.shot-window {
+/* Commands, in the bordered code box Apple Support uses, with a copy link beside them. */
+.article code {
+  font-family: var(--font-mono); font-size: 15px; letter-spacing: 0; color: #666;
+  background: #fafbfc; border: 1px solid #dedede; border-radius: 0; padding: 1px 4px;
+}
+.article .command-row {
+  display: flex; align-items: center; gap: 12px;
+  margin: 8px 0 14px; padding: 0; background: none;
+}
+.article .command-row code {
+  display: block; flex: 0 1 auto; min-width: 0; padding: 6px 10px;
+  white-space: pre; overflow-x: auto;
+}
+.article .copy {
+  flex: none; padding: 0; border-radius: 0; background: none;
+  font: inherit; font-size: 14px; color: var(--article-link); cursor: pointer;
+}
+.article .copy:hover { background: none; text-decoration: underline; }
+.article .copy.done { background: none; color: #6e6e73; }
+
+/* Screenshots: left-aligned at the window's size in points, as on Apple Support. */
+.article img {
+  display: block; max-width: 100%; height: auto;
+  margin: 14px 0 28px;
+}
+.article li > img { margin-bottom: 28px; }
+.article img + .note { margin-top: -14px; }
+.article .window-shot {
   border-radius: 16px;
-  box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.1);
-}
-.shot-splash { box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.45); }
-.shot figcaption { margin-top: 16px; font-size: 14px; color: var(--text-2); letter-spacing: -0.01em; }
-.shot-pair { display: grid; gap: 0 28px; align-items: start; }
-@media (min-width: 701px) {
-  .shot-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 6px 20px rgba(0, 0, 0, 0.1);
 }
 
-.term {
-  margin: 0 auto; max-width: 720px; text-align: left;
-  border-radius: 12px; overflow: hidden; background: var(--window-bg);
-  box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.1);
-}
-.term-body {
-  margin: 0; padding: 14px 16px 18px; overflow-x: auto;
-  font: 12px/1.55 var(--font-mono); letter-spacing: 0; color: #e5e5ea;
-}
-.term-body b { color: #6cb4ff; font-weight: 600; }
-.term-prompt, .term-dim { color: #8e8e93; }
+.article .published { margin-top: 52px; font-size: 14px; line-height: 1.42859; letter-spacing: -0.016em; }
 
-.shot-game { margin: 0; }
-.shot-photo { display: block; position: relative; aspect-ratio: 16 / 9; color: #fff; }
-.shot-photo:hover { text-decoration: none; }
-.shot-game .shot-photo img { width: 100%; height: 100%; object-fit: cover; }
-.shot-game .credit { left: 12px; bottom: 12px; }
-
-.step-aside h2 { font-size: 24px; margin-bottom: 12px; }
-.step-aside .aside-heading { margin-top: 36px; }
+@media (max-width: 1068px) {
+  .article { width: 692px; margin-top: 56px; }
+  .article h1 { font-size: 40px; line-height: 1.1; letter-spacing: 0; }
+  .article h2 { margin-top: 48px; font-size: 32px; line-height: 1.125; letter-spacing: 0.004em; }
+}
+@media (max-width: 734px) {
+  .article { width: 87.5%; max-width: none; margin-top: 48px; }
+  .article h1 { font-size: 32px; line-height: 1.125; letter-spacing: 0.004em; }
+  .article h2 { margin-top: 40px; font-size: 28px; line-height: 1.14286; letter-spacing: 0.007em; }
+  .article .subheader { font-size: 19px; line-height: 1.42110; letter-spacing: 0.012em; }
+  .article .callout { padding: 28px 24px; }
+  /* On a phone the whole command stays visible. */
+  .article .command-row { align-items: flex-start; }
+  .article .command-row code { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
 
 .install-guide-link { margin-top: 20px; font-size: 14px; color: var(--text-2); letter-spacing: -0.01em; }
 
