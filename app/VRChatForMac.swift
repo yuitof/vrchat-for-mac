@@ -939,7 +939,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         let previous = agreementWindow
         setMilestone(.waitingForAgreement)
         let process = gameLaunch
-        agreementWindow = SteamAgreementWindow(document: document, agree: { [weak self] in
+        let window = SteamAgreementWindow(document: document, agree: { [weak self] in
             guard let self, self.gameLaunch === process, !self.stopping, let input = self.launchInput else { return }
             do {
                 try input.write(contentsOf: Data("agree \(document.id) \(document.version)\n".utf8))
@@ -951,8 +951,39 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }, failed: { [weak self] in
             self?.stopStartup("Could not load the VRChat agreement from Steam.")
         })
-        agreementWindow?.showWindow(nil)
+        // Documents follow one another in the same place: the next one keeps the frame the
+        // user left the previous one at, including its display and size.
+        if let frame = previous?.window?.frame {
+            window.window?.setFrame(frame, display: false)
+        } else if let window = window.window {
+            placeOverSplash(window)
+        }
+        agreementWindow = window
+        window.showWindow(nil)
         previous?.close()
+    }
+
+    /// Centers a new sign-in or agreement window where the splash was before it was hidden,
+    /// on the display the user left the splash on, kept inside that display's visible area.
+    /// Without a splash, the window centers on the primary display.
+    private func placeOverSplash(_ window: NSWindow) {
+        func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
+            let common = a.intersection(b)
+            return common.isNull ? 0 : common.width * common.height
+        }
+        guard let splash = splashWindow?.frame,
+              let screen = NSScreen.screens.max(by: { overlap($0.frame, splash) < overlap($1.frame, splash) }),
+              overlap(screen.frame, splash) > 0 else {
+            window.center()
+            return
+        }
+        let visible = screen.visibleFrame
+        let size = window.frame.size
+        var origin = CGPoint(x: splash.midX - size.width / 2, y: splash.midY - size.height / 2)
+        origin.x = max(visible.minX, min(origin.x, visible.maxX - size.width))
+        // Clamp the top last so the title bar stays reachable on a short display.
+        origin.y = min(max(origin.y, visible.minY), visible.maxY - size.height)
+        window.setFrameOrigin(origin)
     }
 
     private func closeAgreement() {
@@ -1000,6 +1031,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }, cancelled: { [weak self] in
             self?.stopStartup("Steam sign-in was cancelled.")
         })
+        if let window = window.window { placeOverSplash(window) }
         nativeSignInWindow = window
         window.showWindow(nil)
     }
@@ -1081,10 +1113,14 @@ private struct SplashWindowBinding: NSViewRepresentable {
             guard let window else { return }
             let runtime = Runtime.shared
             runtime.splashWindow = window
+            // Stay transparent until placed so a splash on another display never flashes there.
+            window.alphaValue = 0
 
             // SwiftUI applies the initial placement after attaching the content view.
             DispatchQueue.main.async { [weak window] in
-                guard let window, runtime.splashWindow === window else { return }
+                guard let window else { return }
+                defer { window.alphaValue = 1 }
+                guard runtime.splashWindow === window else { return }
                 if runtime.startup == .failed {
                     window.close()
                     return
@@ -1473,18 +1509,23 @@ struct VRChatForMacApp: App {
         .defaultWindowPlacement { content, context in
             let display = context.defaultDisplay
             let size = content.sizeThatFits(.unspecified)
-            let frame = splashScreen(for: display)?.frame
-            Runtime.shared.splashScreenFrame = frame
-            guard let frame else { return WindowPlacement(size: size) }
+            // The splash opens on the primary display (the one with the menu bar), like
+            // first-run Settings. Sign-in and agreement windows later follow the splash.
+            let primary = NSScreen.screens.first
+            Runtime.shared.splashScreenFrame = primary?.frame
+            // SwiftUI only places windows on its default display. On another display, the
+            // splash's window binding moves the splash to the primary display before showing it.
+            guard let primary, screen(for: display) == primary else { return WindowPlacement(size: size) }
 
             // SwiftUI flips the requested y using the selected display's local bounds.
+            let frame = primary.frame
             let position = CGPoint(x: frame.midX - size.width / 2,
                                    y: display.bounds.maxY - frame.midY - size.height / 2)
             return WindowPlacement(position, size: size)
         }
     }
 
-    private func splashScreen(for display: DisplayProxy) -> NSScreen? {
+    private func screen(for display: DisplayProxy) -> NSScreen? {
         let screens = NSScreen.screens
         let focused = NSScreen.main ?? screens.first
         let matchingSize = screens.filter { $0.frame.size == display.bounds.size }

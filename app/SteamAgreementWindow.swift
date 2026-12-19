@@ -35,7 +35,6 @@ final class SteamAgreementWindow: NSWindowController, NSWindowDelegate {
             url: document.url, agree: agree, cancel: cancel, failed: failed
         ))
         window.delegate = self
-        window.center()
     }
 
     required init?(coder: NSCoder) { nil }

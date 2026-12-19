@@ -27,7 +27,6 @@ final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
         content.addSubview(view)
         window.contentView = content
         window.setContentSize(rect.size)
-        window.center()
         model.retry()
     }
 
