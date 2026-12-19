@@ -67,9 +67,13 @@
             <li class="req-card"><strong>Apple silicon Mac</strong><span class="req-note">macOS 15 or later</span></li>
             <li class="req-card"><strong>20 GB free</strong><span class="req-note">more once Steam downloads VRChat</span></li>
           </ul>
-          <p class="fine">No Xcode, Homebrew or Docker needed. Nothing is compiled on your Mac.</p>
+          <h4>Recommended</h4>
+          <ul class="reqs" role="list">
+            <li class="req-card"><strong><a href="https://developer.apple.com/xcode/">Xcode</a> 26 or later</strong><span class="req-note">opened once before you install, for the Liquid Glass app icon</span></li>
+          </ul>
+          <p class="fine">Without Xcode, the app gets a plain icon with the same design. You don’t need Homebrew or Docker.</p>
         </div>
-        <p class="fine reveal">With <a href="https://brew.sh">Homebrew</a>: <code>brew install --cask yuitof/tap/vrchat-for-mac</code>, and <code>brew upgrade</code> to update.</p>
+        <p class="fine reveal">With <a href="https://brew.sh">Homebrew</a>: <code>brew install --cask yuitof/tap/vrchat-for-mac</code>. The app updates itself at launch, so <code>brew upgrade</code> skips it; to update it through Homebrew, quit VRChat and run <code>brew upgrade --greedy</code>.</p>
         <p class="fine reveal">Pass <code>--check</code> to check your Mac without installing: <code>curl -fsSL … | sh -s -- --check</code>. The installer downloads the VRChat Press Kit artwork for the app icon and splash on your Mac; the release doesn’t contain it. To build everything on your Mac instead, pass <code>--from-source</code> (needs Xcode, Homebrew and Docker Desktop). See the <a href="https://github.com/yuitof/vrchat-for-mac#installing">README</a>, the <a href="https://github.com/yuitof/vrchat-for-mac/releases">releases</a> and the <a href="https://github.com/yuitof/vrchat-for-mac/blob/main/docs/licensing.md">licensing notes</a>.</p>
       </div>
     </section>
