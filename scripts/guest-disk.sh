@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 set -eu
 support="$HOME/Library/Application Support/VRChat for Mac"
-# VFM_INSTANCE selects another instance for development, e.g. a disposable
-# first-run guest; the launcher always uses "default".
+# VFM_INSTANCE selects another instance, e.g. a disposable first-run guest.
+# The launcher sets it to the guest disk chosen in Settings.
 name=${VFM_INSTANCE:-default}
 case "$name" in
   ''|*[!a-z0-9-]*) printf 'Invalid VFM_INSTANCE: %s\n' "$name" >&2; exit 2 ;;

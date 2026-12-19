@@ -162,6 +162,11 @@ image, GRUB, or development tools at runtime.
             └── id_ed25519.pub public key authorized in the guest
 ```
 
+Other folders in `Instances/` with the same layout are further guest disks. **Guest disk** in
+Settings lists those whose names `scripts/guest-disk.sh` accepts and that contain `system.img`.
+The launcher boots the chosen one at the next launch and passes its name to the helper scripts in
+`VFM_INSTANCE`, so SSH uses that instance's key.
+
 The image is created sparse and grows on demand. Nothing is preallocated. TRIM in the guest becomes
 discard on the host (`krun_block_device_*` handles discards **[V]**). Reclaim and compaction policy
 is defined in M14.

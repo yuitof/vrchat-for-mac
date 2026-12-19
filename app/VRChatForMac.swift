@@ -6,6 +6,8 @@ import Metal
 import SwiftUI
 
 struct VMConfiguration: Equatable {
+    /// A folder in Application Support/VRChat for Mac/Instances with system.img and ssh/.
+    var instance: String
     var cpus: Int
     var memoryGiB: Int
     var share: String
@@ -196,7 +198,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var launchLog: URL { Self.logs.appending(path: "app-launch.log") }
     private let applicationSupport = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/VRChat for Mac")
-    private var instance: URL { applicationSupport.appending(path: "Instances/default") }
+    private var instances: URL { applicationSupport.appending(path: "Instances", directoryHint: .isDirectory) }
+    static let defaultInstance = "default"
+    private var instance: URL { instances.appending(path: launchConfiguration.instance, directoryHint: .isDirectory) }
     private var disk: URL { instance.appending(path: "system.img") }
     private var sshKey: URL { instance.appending(path: "ssh/id_ed25519") }
     private var vmExecutable: URL { Bundle.main.bundleURL.appending(path: "Contents/MacOS/vfm-vmm") }
@@ -207,9 +211,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private override init() {
         let preferences = UserDefaults.standard
         preferences.register(defaults: ["cpus": Self.defaultCPUs, "memoryGiB": Self.defaultMemoryGiB])
-        // Earlier builds could run the kernel and scripts from a development checkout.
-        preferences.removeObject(forKey: "workspace")
         let configuration = VMConfiguration(
+            instance: preferences.string(forKey: "instance") ?? Self.defaultInstance,
             cpus: preferences.integer(forKey: "cpus"),
             memoryGiB: preferences.integer(forKey: "memoryGiB"),
             share: preferences.string(forKey: "share") ?? "",
@@ -223,19 +226,47 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     var activeConfiguration: VMConfiguration? { vm != nil || busy ? launchConfiguration : nil }
 
-    private var diskCapacityGiB: Int {
-        let bytes = Int64((try? disk.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    /// Instance folders that hold a guest disk, with the default first.
+    var availableInstances: [String] {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: instances, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        return folders.map(\.lastPathComponent)
+            .filter { Self.validInstanceName($0) && isDisk(diskURL($0)) }
+            .sorted { $0 != $1 && ($0 == Self.defaultInstance || ($1 != Self.defaultInstance && $0 < $1)) }
+    }
+
+    /// The same names scripts/guest-disk.sh accepts in VFM_INSTANCE.
+    private static func validInstanceName(_ name: String) -> Bool {
+        !name.isEmpty && name.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
+    }
+
+    private func diskURL(_ name: String) -> URL {
+        instances.appending(path: name, directoryHint: .isDirectory).appending(path: "system.img")
+    }
+
+    private func isDisk(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
+
+    private func diskCapacityGiB(_ name: String) -> Int {
+        let bytes = Int64((try? diskURL(name).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         return Int(bytes / Self.bytesPerGiB + (bytes % Self.bytesPerGiB == 0 ? 0 : 1))
     }
 
-    var displayedDiskCapacityGiB: Int { max(diskCapacityGiB, savedConfiguration.diskCapacityGiB) }
+    var displayedDiskCapacityGiB: Int {
+        max(diskCapacityGiB(savedConfiguration.instance), savedConfiguration.diskCapacityGiB)
+    }
 
     func settingsError(_ configuration: VMConfiguration) -> String? {
         if let message = configurationError(configuration) { return message }
+        if configuration.instance != savedConfiguration.instance, !isDisk(diskURL(configuration.instance)) {
+            return "Choose a guest disk in Application Support."
+        }
         if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
-            let minimum = max(1, diskCapacityGiB)
+            let minimum = max(1, diskCapacityGiB(configuration.instance))
             let home = FileManager.default.homeDirectoryForCurrentUser
-            let total = (try? disk.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
+            let total = (try? diskURL(configuration.instance).resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
                 ?? (try? home.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
             let maximum = max(minimum, total.map { $0 / Int(Self.bytesPerGiB) } ?? Int(Int64.max / Self.bytesPerGiB))
             guard (minimum...maximum).contains(configuration.diskCapacityGiB) else {
@@ -248,6 +279,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     func apply(_ configuration: VMConfiguration) -> String? {
         if let message = settingsError(configuration) { return message }
         let preferences = UserDefaults.standard
+        if configuration.instance != savedConfiguration.instance {
+            if configuration.instance == Self.defaultInstance {
+                preferences.removeObject(forKey: "instance")
+            } else {
+                preferences.set(configuration.instance, forKey: "instance")
+            }
+        }
         if configuration.cpus != savedConfiguration.cpus {
             preferences.set(configuration.cpus, forKey: "cpus")
         }
@@ -345,21 +383,25 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             failStartup("The app is missing its VM runtime. Rebuild VRChat.app.")
             return
         }
-        var isDirectory: ObjCBool = false
-        guard files.fileExists(atPath: disk.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            if files.fileExists(atPath: applicationSupport.appending(path: "system.img").path) {
+        if let message = configurationError(launchConfiguration) {
+            failStartup(message)
+            return
+        }
+        let name = launchConfiguration.instance
+        guard isDisk(disk) else {
+            if name != Self.defaultInstance {
+                failStartup("Could not find system.img in Instances/\(name). Choose another guest disk in Settings.")
+            } else if files.fileExists(atPath: applicationSupport.appending(path: "system.img").path) {
                 failStartup("Move the existing VM files with scripts/guest-disk.sh --migrate.")
             } else {
                 failStartup("Could not find the VRChat for Mac disk in Application Support. Run the installer again.")
             }
             return
         }
-        guard files.fileExists(atPath: sshKey.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            failStartup("The default VM is missing its SSH key. Run scripts/guest-disk.sh --migrate from the original checkout.")
-            return
-        }
-        if let message = configurationError(launchConfiguration) {
-            failStartup(message)
+        guard isDisk(sshKey) else {
+            failStartup(name == Self.defaultInstance
+                ? "The default VM is missing its SSH key. Run scripts/guest-disk.sh --migrate from the original checkout."
+                : "Instances/\(name) is missing its SSH key in ssh/id_ed25519.")
             return
         }
         busy = true
@@ -379,6 +421,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     private func configurationError(_ configuration: VMConfiguration) -> String? {
         let files = FileManager.default
+        guard Self.validInstanceName(configuration.instance) else {
+            return "Guest disk folder names use lowercase letters, digits and hyphens."
+        }
         let required = ["build/guest/Image", "scripts/guest-disk.sh", "scripts/guest-ssh.sh",
                         "scripts/guest-poweroff.sh", "scripts/guest-launch-vrchat.sh"]
         if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
@@ -500,7 +545,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 return
             }
             settingsToken = token
-            var environment = ProcessInfo.processInfo.environment
+            var environment = process.environment ?? ProcessInfo.processInfo.environment
             let password = String((0..<8).map { _ in
                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".randomElement()!
             })
@@ -1043,6 +1088,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         process.executableURL = executable
         process.currentDirectoryURL = workspace
         process.arguments = args
+        // The helper scripts resolve the disk and SSH key of this instance (scripts/guest-disk.sh).
+        var environment = ProcessInfo.processInfo.environment
+        environment["VFM_INSTANCE"] = launchConfiguration.instance
+        process.environment = environment
         process.standardInput = FileHandle.nullDevice
         if let log {
             try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1245,11 +1294,15 @@ struct RuntimeSettings: View {
     @State private var capacityText: String
     @State private var applyError: String?
     @State private var didApply = false
+    @State private var instances: [String]
     @AppStorage("cameraQuality") private var cameraQuality = "balanced"
 
     init(runtime: Runtime) {
         self.runtime = runtime
         _draft = State(initialValue: runtime.savedConfiguration)
+        let saved = runtime.savedConfiguration.instance
+        let available = runtime.availableInstances
+        _instances = State(initialValue: available.contains(saved) ? available : [saved] + available)
         let capacity = runtime.displayedDiskCapacityGiB
         _capacityText = State(initialValue: capacity == 0 ? "" : String(capacity))
     }
@@ -1283,6 +1336,12 @@ struct RuntimeSettings: View {
             }
             Section("Virtual machine") {
                 LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.memoryGiB) GB")
+                Picker(selection: $draft.instance) {
+                    ForEach(instances, id: \.self) { Text($0).tag($0) }
+                } label: {
+                    settingLabel("Guest disk", pending: pending(\.instance))
+                        .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
+                }
                 Stepper(value: $draft.cpus, in: 1...runtime.logicalCores) {
                     settingLabel("CPU cores: \(draft.cpus)", pending: pending(\.cpus))
                 }

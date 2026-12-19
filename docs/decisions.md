@@ -405,6 +405,10 @@ Migration supports both earlier disk locations and preserves the existing keys.
 **Consequences.** A guest can keep its matching identity across checkout and app updates.
 The current launcher and loopback endpoints serve one running instance.
 
+**Amendment (2026-12-19).** **Guest disk** in Settings chooses which instance the launcher boots,
+from the next launch. The launcher passes the name to its helper scripts in `VFM_INSTANCE`.
+One instance still runs at a time.
+
 ## ADR-0025: Register proton-dxmt before Steam starts (requested by the project owner, 2026-12-15)
 
 **Context.** `proton-dxmt` is derived from Steam's Proton Experimental by hard links, with DXMT and
