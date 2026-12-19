@@ -170,10 +170,9 @@ html:not(.js) .taglines > :first-child { visibility: visible; }
   .taglines > span, .tagline-letter { color: CanvasText; background: none; }
 }
 
-/* The opening hides the title, the window and the install options until script.js plays it. */
+/* The opening hides the title and the window until script.js plays it. */
 .opening .hero-text,
-.opening .window,
-.opening .install { opacity: 0; }
+.opening .window { opacity: 0; }
 
 /* ---------- Photo window ---------- */
 

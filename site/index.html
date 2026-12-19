@@ -92,22 +92,24 @@
 
     <section class="install" id="install" aria-labelledby="install-title">
       <div class="container narrow">
-        <h2 class="install-title" id="install-title">Experience VRChat on Apple silicon.</h2>
-        <button class="pill install-toggle" type="button" aria-expanded="true" aria-controls="cmd-homebrew">Install with Homebrew</button>
-        <p class="install-alt">Don’t use Homebrew? <button class="link-button install-toggle" type="button" aria-expanded="false" aria-controls="cmd-terminal">Install from Terminal</button></p>
-        <div class="commands">
-          <div class="command is-open" id="cmd-homebrew">
-            <p class="command-label">Homebrew</p>
-            <div class="command-row">
-              <pre><code><span class="prompt" aria-hidden="true">$ </span>brew install --cask yuitof/tap/vrchat-for-mac</code></pre>
-              <button class="copy" type="button" data-copy="brew install --cask yuitof/tap/vrchat-for-mac" aria-label="Copy the Homebrew command">Copy</button>
+        <h2 class="install-title reveal" id="install-title">Experience VRChat on Apple silicon.</h2>
+        <div class="install-actions reveal">
+          <button class="pill install-toggle" type="button" aria-expanded="true" aria-controls="cmd-homebrew">Install with Homebrew</button>
+          <p class="install-alt">Don’t use Homebrew? <button class="link-button install-toggle" type="button" aria-expanded="false" aria-controls="cmd-terminal">Install from Terminal</button></p>
+          <div class="commands">
+            <div class="command is-open" id="cmd-homebrew">
+              <p class="command-label">Homebrew</p>
+              <div class="command-row">
+                <pre><code><span class="prompt" aria-hidden="true">$ </span>brew install --cask yuitof/tap/vrchat-for-mac</code></pre>
+                <button class="copy" type="button" data-copy="brew install --cask yuitof/tap/vrchat-for-mac" aria-label="Copy the Homebrew command">Copy</button>
+              </div>
             </div>
-          </div>
-          <div class="command" id="cmd-terminal">
-            <p class="command-label">Terminal</p>
-            <div class="command-row">
-              <pre><code><span class="prompt" aria-hidden="true">$ </span>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh</code></pre>
-              <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh" aria-label="Copy the Terminal command">Copy</button>
+            <div class="command" id="cmd-terminal">
+              <p class="command-label">Terminal</p>
+              <div class="command-row">
+                <pre><code><span class="prompt" aria-hidden="true">$ </span>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh</code></pre>
+                <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh" aria-label="Copy the Terminal command">Copy</button>
+              </div>
             </div>
           </div>
         </div>

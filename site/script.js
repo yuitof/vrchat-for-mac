@@ -94,17 +94,17 @@
 
   // ---------- Opening ----------
   // In order, with no overlap: the title fades in in the middle of the screen, the tagline
-  // writes itself in, the title rises to its place, and as it settles the photo window and the
-  // install options come up beneath it. The inline script in index.html sets .opening before
+  // writes itself in, the title rises to its place, and as it settles the photo window comes up
+  // beneath it. Scroll reveals, including the install options, wait for the window. The inline script in index.html sets .opening before
   // the first paint, only on a fresh visit without reduced motion or a fragment.
 
   const heroText = document.querySelector(".hero-text");
   const photoWindow = document.querySelector(".window");
-  const install = document.getElementById("install");
   const openingAnimations = [];
   let openingDuration = 0;
+  let revealDelay = 0;
 
-  if (root.classList.contains("opening") && heroText && photoWindow && install) {
+  if (root.classList.contains("opening") && heroText && photoWindow) {
     const rect = heroText.getBoundingClientRect();
     const navHeight = nav ? nav.offsetHeight : 0;
     const screenMiddle = navHeight + (window.innerHeight - navHeight) / 2;
@@ -143,15 +143,9 @@
           { opacity: 1, transform: "none" },
         ],
         { duration: 1200, delay: windowStart, easing: ease, fill: "backwards" }
-      ),
-      install.animate(
-        [
-          { opacity: 0, transform: "translateY(40px)" },
-          { opacity: 1, transform: "none" },
-        ],
-        { duration: 1100, delay: windowStart + 250, easing: ease, fill: "backwards" }
       )
     );
+    revealDelay = windowStart + 250;
     openingDuration = riseEnd;
 
     // The tagline writes itself in once the title has appeared.
@@ -305,7 +299,7 @@
       },
       { rootMargin: "0px 0px -8% 0px", threshold: 0.12 }
     );
-    reveals.forEach((el) => io.observe(el));
+    window.setTimeout(() => reveals.forEach((el) => io.observe(el)), revealDelay);
   }
 
   // ---------- Navigation ----------
