@@ -38,6 +38,22 @@ The host sets accepted sockets to blocking mode and then applies I/O timeouts. O
 accepted socket can inherit the listener's nonblocking mode, which let the host close an otherwise
 valid connection if the first guest request or PCM period had yet to arrive **[V]**.
 
+## Scheduling and underruns
+
+The emulated game keeps the guest's vCPUs busy, so the audio path needs priority. The audio
+service sets `LimitRTPRIO=60` and `LimitNICE=-11`. PipeWire's module-rt then puts the data
+loops at SCHED_FIFO and the main threads at nice -11. vfm-audio runs its main loop, where its
+streams are processed, at SCHED_FIFO 55. `/etc/security/limits.d/90-vfm-nice.conf` lets
+wineserver turn the game's Windows thread priorities into nice values in [-11, 11]. Its
+TIME_CRITICAL audio thread otherwise waits for a CPU longer than it runs.
+
+After an underrun, host playback stays silent until its ring is full again. A late period then
+costs one gap rather than a run of fragments. The launcher log reports underruns that occur
+while the guest is still sending (`… ran dry N times in S s; the guest was late and sent P% of
+real time`). See [the 2026-12-19 measurements](measurements/2026-12-19-audio-dropouts.md):
+under load, game stream underruns fell from 46 to under 10 per minute. The guest still delivers
+96.6–99.9 % of real time, and the cause is open.
+
 ## Development and verification
 
 Use `scripts/build-vmm.sh`, `scripts/guest-install-dev.sh`, and `scripts/vm-restart.sh` to update
