@@ -767,3 +767,29 @@ still shown as playing. Discord's activity privacy setting still applies. **[V]*
 Discord accepted the status for VRChat's application and reported it as "VRChat", type
 Playing. Fake-Discord tests in `vmm/src/discord.rs` cover the ordering, the hidden replies and
 the clearing on another connection.
+
+## ADR-0037: Show the launcher's own windows in an install guide on the website (requested by the project owner, 2026-12-19)
+
+**Context.** The owner asked for a detailed guide on the website, from installing the app to
+starting the game, with a screenshot of each step and a sample QR code on the Steam sign-in
+window. ADR-0027 allows only original images on the site, without VRChat Press Kit artwork or the
+Steam logo. A real sign-in window shows a live QR code that signs in whoever scans it.
+
+**Decision.**
+- `site/guide.html` walks through the steps. Its screenshots (`site/guide/*.webp`) show only the
+  launcher's own windows as the app looks without the artwork: first-run Settings, the splash at
+  four milestones and three sign-in states. They are original images of this project's UI.
+- `tools/guide-screenshots/capture.sh` makes them. It compiles copies of `app/*.swift` with a
+  driver that opens each window with sample data and captures it with `screencapture`. The
+  harness has its own bundle identifier, starts no VM, does not contact Steam and does not write
+  the launcher's preferences. A shell loop answers the sign-in window in place of the guest,
+  with a QR code that encodes a sentence saying it is a sample, not a Steam sign-in.
+- The Terminal step is drawn in HTML from the installer's and Homebrew's messages. The last step
+  shows a player's photo from the gallery (ADR-0035) in a window frame instead of the game.
+  The guide has no screenshot of the game, of Steam's agreement or of macOS permission prompts.
+
+**Consequences.** The screenshots go stale when the windows change: run `capture.sh` after
+changing what Settings, the splash or the sign-in window show. It needs Screen Recording permission
+for the terminal and a Mac left alone for about half a minute. Settings shows the capturing Mac's
+chip and memory, so the caption says so. The Pages workflow now checks local references in every
+HTML page.

@@ -12,6 +12,7 @@ vrchat-for-mac/
 ├── deps/sources.lock            pinned upstreams (ADR-0001)                        [exists]
 ├── scripts/                     fetch-deps.sh, build, release and install scripts     [exists]
 ├── tools/hwprobe/               host capability probe (Swift)                      [exists]
+├── tools/guide-screenshots/     captures the launcher windows for site/guide.html (ADR-0037) [exists]
 ├── docs/                        architecture, decisions, roadmap, risks, specs     [exists]
 │   ├── research/                upstream studies (DXMT, libkrun, ARM64EC/EAC, SteamAC)
 │   └── measurements/            dated benchmark and test results (from M5)
@@ -29,7 +30,7 @@ vrchat-for-mac/
 │   ├── discord/                 Discord Rich Presence relay and Wine pipe bridge (C)  [exists]
 │   └── buildroot/               configuration and boot probe for the minimal guest [M16]
 ├── app/                         SwiftUI launcher; Updater.swift checks for releases (ADR-0033) [M15]
-├── site/                        project website, static HTML/CSS/JS (ADR-0027)      [exists]
+├── site/                        project website and install guide, static HTML/CSS/JS (ADR-0027) [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]
 ├── external/                    fetched upstream sources (ignored)
