@@ -94,7 +94,7 @@
 
   // ---------- Opening ----------
   // In order, with no overlap: the title fades in in the middle of the screen, the tagline
-  // writes itself in, the title rises to its place, and only then do the photo window and the
+  // writes itself in, the title rises to its place, and as it settles the photo window and the
   // install options come up beneath it. The inline script in index.html sets .opening before
   // the first paint, only on a fresh visit without reduced motion or a fragment.
 
@@ -117,6 +117,8 @@
     const riseStart = Math.max(titleFadeIn, lettersEnd) + 400;
     const riseDuration = 1000;
     const riseEnd = riseStart + riseDuration;
+    // The window starts 0.3 s before the rise ends, when the title is clear of its space.
+    const windowStart = riseEnd - 300;
     const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
 
     root.classList.remove("opening");
@@ -140,14 +142,14 @@
           { opacity: 0, transform: "translateY(72px) scale(0.98)" },
           { opacity: 1, transform: "none" },
         ],
-        { duration: 1200, delay: riseEnd, easing: ease, fill: "backwards" }
+        { duration: 1200, delay: windowStart, easing: ease, fill: "backwards" }
       ),
       install.animate(
         [
           { opacity: 0, transform: "translateY(40px)" },
           { opacity: 1, transform: "none" },
         ],
-        { duration: 1100, delay: riseEnd + 250, easing: ease, fill: "backwards" }
+        { duration: 1100, delay: windowStart + 250, easing: ease, fill: "backwards" }
       )
     );
     openingDuration = riseEnd;
@@ -171,14 +173,13 @@
   // The photos advance by themselves and loop forward: a copy of the first photo follows the
   // last, and once the gallery settles on the copy it jumps to the real first photo, which looks
   // the same. Rotation pauses while the pointer or focus is in the gallery, while it is off
-  // screen or the page is hidden, and with reduced motion; the pause button stops it.
+  // screen or the page is hidden, and with reduced motion.
 
   const gallery = document.querySelector(".gallery");
   const track = document.getElementById("gallery-track");
   const previous = document.querySelector(".gallery-nav.prev");
   const next = document.querySelector(".gallery-nav.next");
-  const playButton = document.querySelector(".gallery-play");
-  if (gallery && track && previous && next && playButton && track.children.length > 1) {
+  if (gallery && track && previous && next && track.children.length > 1) {
     const photoCount = track.children.length;
     const photoPeriod = 6000;
     const loopCopy = track.firstElementChild.cloneNode(true);
@@ -206,7 +207,6 @@
     };
 
     // Rotation.
-    let playing = !motionPreference.matches;
     let pointerInside = false;
     let focusInside = false;
     let onScreen = true;
@@ -216,15 +216,11 @@
       timer = window.setTimeout(advance, delay);
     };
     function advance() {
-      if (playing && !pointerInside && !focusInside && onScreen && !document.hidden) {
+      if (!motionPreference.matches && !pointerInside && !focusInside && onScreen && !document.hidden) {
         goForward();
       }
       schedule();
     }
-    const showPlayState = () => {
-      playButton.setAttribute("aria-label", playing ? "Pause photos" : "Play photos");
-      playButton.classList.toggle("is-paused", !playing);
-    };
 
     // Jump from the copy to the real first photo once scrolling settles. Browsers without
     // scrollend get there through the debounced scroll event.
@@ -248,11 +244,6 @@
     });
     next.addEventListener("click", () => {
       goForward();
-      schedule();
-    });
-    playButton.addEventListener("click", () => {
-      playing = !playing;
-      showPlayState();
       schedule();
     });
     gallery.addEventListener("pointerenter", (event) => {
@@ -279,12 +270,7 @@
         onScreen = entries[entries.length - 1].isIntersecting;
       }, { threshold: 0.5 }).observe(gallery);
     }
-    motionPreference.addEventListener("change", () => {
-      if (motionPreference.matches) playing = false;
-      showPlayState();
-    });
 
-    showPlayState();
     schedule(openingDuration + photoPeriod);
   }
 

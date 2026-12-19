@@ -242,30 +242,9 @@ html:not(.js) .taglines > :first-child { visibility: visible; }
 }
 .gallery-nav:hover { background: rgba(255, 255, 255, 0.9); }
 
-.gallery-play {
-  position: absolute; right: 12px; bottom: 12px; z-index: 1;
-  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
-  background: rgba(0, 0, 0, 0.38);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  transition: background 0.2s var(--ease);
-}
-.gallery-play:hover { background: rgba(0, 0, 0, 0.55); }
-/* Pause: two bars. Play: a triangle. */
-.gallery-play::before {
-  content: ""; position: absolute; left: 50%; top: 50%;
-  width: 8px; height: 10px; transform: translate(-50%, -50%);
-  border-left: 3px solid #fff; border-right: 3px solid #fff;
-}
-.gallery-play.is-paused::before {
-  width: 0; height: 0; margin-left: 1px;
-  border-style: solid; border-width: 5px 0 5px 8px;
-  border-color: transparent transparent transparent #fff;
-}
 .gallery-nav.prev { left: 14px; }
 .gallery-nav.next { right: 14px; }
-html:not(.js) .gallery-nav,
-html:not(.js) .gallery-play { display: none; }
+html:not(.js) .gallery-nav { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .gallery-nav { opacity: 0; }
   .gallery:hover .gallery-nav,
@@ -337,7 +316,6 @@ html:not(.js) .gallery-play { display: none; }
 @media (max-width: 600px) {
   .container:has(> .window) { padding: 0 12px; }
   .credit { left: 8px; bottom: 8px; font-size: 11px; padding: 5px 8px; }
-  .gallery-play { right: 8px; bottom: 8px; }
 }
 
 /* ---------- What you'll need ---------- */
