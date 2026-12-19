@@ -71,7 +71,10 @@ impl Bridge {
             .duration_since(UNIX_EPOCH)
             .map_err(io::Error::other)?
             .as_nanos();
-        let dir = Path::new("/tmp").join(format!("vfm-discord-{}-{stamp:x}", std::process::id()));
+        // The count keeps bridges started in the same microsecond (tests) apart.
+        static BRIDGES: AtomicU64 = AtomicU64::new(0);
+        let count = BRIDGES.fetch_add(1, Ordering::Relaxed);
+        let dir = Path::new("/tmp").join(format!("vfm-discord-{}-{stamp:x}-{count}", std::process::id()));
         DirBuilder::new().mode(0o700).create(&dir)?;
         let socket = dir.join("discord");
         let listener = UnixListener::bind(&socket)?;
