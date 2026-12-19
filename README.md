@@ -171,7 +171,8 @@ to shut down the game, Steam, and the VM.
 If Steam asks you to sign in, the launcher opens **Steam Sign-In — VRChat** on the Mac. Enter your
 Steam account name and password, or scan the QR code with Steam Mobile. In Dark Mode the QR code
 appears in white against the window background. **Remember me** lets
-Steam save a password sign-in on the guest disk. If Steam rejects a password or Steam Guard
+Steam save the sign-in, from a password or the QR code, on the guest disk. Without it, Steam asks
+again at the next launch, but not twice in one launch. If Steam rejects a password or Steam Guard
 code, the window stays open so you can try again. Click the red close button to cancel startup.
 
 The launcher installs and updates VRChat through Steam. When the signed-in account has an

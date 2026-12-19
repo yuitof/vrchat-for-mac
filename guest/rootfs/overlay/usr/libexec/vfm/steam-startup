@@ -138,9 +138,41 @@ def remember_sign_in(remember):
 
 def is_transient_session():
     try:
-        return TRANSIENT_LOGIN.read_text() == steam_process_identity()
+        if TRANSIENT_LOGIN.read_text() == steam_process_identity():
+            return True
     except (OSError, IndexError):
-        return False
+        pass
+    # A QR sign-in, or one with Steam's own Remember me cleared, records no marker.
+    # Steam logs each logon's session persistence: 0 is a one-time session that a
+    # restart discards.
+    return logon_persistence() == "0"
+
+
+def connection_log_since_start(pid):
+    """The connection log lines this Steam process wrote."""
+    started = subprocess.check_output(["ps", "-p", pid, "-o", "lstart="], text=True,
+                                      env={**os.environ, "LC_ALL": "C"}).strip()
+    stamp = datetime.strptime(started, "%a %b %d %H:%M:%S %Y").strftime("%Y-%m-%d %H:%M:%S")
+    with (STEAM / "logs/connection_log.txt").open(errors="replace") as log:
+        for line in log:
+            if line[0:1] == "[" and line[1:20] >= stamp:
+                yield line
+
+
+def logon_persistence():
+    """The session persistence of the running Steam's latest logon, or None."""
+    pid = steam_pid()
+    if pid is None:
+        return None
+    try:
+        last = None
+        for line in connection_log_since_start(pid):
+            match = re.search(r"\] Using JWT [0-9]+, persistence: ([0-9]+),", line)
+            if match:
+                last = match.group(1)
+        return last
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return None
 
 
 def online():
@@ -148,15 +180,10 @@ def online():
     if pid is None:
         return False
     try:
-        started = subprocess.check_output(["ps", "-p", pid, "-o", "lstart="], text=True,
-                                          env={**os.environ, "LC_ALL": "C"}).strip()
-        stamp = datetime.strptime(started, "%a %b %d %H:%M:%S %Y").strftime("%Y-%m-%d %H:%M:%S")
         last = None
-        with (STEAM / "logs/connection_log.txt").open(errors="replace") as log:
-            for line in log:
-                if (line[0:1] == "[" and line[1:20] >= stamp and
-                        line[21:].startswith((" [Logged On,", " [Logged Off,"))):
-                    last = line[21:].startswith(" [Logged On,")
+        for line in connection_log_since_start(pid):
+            if line[21:].startswith((" [Logged On,", " [Logged Off,")):
+                last = line[21:].startswith(" [Logged On,")
         return last is True and os.readlink(f"/proc/{pid}/exe") == str(CLIENT)
     except (OSError, ValueError, subprocess.CalledProcessError):
         return False

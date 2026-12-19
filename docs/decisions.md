@@ -362,8 +362,11 @@ signed-in account. The launcher checks app 438100 before installation or launch.
 requests a document, the Mac window loads its Steam Store page and lets the user agree or
 disagree. The guest helper sends only the explicitly accepted document ID and version to Steam
 and checks whether Steam recorded the decision. The launcher normally restarts Steam with the
-debugger off before requesting the game. A password sign-in with **Remember me** off keeps the
-current Steam process and guest-local debugger. The tool mapping is set before Steam starts, so
+debugger off before requesting the game. A one-time sign-in keeps the current Steam
+process and guest-local debugger, because a restart would discard it: a password sign-in with
+**Remember me** off, or any sign-in whose logon Steam's connection log records with
+`persistence: 0`, such as a QR sign-in without **Remember me** **[V]**
+([measurements](measurements/2026-12-19-startup-window-placement.md#real-app-on-a-fresh-disk)). The tool mapping is set before Steam starts, so
 a fresh installation no longer restarts Steam to select it (ADR-0025).
 Declining, closing the agreement or sign-in window, or failing to load or confirm an agreement
 stops startup and shuts down the VM before the app quits.

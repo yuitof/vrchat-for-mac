@@ -42,3 +42,34 @@ windows and `accessory` after the game-window handoff call.
 **[V] Launch arguments.** The first probe passed a log path as a launch argument. AppKit treated
 it as a document to open, and SwiftUI then opened no windows at all, with or without
 `LSUIElement`. The launcher is opened without arguments, including its `open -n` relaunch.
+
+## Real app on a fresh disk
+
+`install-from-source.sh` built `c8c1aa8` from the local checkout and created a new default disk.
+A recorder polled `CGWindowListCopyWindowInfo` every 250 ms during the first launch. Window
+bounds below are in the window server's top-left coordinates.
+
+**[V] Placement.** The splash opened at `(426, 313, 660, 357)` on the built-in display. Steam
+Sign-In opened at `(551, 195, 410, 594)` and the first agreement window at
+`(416, 196, 680, 592)`, both centered on the splash's midpoint `(756, 491.5)`. The second
+agreement window opened at the same frame while the first faded out. `lsappinfo` reported the
+launcher as `UIElement` after the game window took over. (The recorder's own activation-policy
+column stayed at `regular` because its process had no run loop to refresh
+`NSRunningApplication`.) During the run the user's view switched desktops (Spaces) on the
+built-in display several times. Windows slid off and back with unchanged frames.
+
+**[I]** The user saw the agreement windows on a different desktop from the splash. The windows
+had no Space behavior set, so a window kept to the desktop it opened on. The launcher's
+windows now use `moveToActiveSpace`.
+
+**[V] Double sign-in.** Steam's `connection_log.txt` recorded the first logon at 06:12:25 with
+`persistence: 0`, a one-time session. The launch script did not recognize it as one: the helper
+records a one-time session only for a password submitted with **Remember me** off. The script
+restarted Steam (`LogOff()` at 06:15:16), which discarded the session, so Steam asked again and
+the user signed in a second time at 06:16:05. A later launch repeated this (06:30:52, then
+06:32:13 with `persistence: 1`). `steam-startup transient-session` now also reads the latest
+logon's persistence for the running Steam process.
+
+**[V] Game window.** With no saved frame, the guest requested VRChat's default 1024×768 pixels,
+which the executor applied as a 512×384-point window at `(116, 509)` in AppKit coordinates on the
+Retina display, and saved for later launches.
