@@ -78,6 +78,8 @@ private final class SteamSignIn: ObservableObject {
 
     @Published private(set) var stage: Stage = .connecting
     @Published private(set) var qr: NSImage?
+    /// The QR modules in white on transparent pixels, for Dark Mode.
+    @Published private(set) var qrDark: NSImage?
     @Published private(set) var submitting = false
     @Published private(set) var canRemember = false
     @Published private(set) var signInError = false
@@ -166,6 +168,7 @@ private final class SteamSignIn: ObservableObject {
         password = ""
         code = ""
         qr = nil
+        qrDark = nil
         queuedSubmission = nil
         received = Data()
     }
@@ -249,13 +252,43 @@ private final class SteamSignIn: ObservableObject {
                let width = properties[kCGImagePropertyPixelWidth] as? Int, (21...256).contains(width),
                properties[kCGImagePropertyPixelHeight] as? Int == width,
                let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
-                qr = NSImage(cgImage: image, size: NSSize(width: 160, height: 160))
+                qr = NSImage(cgImage: image, size: Self.qrSize)
+                qrDark = Self.whiteModules(image).map { NSImage(cgImage: $0, size: Self.qrSize) }
             } else if reply.state != .signIn {
                 qr = nil
+                qrDark = nil
             }
         }
         if reply.error == true { signInError = true }
         resumeAfterReply()
+    }
+
+    private static let qrSize = NSSize(width: 160, height: 160)
+
+    /// Redraws a QR code at its own pixel size with dark modules in opaque white and everything
+    /// else transparent. Each pixel is either on or off, so nearest-neighbour scaling stays sharp.
+    private static func whiteModules(_ image: CGImage) -> CGImage? {
+        let width = image.width, height = image.height
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        // Transparent source pixels count as the white quiet zone.
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(rect)
+        context.interpolationQuality = .none
+        context.draw(image, in: rect)
+        guard let data = context.data else { return nil }
+        let pixels = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+        for offset in stride(from: 0, to: width * height * 4, by: 4) {
+            let luma = 2126 * Int(pixels[offset]) + 7152 * Int(pixels[offset + 1])
+                + 722 * Int(pixels[offset + 2])
+            let value: UInt8 = luma < 128 * 10_000 ? 255 : 0
+            for channel in 0..<4 { pixels[offset + channel] = value }
+        }
+        return context.makeImage()
     }
 
     private func resumeAfterReply() {
@@ -406,23 +439,20 @@ private struct SteamSignInView: View {
 
     @ViewBuilder
     private func signInQRCode(_ qr: NSImage) -> some View {
-        let image = Image(nsImage: qr)
+        if colorScheme == .dark, let white = model.qrDark {
+            // Already white on transparent. SwiftUI filters here would resample the small
+            // source image smoothly and blur the modules.
+            pixelImage(white).padding(8)
+        } else {
+            pixelImage(qr).padding(8).background(.white, in: RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    private func pixelImage(_ image: NSImage) -> some View {
+        Image(nsImage: image)
             .interpolation(.none)
             .resizable()
             .scaledToFit()
-        if colorScheme == .dark {
-            // Clip near-white backgrounds to transparent and render the mask before compositing.
-            Color.white.mask {
-                image.background(.white)
-                    .colorInvert()
-                    .contrast(1.2)
-                    .luminanceToAlpha()
-                    .drawingGroup()
-            }
-            .padding(8)
-        } else {
-            image.padding(8).background(.white, in: RoundedRectangle(cornerRadius: 6))
-        }
     }
 
     private func signInError(_ message: String) -> some View {
