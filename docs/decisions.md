@@ -709,3 +709,29 @@ manifest's command, `install-proton-dxmt` keeps Proton's own command and Rich Pr
 VRChat's status with details. Without the link, VRChat sends no `SET_ACTIVITY`. The owner
 chose to allow VRChat's undocumented `SET_SUPPRESS_NOTIFICATIONS` too, limited to its two fields
 (`docs/discord.md`).
+
+## ADR-0035: Show the game as playing when it sets no Discord status (requested by the project owner, 2026-12-19)
+
+**Context.** VRChat sets its Rich Presence only when the VRChat account is linked to a Discord
+account **[I]** (ADR-0034). Without the link it connects to Discord, receives READY and
+subscribes to activity events, but sets no status, so Discord on the Mac shows nothing. On
+Windows, Discord's own game detection would still show "Playing VRChat". It cannot here, because
+the game's process runs in the VM. The owner asked for the status to be set in VRChat's place
+when the account is not linked.
+
+**Decision.**
+- When READY arrives on a game connection, `vfm-vmm` sets a status of its own on it before the
+  game sees READY. The status has the game's application ID (from the validated handshake),
+  `vfm-vmm`'s pid and a start time only. Discord supplies the name and icon.
+- The game's own `SET_ACTIVITY` always wins. It comes later on the same connection. On another
+  connection the proxy first clears its own status. An application has at most one proxy status,
+  and none while the game's own is set.
+- Discord's replies to the proxy's requests are kept from the game. No guest data beyond the
+  application ID goes into the status. No setting of its own; `--no-discord` turns it off with
+  the relay.
+
+**Consequences.** A game that connects to Discord's IPC but deliberately sets no status is
+still shown as playing. Discord's activity privacy setting still applies. **[V]** 2026-12-19:
+Discord accepted the status for VRChat's application and reported it as "VRChat", type
+Playing. Fake-Discord tests in `vmm/src/discord.rs` cover the ordering, the hidden replies and
+the clearing on another connection.

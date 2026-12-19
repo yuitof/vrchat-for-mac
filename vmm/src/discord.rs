@@ -8,9 +8,15 @@
 //! replaced with this VM's host process ID; Discord then clears the status when the VM
 //! stops. Frames from Discord go to the guest unchanged after a size check.
 //!
+//! A game that connects but sets no status of its own (VRChat does so until its account is
+//! linked to Discord) is shown as playing: when Discord is ready, the proxy sets a status
+//! with only the start time on the game's connection, under the game's application. The
+//! game's own SET_ACTIVITY replaces it. Discord's replies to the proxy's requests stay here.
+//!
 //! SPDX-License-Identifier: MIT
 
 use serde_json::{Map, Value, json};
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, OsStr};
 use std::fs::{self, DirBuilder};
 use std::io::{self, Read, Write};
@@ -19,7 +25,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -57,7 +63,10 @@ pub struct Bridge {
 
 impl Bridge {
     pub fn start() -> io::Result<Self> {
-        let discord = discord_directory()?;
+        Self::start_with(discord_directory()?)
+    }
+
+    fn start_with(discord: PathBuf) -> io::Result<Self> {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(io::Error::other)?
@@ -110,6 +119,7 @@ fn discord_directory() -> io::Result<PathBuf> {
 
 fn serve(listener: UnixListener, discord: &Path, stop: &AtomicBool) {
     let clients = Arc::new(());
+    let presence = Arc::new(Presence::default());
     while !stop.load(Ordering::Relaxed) {
         let guest = match listener.accept() {
             Ok((guest, _)) => guest,
@@ -125,10 +135,10 @@ fn serve(listener: UnixListener, discord: &Path, stop: &AtomicBool) {
         if Arc::strong_count(&clients) > MAX_CLIENTS {
             continue;
         }
-        let (discord, lease) = (discord.to_owned(), clients.clone());
+        let (discord, lease, presence) = (discord.to_owned(), clients.clone(), presence.clone());
         if let Err(e) = thread::Builder::new().name("vfm-discord-client".into()).spawn(move || {
             let _lease = lease;
-            if let Err(e) = client(guest, &discord) {
+            if let Err(e) = client(guest, &discord, &presence) {
                 eprintln!("vfm-discord: {e}");
             }
         }) {
@@ -137,7 +147,7 @@ fn serve(listener: UnixListener, discord: &Path, stop: &AtomicBool) {
     }
 }
 
-fn client(mut guest: UnixStream, discord_directory: &Path) -> io::Result<()> {
+fn client(mut guest: UnixStream, discord_directory: &Path, presence: &Presence) -> io::Result<()> {
     // On macOS, accepted sockets can inherit the listener's nonblocking mode.
     guest.set_nonblocking(false)?;
     guest.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
@@ -152,30 +162,142 @@ fn client(mut guest: UnixStream, discord_directory: &Path) -> io::Result<()> {
     discord.set_write_timeout(Some(WRITE_TIMEOUT))?;
     write_frame(&mut discord, HANDSHAKE, &handshake)?;
     guest.set_read_timeout(None)?;
-    eprintln!("vfm-discord: relaying a game connection to Discord (application {})", handshake["client_id"].as_str().unwrap_or_default());
+    let app = handshake["client_id"].as_str().unwrap_or_default().to_owned();
+    eprintln!("vfm-discord: relaying a game connection to Discord (application {app})");
 
-    let to_guest = Arc::new(Mutex::new(guest.try_clone()?));
-    let downstream = {
-        let (mut discord, guest, to_guest) = (discord.try_clone()?, guest.try_clone()?, to_guest.clone());
-        thread::Builder::new().name("vfm-discord-down".into()).spawn(move || {
-            let result = relay_from_discord(&mut discord, &to_guest);
-            let _ = guest.shutdown(Shutdown::Both);
-            let _ = discord.shutdown(Shutdown::Both);
-            result
-        })?
-    };
-    let result = relay_from_guest(&mut guest, &mut discord, &to_guest);
-    let _ = discord.shutdown(Shutdown::Both);
-    let _ = guest.shutdown(Shutdown::Both);
-    let _ = downstream.join();
+    let link = Arc::new(Link {
+        app,
+        discord: Mutex::new(discord.try_clone()?),
+        ours: Mutex::default(),
+        game_status: AtomicBool::new(false),
+    });
+    let to_guest = Mutex::new(guest.try_clone()?);
+    presence.join(&link);
+    let result = thread::scope(|scope| {
+        let downstream = {
+            let (mut discord, guest, link, to_guest) = (discord.try_clone()?, guest.try_clone()?, &link, &to_guest);
+            thread::Builder::new().name("vfm-discord-down".into()).spawn_scoped(scope, move || {
+                let result = relay_from_discord(&mut discord, link, presence, to_guest);
+                let _ = guest.shutdown(Shutdown::Both);
+                let _ = discord.shutdown(Shutdown::Both);
+                result
+            })?
+        };
+        let result = relay_from_guest(&mut guest, &link, presence, &to_guest);
+        let _ = discord.shutdown(Shutdown::Both);
+        let _ = guest.shutdown(Shutdown::Both);
+        let _ = downstream.join();
+        result
+    });
+    presence.leave(&link);
     result
+}
+
+/// One game connection's side towards Discord.
+struct Link {
+    app: String,
+    discord: Mutex<UnixStream>,
+    /// Nonces of the proxy's own requests on this connection, whose replies stay here.
+    ours: Mutex<HashSet<String>>,
+    /// The game has set (or cleared) its status on this connection.
+    game_status: AtomicBool,
+}
+
+impl Link {
+    /// Sends SET_ACTIVITY with the proxy's own nonce on this connection.
+    fn set_activity(&self, args: Value) -> io::Result<()> {
+        static NONCES: AtomicU64 = AtomicU64::new(0);
+        let nonce = format!("vfm-presence-{}", NONCES.fetch_add(1, Ordering::Relaxed));
+        self.ours.lock().unwrap().insert(nonce.clone());
+        write_frame(&mut *self.discord.lock().unwrap(), FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": nonce, "args": args }))
+    }
+}
+
+/// The game connections of each application, and which one carries the proxy's status.
+/// Lock order: `apps`, then a link's `discord`.
+#[derive(Default)]
+struct Presence {
+    apps: Mutex<HashMap<String, App>>,
+}
+
+struct App {
+    connections: usize,
+    /// When the application's first open connection came, in Unix milliseconds.
+    started: u64,
+    /// The connection with the proxy's status, until the game sets its own.
+    fallback: Option<Arc<Link>>,
+    /// Open connections on which the game has set its status.
+    game_status: usize,
+}
+
+impl Presence {
+    fn join(&self, link: &Arc<Link>) {
+        let started = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_millis() as u64);
+        let mut apps = self.apps.lock().unwrap();
+        let app = apps.entry(link.app.clone()).or_insert(App { connections: 0, started, fallback: None, game_status: 0 });
+        app.connections += 1;
+    }
+
+    /// Discord is ready on `link`: show the game as playing, unless one of its connections
+    /// already carries a status. Called before the game sees READY, so that the game's own
+    /// status on this connection always comes after the proxy's.
+    fn ready(&self, link: &Arc<Link>) -> io::Result<()> {
+        let mut apps = self.apps.lock().unwrap();
+        let Some(app) = apps.get_mut(&link.app) else { return Ok(()) };
+        if app.fallback.is_some() || app.game_status > 0 || link.game_status.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        link.set_activity(fallback_activity(app.started))?;
+        app.fallback = Some(link.clone());
+        Ok(())
+    }
+
+    /// Sends the game's SET_ACTIVITY on `link`. The proxy's status, if on another of the
+    /// application's connections, is cleared first; on this one the game's replaces it.
+    fn game_activity(&self, link: &Arc<Link>, frame: &Value) -> io::Result<()> {
+        let mut apps = self.apps.lock().unwrap();
+        if let Some(app) = apps.get_mut(&link.app) {
+            if !link.game_status.swap(true, Ordering::Relaxed) {
+                app.game_status += 1;
+            }
+            if let Some(fallback) = app.fallback.take()
+                && !Arc::ptr_eq(&fallback, link)
+                && let Err(e) = fallback.set_activity(json!({ "pid": std::process::id() }))
+            {
+                eprintln!("vfm-discord: clearing the playing status: {e}");
+            }
+        }
+        write_frame(&mut *link.discord.lock().unwrap(), FRAME, frame)
+    }
+
+    fn leave(&self, link: &Arc<Link>) {
+        let mut apps = self.apps.lock().unwrap();
+        let Some(app) = apps.get_mut(&link.app) else { return };
+        if app.fallback.as_ref().is_some_and(|fallback| Arc::ptr_eq(fallback, link)) {
+            app.fallback = None;
+        }
+        if link.game_status.load(Ordering::Relaxed) {
+            app.game_status -= 1;
+        }
+        app.connections -= 1;
+        if app.connections == 0 {
+            apps.remove(&link.app);
+        }
+    }
+}
+
+/// The status for a game that sets none: Discord shows the application's name and icon
+/// ("Playing VRChat") and the time since the game connected.
+fn fallback_activity(started: u64) -> Value {
+    json!({ "pid": std::process::id(), "activity": { "timestamps": { "start": started } } })
 }
 
 fn connect_discord(dir: &Path) -> Option<UnixStream> {
     (0..10).find_map(|n| UnixStream::connect(dir.join(format!("discord-ipc-{n}"))).ok())
 }
 
-fn relay_from_guest(guest: &mut UnixStream, discord: &mut UnixStream, to_guest: &Mutex<UnixStream>) -> io::Result<()> {
+fn relay_from_guest(guest: &mut UnixStream, link: &Arc<Link>, presence: &Presence,
+                    to_guest: &Mutex<UnixStream>) -> io::Result<()> {
     loop {
         let (op, payload) = match read_frame(guest) {
             Ok(frame) => frame,
@@ -189,7 +311,11 @@ fn relay_from_guest(guest: &mut UnixStream, discord: &mut UnixStream, to_guest: 
                     if *TRACE {
                         eprintln!("vfm-discord: game → Discord {}", names(&frame));
                     }
-                    write_frame(discord, FRAME, &frame)?
+                    if frame["cmd"] == "SET_ACTIVITY" {
+                        presence.game_activity(link, &frame)?
+                    } else {
+                        write_frame(&mut *link.discord.lock().unwrap(), FRAME, &frame)?
+                    }
                 }
                 Command::Refuse(reply) => write_frame(&mut *to_guest.lock().unwrap(), FRAME, &reply)?,
                 Command::Invalid => return Err(invalid()),
@@ -197,7 +323,7 @@ fn relay_from_guest(guest: &mut UnixStream, discord: &mut UnixStream, to_guest: 
             PING | PONG | CLOSE => {
                 // Discord echoes a ping's payload. Pass only JSON, re-encoded.
                 let value: Value = serde_json::from_slice(&payload).map_err(|_| invalid())?;
-                write_frame(discord, op, &value)?;
+                write_frame(&mut *link.discord.lock().unwrap(), op, &value)?;
                 if op == CLOSE {
                     return Ok(());
                 }
@@ -207,7 +333,9 @@ fn relay_from_guest(guest: &mut UnixStream, discord: &mut UnixStream, to_guest: 
     }
 }
 
-fn relay_from_discord(discord: &mut UnixStream, to_guest: &Mutex<UnixStream>) -> io::Result<()> {
+fn relay_from_discord(discord: &mut UnixStream, link: &Arc<Link>, presence: &Presence,
+                      to_guest: &Mutex<UnixStream>) -> io::Result<()> {
+    let mut ready = false;
     loop {
         let mut header = [0; 8];
         match discord.read_exact(&mut header) {
@@ -223,12 +351,20 @@ fn relay_from_discord(discord: &mut UnixStream, to_guest: &Mutex<UnixStream>) ->
         frame.resize(8 + length, 0);
         discord.read_exact(&mut frame[8..])?;
         if op == FRAME && let Ok(reply) = serde_json::from_slice::<Value>(&frame[8..]) {
+            let ours = reply["nonce"].as_str().is_some_and(|nonce| link.ours.lock().unwrap().remove(nonce));
             if reply["evt"] == "ERROR" {
                 let message = reply["data"]["message"].as_str().unwrap_or_default();
-                eprintln!("vfm-discord: Discord refused {}: {} {}", names(&reply), reply["data"]["code"],
-                          message.escape_debug().take(160).collect::<String>());
+                eprintln!("vfm-discord: Discord refused {}{}: {} {}", if ours { "the playing status " } else { "" },
+                          names(&reply), reply["data"]["code"], message.escape_debug().take(160).collect::<String>());
             } else if *TRACE {
-                eprintln!("vfm-discord: Discord → game {}", names(&reply));
+                eprintln!("vfm-discord: Discord → {} {}", if ours { "vfm-vmm" } else { "game" }, names(&reply));
+            }
+            if ours {
+                continue;
+            }
+            if !ready && reply["cmd"] == "DISPATCH" && reply["evt"] == "READY" {
+                ready = true;
+                presence.ready(link)?;
             }
         }
         to_guest.lock().unwrap().write_all(&frame)?;
@@ -416,6 +552,79 @@ mod tests {
         assert_eq!(command(br#"{"cmd":"SET_ACTIVITY"}"#, 1), Command::Invalid);
         assert_eq!(command(br#"{"cmd":"SET_ACTIVITY","nonce":1}"#, 1), Command::Invalid);
         assert_eq!(command(b"not json", 1), Command::Invalid);
+    }
+
+    /// A Discord stand-in at discord-ipc-0, and the proxy in front of it.
+    fn fake_discord(name: &str) -> (PathBuf, UnixListener, Bridge) {
+        let dir = Path::new("/tmp").join(format!("vfm-discord-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        let discord = UnixListener::bind(dir.join("discord-ipc-0")).unwrap();
+        let bridge = Bridge::start_with(dir.clone()).unwrap();
+        (dir, discord, bridge)
+    }
+
+    fn timed(stream: UnixStream) -> UnixStream {
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream
+    }
+
+    fn json_frame(stream: &mut UnixStream) -> Value {
+        let (op, payload) = read_frame(stream).unwrap();
+        assert_eq!(op, FRAME);
+        serde_json::from_slice(&payload).unwrap()
+    }
+
+    /// A game connects (handshake), Discord accepts it and sends READY.
+    fn connect_game(bridge: &Bridge, discord: &UnixListener) -> (UnixStream, UnixStream) {
+        let mut game = timed(UnixStream::connect(bridge.path()).unwrap());
+        write_frame(&mut game, HANDSHAKE, &json!({ "v": 1, "client_id": "42" })).unwrap();
+        let mut server = timed(discord.accept().unwrap().0);
+        assert_eq!(read_frame(&mut server).unwrap().0, HANDSHAKE);
+        write_frame(&mut server, FRAME, &json!({ "cmd": "DISPATCH", "evt": "READY", "nonce": null, "data": {} })).unwrap();
+        (game, server)
+    }
+
+    #[test]
+    fn a_game_without_a_status_shows_as_playing_until_it_sets_one() {
+        let (dir, discord, bridge) = fake_discord("fallback");
+        let (mut game, mut server) = connect_game(&bridge, &discord);
+        // Before the game sees READY, Discord gets the proxy's status: the start time only.
+        let ours = json_frame(&mut server);
+        assert_eq!(ours["cmd"], "SET_ACTIVITY");
+        assert_eq!(ours["args"]["pid"], std::process::id());
+        assert!(ours["args"]["activity"]["timestamps"]["start"].as_u64().unwrap() > 0);
+        assert_eq!(ours["args"]["activity"].as_object().unwrap().len(), 1);
+        write_frame(&mut server, FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": ours["nonce"], "data": {} })).unwrap();
+        assert_eq!(json_frame(&mut game)["evt"], "READY");
+        // The game's own status follows on the same connection, and only its reply reaches it.
+        write_frame(&mut game, FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "g1", "args": { "pid": 7, "activity": { "state": "In a world" } } })).unwrap();
+        let theirs = json_frame(&mut server);
+        assert_eq!((&theirs["nonce"], &theirs["args"]["activity"]["state"]), (&json!("g1"), &json!("In a world")));
+        write_frame(&mut server, FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "g1", "data": {} })).unwrap();
+        assert_eq!(json_frame(&mut game)["nonce"], "g1");
+        drop(bridge);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_game_status_on_another_connection_clears_the_playing_status() {
+        let (dir, discord, bridge) = fake_discord("second");
+        let (mut first_game, mut first) = connect_game(&bridge, &discord);
+        let ours = json_frame(&mut first);
+        assert!(ours["args"]["activity"].is_object());
+        assert_eq!(json_frame(&mut first_game)["evt"], "READY");
+        // A second connection of the same application gets no status of the proxy's.
+        let (mut second_game, mut second) = connect_game(&bridge, &discord);
+        assert_eq!(json_frame(&mut second_game)["evt"], "READY");
+        write_frame(&mut second_game, FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "g2", "args": { "activity": { "details": "x" } } })).unwrap();
+        let theirs = json_frame(&mut second);
+        assert_eq!(theirs["nonce"], "g2");
+        let clear = json_frame(&mut first);
+        assert_eq!(clear["cmd"], "SET_ACTIVITY");
+        assert_eq!(clear["args"], json!({ "pid": std::process::id() }));
+        drop(bridge);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -13,9 +13,13 @@ connects, receives READY and subscribes to `ACTIVITY_JOIN`, `ACTIVITY_JOIN_REQUE
 `ACTIVITY_INVITE`, but sends no `SET_ACTIVITY`. With the link, it also sends
 `SET_SUPPRESS_NOTIFICATIONS` and then `SET_ACTIVITY`.
 
-You need the Discord desktop app running on the Mac and a VRChat account linked to Discord.
-Discord shows a status only while activity sharing is on (**Settings → Activity Privacy**). When Discord starts after VRChat, the
-SDK reconnects on its own schedule **[I]**.
+Without the link, the host proxy shows VRChat as playing in VRChat's place
+([Playing status](#playing-status-when-the-game-sets-none), ADR-0035).
+
+You need the Discord desktop app running on the Mac. For VRChat's details (world, instance),
+the VRChat account must also be linked to Discord. Discord shows a status only while activity
+sharing is on (**Settings → Activity Privacy**). When Discord starts after VRChat, the SDK
+reconnects on its own schedule **[I]**.
 
 ## Path
 
@@ -81,12 +85,41 @@ the command. It passes because the project owner chose to allow it (2026-12-19),
 two fields. The proxy refuses `AUTHORIZE` and `AUTHENTICATE`. These are the steps by which an app gains
 OAuth access to the user's account through the Discord client.
 
+## Playing status when the game sets none
+
+When Discord's READY arrives on a game connection, the proxy first sends a `SET_ACTIVITY` of
+its own on that connection, under the game's application ID from the handshake, and only then
+passes READY to the game:
+
+```json
+{"cmd": "SET_ACTIVITY", "nonce": "vfm-presence-N",
+ "args": {"pid": <vfm-vmm>, "activity": {"timestamps": {"start": <first connection, ms>}}}}
+```
+
+Discord fills in the application's name and icon. For VRChat's application it replied with
+`name` "VRChat" and `type` 0 (Playing) **[V]** (2026-12-19, a direct test against Discord on the
+Mac), so the status reads "Playing VRChat" with the elapsed time. The proxy keeps Discord's
+replies to its own nonces; the game never sees them.
+
+- Because the proxy's status goes out before the game sees READY, a `SET_ACTIVITY` from the game
+  on the same connection always comes after it and replaces it.
+- An application has at most one such status. VRChat connected twice in one session **[V]**
+  (whether both stay open is not known); while one connection has the status, the other gets
+  none. When the game sets (or clears) its own status on another connection, the proxy
+  first clears its status (`SET_ACTIVITY` without `activity`) on the connection that has it.
+  After the game has set its own status, the proxy adds none while that connection is open.
+- The start time is when the application's first open connection came, which is close to when
+  the game started **[I]**.
+- Nothing comes from the guest but the application ID, which the handshake already validates.
+  `--no-discord` turns this off with the rest.
+
 ## Logs
 
 `app-vm.log` (or `build/logs/vm-desktop.log` in development) has one line per game connection,
 `vfm-discord: relaying a game connection to Discord (application …)`, and a line for each refused
-command or Discord error. With `VFM_DISCORD_TRACE=1` in `vfm-vmm`'s environment, it also logs the
-command and event names of every frame, never their contents:
+command or Discord error (`Discord refused the playing status …` for the proxy's own). With
+`VFM_DISCORD_TRACE=1` in `vfm-vmm`'s environment, it also logs the command and event names of
+every frame, never their contents:
 
 ```sh
 VFM_DISCORD_TRACE=1 scripts/vm-restart.sh
