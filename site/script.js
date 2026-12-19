@@ -2,67 +2,138 @@
 (() => {
   "use strict";
 
+  const root = document.documentElement;
   const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const phrases = document.querySelectorAll(".intro-phrases > span");
-  const phraseHold = 5000;
-  const phraseLetters = Array.from(phrases, (phrase) => {
-    const letters = [];
-    const content = document.createDocumentFragment();
-    for (const word of phrase.textContent.trim().split(/\s+/)) {
-      if (letters.length) content.append(" ");
-      const wordSpan = document.createElement("span");
-      wordSpan.className = "intro-word";
-      for (const character of word) {
-        const letter = document.createElement("span");
-        letter.className = "intro-letter";
-        letter.textContent = character;
-        wordSpan.append(letter);
-        letters.push(letter);
-      }
-      content.append(wordSpan);
-    }
+  const nav = document.getElementById("nav");
 
-    // Each letter shows a successive slice of the phrase's gradient.
-    phrase.style.setProperty("--letter-count", letters.length);
-    letters.forEach((letter, index) => {
-      const position = index * 100 / Math.max(1, letters.length - 1);
-      letter.style.setProperty("--letter-position", `${position}%`);
+  // ---------- Taglines ----------
+  // Start with a random tagline, then show the others in a shuffled order. Each new order
+  // leaves out the tagline on screen, so the same one never appears twice in a row.
+
+  const taglines = Array.from(document.querySelectorAll(".taglines > span"));
+  const taglinePeriod = 5000;
+  const taglineFadeOut = 650;
+  let current = Math.floor(Math.random() * taglines.length);
+  let upcoming = [];
+
+  const shuffle = (items) => {
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [items[i], items[j]] = [items[j], items[i]];
+    }
+    return items;
+  };
+  const nextTagline = () => {
+    if (!upcoming.length) {
+      upcoming = shuffle(taglines.map((_, index) => index).filter((index) => index !== current));
+    }
+    return upcoming.shift();
+  };
+  const rotateTagline = () => {
+    if (!motionPreference.matches && !document.hidden && taglines.length > 1) {
+      taglines[current].classList.remove("is-current");
+      current = nextTagline();
+      const incoming = taglines[current];
+      window.setTimeout(() => incoming.classList.add("is-current"), taglineFadeOut);
+    }
+    window.setTimeout(rotateTagline, taglinePeriod);
+  };
+  taglines[current]?.classList.add("is-current");
+
+  // ---------- Opening ----------
+  // The title appears in the middle of the screen, rises to its place, and the window with the
+  // photos and the install options comes up beneath it. The inline script in index.html sets
+  // .opening before the first paint, only without reduced motion, a fragment or a scroll position.
+
+  const heroText = document.querySelector(".hero-text");
+  const installWindow = document.querySelector(".window");
+  const openingAnimations = [];
+  let openingDuration = 0;
+
+  if (root.classList.contains("opening") && heroText && installWindow) {
+    const rect = heroText.getBoundingClientRect();
+    const navHeight = nav ? nav.offsetHeight : 0;
+    const screenMiddle = navHeight + (window.innerHeight - navHeight) / 2;
+    const offset = Math.max(0, screenMiddle - (rect.top + rect.height / 2));
+    const titleDuration = 2600;
+    const riseStart = 0.5;
+
+    root.classList.remove("opening");
+    openingAnimations.push(
+      heroText.animate(
+        [
+          { opacity: 0, transform: `translateY(${offset + 18}px)`, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+          { opacity: 1, transform: `translateY(${offset}px)`, offset: 0.3 },
+          { opacity: 1, transform: `translateY(${offset}px)`, offset: riseStart, easing: "cubic-bezier(0.65, 0, 0.35, 1)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: titleDuration }
+      ),
+      installWindow.animate(
+        [
+          { opacity: 0, transform: "translateY(72px) scale(0.98)" },
+          { opacity: 1, transform: "none" },
+        ],
+        {
+          duration: 1300,
+          delay: titleDuration * (riseStart + 0.12),
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "backwards",
+        }
+      )
+    );
+    openingDuration = titleDuration;
+
+    // Going to the install options skips the rest of the opening.
+    const finishOpening = () => openingAnimations.forEach((animation) => animation.finish());
+    window.addEventListener("hashchange", finishOpening, { once: true });
+  } else {
+    root.classList.remove("opening");
+  }
+
+  window.setTimeout(rotateTagline, openingDuration + taglinePeriod);
+
+  // ---------- Gallery ----------
+
+  const track = document.getElementById("gallery-track");
+  const previous = document.querySelector(".gallery-nav.prev");
+  const next = document.querySelector(".gallery-nav.next");
+  if (track && previous && next) {
+    const updateGalleryButtons = () => {
+      const end = track.scrollWidth - track.clientWidth;
+      previous.disabled = track.scrollLeft <= 2;
+      next.disabled = track.scrollLeft >= end - 2;
+    };
+    const step = (direction) => {
+      track.scrollBy({
+        left: direction * track.clientWidth,
+        behavior: motionPreference.matches ? "auto" : "smooth",
+      });
+    };
+    previous.addEventListener("click", () => step(-1));
+    next.addEventListener("click", () => step(1));
+    track.addEventListener("scroll", updateGalleryButtons, { passive: true });
+    window.addEventListener("resize", updateGalleryButtons, { passive: true });
+    updateGalleryButtons();
+  }
+
+  // ---------- Install options ----------
+  // Each option shows its command beneath the buttons; only one is open at a time.
+
+  const toggles = Array.from(document.querySelectorAll(".install-toggle"));
+  toggles.forEach((toggle) => {
+    toggle.addEventListener("click", () => {
+      const opening = toggle.getAttribute("aria-expanded") !== "true";
+      toggles.forEach((other) => {
+        const isOpen = opening && other === toggle;
+        other.setAttribute("aria-expanded", String(isOpen));
+        document.getElementById(other.getAttribute("aria-controls"))?.classList.toggle("is-open", isOpen);
+      });
     });
-    phrase.replaceChildren(content);
-    phrase.classList.add("has-letters");
-    return letters;
   });
 
-  const fadeLetters = async (letters, appearing) => {
-    const startOpacity = appearing ? 0 : 1;
-    const animations = letters.map((letter, index) => {
-      const order = appearing ? index : letters.length - 1 - index;
-      return letter.animate(
-        [{ opacity: startOpacity }, { opacity: 1 - startOpacity }],
-        { duration: 170, delay: order * 28, easing: "ease-out", fill: "both" }
-      );
-    });
-    await Promise.all(animations.map((animation) => animation.finished));
-    return animations;
-  };
+  // ---------- Scroll reveal ----------
 
-  let phraseIndex = 0;
-  const rotatePhrase = async () => {
-    if (!motionPreference.matches && !document.hidden) {
-      const outgoing = await fadeLetters(phraseLetters[phraseIndex], false);
-      phrases[phraseIndex].classList.remove("is-current");
-      outgoing.forEach((animation) => animation.cancel());
-
-      phraseIndex = (phraseIndex + 1) % phrases.length;
-      phrases[phraseIndex].classList.add("is-current");
-      const incoming = await fadeLetters(phraseLetters[phraseIndex], true);
-      incoming.forEach((animation) => animation.cancel());
-    }
-    window.setTimeout(rotatePhrase, phraseHold);
-  };
-  window.setTimeout(rotatePhrase, phraseHold);
-
-  // Reveal elements as they scroll into view.
   const reveals = document.querySelectorAll(".reveal");
   if (motionPreference.matches || !("IntersectionObserver" in window)) {
     reveals.forEach((el) => el.classList.add("in"));
@@ -81,24 +152,12 @@
     reveals.forEach((el) => io.observe(el));
   }
 
-  const main = document.getElementById("main");
-  const install = document.getElementById("install");
-
-  const nav = document.getElementById("nav");
+  // ---------- Navigation ----------
 
   let ticking = false;
   const onScroll = () => {
     ticking = false;
-    const y = window.scrollY;
-    // Finish the crossfade when the install section reaches the navigation.
-    const openingDistance = Math.max(1, install.offsetTop - nav.offsetHeight);
-    const openingProgress = Math.min(Math.max(0, y) / openingDistance, 1);
-    const introOpacity = Math.max(0, 1 - openingProgress / 0.45);
-    const installOpacity = Math.max(0, (openingProgress - 0.25) / 0.75);
-    main.style.setProperty("--intro-opacity", introOpacity);
-    install.style.setProperty("--install-opacity", installOpacity);
-    install.classList.toggle("is-visible", installOpacity > 0);
-    nav.classList.toggle("scrolled", y > 8);
+    nav.classList.toggle("scrolled", window.scrollY > 8);
   };
   window.addEventListener(
     "scroll",
@@ -110,10 +169,10 @@
     },
     { passive: true }
   );
-  window.addEventListener("resize", onScroll, { passive: true });
   onScroll();
 
-  // Copy a command.
+  // ---------- Copy a command ----------
+
   document.querySelectorAll("button.copy[data-copy]").forEach((button) => {
     button.addEventListener("click", async () => {
       const text = button.getAttribute("data-copy");
@@ -122,7 +181,7 @@
         button.textContent = "Copied";
       } catch {
         const range = document.createRange();
-        range.selectNodeContents(button.closest(".terminal-body").querySelector("code"));
+        range.selectNodeContents(button.closest(".command-row").querySelector("code"));
         const selection = window.getSelection();
         selection.removeAllRanges();
         selection.addRange(range);

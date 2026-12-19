@@ -11,7 +11,13 @@
   <meta property="og:description" content="An unofficial, open-source runtime that runs the official Windows build of VRChat on Apple silicon Macs.">
   <meta property="og:type" content="website">
   <link rel="stylesheet" href="styles.css">
-  <script>document.documentElement.classList.add("js");</script>
+  <script>
+    document.documentElement.classList.add("js");
+    // The opening animation starts hidden, before the first paint, unless motion is reduced.
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !location.hash && !scrollY) {
+      document.documentElement.classList.add("opening");
+    }
+  </script>
   <script src="script.js" defer></script>
 </head>
 <body id="top">
@@ -30,50 +36,91 @@
   </header>
 
   <main id="main">
-    <div class="intro">
-      <h1 class="intro-title" aria-label="VRChat. Like a Mac app.">
-        VRChat.
-        <span class="intro-phrases" aria-hidden="true">
-          <span class="gradient-text is-current">Like a Mac app.</span>
-          <span class="gradient-text">On a beautiful display.</span>
-          <span class="gradient-text">At a café.</span>
-          <span class="gradient-text">On campus.</span>
-        </span>
-      </h1>
-    </div>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-text">
+        <h1 class="hero-title" id="hero-title">VRChat.</h1>
+        <p class="taglines">
+          <span>Your other worlds await.</span>
+          <span>Beyond Windows.</span>
+          <span>Your world. Your Mac.</span>
+          <span>A new way in.</span>
+          <span>Now on your Mac.</span>
+          <span>From your Mac to anywhere.</span>
+          <span>Anywhere but ordinary.</span>
+          <span>Beyond your screen.</span>
+          <span>A beautiful escape.</span>
+          <span>Worlds worth exploring.</span>
+          <span>See worlds differently.</span>
+          <span>A new world on Mac.</span>
+          <span>Made possible by Apple silicon.</span>
+          <span>Different worlds. Same Mac.</span>
+          <span>Go beyond.</span>
+          <span>Somewhere else, together.</span>
+        </p>
+      </div>
 
-    <!-- Install -->
-    <section class="section install" id="install" aria-labelledby="install-title">
-      <div class="container narrow">
-        <p class="eyebrow">Install</p>
-        <h2 class="display" id="install-title">One command.<br><span class="muted">Ready in minutes.</span></h2>
-
-        <div class="terminal">
-          <div class="terminal-bar" aria-hidden="true">
+      <div class="container">
+        <section class="window" id="install" aria-labelledby="install-title">
+          <div class="window-bar" aria-hidden="true">
             <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
-            <span class="window-title">Terminal</span>
+            <span class="window-title">VRChat for Mac</span>
           </div>
-          <div class="terminal-body">
-            <pre><code id="install-cmd"><span class="prompt" aria-hidden="true">$ </span>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh</code></pre>
-            <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh" aria-label="Copy install command">Copy</button>
-          </div>
-        </div>
-        <p class="body-large">The installer downloads the app and the Linux system for the virtual machine, both built from this project’s source by GitHub Actions. It checks them, adds the VRChat artwork on your Mac and installs <code>VRChat.app</code> in Applications. The app then updates itself: each launch checks for a new release and installs it. Your Steam sign-in and VRChat stay on the virtual disk.</p>
 
-        <h3 class="sub-title reveal">What you’ll need</h3>
+          <!-- Photos by VRChat players, embedded with Flickr's embed code (ADR-0035). -->
+          <div class="gallery">
+            <button class="gallery-nav prev" type="button" aria-label="Previous photo" aria-controls="gallery-track" disabled>‹</button>
+            <button class="gallery-nav next" type="button" aria-label="Next photo" aria-controls="gallery-track">›</button>
+            <ul class="gallery-track" id="gallery-track" role="list" aria-label="Photos taken in VRChat by players, on Flickr">
+              <li><a data-flickr-embed="true" href="https://www.flickr.com/photos/197290116@N05/52600551560/" title="VRChat_2023-01-01_00-04-48.452_3840x2160 by TeaLBiTZ, on Flickr"><img src="https://live.staticflickr.com/65535/52600551560_dfab6ca0c3_b.jpg" width="1024" height="576" alt="A smiling cat avatar with purple hair and sunglasses in front of a colourful, blurred street"><span class="credit">TeaLBiTZ on Flickr</span></a></li>
+              <li><a data-flickr-embed="true" href="https://www.flickr.com/photos/200341931@N07/53616639567/" title="VRChat: World - Carnelian Town -Rainy Night by SilverTideVR, on Flickr"><img src="https://live.staticflickr.com/65535/53616639567_38712443b2_b.jpg" width="1024" height="576" loading="lazy" alt="A rainy autumn street at night in the world Carnelian Town, lit by rows of globe lamps"><span class="credit">SilverTideVR on Flickr</span></a></li>
+              <li><a data-flickr-embed="true" href="https://www.flickr.com/photos/nyataro/51918939446/" title="選別 by Nyataro, on Flickr"><img src="https://live.staticflickr.com/65535/51918939446_c972839cf6_b.jpg" width="1024" height="576" loading="lazy" alt="An avatar holding a camera, lying on a grey sofa in a modern flat, seen from above"><span class="credit">Nyataro on Flickr</span></a></li>
+              <li><a data-flickr-embed="true" href="https://www.flickr.com/photos/194845724@N08/51813476663/" title="VRChat by LangYe, on Flickr"><img src="https://live.staticflickr.com/65535/51813476663_2615b518f4_b.jpg" width="1024" height="576" loading="lazy" alt="Three animal avatars posing together for a selfie in a café"><span class="credit">LangYe on Flickr</span></a></li>
+              <li><a data-flickr-embed="true" href="https://www.flickr.com/photos/204396500@N03/55490229723/" title="Screenshot 2025-09-24 133231 by NixyNebula, on Flickr"><img src="https://live.staticflickr.com/65535/55490229723_5e72cba06b_b.jpg" width="1024" height="532" loading="lazy" alt="Two avatars dancing against a red sky, one with long, flowing white hair"><span class="credit">NixyNebula on Flickr</span></a></li>
+              <li><a data-flickr-embed="true" href="https://www.flickr.com/photos/195171282@N06/51943625930/" title="VRChat_3840x2160_2022-03-01_06-05-44.949x by ecochin, on Flickr"><img src="https://live.staticflickr.com/65535/51943625930_ddd98b02e8_b.jpg" width="1024" height="576" loading="lazy" alt="A winged avatar leaping over the railing of a foggy bridge lined with street lamps"><span class="credit">ecochin on Flickr</span></a></li>
+              <li><a data-flickr-embed="true" href="https://www.flickr.com/photos/194855449@N06/52430679229/" title="VRChat_1280x720_2022-10-10_15-12-59.393 by clubprimephotography, on Flickr"><img src="https://live.staticflickr.com/65535/52430679229_8b33dc7671_b.jpg" width="1024" height="576" loading="lazy" alt="Avatars on red sofas in a club lit with red neon"><span class="credit">clubprimephotography on Flickr</span></a></li>
+            </ul>
+          </div>
+
+          <div class="install-panel">
+            <h2 class="install-title" id="install-title">Experience VRChat on Apple silicon.</h2>
+            <button class="pill install-toggle" type="button" aria-expanded="false" aria-controls="cmd-homebrew">Install with Homebrew</button>
+            <p class="install-alt">Don’t use Homebrew? <button class="link-button install-toggle" type="button" aria-expanded="false" aria-controls="cmd-terminal">Install from Terminal</button></p>
+            <div class="command" id="cmd-homebrew">
+              <p class="command-label">Homebrew</p>
+              <div class="command-row">
+                <pre><code><span class="prompt" aria-hidden="true">$ </span>brew install --cask yuitof/tap/vrchat-for-mac</code></pre>
+                <button class="copy" type="button" data-copy="brew install --cask yuitof/tap/vrchat-for-mac" aria-label="Copy the Homebrew command">Copy</button>
+              </div>
+            </div>
+            <div class="command" id="cmd-terminal">
+              <p class="command-label">Terminal</p>
+              <div class="command-row">
+                <pre><code><span class="prompt" aria-hidden="true">$ </span>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh</code></pre>
+                <button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh" aria-label="Copy the Terminal command">Copy</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="section needs" aria-labelledby="needs-title">
+      <div class="container narrow">
+        <h2 class="sub-title reveal" id="needs-title">What you’ll need</h2>
         <div class="requirements reveal">
-          <h4>System requirements</h4>
-          <ul class="reqs reqs-system" role="list">
+          <h3>System requirements</h3>
+          <ul class="reqs reqs-grid" role="list">
             <li class="req-card"><strong>Apple silicon Mac</strong><span class="req-note">macOS 15 or later</span></li>
             <li class="req-card"><strong>20 GB free</strong><span class="req-note">more once Steam downloads VRChat</span></li>
           </ul>
-          <h4>Recommended</h4>
-          <ul class="reqs" role="list">
+          <h3>Recommended</h3>
+          <ul class="reqs reqs-grid" role="list">
             <li class="req-card"><strong><a href="https://developer.apple.com/xcode/">Xcode</a> 26 or later</strong><span class="req-note">opened once before you install, for the Liquid Glass app icon</span></li>
           </ul>
-          <p class="fine">Without Xcode, the app gets a plain icon with the same design. You don’t need Homebrew or Docker.</p>
+          <p class="fine">Without Xcode, the app gets a plain icon with the same design. You don’t need Homebrew or Docker for the Terminal install.</p>
         </div>
-        <p class="fine reveal">With <a href="https://brew.sh">Homebrew</a>: <code>brew install --cask yuitof/tap/vrchat-for-mac</code>. The app updates itself at launch, so <code>brew upgrade</code> skips it; to update it through Homebrew, quit VRChat and run <code>brew upgrade --greedy</code>.</p>
+        <p class="fine reveal">The installer downloads the app and the Linux system for the virtual machine, both built from this project’s source by GitHub Actions. It checks them, adds the VRChat artwork on your Mac and installs <code>VRChat.app</code> in Applications. The app then updates itself: each launch checks for a new release and installs it. Your Steam sign-in and VRChat stay on the virtual disk.</p>
+        <p class="fine reveal">Because the app updates itself, <code>brew upgrade</code> skips it; to update it through Homebrew, quit VRChat and run <code>brew upgrade --greedy</code>.</p>
         <p class="fine reveal">Pass <code>--check</code> to check your Mac without installing: <code>curl -fsSL … | sh -s -- --check</code>. The installer downloads the VRChat Press Kit artwork for the app icon and splash on your Mac; the release doesn’t contain it. To build everything on your Mac instead, pass <code>--from-source</code> (needs Xcode, Homebrew and Docker Desktop). See the <a href="https://github.com/yuitof/vrchat-for-mac#installing">README</a>, the <a href="https://github.com/yuitof/vrchat-for-mac/releases">releases</a> and the <a href="https://github.com/yuitof/vrchat-for-mac/blob/main/docs/licensing.md">licensing notes</a>.</p>
       </div>
     </section>
@@ -114,7 +161,7 @@
 
   <footer class="footer">
     <div class="container">
-      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. VRChat, Steam and Easy Anti-Cheat are installed through their official channels and are never redistributed by this project.</p>
+      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. VRChat, Steam and Easy Anti-Cheat are installed through their official channels and are never redistributed by this project. The photos are by VRChat players, embedded from Flickr; they belong to their photographers and link to the originals.</p>
       <div class="footer-row">
         <p>Original code is available under the <a href="https://github.com/yuitof/vrchat-for-mac/blob/main/LICENSE">MIT License</a>. Third-party components keep their own licenses.</p>
         <ul class="footer-links">

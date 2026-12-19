@@ -482,7 +482,8 @@ demand. The site uses only original illustrations: no VRChat Press Kit artwork, 
 other third-party marks (`docs/licensing.md` §5–6), and it states that the project is unofficial.
 
 **Consequences.** Repository Settings → Pages → Source must be set to **GitHub Actions** once.
-Figures quoted on the site come from `docs/measurements/` and must be updated with them.
+Figures quoted on the site come from `docs/measurements/` and must be updated with them. ADR-0035 adds
+players' photos embedded from Flickr.
 
 ## ADR-0028: Resolve Docker release tags once per installation (accepted)
 
@@ -709,3 +710,27 @@ manifest's command, `install-proton-dxmt` keeps Proton's own command and Rich Pr
 VRChat's status with details. Without the link, VRChat sends no `SET_ACTIVITY`. The owner
 chose to allow VRChat's undocumented `SET_SUPPRESS_NOTIFICATIONS` too, limited to its two fields
 (`docs/discord.md`).
+
+## ADR-0035: Show players' VRChat photos from Flickr on the website (requested by the project owner, 2026-12-19)
+
+**Context.** The project owner asked for a landing page led by VRChat photography: a gallery of
+photos by VRChat players on Flickr, chosen by the owner, inside the same window as the install
+options. ADR-0027 allowed no external requests and only original illustrations on the site.
+
+**Decision.**
+- Embed the photos with the markup from Flickr's oEmbed endpoint: a `data-flickr-embed` link to the
+  photo page around an image served by `live.staticflickr.com`, at the largest size Flickr serves
+  for them (1024 px). Each photo carries a visible credit with the photographer's name and links to
+  its Flickr page. No image file is in the repository or the Pages artifact.
+- Leave out Flickr's `client-code.js`: it replaces each image with an iframe sized to the photo,
+  which cannot be cropped to the gallery's 16:9 frame, and it would run third-party script on the
+  page.
+- Before adding a photo, check that its page allows sharing and that it has no border, watermark or
+  game UI (`docs/licensing.md` §7). The site still uses no VRChat Press Kit artwork, no Steam logo,
+  no web fonts and no analytics.
+- This amends ADR-0027: visitors' browsers now request these images from Flickr.
+
+**Consequences.** The photos stay their photographers' property under Flickr's terms. If a
+photographer deletes a photo or turns off sharing, its slide breaks and the photo must be removed
+from `site/index.html`. Photos are hand-picked, so changing the gallery means editing the HTML and
+§7.
