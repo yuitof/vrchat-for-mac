@@ -71,8 +71,34 @@ Memory, from the same runs:
   home world fits in 8 GiB with ~2 GiB in zram and no memory pressure; the only cost seen was one
   148 ms interval. Busy instances have held more than 12 GB ([2026-12-12](2026-12-12-m10-m13.md#memory-2026-12-12)),
   which the home world does not reach.
-- **User-interactive QoS on vCPU threads looks promising but is not established:** one run, 113.8 fps
-  and the lowest 99th percentile (16.2 ms), within the spread of the runs without it.
+- **User-interactive QoS on vCPU threads looked promising in one run:** 113.8 fps and the lowest
+  99th percentile (16.2 ms), within the spread of the runs without it. Repeated runs follow.
+
+## vCPU QoS, repeated (later on 2026-12-19)
+
+App built from `c6027ac` (main, with `patches/libkrun/0004`) and a copy whose `libkrun.2.dylib`
+was built from the same sources without 0004; otherwise identical. Each launched with `open` at
+the new defaults (6 vCPUs, 24 GiB), alternating without/with, three times each, same method as
+above. VRChat's frame limit was back at 60 fps, so these runs measure pacing at the limit, not
+throughput. `ps` showed the vCPU threads at 46 with the patch and 31 without.
+
+| Run | Load | fps | Interval p50 / p95 / p99 worst / max (ms) | Guest busy (vCPUs) | PSI cpu | VMM (% of a core) |
+|---|---|---|---|---|---|---|
+| without 1 | 7.1 | 59.8 | 16.7 / 18.5 / 21.4 / 49.8 | 1.69 | 4.3% | 197 |
+| with 1 | 4.9 | 59.9 | 16.7 / 17.7 / 20.8 / 48.7 | 1.70 | 3.5% | 198 |
+| without 2 | 4.7 | 59.7 | 16.7 / 18.5 / 21.0 / 41.1 | 1.70 | 4.5% | 197 |
+| with 2 | 5.6 | 59.9 | 16.7 / 17.6 / 19.5 / 44.8 | 1.69 | 3.4% | 198 |
+| without 3 | 4.1 | 59.7 | 16.7 / 18.5 / 21.0 / 48.1 | 1.75 | 4.1% | 200 |
+| with 3 | 3.9 | 60.0 | 16.7 / 17.8 / 20.7 / 48.4 | 1.66 | 3.9% | 199 |
+
+- **QoS gives a small, consistent improvement:** in every pair the 95th-percentile interval was
+  lower (17.6–17.8 ms against 18.5 ms), the worst 99th percentile equal or lower, and the guest
+  waited less for a CPU, at the same Mac CPU. The main thread was ~50% busy at 60 fps.
+- **QoS needs the app's launch path.** Six earlier runs of `build/bin/vfm-vmm` started from a
+  shell in a Claude Code session showed the vCPU threads at 31 with and without the patch; a
+  test program there that set `QOS_CLASS_USER_INTERACTIVE` (the call succeeded) also stayed
+  at 31. Processes started that way are capped; apps opened through Launch Services are not.
+  Development measurements of QoS must use the app.
 
 ## Defaults chosen (ADR-0038)
 
@@ -84,4 +110,13 @@ Memory, from the same runs:
 ## Not measured
 
 Busy instances and world changes (where job workers and memory grow), other Mac models, an idle Mac,
-repeated QoS runs, 5 or 7 vCPUs, and why 4 vCPUs fails.
+QoS without VRChat's frame limit, 5 or 7 vCPUs, and why 4 vCPUs fails.
+
+## Settings in the app (later on 2026-12-19) **[V]**
+
+In the app built from `c6027ac`, driven through the accessibility interface: Settings showed
+"CPU cores: 10 of 10" and "Guest memory: 32 of 64 GB" (the saved values). Restore Defaults
+filled 6 and 24, left the disk and folders as they were, and disabled itself; Cancel discarded
+the draft (reopened Settings showed 10 and 32, preferences unchanged). Restore Defaults then
+Apply, confirmed, removed `cpus` and `memoryGiB` from the preferences and showed "Applies next
+launch". The saved values were then written back.

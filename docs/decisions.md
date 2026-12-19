@@ -838,9 +838,13 @@ than the Mac has.
   4 GiB; development guests may still be smaller than the app allows.
 - vCPU threads run with user-interactive QoS (`patches/libkrun/0004`), so macOS prefers
   performance cores for the game's main thread, which limits the frame rate. The project owner
-  chose this after one run with it gave the lowest 99th-percentile frame interval (16.2 ms); it
-  needs repeated runs to show its size. It does not pin threads: under load macOS still uses
-  efficiency cores.
+  chose this after one run with it gave the lowest 99th-percentile frame interval (16.2 ms).
+  Three app launches with and three without it, at the defaults and VRChat's 60 fps limit, gave
+  a small, consistent gain: the 95th-percentile interval 17.6–17.8 ms instead of 18.5 ms, the
+  guest's CPU wait 3.4–3.9% instead of 4.1–4.5%, at the same Mac CPU **[V]**. It does not pin
+  threads: under load macOS still uses efficiency cores. It takes effect only when the app is
+  opened through Launch Services: a `vfm-vmm` started from a shell (`scripts/vm-restart.sh` from
+  a Claude Code session) kept its vCPU threads at priority 31 **[V]**.
 
 **Consequences.** **[V]** On the M1 Max (8P + 2E, 64 GB) the defaults are 6 vCPUs and 24 GiB
 ([measurements](measurements/2026-12-19-vm-resources.md)). Values already saved in Settings are
