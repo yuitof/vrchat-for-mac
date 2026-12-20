@@ -14,7 +14,9 @@ connects, receives READY and subscribes to `ACTIVITY_JOIN`, `ACTIVITY_JOIN_REQUE
 `SET_SUPPRESS_NOTIFICATIONS` and then `SET_ACTIVITY`.
 
 Without the link, the host proxy shows VRChat as playing in VRChat's place
-([Playing status](#playing-status-when-the-game-sets-none), ADR-0036).
+([Playing status](#playing-status-when-the-game-sets-none), ADR-0036). **[V]** 2026-12-20: with
+the VRChat account unlinked from Discord, the project owner saw VRChat as their Discord status
+while VRChat ran in the VM.
 
 You need the Discord desktop app running on the Mac. For VRChat's details (world, instance),
 the VRChat account must also be linked to Discord. Discord shows a status only while activity

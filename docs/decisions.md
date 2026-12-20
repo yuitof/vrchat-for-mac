@@ -772,8 +772,9 @@ when the account is not linked.
 **Consequences.** A game that connects to Discord's IPC but deliberately sets no status is
 still shown as playing. Discord's activity privacy setting still applies. **[V]** 2026-12-19:
 Discord accepted the status for VRChat's application and reported it as "VRChat", type
-Playing. Fake-Discord tests in `vmm/src/discord.rs` cover the ordering, the hidden replies and
-the clearing on another connection.
+Playing. **[V]** 2026-12-20: with the VRChat account unlinked, the owner saw VRChat as their
+Discord status while it ran in the VM. Fake-Discord tests in `vmm/src/discord.rs` cover the
+ordering, the hidden replies and the clearing on another connection.
 
 ## ADR-0037: Show the launcher's own windows in an install guide on the website (requested by the project owner, 2026-12-19)
 
