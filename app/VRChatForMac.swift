@@ -11,7 +11,6 @@ struct VMConfiguration: Equatable {
     var cpus: Int
     var vcpuQoSEnabled: Bool
     var memoryGiB: Int
-    var share: String
     var screenshotsFolder: String
     var diskCapacityGiB: Int
 }
@@ -24,7 +23,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     enum Milestone: Int, Comparable {
         case checkingForUpdates, updatingApp
-        case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, expandingDisk, mountingShare
+        case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, expandingDisk, mountingScreenshots
         case clearingCache
         case checkingInternet, installingSteam, waitingForSteam, waitingForSteamSignIn
         case restartingSteam, restoringSteamSignIn
@@ -68,7 +67,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .preparingVM: 0.16
             case .bootingVM: 0.25
             case .expandingDisk: 0.30
-            case .mountingShare: 0.35
+            case .mountingScreenshots: 0.35
             case .clearingCache: 0.36
             case .checkingInternet: 0.38
             case .installingSteam: 0.41
@@ -101,7 +100,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .preparingVM: "Starting the virtual machine…"
             case .bootingVM: "Waiting for the Linux guest…"
             case .expandingDisk: "Applying the virtual disk capacity…"
-            case .mountingShare: "Mounting shared folders…"
+            case .mountingScreenshots: "Preparing the screenshots folder…"
             case .clearingCache: "Quitting VRChat and clearing its cache…"
             case .checkingInternet: "Checking the VM’s connection to Steam…"
             case .installingSteam: "Installing Steam…"
@@ -202,7 +201,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         didSet { updateSplashVisibility() }
     }
     private var signInPresentation: Task<Void, Never>?
-    private var shareMountFailed = false
     private var screenshotsUnavailable = false
     private var stopping = false {
         didSet { updateSplashVisibility() }
@@ -253,7 +251,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             cpus: host.cpuRange.clamp(preferences.integer(forKey: "cpus")),
             vcpuQoSEnabled: preferences.bool(forKey: "vcpuQoSEnabled"),
             memoryGiB: host.memoryRange.clamp(preferences.integer(forKey: "memoryGiB")),
-            share: preferences.string(forKey: "share") ?? "",
             screenshotsFolder: preferences.string(forKey: "screenshotsFolder") ?? Self.defaultScreenshotsFolder,
             diskCapacityGiB: preferences.integer(forKey: "diskCapacityGiB")
         )
@@ -330,7 +327,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             cpus: host.defaultCPUs,
             vcpuQoSEnabled: Self.defaultVcpuQoSEnabled,
             memoryGiB: host.defaultMemoryGiB,
-            share: "",
             screenshotsFolder: Self.defaultScreenshotsFolder,
             diskCapacityGiB: configuration.diskCapacityGiB
         )
@@ -362,9 +358,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }
         if configuration.memoryGiB != savedConfiguration.memoryGiB {
             store("memoryGiB", configuration.memoryGiB, default: host.defaultMemoryGiB)
-        }
-        if configuration.share != savedConfiguration.share {
-            store("share", configuration.share, default: "")
         }
         if configuration.screenshotsFolder != savedConfiguration.screenshotsFolder {
             store("screenshotsFolder", configuration.screenshotsFolder, default: Self.defaultScreenshotsFolder)
@@ -583,12 +576,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         guard host.cpuRange.contains(configuration.cpus), host.memoryRange.contains(configuration.memoryGiB) else {
             return "Choose a CPU count and memory size supported by this Mac."
         }
-        if !configuration.share.isEmpty {
-            var directory: ObjCBool = false
-            guard files.fileExists(atPath: configuration.share, isDirectory: &directory), directory.boolValue else {
-                return "Choose an existing shared folder."
-            }
-        }
         return nil
     }
 
@@ -621,7 +608,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         // Prebuilt disks carry no SSH key; the guest authorizes this Mac's key at boot.
         let publicKey = sshKey.path + ".pub"
         if FileManager.default.fileExists(atPath: publicKey) { arguments += ["--ssh-authorized-key", publicKey] }
-        if !launchConfiguration.share.isEmpty { arguments += ["--share", launchConfiguration.share] }
         do {
             try FileManager.default.createDirectory(atPath: launchConfiguration.screenshotsFolder,
                                                     withIntermediateDirectories: true)
@@ -763,12 +749,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                         guard !Task.isCancelled, self.vm === process else { return }
                         self.diskExpansionFailed = result != 0
                     }
-                    self.setMilestone(.mountingShare)
-                    if !self.launchConfiguration.share.isEmpty {
-                        self.shareMountFailed = await self.guestCommand("scripts/guest-mount-share.sh", []) != 0
-                        guard !Task.isCancelled, self.vm === process else { return }
-                    }
                     if !self.screenshotsUnavailable {
+                        self.setMilestone(.mountingScreenshots)
                         self.screenshotsUnavailable = await self.guestCommand("scripts/guest-mount-screenshots.sh", []) != 0
                         guard !Task.isCancelled, self.vm === process else { return }
                     }
@@ -1208,9 +1190,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     self.gameLaunch = nil
                     if result == 0 && self.startup == .ready {
                         self.status = "VRChat is running."
-                        if self.shareMountFailed {
-                            self.status += " The shared folder could not be mounted."
-                        }
                         if self.screenshotsUnavailable {
                             self.status += " Screenshots will be saved inside the VM."
                         }
@@ -1785,15 +1764,6 @@ struct RuntimeSettings: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                LabeledContent {
-                    HStack {
-                        Text(draft.share.isEmpty ? "None" : URL(fileURLWithPath: draft.share).lastPathComponent)
-                        Button("Choose…", action: chooseShare)
-                        if !draft.share.isEmpty { Button("Clear") { draft.share = "" } }
-                    }
-                } label: {
-                    settingLabel("Shared folder", pending: pending(\.share))
-                }
             }
             Section("Screenshots") {
                 LabeledContent {
@@ -1928,13 +1898,6 @@ struct RuntimeSettings: View {
         draft = configuration
         capacityText = savedCapacityText
         didApply = true
-    }
-
-    private func chooseShare() {
-        let currentFolder = draft.share.isEmpty ? nil : URL(fileURLWithPath: draft.share, isDirectory: true)
-        if let url = chooseFolder(at: currentFolder, message: "Choose a folder the Linux guest can read and write.") {
-            draft.share = url.path
-        }
     }
 
     private func chooseScreenshotsFolder() {

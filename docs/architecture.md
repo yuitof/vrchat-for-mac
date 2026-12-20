@@ -181,8 +181,9 @@ The launcher mounts the
 Mac screenshot folder separately at `/mnt/vfm-screenshots`. The guest exports images from the
 Proton profile and the game installation to this share. See ADR-0007 for storage compatibility.
 
-`vfm-vmm --share DIRECTORY` exposes the selected folder through the `vfm-share` tag.
-The launcher mounts it with `nodev,nosuid`. **[V]** A default case-insensitive APFS
+`vfm-vmm --share DIRECTORY` exposes a Mac folder for manual file exchange through the
+`vfm-share` tag. Use `scripts/guest-mount-share.sh` to mount it in the guest at
+`/mnt/vfm-share` with `nodev,nosuid`. **[V]** A default case-insensitive APFS
 folder does not preserve Linux filename case distinctions, so Steam, prefixes, and world data
 stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volume.
 

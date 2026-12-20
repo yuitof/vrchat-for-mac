@@ -229,7 +229,7 @@ or a failed agreement check shuts down the VM and quits the launcher.
 Other startup errors close the splash and open a macOS alert. **Try Again** launches a fresh
 copy of the app if the guest disk is free. If the disk is open, the alert asks you to shut down
 the previous VM. **Open Settings** gives you access to both logs and returns to the alert when
-you close Settings. The optional shared folder is mounted at `/mnt/vfm-share` in the guest.
+you close Settings.
 
 Edit **Virtual machine** settings during a session. Click **Apply**, then **Permit** to save
 them for the next launch. **Keep Editing** returns to the draft, and **Cancel** at the bottom

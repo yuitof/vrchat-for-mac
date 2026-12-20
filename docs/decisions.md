@@ -108,6 +108,9 @@ Pictures directory and the game installation without altering how VRChat saves t
 month folders and publish each image atomically so Finder sees the complete file. The game's
 installation stays on ext4.
 
+**Manual file sharing.** Keep the general-purpose share available through `vfm-vmm --share`
+for development and troubleshooting. The launcher offers the dedicated screenshot destination.
+
 ## ADR-0008: Implementation languages (accepted)
 
 | Component | Language | Reason |
@@ -838,7 +841,7 @@ than the Mac has.
   the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
   their help.
 - **Restore Defaults** in Settings fills the form with this Mac's defaults: vCPUs, vCPU QoS on,
-  guest memory, no shared folder, the standard screenshots folder, the `default` guest disk
+  guest memory, the standard screenshots folder, the `default` guest disk
   (when it exists) and Balanced camera quality; the disk keeps its capacity. Apply saves them
   and Cancel discards them.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
