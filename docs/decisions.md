@@ -479,8 +479,11 @@ the same since the shortcut. Clipboard transfers start only when the user reques
 Paste in the focused game window.
 
 **Consequences.** Transfers carry up to 64 KiB of plain UTF-8 text. Command+A, Command+Z and
-Command+Shift+Z send the corresponding Control shortcuts in the guest. Older agents still handle
-the previous input protocol. The Steam sign-in window has its own input path. See
+Command+Shift+Z send the corresponding Control shortcuts in the guest. The launcher and game
+window expose the same VRChat, Edit and Help menus. The game routes Edit commands through the
+same input path as their shortcuts. Launcher text fields use native editing, including the
+Settings window when the launcher is an accessory app. Older agents still handle the previous
+input protocol. See
 [clipboard verification](measurements/2026-12-16-clipboard.md).
 
 ## ADR-0027: Publish a static project website from site/ with GitHub Actions (accepted)

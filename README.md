@@ -125,7 +125,8 @@ reference libraries for the host test loop with the official LLVM 15.0.7 macOS b
 `build-app.sh` calls `build-vmm.sh` and embeds the VM executable, GPU executor and host libraries
 in `VRChat.app`. It also copies the guest kernel and the helper scripts the app runs, so the app
 works after the checkout is gone. To test kernel or script changes in the app, rebuild it.
-The app writes its VM and launch logs to `~/Library/Logs/VRChat for Mac/`.
+The app writes `app-vm.log` and `app-launch.log` to `~/Library/Logs/VRChat for Mac/`.
+In the game's macOS menu bar, **Help → VM Log** and **Help → Launch Log** reveal those files in Finder.
 Run `scripts/build-vmm.sh` on its own to build the runtime for `scripts/run-vm.sh`.
 
 The launcher and development scripts use the default instance in
@@ -228,12 +229,14 @@ with **Agree** and **Disagree** buttons. A declined agreement, a closed sign-in 
 or a failed agreement check shuts down the VM and quits the launcher.
 Other startup errors close the splash and open a macOS alert. **Try Again** launches a fresh
 copy of the app if the guest disk is free. If the disk is open, the alert asks you to shut down
-the previous VM. **Open Settings** gives you access to both logs and returns to the alert when
-you close Settings.
+the previous VM. Choose **Open Settings** to review your configuration. Closing Settings brings
+the alert back. **Quit** closes the app.
 
 Edit **Virtual machine** settings during a session. Click **Apply**, then **Permit** to save
 them for the next launch. **Keep Editing** returns to the draft, and **Cancel** at the bottom
 of Settings closes the window and discards unapplied edits.
+**Applies next launch** appears at the bottom right of each section with saved changes waiting
+for a restart. For a camera quality change alone, **Apply** updates the current session immediately.
 **Maximum data capacity** expands the existing virtual disk and its Linux file
 system at startup. The sparse image allocates space on the Mac as the guest writes data.
 You can increase an existing disk's capacity up to the size of its Mac volume.

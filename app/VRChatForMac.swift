@@ -142,6 +142,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var updater: Process?
 
     @Published private(set) var savedConfiguration: VMConfiguration
+    static let defaultCameraQuality = "balanced"
+    @Published private(set) var savedCameraQuality: String
     // The launcher starts one VM per process with the configuration it was saved with.
     // Only first-run setup replaces it, before the VM starts.
     private var launchConfiguration: VMConfiguration
@@ -156,6 +158,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var running = false
     @Published private(set) var busy = false
     @Published private(set) var diskExpansionFailed = false
+    @Published private(set) var screenshotsUnavailable = false
     @Published private(set) var status = Milestone.checkingLauncherFiles.message
 
     private var vm: Process?
@@ -171,6 +174,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var gameDockHandoffDeadline = DispatchTime(uptimeNanoseconds: 0)
     private var settingsToken: Int32?
     private var clearCacheToken: Int32?
+    private var logTokens: [Int32] = []
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow? {
         didSet {
@@ -201,7 +205,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         didSet { updateSplashVisibility() }
     }
     private var signInPresentation: Task<Void, Never>?
-    private var screenshotsUnavailable = false
     private var stopping = false {
         didSet { updateSplashVisibility() }
     }
@@ -223,7 +226,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private static let logs = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Logs/VRChat for Mac", directoryHint: .isDirectory)
     var log: URL { Self.logs.appending(path: "app-vm.log") }
-    private var launchLog: URL { Self.logs.appending(path: "app-launch.log") }
+    var launchLog: URL { Self.logs.appending(path: "app-launch.log") }
     private var updateLog: URL { Self.logs.appending(path: "app-update.log") }
     private let applicationSupport = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/VRChat for Mac")
@@ -256,6 +259,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         )
         launchConfiguration = configuration
         savedConfiguration = configuration
+        savedCameraQuality = preferences.string(forKey: "cameraQuality") ?? Self.defaultCameraQuality
         super.init()
     }
 
@@ -332,7 +336,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         )
     }
 
-    func apply(_ configuration: VMConfiguration) -> String? {
+    func apply(_ configuration: VMConfiguration, cameraQuality: String) -> String? {
         if let message = settingsError(configuration) { return message }
         let preferences = UserDefaults.standard
         // A default value is stored as no value, so a later default (another Mac, a new release) applies.
@@ -342,6 +346,16 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             } else {
                 preferences.set(value, forKey: key)
             }
+        }
+        if cameraQuality != savedCameraQuality {
+            // Write the live setting before saving any preferences so a failure leaves the draft intact.
+            do {
+                try cameraPermission?.setQuality(cameraQuality)
+            } catch {
+                return "Could not change camera quality. \(error.localizedDescription)"
+            }
+            store("cameraQuality", cameraQuality, default: Self.defaultCameraQuality)
+            savedCameraQuality = cameraQuality
         }
         if configuration.instance != savedConfiguration.instance {
             if configuration.instance == Self.defaultInstance {
@@ -380,15 +394,16 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self))
             }
         } else {
-            window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 530, height: 560),
+            window = LauncherSettingsWindow(
+                contentRect: NSRect(x: 0, y: 0, width: RuntimeSettings.width, height: 560),
                 styleMask: [.titled, .closable, .resizable],
                 backing: .buffered,
                 defer: false
             )
             window.title = "VRChat Settings"
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 480, height: 400)
+            window.contentMinSize = NSSize(width: RuntimeSettings.width, height: 400)
+            window.contentMaxSize = NSSize(width: RuntimeSettings.width, height: .greatestFiniteMagnitude)
             window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self))
             window.delegate = self
             // Open on the desktop in view, or over the game in its fullscreen space.
@@ -428,7 +443,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     func confirmSettingsApply(onPermit: @escaping @MainActor () -> Void) {
         guard let window = settingsWindow else { return }
         let alert = NSAlert()
-        alert.messageText = "Virtual machine changes will take effect the next time you open VRChat."
+        alert.messageText = "Changes to the virtual machine or screenshot folder take effect the next time you open VRChat."
         alert.addButton(withTitle: "Permit")
         alert.addButton(withTitle: "Keep Editing").keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: window) { response in
@@ -456,9 +471,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// Save the first-run settings and start VRChat with them.
-    func completeFirstRunSetup(_ configuration: VMConfiguration) -> String? {
+    func completeFirstRunSetup(_ configuration: VMConfiguration, cameraQuality: String) -> String? {
         guard firstRunSetup else { return nil }
-        if let message = apply(configuration) { return message }
+        if let message = apply(configuration, cameraQuality: cameraQuality) { return message }
         UserDefaults.standard.set(true, forKey: Self.completedFirstRunSetupKey)
         launchConfiguration = savedConfiguration
         firstRunSetup = false
@@ -626,8 +641,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             ).devices.filter(\.isConnected)
             let cameraPermission = cameras.isEmpty ? nil : try CameraPermission()
             if let cameraPermission {
-                let quality = UserDefaults.standard.string(forKey: "cameraQuality") ?? "balanced"
-                try cameraPermission.setQuality(quality)
+                try cameraPermission.setQuality(savedCameraQuality)
                 arguments += ["--camera-permission", cameraPermission.socketPath,
                               "--camera-settings", cameraPermission.qualityPath]
                 for camera in cameras.prefix(10) {
@@ -700,6 +714,20 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 return
             }
             clearCacheToken = token
+            // Finder requests stay in the launcher; the executor has no access to the log files.
+            for (event, url) in [("vm-log", log), ("launch-log", launchLog)] {
+                let result = notify_register_dispatch("\(windowReadyEvent).\(event)", &token, .main) { [weak self] token in
+                    MainActor.assumeIsolated {
+                        guard let self, self.logTokens.contains(token) else { return }
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }
+                guard result == NOTIFY_STATUS_OK else {
+                    NSLog("Could not listen for %@ requests (%u).", event, result)
+                    continue
+                }
+                logTokens.append(token)
+            }
             var environment = process.environment ?? ProcessInfo.processInfo.environment
             let password = String((0..<8).map { _ in
                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".randomElement()!
@@ -723,14 +751,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         } catch {
             cancelWindowEvents()
             failStartup("Could not start the virtual machine. \(error.localizedDescription)")
-        }
-    }
-
-    func updateCameraQuality(_ quality: String) {
-        do {
-            try cameraPermission?.setQuality(quality)
-        } catch {
-            status = "Could not change camera quality. \(error.localizedDescription)"
         }
     }
 
@@ -762,7 +782,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 try? await Task.sleep(for: .seconds(1))
             }
             guard !Task.isCancelled, self.vm === process else { return }
-            self.failStartup("The virtual machine did not become ready. Check the VM log in Settings.")
+            self.failStartup("The virtual machine did not become ready.")
         }
     }
 
@@ -1033,7 +1053,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 NSApp.reply(toApplicationShouldTerminate: false)
             }
             self.failStartup(result == 0 ? "The virtual machine has yet to power off."
-                                         : "The virtual machine could not shut down. Check the VM log in Settings.",
+                                         : "The virtual machine could not shut down.",
                              title: "VRChat couldn’t shut down")
         }
     }
@@ -1075,8 +1095,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             stopping = false
         } else {
             let title = startup == .ready ? "VRChat stopped unexpectedly" : "VRChat couldn’t start"
-            failStartup(result == 0 ? "The virtual machine stopped unexpectedly. Check the VM log in Settings."
-                                    : "The virtual machine exited with status \(result). Check the VM log in Settings.",
+            failStartup(result == 0 ? "The virtual machine stopped unexpectedly."
+                                    : "The virtual machine exited with status \(result).",
                         title: title)
             stopping = false
         }
@@ -1125,10 +1145,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         if let windowReadyToken { notify_cancel(windowReadyToken) }
         if let settingsToken { notify_cancel(settingsToken) }
         if let clearCacheToken { notify_cancel(clearCacheToken) }
+        for token in logTokens { notify_cancel(token) }
         closeToken = nil
         windowReadyToken = nil
         settingsToken = nil
         clearCacheToken = nil
+        logTokens.removeAll()
         gameActivationEvent = nil
     }
 
@@ -1188,37 +1210,34 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     guard let self, self.gameLaunch === process else { return }
                     self.disconnectLaunch()
                     self.gameLaunch = nil
-                    if result == 0 && self.startup == .ready {
-                        self.status = "VRChat is running."
-                        if self.screenshotsUnavailable {
-                            self.status += " Screenshots will be saved inside the VM."
+                    guard result != 0 else {
+                        if self.startup != .ready {
+                            self.failStartup("VRChat's window did not open.")
                         }
-                    } else if result == 0 {
-                        self.failStartup("VRChat's window did not open. Check the VM log in Settings.")
-                    } else if result == 10 {
+                        return
+                    }
+                    if result == 10 {
                         self.stopStartup("Steam sign-in did not complete.")
                     } else if result == 19 || self.milestone == .waitingForAgreement {
                         self.stopStartup("VRChat agreement review did not complete.")
                     } else if result == 11 {
                         self.failStartup("The virtual machine could not reach Steam. Check the connection and try again.")
                     } else if result == 12 {
-                        self.failStartup("Steam could not start or finish installing. Check the launch log in Settings.")
+                        self.failStartup("Steam could not start or finish installing.")
                     } else if result == 13 {
-                        self.failStartup("Steam could not prepare the Windows build of VRChat. Check Steam Downloads or the launch log.")
+                        self.failStartup("Steam could not prepare the Windows build of VRChat. Check Steam Downloads.")
                     } else if result == 14 {
-                        self.failStartup("Steam could not prepare Proton or FEX. Check Steam Downloads or the launch log.")
+                        self.failStartup("Steam could not prepare Proton or FEX. Check Steam Downloads.")
                     } else if result == 15 {
                         self.failStartup("The virtual machine could not resolve Steam’s update server. Check DNS and try again.")
                     } else if result == 16 {
                         self.failStartup("The virtual machine’s connection to Steam timed out. Try again.")
                     } else if result == 17 {
-                        self.failStartup("The virtual machine could not verify Steam’s secure connection. Check the launch log.")
+                        self.failStartup("The virtual machine could not verify Steam’s secure connection.")
                     } else if result == 18 {
-                        self.failStartup("The guest needs a launcher update. Check the launch log in Settings.")
-                    } else if self.startup == .ready {
-                        self.status = "VRChat did not reach a world. Check the launch log in Settings."
-                    } else {
-                        self.failStartup("VRChat did not finish starting. Check Steam or the launch log in Settings.")
+                        self.failStartup("The guest needs a launcher update.")
+                    } else if self.startup != .ready {
+                        self.failStartup("VRChat did not finish starting. Check Steam.")
                     }
                 }
             }
@@ -1399,10 +1418,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         nativeSignInWindow = nil
     }
 
-    func openLog(launch: Bool) {
-        NSWorkspace.shared.activateFileViewerSelecting([launch ? launchLog : log])
-    }
-
     private func command(_ path: String, _ args: [String], log: URL? = nil) throws -> Process {
         try command(workspace.appending(path: path), args, log: log)
     }
@@ -1484,9 +1499,76 @@ private final class UpdateOutput: @unchecked Sendable {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+private final class LauncherSettingsWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // When opened from the game, Settings belongs to an accessory app with no visible menu bar.
+        if NSApp.activationPolicy() == .accessory,
+           NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.performKeyEquivalent(with: event) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installMenu()
         Runtime.shared.launch()
+    }
+
+    private func installMenu() {
+        let menu = NSMenu()
+        func addMenu(_ title: String) -> NSMenu {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: title)
+            item.submenu = submenu
+            menu.addItem(item)
+            return submenu
+        }
+
+        let app = addMenu("VRChat")
+        app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.addItem(.separator())
+        // Cache clearing requires a running game and is handled by the game window.
+        app.addItem(withTitle: "Clear Cache…", action: nil, keyEquivalent: "").isEnabled = false
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit VRChat", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let edit = addMenu("Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        let help = addMenu("Help")
+        for (title, url) in [("VM Log", Runtime.shared.log), ("Launch Log", Runtime.shared.launchLog)] {
+            let item = help.addItem(withTitle: title, action: #selector(revealLog(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = url
+        }
+        NSApp.mainMenu = menu
+        NSApp.helpMenu = help
+    }
+
+    @objc private func openSettings() {
+        Runtime.shared.showSettings()
+    }
+
+    @objc private func revealLog(_ item: NSMenuItem) {
+        guard let url = item.representedObject as? URL, FileManager.default.fileExists(atPath: url.path) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(revealLog(_:)) else { return true }
+        guard let url = item.representedObject as? URL else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -1653,20 +1735,20 @@ struct StartupSplash: View {
 }
 
 struct RuntimeSettings: View {
+    static let width: CGFloat = 530
+
     @ObservedObject var runtime: Runtime
     @State private var draft: VMConfiguration
     @State private var capacityText: String
     @State private var applyError: String?
+    @State private var cameraQuality: String
     @State private var didApply = false
     @State private var instances: [String]
-    @AppStorage("cameraQuality") private var cameraQuality = Self.defaultCameraQuality
-    /// Restore Defaults also resets camera quality, which otherwise applies at once, when Apply is chosen.
-    @State private var restoreCameraQuality = false
-    private static let defaultCameraQuality = "balanced"
 
     init(runtime: Runtime) {
         self.runtime = runtime
         _draft = State(initialValue: runtime.savedConfiguration)
+        _cameraQuality = State(initialValue: runtime.savedCameraQuality)
         let saved = runtime.savedConfiguration.instance
         let available = runtime.availableInstances
         _instances = State(initialValue: available.contains(saved) ? available : [saved] + available)
@@ -1681,18 +1763,20 @@ struct RuntimeSettings: View {
 
     private var capacityEdited: Bool { capacityText != savedCapacityText }
 
-    private var hasChanges: Bool { draft != runtime.savedConfiguration || capacityEdited || restoreCameraQuality }
+    private var hasChanges: Bool {
+        draft != runtime.savedConfiguration || capacityEdited || cameraQuality != runtime.savedCameraQuality
+    }
 
     private var showsDefaults: Bool {
         draft == runtime.defaultConfiguration(from: draft) && !capacityEdited
-            && (cameraQuality == Self.defaultCameraQuality || restoreCameraQuality)
+            && cameraQuality == Runtime.defaultCameraQuality
     }
 
     /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
     private func restoreDefaults() {
         draft = runtime.defaultConfiguration(from: draft)
         capacityText = savedCapacityText
-        restoreCameraQuality = cameraQuality != Self.defaultCameraQuality
+        cameraQuality = Runtime.defaultCameraQuality
     }
 
     private var capacityHelp: String {
@@ -1715,8 +1799,10 @@ struct RuntimeSettings: View {
             Divider()
             footer
         }
-        .frame(minWidth: 480, minHeight: 400)
+        .frame(width: Self.width)
+        .frame(minHeight: 400)
         .onChange(of: draft) { _, _ in applyError = nil }
+        .onChange(of: cameraQuality) { _, _ in applyError = nil }
         .onChange(of: capacityText) { _, _ in applyError = nil }
     }
 
@@ -1727,24 +1813,22 @@ struct RuntimeSettings: View {
                     Text("Review these settings before VRChat starts for the first time. You can change them later in Settings.")
                 }
             }
-            Section("Virtual machine") {
+            Section {
                 LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.host.memoryGiB) GB")
                 Picker(selection: $draft.instance) {
                     ForEach(instances, id: \.self) { Text($0).tag($0) }
                 } label: {
-                    settingLabel("Guest disk", pending: pending(\.instance))
+                    Text("Guest disk")
                         .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
                 }
                 Stepper(value: $draft.cpus, in: runtime.host.cpuRange) {
-                    settingLabel("CPU cores: \(draft.cpus) of \(runtime.host.logicalCores)", pending: pending(\.cpus))
+                    Text("CPU cores: \(draft.cpus) of \(runtime.host.logicalCores)")
                         .help(cpuHelp)
                 }
-                Toggle(isOn: $draft.vcpuQoSEnabled) {
-                    settingLabel("vCPU QoS", pending: pending(\.vcpuQoSEnabled))
-                }
-                .help("Prefer performance cores for the virtual machine’s CPU threads.")
+                Toggle("vCPU QoS", isOn: $draft.vcpuQoSEnabled)
+                    .help("Prefer performance cores for the virtual machine’s CPU threads.")
                 Stepper(value: $draft.memoryGiB, in: runtime.host.memoryRange) {
-                    settingLabel("Guest memory: \(draft.memoryGiB) of \(runtime.host.memoryGiB) GB", pending: pending(\.memoryGiB))
+                    Text("Guest memory: \(draft.memoryGiB) of \(runtime.host.memoryGiB) GB")
                         .help("Up to \(runtime.host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(runtime.host.defaultMemoryGiB) GB.")
                 }
                 LabeledContent {
@@ -1756,7 +1840,7 @@ struct RuntimeSettings: View {
                         Text("GiB")
                     }
                 } label: {
-                    settingLabel("Maximum data capacity", pending: !capacityEdited && pending(\.diskCapacityGiB))
+                    Text("Maximum data capacity")
                         .help(capacityHelp)
                 }
                 if runtime.diskExpansionFailed {
@@ -1764,44 +1848,39 @@ struct RuntimeSettings: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+            } header: {
+                Text("Virtual machine")
+            } footer: {
+                if pending(\.instance) || pending(\.cpus) || pending(\.vcpuQoSEnabled)
+                    || pending(\.memoryGiB) || (!capacityEdited && pending(\.diskCapacityGiB)) {
+                    nextLaunchNote
+                }
             }
-            Section("Screenshots") {
-                LabeledContent {
+            Section {
+                LabeledContent("Save to") {
                     HStack {
                         Text((draft.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .help(draft.screenshotsFolder)
                         Button("Choose…", action: chooseScreenshotsFolder)
-                        if draft.screenshotsFolder != Runtime.defaultScreenshotsFolder {
-                            Button("Reset") { draft.screenshotsFolder = Runtime.defaultScreenshotsFolder }
-                        }
                     }
-                } label: {
-                    settingLabel("Save to", pending: pending(\.screenshotsFolder))
                 }
+                if runtime.screenshotsUnavailable {
+                    Text("Screenshots will be saved inside the VM.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Screenshots")
+            } footer: {
+                if pending(\.screenshotsFolder) { nextLaunchNote }
             }
             Section("Webcam") {
                 Picker("Camera quality", selection: $cameraQuality) {
                     Text("Low (240 × 180, 10 fps)").tag("low")
                     Text("Balanced (320 × 240, 15 fps)").tag("balanced")
                     Text("High (400 × 300, 15 fps)").tag("high")
-                }
-                .onChange(of: cameraQuality) { _, quality in
-                    restoreCameraQuality = false
-                    runtime.updateCameraQuality(quality)
-                }
-                Text("Quality changes apply while VRChat is running. Choose your camera in VRChat.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            if !runtime.firstRunSetup {
-                Section {
-                    Text(runtime.status)
-                    HStack {
-                        Button("VM Log") { runtime.openLog(launch: false) }
-                        Button("Launch Log") { runtime.openLog(launch: true) }
-                    }
                 }
             }
         }
@@ -1847,15 +1926,11 @@ struct RuntimeSettings: View {
         return active[keyPath: keyPath] != saved && draft[keyPath: keyPath] == saved
     }
 
-    private func settingLabel(_ title: LocalizedStringKey, pending: Bool) -> some View {
-        VStack(alignment: .leading) {
-            Text(title)
-            if pending {
-                Text("Applies next launch")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
+    private var nextLaunchNote: some View {
+        Text("Applies next launch")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private func editedConfiguration() -> VMConfiguration? {
@@ -1873,6 +1948,10 @@ struct RuntimeSettings: View {
 
     private func confirmApply() {
         guard let configuration = editedConfiguration() else { return }
+        if configuration == runtime.savedConfiguration {
+            save(configuration)
+            return
+        }
         runtime.confirmSettingsApply {
             save(configuration)
         }
@@ -1881,20 +1960,12 @@ struct RuntimeSettings: View {
     /// Nothing is running before the first launch, so the settings apply without confirmation.
     private func launch() {
         guard let configuration = editedConfiguration() else { return }
-        applyError = runtime.completeFirstRunSetup(configuration)
-        if applyError == nil { applyCameraQualityRestore() }
-    }
-
-    private func applyCameraQualityRestore() {
-        guard restoreCameraQuality else { return }
-        cameraQuality = Self.defaultCameraQuality
-        restoreCameraQuality = false
+        applyError = runtime.completeFirstRunSetup(configuration, cameraQuality: cameraQuality)
     }
 
     private func save(_ configuration: VMConfiguration) {
-        applyError = runtime.apply(configuration)
+        applyError = runtime.apply(configuration, cameraQuality: cameraQuality)
         guard applyError == nil else { return }
-        applyCameraQualityRestore()
         draft = configuration
         capacityText = savedCapacityText
         didApply = true
@@ -1935,6 +2006,7 @@ struct VRChatForMacApp: App {
         .windowResizability(.contentSize)
         .windowStyle(.plain)
         .restorationBehavior(.disabled)
+        .commandsRemoved()
         .defaultWindowPlacement { content, context in
             let display = context.defaultDisplay
             let size = content.sizeThatFits(.unspecified)

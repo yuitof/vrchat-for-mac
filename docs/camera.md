@@ -23,9 +23,10 @@ In VRChat, go to **Settings → Tracking & IK → Change Webcam Device**, select
 **Mac:** name, and enable **Selfie Expression**. Grant the launcher camera access when macOS
 prompts. To revisit a denial, use **System Settings → Privacy & Security → Camera**.
 
-Change the capture quality in **VRChat → Settings → Webcam** on the Mac. The change
-applies while VRChat is running and keeps the selected webcam open in the game. The
-picture may pause briefly as the Mac capture process reopens the camera.
+Choose the capture quality in **VRChat → Settings → Webcam** on the Mac and click **Apply**.
+If you also edited the virtual machine or screenshot folder, click **Permit** to save the
+changes together. The new quality takes effect during the current session. The game keeps
+the selected webcam open while the Mac restarts capture, which can briefly pause the picture.
 
 | Quality | Resolution | Frames per second |
 |---|---|---:|

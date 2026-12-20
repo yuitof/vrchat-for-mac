@@ -393,6 +393,22 @@ static NSCursor *invisible_cursor(void) {
     return cursor;
 }
 
+static const struct {
+    const char *title;
+    const char *key;
+    uint8_t operation;
+    BOOL shifted;
+} game_edit_commands[] = {
+    {"Undo", "z", VFM_CLIPBOARD_UNDO, NO},
+    {"Redo", "z", VFM_CLIPBOARD_REDO, YES},
+    {0},
+    {"Cut", "x", VFM_CLIPBOARD_CUT, NO},
+    {"Copy", "c", VFM_CLIPBOARD_COPY, NO},
+    {"Paste", "v", VFM_CLIPBOARD_PASTE, NO},
+    {0},
+    {"Select All", "a", VFM_CLIPBOARD_SELECT_ALL, NO},
+};
+
 @interface VfmView : NSView <CALayerDelegate>
 @property(nonatomic) BOOL relativeMouse;
 @property(nonatomic) BOOL mouseArmed;
@@ -449,6 +465,7 @@ static NSCursor *invisible_cursor(void) {
 - (void)saveWindowState;
 - (void)startCursorUpdates;
 - (void)stopGameInput;
+- (void)performEditingOperation:(uint8_t)operation;
 @end
 
 @interface VfmMetalLayer : CAMetalLayer
@@ -982,26 +999,32 @@ static NSCursor *invisible_cursor(void) {
     if (modifiers != NSEventModifierFlagCommand &&
         modifiers != (NSEventModifierFlagCommand | NSEventModifierFlagShift)) return NO;
     BOOL shifted = (modifiers & NSEventModifierFlagShift) != 0;
-    uint8_t operation;
+    uint8_t operation = 0;
     NSString *key = event.charactersIgnoringModifiers.lowercaseString;
-    if ([key isEqualToString:@"z"]) operation = shifted ? VFM_CLIPBOARD_REDO : VFM_CLIPBOARD_UNDO;
-    else if (!shifted && [key isEqualToString:@"a"]) operation = VFM_CLIPBOARD_SELECT_ALL;
-    else if (!shifted && [key isEqualToString:@"c"]) operation = VFM_CLIPBOARD_COPY;
-    else if (!shifted && [key isEqualToString:@"x"]) operation = VFM_CLIPBOARD_CUT;
-    else if (!shifted && [key isEqualToString:@"v"]) operation = VFM_CLIPBOARD_PASTE;
-    else return NO;
-
+    for (size_t i = 0; i < sizeof(game_edit_commands) / sizeof(game_edit_commands[0]); ++i) {
+        const char *commandKey = game_edit_commands[i].key;
+        if (commandKey && shifted == game_edit_commands[i].shifted &&
+            [key isEqualToString:@(commandKey)]) {
+            operation = game_edit_commands[i].operation;
+            break;
+        }
+    }
+    if (!operation) return NO;
     if (!self.editingKeys) self.editingKeys = [NSMutableIndexSet indexSet];
     [self.editingKeys addIndex:event.keyCode];
-    if (event.isARepeat) return YES;
+    if (!event.isARepeat) [self performEditingOperation:operation];
+    return YES;
+}
 
+- (void)performEditingOperation:(uint8_t)operation {
+    if (![self acceptsGameInput]) return;
     self.guestInputInUse = YES;
     if (operation == VFM_CLIPBOARD_PASTE) {
         NSString *string = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
         NSUInteger length = [string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
         if (length && length <= VFM_CLIPBOARD_LIMIT) {
             NSData *text = [string dataUsingEncoding:NSUTF8StringEncoding];
-            if ([self acceptsGameInput] && text.length && !memchr(text.bytes, 0, text.length))
+            if (text.length && !memchr(text.bytes, 0, text.length))
                 input_edit(operation, text, nil);
         }
     } else if (operation == VFM_CLIPBOARD_COPY || operation == VFM_CLIPBOARD_CUT) {
@@ -1021,7 +1044,6 @@ static NSCursor *invisible_cursor(void) {
     } else {
         input_edit(operation, nil, nil);
     }
-    return YES;
 }
 
 - (BOOL)performKeyEquivalent:(NSEvent *)e {
@@ -1115,7 +1137,7 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: close request failed (%u)\n", result);
 }
 
-@interface VfmWindowDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate>
+@interface VfmWindowDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate, NSMenuItemValidation>
 @end
 @implementation VfmWindowDelegate
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
@@ -1148,6 +1170,24 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
         if (![launcher activateFromApplication:NSRunningApplication.currentApplication options:0])
             fprintf(stderr, "vfm-window: settings: macOS declined to activate the launcher\n");
     }
+}
+- (void)revealLauncherLog:(NSMenuItem *)sender {
+    const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
+    if (!readyEvent) return;
+    NSString *event = [NSString stringWithFormat:@"%s.%@", readyEvent, sender.representedObject];
+    uint32_t result = notify_post(event.UTF8String);
+    if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: reveal log request failed (%u)\n", result);
+}
+- (VfmView *)focusedGameView {
+    NSView *view = NSApp.keyWindow.contentView;
+    return [view isKindOfClass:VfmView.class] ? (VfmView *)view : nil;
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(editGameText:)) return [[self focusedGameView] acceptsGameInput];
+    return YES;
+}
+- (void)editGameText:(NSMenuItem *)sender {
+    [[self focusedGameView] performEditingOperation:(uint8_t)sender.tag];
 }
 // The launcher quits VRChat, deletes its cache and starts it again in the same VM.
 - (void)clearVRChatCache:(id)sender {
@@ -1523,6 +1563,50 @@ void vfmx_window_release(void *view, void *layer) {
     });
 }
 
+static void install_game_menu(VfmWindowDelegate *target) {
+    NSMenu *menu = [NSMenu new];
+    NSMenuItem *appItem = [[NSMenuItem alloc] initWithTitle:@"VRChat" action:NULL keyEquivalent:@""];
+    NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"VRChat"];
+    NSMenuItem *settings = [appMenu addItemWithTitle:@"Settings…" action:@selector(openLauncherSettings:) keyEquivalent:@","];
+    settings.target = target;
+    [appMenu addItem:NSMenuItem.separatorItem];
+    [appMenu addItemWithTitle:@"Clear Cache…" action:@selector(clearVRChatCache:) keyEquivalent:@""].target = target;
+    [appMenu addItem:NSMenuItem.separatorItem];
+    [appMenu addItemWithTitle:@"Quit VRChat" action:@selector(terminate:) keyEquivalent:@"q"];
+    appItem.submenu = appMenu;
+    [menu addItem:appItem];
+
+    NSMenuItem *editItem = [[NSMenuItem alloc] initWithTitle:@"Edit" action:NULL keyEquivalent:@""];
+    NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
+    for (size_t i = 0; i < sizeof(game_edit_commands) / sizeof(game_edit_commands[0]); ++i) {
+        if (!game_edit_commands[i].title) {
+            [editMenu addItem:NSMenuItem.separatorItem];
+            continue;
+        }
+        NSMenuItem *item = [editMenu addItemWithTitle:@(game_edit_commands[i].title)
+                                             action:@selector(editGameText:)
+                                      keyEquivalent:@(game_edit_commands[i].key)];
+        item.target = target;
+        item.tag = game_edit_commands[i].operation;
+        if (game_edit_commands[i].shifted) item.keyEquivalentModifierMask |= NSEventModifierFlagShift;
+    }
+    editItem.submenu = editMenu;
+    [menu addItem:editItem];
+
+    NSMenuItem *helpItem = [[NSMenuItem alloc] initWithTitle:@"Help" action:NULL keyEquivalent:@""];
+    NSMenu *helpMenu = [[NSMenu alloc] initWithTitle:@"Help"];
+    NSMenuItem *vmLog = [helpMenu addItemWithTitle:@"VM Log" action:@selector(revealLauncherLog:) keyEquivalent:@""];
+    vmLog.target = target;
+    vmLog.representedObject = @"vm-log";
+    NSMenuItem *launchLog = [helpMenu addItemWithTitle:@"Launch Log" action:@selector(revealLauncherLog:) keyEquivalent:@""];
+    launchLog.target = target;
+    launchLog.representedObject = @"launch-log";
+    helpItem.submenu = helpMenu;
+    [menu addItem:helpItem];
+    NSApp.mainMenu = menu;
+    NSApp.helpMenu = helpMenu;
+}
+
 // Main-thread application loop for the executor.
 void vfmx_app_run(void) {
     // Compute-only GPU contexts never start AppKit's application loop.
@@ -1532,19 +1616,6 @@ void vfmx_app_run(void) {
     [NSApplication sharedApplication];
     delegate = [VfmWindowDelegate new];
     NSApp.delegate = delegate;
-    if (packaged) {
-        NSMenu *menu = [NSMenu new];
-        NSMenuItem *appItem = [NSMenuItem new];
-        NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"VRChat"];
-        NSMenuItem *settings = [appMenu addItemWithTitle:@"Settings…" action:@selector(openLauncherSettings:) keyEquivalent:@","];
-        settings.target = delegate;
-        [appMenu addItem:NSMenuItem.separatorItem];
-        [appMenu addItemWithTitle:@"Clear Cache…" action:@selector(clearVRChatCache:) keyEquivalent:@""].target = delegate;
-        [appMenu addItem:NSMenuItem.separatorItem];
-        [appMenu addItemWithTitle:@"Quit VRChat" action:@selector(terminate:) keyEquivalent:@"q"];
-        appItem.submenu = appMenu;
-        [menu addItem:appItem];
-        NSApp.mainMenu = menu;
-    }
+    if (packaged) install_game_menu(delegate);
     [NSApp run];
 }
