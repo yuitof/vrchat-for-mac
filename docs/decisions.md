@@ -907,3 +907,24 @@ photographs are licensed CC BY-SA 4.0. See [photo credits and modifications](lic
 **Consequences.** The PNG ships with the Pages artifact. The landing page credits the
 photographers and links to the originals. The install guide links to those credits.
 
+## ADR-0041: Queue a reopen during VM shutdown
+
+**Context.** Opening VRChat as the previous session was shutting down could bring up the splash
+with a shutdown message. The launcher then quit, leaving the user to open it again.
+
+**Decision.** The launcher uses the macOS reopen event to queue one launch during shutdown.
+The splash shows that VRChat will open automatically. Closing the splash or quitting clears the
+request, and another reopen during shutdown can queue it again. While the game is running,
+reopening still focuses the game window.
+
+**Consequences.** After the VM exits successfully, the same launcher runs normal startup from the
+visible splash. Startup reads the current settings and checks that the guest disk is available.
+If shutdown fails, the launcher shows the shutdown error.
+
+**Verification. [V]** On macOS 26.6, a separate launcher bundle used a simulated VM with an
+exclusive lock on a disposable guest disk. Actual macOS reopen events sent the game-window
+activation notification while the session was running, queued one launch across repeated opens
+during shutdown, and replaced a pending native quit. The splash kept its window through the next
+startup. The Quit menu, native quit, and splash close each cancelled the request. Another reopen
+restored it, and a nonzero VM exit showed the shutdown error.
+

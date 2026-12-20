@@ -22,6 +22,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     enum Milestone: Int, Comparable {
+        case finishingPreviousSession
         case checkingForUpdates, updatingApp
         case checkingLauncherFiles, checkingGuestImage, preparingVM, bootingVM, expandingDisk, mountingScreenshots
         case clearingCache
@@ -60,7 +61,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
         var progress: Double {
             switch self {
-            case .checkingForUpdates: 0.02
+            case .finishingPreviousSession, .checkingForUpdates: 0.02
             case .updatingApp: 0.04
             case .checkingLauncherFiles: 0.05
             case .checkingGuestImage: 0.10
@@ -93,6 +94,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
         var message: String {
             switch self {
+            case .finishingPreviousSession: "Finishing the previous session. VRChat will open automatically."
             case .checkingForUpdates: "Checking for updates…"
             case .updatingApp: "Updating VRChat for Mac…"
             case .checkingLauncherFiles: "Checking launcher files and settings…"
@@ -144,8 +146,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var savedConfiguration: VMConfiguration
     static let defaultCameraQuality = "balanced"
     @Published private(set) var savedCameraQuality: String
-    // The launcher starts one VM per process with the configuration it was saved with.
-    // Only first-run setup replaces it, before the VM starts.
+    // Each launch uses the saved configuration at the time it starts.
     private var launchConfiguration: VMConfiguration
     /// Settings is open before the first launch and the VM has not started.
     @Published private(set) var firstRunSetup = false {
@@ -182,11 +183,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             let notifications = NotificationCenter.default
             if let oldValue {
                 notifications.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: oldValue)
+                notifications.removeObserver(self, name: NSWindow.willCloseNotification, object: oldValue)
             }
             splashDisplayID = nil
             if let splashWindow {
                 notifications.addObserver(self, selector: #selector(splashDidChangeScreen(_:)),
                                           name: NSWindow.didChangeScreenNotification, object: splashWindow)
+                notifications.addObserver(self, selector: #selector(splashWillClose(_:)),
+                                          name: NSWindow.willCloseNotification, object: splashWindow)
             }
             updateSplashVisibility()
         }
@@ -210,6 +214,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
     private var quitPending = false
     private var quitAfterShutdown = false
+    private var reopenAfterShutdown = false
     private var forceStartupShutdown = false
 
     let hardware = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
@@ -656,7 +661,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             var token: Int32 = 0
             let result = notify_register_dispatch(closeEvent, &token, .main) { [weak self] receivedToken in
                 MainActor.assumeIsolated {
-                    if let self, self.closeToken == receivedToken { self.closeSession() }
+                    if let self, self.closeToken == receivedToken, !self.stopping { self.closeSession() }
                 }
             }
             guard result == NOTIFY_STATUS_OK else {
@@ -1048,6 +1053,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             }
             self.stopping = false
             self.quitAfterShutdown = false
+            self.reopenAfterShutdown = false
             if self.quitPending {
                 self.quitPending = false
                 NSApp.reply(toApplicationShouldTerminate: false)
@@ -1086,7 +1092,25 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         ProcessInfo.processInfo.enableAutomaticTermination("The virtual machine is running.")
         running = false
         busy = false
-        if quitPending {
+        if reopenAfterShutdown {
+            reopenAfterShutdown = false
+            quitAfterShutdown = false
+            stopping = false
+            forceStartupShutdown = false
+            guard result == 0 else {
+                failStartup("The virtual machine exited with status \(result).", title: "VRChat couldn’t shut down")
+                return
+            }
+            launchConfiguration = savedConfiguration
+            updateCheckDone = false
+            warnedAboutStorage = false
+            diskExpansionFailed = false
+            screenshotsUnavailable = false
+            startupFailure = nil
+            startup = .inProgress
+            setMilestone(.checkingLauncherFiles)
+            start()
+        } else if quitPending {
             quitPending = false
             NSApp.reply(toApplicationShouldTerminate: true)
         } else if quitAfterShutdown {
@@ -1105,6 +1129,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     func closeSession() {
         // AppKit can wait in a modal run loop when terminate() is deferred.
         // Finish the asynchronous shutdown before initiating a programmatic quit.
+        if reopenAfterShutdown {
+            reopenAfterShutdown = false
+            status = "Shutting down VRChat, Steam, and the VM…"
+        }
         if vm != nil {
             quitAfterShutdown = true
             stop()
@@ -1116,10 +1144,28 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     func requestQuit() -> NSApplication.TerminateReply {
         if vm != nil {
             quitPending = true
-            stop()
+            closeSession()
             return .terminateLater
         }
         return .terminateNow
+    }
+
+    /// Keep a single reopen request while the previous VM finishes powering off.
+    func showSplashForReopen() -> Bool {
+        guard stopping else { return false }
+        if !reopenAfterShutdown {
+            reopenAfterShutdown = true
+            setMilestone(.finishingPreviousSession)
+        }
+        if quitPending {
+            quitPending = false
+            NSApp.reply(toApplicationShouldTerminate: false)
+        }
+        NSApp.setActivationPolicy(.regular)
+        guard let splashWindow else { return false }
+        splashWindow.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        return true
     }
 
     private func cancelGameLaunch() {
@@ -1316,6 +1362,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         let origin = CGPoint(x: screen.frame.midX - frame.width / 2,
                              y: screen.frame.midY - frame.height / 2)
         if frame.origin != origin { splashWindow.setFrameOrigin(origin) }
+    }
+
+    @objc private func splashWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, splashWindow === window else { return }
+        if startup == .inProgress || reopenAfterShutdown { closeSession() }
     }
 
     @objc private func splashDidChangeScreen(_: Notification) {
@@ -1533,7 +1584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Cache clearing requires a running game and is handled by the game window.
         app.addItem(withTitle: "Clear Cache…", action: nil, keyEquivalent: "").isEnabled = false
         app.addItem(.separator())
-        app.addItem(withTitle: "Quit VRChat", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "Quit VRChat", action: #selector(quitVRChat), keyEquivalent: "q").target = self
 
         let edit = addMenu("Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -1560,6 +1611,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Runtime.shared.showSettings()
     }
 
+    @objc private func quitVRChat() {
+        Runtime.shared.closeSession()
+    }
+
     @objc private func revealLog(_ item: NSMenuItem) {
         guard let url = item.representedObject as? URL, FileManager.default.fileExists(atPath: url.path) else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -1582,7 +1637,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        hasVisibleWindows || !Runtime.shared.focusGameWindow()
+        let runtime = Runtime.shared
+        if runtime.showSplashForReopen() {
+            // SwiftUI can replace the menu when the splash becomes active again.
+            installMenu()
+            return false
+        }
+        return hasVisibleWindows || !runtime.focusGameWindow()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -1643,12 +1704,6 @@ struct StartupSplash: View {
         loadingView
         .frame(width: 660, height: 357)
         .background(SplashWindowBinding())
-        // The game window's arrival orders the splash out without dismissing it: clearing
-        // VRChat's cache restarts the game and shows the splash again.
-        .onDisappear {
-            // Ordering the splash out for Steam Sign-In or an agreement is not a dismissal.
-            if runtime.startup == .inProgress && !runtime.splashHiddenForReview { runtime.closeSession() }
-        }
     }
 
     private var loadingView: some View {

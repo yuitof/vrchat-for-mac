@@ -236,3 +236,6 @@ policy).
    to Proton).
 6. Shutdown: the guest agent asks Steam and VRChat to exit, the guest powers off, then the vmm and the
    executor exit. On a crash, the app tears down the remaining processes and keeps logs.
+7. If you reopen VRChat during shutdown, the splash waits for the VM to exit, then starts VRChat
+   with the current settings. Closing the splash or quitting cancels the pending launch
+   ([ADR-0041](decisions.md#adr-0041-queue-a-reopen-during-vm-shutdown)).
