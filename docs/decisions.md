@@ -497,7 +497,7 @@ other third-party marks (`docs/licensing.md` §5–6), and it states that the pr
 
 **Consequences.** Repository Settings → Pages → Source must be set to **GitHub Actions** once.
 Figures quoted on the site come from `docs/measurements/` and must be updated with them. ADR-0035 adds
-players' photos embedded from Flickr.
+players' photos embedded from Flickr. ADR-0040 adds the licensed Open Graph image.
 
 ## ADR-0028: Resolve Docker release tags once per installation (accepted)
 
@@ -885,4 +885,16 @@ possible, for VRChat's 256-frame quantum again.
 Outputs with their own clocks (USB, Bluetooth, displays) should no longer slowly over- or
 underflow; this is not yet measured. A smaller quantum needs the guest's audio processes to wake
 reliably within a few milliseconds. The microphone still follows whichever driver its graph has.
+
+## ADR-0040: Use Twilight as the website's Open Graph image (accepted, 2026-12-20)
+
+**Context.** The project owner selected the Twilight composition for shared website links. It
+uses photographs by Solo and HeliusRift from Knowbody Online.
+
+**Decision.** Serve the approved 1200 × 630 PNG from GitHub Pages. The landing page and install
+guide each use their own Open Graph URL and share the same image. The preview and its source
+photographs are licensed CC BY-SA 4.0. See [photo credits and modifications](licensing.md#social-preview).
+
+**Consequences.** The PNG ships with the Pages artifact. The landing page credits the
+photographers and links to the originals. The install guide links to those credits.
 

@@ -463,6 +463,7 @@ html:not(.js) .gallery-nav { display: none; }
 .footer a { color: var(--text); }
 .footer-links { list-style: none; display: flex; gap: 0; margin: 0; padding: 0; }
 .footer-links li + li::before { content: "|"; color: var(--line); margin: 0 10px; }
+.footer #social-preview-credits { margin-top: 8px; }
 
 /* ---------- Scroll reveal ---------- */
 

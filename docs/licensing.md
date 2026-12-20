@@ -166,8 +166,8 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
 - **[V]** The website's gallery (`site/index.html`, ADR-0035) embeds seven photos by VRChat players
   from Flickr, using the markup that Flickr's oEmbed endpoint returns, without Flickr's script. The
   images load from `live.staticflickr.com` at 1024 px, the largest size the photo pages offer. Each
-  slide credits the photographer and links to the photo's Flickr page. No image file is committed or
-  published with the site.
+  slide credits the photographer and links to the photo's Flickr page. The Flickr gallery images
+  are served by Flickr.
 - **[V]** Checked 2026-12-19: all seven are "All Rights Reserved" on Flickr, and each photo page
   reports `canShare: true`. None has a border, watermark or VRChat interface. 51813476663 shows a
   world's own music player panel in the background. The photo 54559717894, also suggested, was left
@@ -176,6 +176,18 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
 - **[I]** 55490229723 shows avatars of characters from the animated series *Hazbin Hotel*, which
   belong to their creators. The site does not suggest any connection with them.
 - Remove a photo from the site if its photographer asks, deletes it or turns off sharing.
+
+### Social preview
+
+- **[V]** The Twilight social preview (`site/vrchat-for-mac-og-twilight.png`, ADR-0040) uses
+  [Solo's pink avatar](https://knowbody.online/image/WCiM9),
+  [HeliusRift's festival atrium](https://knowbody.online/image/7KA6K) and
+  [HeliusRift's blue stage](https://knowbody.online/image/7KaFN). All three uploads follow the
+  April 28, 2025 license change. The photographs and adapted preview are under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). [Knowbody Online License](https://knowbody.online/page/terms)
+- **[V]** The photos were resized proportionally, encoded as JPEG for embedding, cropped into
+  window frames and rotated in the composition. The avatar crop excludes letterboxing. The landing
+  page footer and PNG metadata record the credits, source URLs, modifications and license.
 
 ## 8. Screenshots in the install guide
 
