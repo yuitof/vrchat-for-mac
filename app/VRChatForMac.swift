@@ -168,6 +168,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var gameExitWatch: Task<Void, Never>?
     private var closeToken: Int32?
     private var windowReadyToken: Int32?
+    private var gameDockHandoffDeadline = DispatchTime(uptimeNanoseconds: 0)
     private var settingsToken: Int32?
     private var clearCacheToken: Int32?
     private var gameActivationEvent: String?
@@ -643,14 +644,17 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 MainActor.assumeIsolated {
                     guard let self, self.windowReadyToken == receivedToken, !self.stopping else { return }
                     self.setMilestone(.ready)
-                    self.startup = .ready
-                    self.splashWindow?.orderOut(nil)
-                    // The launcher is in the Dock during startup. The game's executor owns
-                    // the Dock entry and app menu during play.
-                    NSApp.setActivationPolicy(.accessory)
-                    // A new game window opens centered on the splash's display. The VM also
-                    // unmutes its Mac audio on this event, so Steam stays silent during startup.
-                    Self.post("\(windowReadyEvent).show", display: self.splashScreen?.displayID)
+                    if NSApp.activationPolicy() == .regular, NSApp.setActivationPolicy(.accessory) {
+                        // The Dock keeps the launcher's tile for about 550 ms as it removes it.
+                        self.gameDockHandoffDeadline = .now() + .milliseconds(600)
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: self.gameDockHandoffDeadline) { [weak self] in
+                        guard let self, self.windowReadyToken == receivedToken, !self.stopping else { return }
+                        self.startup = .ready
+                        self.splashWindow?.orderOut(nil)
+                        // The game opens on the splash's display. This event also unmutes the VM.
+                        Self.post("\(windowReadyEvent).show", display: self.splashScreen?.displayID)
+                    }
                 }
             }
             guard readyResult == NOTIFY_STATUS_OK else {

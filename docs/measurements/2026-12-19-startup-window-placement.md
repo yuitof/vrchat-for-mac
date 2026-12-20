@@ -73,3 +73,21 @@ and no longer restarts Steam before requesting the game (ADR-0021, 2026-12-19).
 **[V] Game window.** With no saved frame, the guest requested VRChat's default 1024×768 pixels,
 which the executor applied as a 512×384-point window at `(116, 509)` in AppKit coordinates on the
 Retina display, and saved for later launches.
+
+## Helper registration and Dock handoff
+
+**[V] December 20, macOS 26.6.** The Dock accessibility tree showed three running `VRChat`
+tiles in the live game. Launch Services listed the VMM and two GPU executors as foreground.
+Only one executor owned the game window. The launcher was already an accessory app.
+
+**[V] Reproduction.** An isolated signed bundle booted a disposable minimal guest with the
+packaged VMM and sent DXMT display queries to two sandboxed executors via their normal link
+transport. Only one received a swapchain window request. The old binaries produced four
+tiles during startup and three after handoff. The display query calls `NSScreen` from DXMT
+(`external/dxmt/src/winemetal/unix/winemetal_unix.c:2368`), and the VMM's startup display
+layout also calls `NSScreen`. Both calls can register their processes as foreground.
+
+**[V] Handoff timing.** After the launcher switched to accessory policy, the Dock accessibility
+tree retained its tile for about 550 ms. With a 600 ms acknowledgement delay and the new
+helper metadata, the probe counted one tile before the handoff, a brief gap, and one tile
+once the game window was visible.

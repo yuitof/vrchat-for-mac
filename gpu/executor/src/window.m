@@ -1435,6 +1435,11 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
             [weak updateWindowPixels];
             [weak saveWindowState];
         }];
+        // The launcher has yielded its Dock entry. Promote the executor as it shows the game.
+        if (NSApp.activationPolicy != NSApplicationActivationPolicyRegular &&
+            ![NSApp setActivationPolicy:NSApplicationActivationPolicyRegular]) {
+            fprintf(stderr, "vfm-window: could not enable the game Dock icon\n");
+        }
         [w makeKeyAndOrderFront:nil];
         [w makeFirstResponder:v];
         [NSApp activateIgnoringOtherApps:YES];
@@ -1520,12 +1525,11 @@ void vfmx_window_release(void *view, void *layer) {
 
 // Main-thread application loop for the executor.
 void vfmx_app_run(void) {
-    // Compute-only GPU contexts never create an app or a Dock entry.
+    // Compute-only GPU contexts never start AppKit's application loop.
     dispatch_semaphore_wait(game_window_requested(), DISPATCH_TIME_FOREVER);
     BOOL packaged = getenv("VFM_WINDOW_READY_EVENT") != NULL;
     if (packaged) NSProcessInfo.processInfo.processName = @"VRChat";
     [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     delegate = [VfmWindowDelegate new];
     NSApp.delegate = delegate;
     if (packaged) {

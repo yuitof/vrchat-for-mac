@@ -404,6 +404,13 @@ paths and signs the nested code before signing the app. The launcher starts the 
 with the bundled GPU provider. The provider finds the executor beside the VMM, and the VMM
 finds the host DXMT library beside the provider.
 
+**Dock registration.** The VMM embeds `LSBackgroundOnly` and the executor embeds `LSUIElement`.
+Display queries can register either helper with Launch Services before it opens a window **[V]**.
+The launcher owns the Dock entry during startup. It switches to accessory policy and allows
+600 ms for its tile to clear before acknowledging the game window. The executor then switches
+to regular policy as it shows that window.
+[Dock handoff measurement](measurements/2026-12-19-startup-window-placement.md#helper-registration-and-dock-handoff)
+
 **Consequences.** A launcher build carries its own host runtime. The development checkout supplies
 the guest kernel and scripts. The terminal runner can continue to use the separate runtime
 in `build/bin`. See ADR-0024 for the current disk location.

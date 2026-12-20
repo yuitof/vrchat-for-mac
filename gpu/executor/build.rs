@@ -7,6 +7,12 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=../../guest/input-agent/display-layout.h");
     println!("cargo:rerun-if-changed=../../guest/input-agent/clipboard-protocol.h");
+    // An executor can register with Launch Services before starting its AppKit loop.
+    println!("cargo:rerun-if-changed=Info.plist");
+    let info = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("Info.plist");
+    println!("cargo:rustc-link-arg-bin=vfm-gpu-executor=-Wl,-sectcreate,__TEXT,__info_plist");
+    println!("cargo:rustc-link-arg-bin=vfm-gpu-executor=-Xlinker");
+    println!("cargo:rustc-link-arg-bin=vfm-gpu-executor={}", info.display());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let lib = out.join("libvfmxshim.a");
     let mut objs = Vec::new();

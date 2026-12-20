@@ -7,6 +7,12 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=src/net_slirp.c");
+    // NSScreen can register this process with Launch Services during VM startup.
+    println!("cargo:rerun-if-changed=Info.plist");
+    let info = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("Info.plist");
+    println!("cargo:rustc-link-arg-bin=vfm-vmm=-Wl,-sectcreate,__TEXT,__info_plist");
+    println!("cargo:rustc-link-arg-bin=vfm-vmm=-Xlinker");
+    println!("cargo:rustc-link-arg-bin=vfm-vmm={}", info.display());
     let prefix = env::var("LIBSLIRP_PREFIX").unwrap_or_else(|_| {
         let out = Command::new("brew").args(["--prefix", "libslirp"]).output().expect("brew --prefix libslirp");
         String::from_utf8(out.stdout).unwrap().trim().to_string()
