@@ -1742,7 +1742,6 @@ struct RuntimeSettings: View {
     @State private var capacityText: String
     @State private var applyError: String?
     @State private var cameraQuality: String
-    @State private var didApply = false
     @State private var instances: [String]
 
     init(runtime: Runtime) {
@@ -1851,10 +1850,8 @@ struct RuntimeSettings: View {
             } header: {
                 Text("Virtual machine")
             } footer: {
-                if pending(\.instance) || pending(\.cpus) || pending(\.vcpuQoSEnabled)
-                    || pending(\.memoryGiB) || (!capacityEdited && pending(\.diskCapacityGiB)) {
-                    nextLaunchNote
-                }
+                nextLaunchNote(visible: pending(\.instance) || pending(\.cpus) || pending(\.vcpuQoSEnabled)
+                    || pending(\.memoryGiB) || (!capacityEdited && pending(\.diskCapacityGiB)))
             }
             Section {
                 LabeledContent("Save to") {
@@ -1874,7 +1871,7 @@ struct RuntimeSettings: View {
             } header: {
                 Text("Screenshots")
             } footer: {
-                if pending(\.screenshotsFolder) { nextLaunchNote }
+                nextLaunchNote(visible: pending(\.screenshotsFolder))
             }
             Section("Webcam") {
                 Picker("Camera quality", selection: $cameraQuality) {
@@ -1893,11 +1890,6 @@ struct RuntimeSettings: View {
                 Text(applyError)
                     .font(.footnote)
                     .foregroundStyle(.red)
-                    .accessibilityAddTraits(.updatesFrequently)
-            } else if didApply && !hasChanges {
-                Text("Settings saved.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.updatesFrequently)
             }
             HStack {
@@ -1926,11 +1918,16 @@ struct RuntimeSettings: View {
         return active[keyPath: keyPath] != saved && draft[keyPath: keyPath] == saved
     }
 
-    private var nextLaunchNote: some View {
-        Text("Applies next launch")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+    @ViewBuilder
+    private func nextLaunchNote(visible: Bool) -> some View {
+        if !runtime.firstRunSetup {
+            Text("Applies next launch")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .opacity(visible ? 1 : 0)
+                .accessibilityHidden(!visible)
+        }
     }
 
     private func editedConfiguration() -> VMConfiguration? {
@@ -1968,7 +1965,6 @@ struct RuntimeSettings: View {
         guard applyError == nil else { return }
         draft = configuration
         capacityText = savedCapacityText
-        didApply = true
     }
 
     private func chooseScreenshotsFolder() {

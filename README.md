@@ -235,8 +235,9 @@ the alert back. **Quit** closes the app.
 Edit **Virtual machine** settings during a session. Click **Apply**, then **Permit** to save
 them for the next launch. **Keep Editing** returns to the draft, and **Cancel** at the bottom
 of Settings closes the window and discards unapplied edits.
-**Applies next launch** appears at the bottom right of each section with saved changes waiting
-for a restart. For a camera quality change alone, **Apply** updates the current session immediately.
+Once **Permit** saves the changes, **Applies next launch** appears at the bottom right of
+each affected section.
+For a camera quality change alone, **Apply** updates the current session immediately.
 **Maximum data capacity** expands the existing virtual disk and its Linux file
 system at startup. The sparse image allocates space on the Mac as the guest writes data.
 You can increase an existing disk's capacity up to the size of its Mac volume.
