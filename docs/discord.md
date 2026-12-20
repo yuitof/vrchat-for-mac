@@ -60,9 +60,7 @@ Discord.app
   (`programs/start/start.c:509,662`) **[V]**, so the session never ended and Steam refused to
   start VRChat again (`WaitingPrevProcess`, then `AppError_16`) **[V]**. Stopping that
   `start.exe` ended the session within 3 s **[V]**. Without `/exec` or `/wait`, `start.exe`
-  exits once the bridge has started. For guests without this change,
-  `scripts/guest-quit-vrchat.sh` (the app's **Clear Cache…**) ends that `start.exe` when the
-  session outlives VRChat by 10 s.
+  exits once the bridge has started.
   Steam reads the manifest when it starts. The placeholder tool names `vfm-proton` already, and
   `guest-launch-vrchat.sh` runs `install-proton-dxmt` before starting Steam.
 - **Off switch.** `vfm-vmm --no-discord` leaves out the host socket, the vsock port and the

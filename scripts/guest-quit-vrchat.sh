@@ -36,16 +36,6 @@ exec "$root/scripts/guest-ssh.sh" 'clear='"$clear"'
   session="[r]eaper SteamLaunch AppId=438100 "
   for i in $(seq 30); do
     pgrep -f "$session" >/dev/null || break
-    if [ "$i" -eq 10 ]; then
-      # Images before 2026-12-19 started the Discord bridge through a start.exe that
-      # waits for it, a user process that kept the session open (vfm-proton). Ending
-      # it ends the bridge too (its job object), and then the session.
-      for pid in $(pgrep -x start.exe); do
-        case "$(tr "\0" " " < "/proc/$pid/cmdline" 2>/dev/null)" in
-          */vfm-discord-bridge.exe\ ) kill -TERM "$pid" 2>/dev/null || true ;;
-        esac
-      done
-    fi
     sleep 1
   done
   if pgrep -f "$session" >/dev/null; then echo "Steam still runs the VRChat session" >&2; exit 2; fi
