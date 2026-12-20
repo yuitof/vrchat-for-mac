@@ -188,6 +188,13 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
 - **[V]** The photos were resized proportionally, encoded as JPEG for embedding, cropped into
   window frames and rotated in the composition. The avatar crop excludes letterboxing. The landing
   page footer and PNG metadata record the credits, source URLs, modifications and license.
+- **[V]** The [editable SVG](social-preview/A-Twilight.editable.svg), [outlined SVG used to render the
+  PNG](social-preview/A-Twilight.svg) and [full-resolution photographs](social-preview/originals/)
+  are stored in `docs/social-preview/`. The pink avatar source retains its original pixels and omits
+  the VRCX metadata containing player and instance identifiers. Both HeliusRift files are byte-for-byte
+  copies of the downloads. The editable SVG embeds Inter. Editors can also load the included
+  [Inter.ttf](social-preview/Inter.ttf), which is distributed under the
+  [SIL Open Font License 1.1](social-preview/OFL.txt).
 
 ## 8. Screenshots in the install guide
 
