@@ -1134,15 +1134,20 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
     if (!readyEvent) return;
     NSString *event = [NSString stringWithFormat:@"%s.settings", readyEvent];
-    // macOS activates the launcher only if the active app yields to it.
+    // The state names the game window's display, where the launcher centers Settings.
+    post_launcher_request(event, NSApp.keyWindow ?: NSApp.mainWindow);
+    // Hand activation to the launcher now, while this app is still active: macOS lets the
+    // active app yield and then activate another app from itself.
     const char *launcherPID = getenv("VFM_LAUNCHER_PID");
     NSRunningApplication *launcher = launcherPID
         ? [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)atoi(launcherPID)] : nil;
-    if (launcher) {
-        if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:launcher];
+    if (!launcher) {
+        fprintf(stderr, "vfm-window: settings: the launcher is not running\n");
+    } else if (@available(macOS 14.0, *)) {
+        [NSApp yieldActivationToApplication:launcher];
+        if (![launcher activateFromApplication:NSRunningApplication.currentApplication options:0])
+            fprintf(stderr, "vfm-window: settings: macOS declined to activate the launcher\n");
     }
-    // The state names the game window's display, where the launcher centers Settings.
-    post_launcher_request(event, NSApp.keyWindow ?: NSApp.mainWindow);
 }
 // The launcher quits VRChat, deletes its cache and starts it again in the same VM.
 - (void)clearVRChatCache:(id)sender {

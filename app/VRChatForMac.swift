@@ -383,6 +383,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             window.setFrameOrigin(CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
         }
         window.makeKeyAndOrderFront(nil)
+        // From the game's menu, the game window activates the launcher itself.
         NSApp.activate()
     }
 
@@ -1460,8 +1461,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if !NSApp.windows.contains(where: \.isVisible) {
-            _ = Runtime.shared.focusGameWindow()
+        // The game window can activate the launcher just before its Settings request arrives.
+        // Pass focus back only if no launcher window has opened by then.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            if NSApp.isActive, !NSApp.windows.contains(where: \.isVisible) {
+                _ = Runtime.shared.focusGameWindow()
+            }
         }
     }
 
