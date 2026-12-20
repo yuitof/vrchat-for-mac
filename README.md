@@ -141,9 +141,10 @@ The shared `Window State/` folder stays at the top level of Application Support.
 Open **VRChat** from `/Applications` in Finder. A borderless splash shows a short progress bar with
 the current milestone below it as the app boots the VM and launches VRChat through Steam.
 The splash, or Settings on the first launch, centers on the primary display (the one with the menu
-bar). The splash cycles through its three images every eight seconds independently of the
-milestone. The Steam sign-in and agreement windows open where the splash was, on the display the
-user left it on. Each agreement document opens at the previous document's position and size.
+bar). If you move the splash to another display, it centers there after the move. The splash
+cycles through its three images every eight seconds independently of the milestone. The Steam
+sign-in and agreement windows open where the splash was, on the display the user left it on.
+Each agreement document opens at the previous document's position and size.
 The launcher checks that the guest can reach Steam, then checks the Steam client version and
 installs or updates the client as needed. After Steam signs in, the launcher checks the installed
 Windows build of VRChat against Steam's catalog, queues any download, and prepares Proton and

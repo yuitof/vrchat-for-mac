@@ -91,3 +91,16 @@ layout also calls `NSScreen`. Both calls can register their processes as foregro
 tree retained its tile for about 550 ms. With a 600 ms acknowledgement delay and the new
 helper metadata, the probe counted one tile before the handoff, a brief gap, and one tile
 once the game window was visible.
+
+## Moving the splash between displays
+
+**[V]** December 20, macOS 26.6. An isolated launcher moved the real 660 × 357-point splash
+using AppKit frame changes across the three displays listed above. The splash centered on
+external A at `(630, 1343)`, on external B at `(-1290, 1343)`, and back on Retina at
+`(426, 312)`. Each midpoint was within half a point of the full display midpoint. A move
+within Retina preserved the requested origin.
+
+**[V]** With the left mouse button state simulated in the same probe, a cross-display move
+preserved the supplied frame while the button was held. Releasing on a new display centered
+the splash on that display. Returning to the starting display before releasing preserved
+the final frame.

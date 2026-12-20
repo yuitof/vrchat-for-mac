@@ -173,9 +173,22 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var clearCacheToken: Int32?
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow? {
-        didSet { updateSplashVisibility() }
+        didSet {
+            guard oldValue !== splashWindow else { return }
+            let notifications = NotificationCenter.default
+            if let oldValue {
+                notifications.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: oldValue)
+            }
+            splashDisplayID = nil
+            if let splashWindow {
+                notifications.addObserver(self, selector: #selector(splashDidChangeScreen(_:)),
+                                          name: NSWindow.didChangeScreenNotification, object: splashWindow)
+            }
+            updateSplashVisibility()
+        }
     }
-    var splashScreenFrame: CGRect?
+    private var splashDisplayID: CGDirectDisplayID?
+    private var splashCenteringPending = false
     /// The splash is ordered out, not dismissed, while a sign-in or agreement window covers startup.
     private(set) var splashHiddenForReview = false
     private var settingsWindow: NSWindow?
@@ -1137,11 +1150,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         cancelGameLaunch()
         startup = .inProgress
         setMilestone(.clearingCache)
-        if let splashWindow, let target = screen ?? splashScreen {
-            let visible = target.visibleFrame
-            let size = splashWindow.frame.size
-            splashWindow.setFrameOrigin(CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
-        }
+        if let target = screen ?? splashScreen { centerSplash(on: target) }
         splashWindow?.orderFront(nil)
         NSApp.activate()
         Task { [weak self] in
@@ -1288,6 +1297,31 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         agreementWindow = window
         window.showWindow(nil)
         previous?.close()
+    }
+
+    fileprivate func centerSplash(on screen: NSScreen) {
+        guard let splashWindow else { return }
+        splashDisplayID = screen.displayID
+        let frame = splashWindow.frame
+        let origin = CGPoint(x: screen.frame.midX - frame.width / 2,
+                             y: screen.frame.midY - frame.height / 2)
+        if frame.origin != origin { splashWindow.setFrameOrigin(origin) }
+    }
+
+    @objc private func splashDidChangeScreen(_: Notification) {
+        guard !splashCenteringPending, let splashDisplayID, let splashWindow, splashWindow.isVisible,
+              let display = splashWindow.screen?.displayID, display != splashDisplayID else { return }
+        splashCenteringPending = true
+        Task { [weak self] in
+            defer { self?.splashCenteringPending = false }
+            // A system window drag can change screens before releasing the mouse.
+            while NSEvent.pressedMouseButtons & 1 != 0, self?.splashWindow?.isVisible == true {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            guard let self, self.splashWindow?.isVisible == true,
+                  let screen = self.splashWindow?.screen, screen.displayID != self.splashDisplayID else { return }
+            self.centerSplash(on: screen)
+        }
     }
 
     /// The display the user left the splash on, also while it is ordered out.
@@ -1512,12 +1546,8 @@ private struct SplashWindowBinding: NSViewRepresentable {
                 let hidden = runtime.splashHiddenForReview
                 // SwiftUI can order the splash in after first-run Settings has hidden it.
                 if hidden { window.orderOut(nil) }
-                guard window.isVisible || hidden,
-                      let screenFrame = runtime.splashScreenFrame else { return }
-                let frame = window.frame
-                let origin = CGPoint(x: screenFrame.midX - frame.width / 2,
-                                     y: screenFrame.midY - frame.height / 2)
-                if frame.origin != origin { window.setFrameOrigin(origin) }
+                guard window.isVisible || hidden, let primary = NSScreen.screens.first else { return }
+                runtime.centerSplash(on: primary)
             }
         }
     }
@@ -1932,7 +1962,6 @@ struct VRChatForMacApp: App {
             // The splash opens on the primary display (the one with the menu bar), like
             // first-run Settings. Sign-in and agreement windows later follow the splash.
             let primary = NSScreen.screens.first
-            Runtime.shared.splashScreenFrame = primary?.frame
             // SwiftUI only places windows on its default display. On another display, the
             // splash's window binding moves the splash to the primary display before showing it.
             guard let primary, screen(for: display) == primary else { return WindowPlacement(size: size) }
