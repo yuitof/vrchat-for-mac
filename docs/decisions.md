@@ -837,15 +837,17 @@ than the Mac has.
 - Saved values outside this Mac's limits load as the nearest allowed value. Settings labels show
   the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
   their help.
-- **Restore Defaults** in Settings fills the form with this Mac's defaults: vCPUs, guest memory, no
-  shared folder, the standard screenshots folder, the `default` guest disk (when it exists) and
-  Balanced camera quality; the disk keeps its capacity. Apply saves them and Cancel discards them.
+- **Restore Defaults** in Settings fills the form with this Mac's defaults: vCPUs, vCPU QoS on,
+  guest memory, no shared folder, the standard screenshots folder, the `default` guest disk
+  (when it exists) and Balanced camera quality; the disk keeps its capacity. Apply saves them
+  and Cancel discards them.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
   release) applies to it.
 - `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory minus
   4 GiB; development guests may still be smaller than the app allows.
-- vCPU threads run with user-interactive QoS (`patches/libkrun/0004`), so macOS prefers
-  performance cores for the game's main thread, which limits the frame rate. The project owner
+- **vCPU QoS** in Settings defaults to on and applies at the next launch. When on, libkrun
+  requests user-interactive QoS for vCPU threads so macOS prefers performance cores.
+  When off, vCPU threads inherit their QoS (`patches/libkrun/0004` and `0005`). The project owner
   chose this after one run with it gave the lowest 99th-percentile frame interval (16.2 ms).
   Three app launches with and three without it, at the defaults and VRChat's 60 fps limit, gave
   a small, consistent gain: the 95th-percentile interval 17.6–17.8 ms instead of 18.5 ms, the

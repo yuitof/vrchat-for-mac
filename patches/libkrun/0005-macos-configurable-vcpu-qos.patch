@@ -1,0 +1,37 @@
+From: VRChat for Mac
+Subject: [PATCH] vmm/macos: make vCPU QoS configurable at launch
+
+Keep user-interactive QoS enabled by default. When the launcher sets
+VFM_VCPU_QOS=0, leave vCPU threads at their inherited QoS.
+
+Assisted-by: Codex
+---
+diff --git a/src/libkrun/src/vmm/macos/vstate.rs b/src/libkrun/src/vmm/macos/vstate.rs
+--- a/src/libkrun/src/vmm/macos/vstate.rs
++++ b/src/libkrun/src/vmm/macos/vstate.rs
+@@ -455,15 +455,19 @@
+         let response_receiver = self.response_receiver.take().unwrap();
+         let (init_tls_sender, init_tls_receiver) = unbounded();
+
++        let prefer_performance_cores =
++            !matches!(std::env::var("VFM_VCPU_QOS").as_deref(), Ok("0"));
+         let vcpu_thread = thread::Builder::new()
+             .name(format!("fc_vcpu {}", self.cpu_index()))
+             .spawn(move || {
+-                // Guest work such as a game's main thread runs on these threads. Default
+-                // QoS lets macOS run them on efficiency cores; user-interactive QoS makes
+-                // performance cores preferred.
+-                // SAFETY: sets the QoS class of the calling thread only.
+-                unsafe {
+-                    libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
++                if prefer_performance_cores {
++                    // Guest work such as a game's main thread runs on these threads. Default
++                    // QoS lets macOS run them on efficiency cores; user-interactive QoS makes
++                    // performance cores preferred.
++                    // SAFETY: sets the QoS class of the calling thread only.
++                    unsafe {
++                        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
++                    }
+                 }
+                 self.init_thread_local_data()
+                     .expect("Cannot cleanly initialize vcpu TLS.");

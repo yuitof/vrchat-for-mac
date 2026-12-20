@@ -10,7 +10,14 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 krun="$root/external/libkrun"
 # Apply our patch set (patches/libkrun) once; a fresh checkout gets it, a patched
 # tree is left alone, anything else stops the build.
-for patch in "$root"/patches/libkrun/*.patch; do
+patches="$root/patches/libkrun"
+configurable_qos="$patches/0005-macos-configurable-vcpu-qos.patch"
+for patch in "$patches"/*.patch; do
+  # 0005 rewrites the code added by 0004, so check the newer hunk on subsequent builds.
+  if [ "$(basename "$patch")" = 0004-macos-vcpu-user-interactive-qos.patch ] &&
+     git -C "$krun" apply --reverse --check "$configurable_qos" 2>/dev/null; then
+    continue
+  fi
   if git -C "$krun" apply --check "$patch" 2>/dev/null; then
     git -C "$krun" apply "$patch"
   elif ! git -C "$krun" apply --reverse --check "$patch" 2>/dev/null; then

@@ -9,6 +9,7 @@ struct VMConfiguration: Equatable {
     /// A folder in Application Support/VRChat for Mac/Instances with system.img and ssh/.
     var instance: String
     var cpus: Int
+    var vcpuQoSEnabled: Bool
     var memoryGiB: Int
     var share: String
     var screenshotsFolder: String
@@ -212,6 +213,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     let hardware = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
     let host = HostResources.current
+    private static let defaultVcpuQoSEnabled = true
     private static let bytesPerGiB: Int64 = 1 << 30
     private static let lowStorageGiB: Int64 = 20
     /// The low-storage warning is shown once per launcher session.
@@ -240,11 +242,16 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private override init() {
         let preferences = UserDefaults.standard
         let host = HostResources.current
-        preferences.register(defaults: ["cpus": host.defaultCPUs, "memoryGiB": host.defaultMemoryGiB])
+        preferences.register(defaults: [
+            "cpus": host.defaultCPUs,
+            "memoryGiB": host.defaultMemoryGiB,
+            "vcpuQoSEnabled": Self.defaultVcpuQoSEnabled,
+        ])
         // A value saved on another Mac may exceed this one: use the nearest value this Mac allows.
         let configuration = VMConfiguration(
             instance: preferences.string(forKey: "instance") ?? Self.defaultInstance,
             cpus: host.cpuRange.clamp(preferences.integer(forKey: "cpus")),
+            vcpuQoSEnabled: preferences.bool(forKey: "vcpuQoSEnabled"),
             memoryGiB: host.memoryRange.clamp(preferences.integer(forKey: "memoryGiB")),
             share: preferences.string(forKey: "share") ?? "",
             screenshotsFolder: preferences.string(forKey: "screenshotsFolder") ?? Self.defaultScreenshotsFolder,
@@ -321,6 +328,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         VMConfiguration(
             instance: isDisk(diskURL(Self.defaultInstance)) ? Self.defaultInstance : configuration.instance,
             cpus: host.defaultCPUs,
+            vcpuQoSEnabled: Self.defaultVcpuQoSEnabled,
             memoryGiB: host.defaultMemoryGiB,
             share: "",
             screenshotsFolder: Self.defaultScreenshotsFolder,
@@ -348,6 +356,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         }
         if configuration.cpus != savedConfiguration.cpus {
             store("cpus", configuration.cpus, default: host.defaultCPUs)
+        }
+        if configuration.vcpuQoSEnabled != savedConfiguration.vcpuQoSEnabled {
+            store("vcpuQoSEnabled", configuration.vcpuQoSEnabled, default: Self.defaultVcpuQoSEnabled)
         }
         if configuration.memoryGiB != savedConfiguration.memoryGiB {
             store("memoryGiB", configuration.memoryGiB, default: host.defaultMemoryGiB)
@@ -708,6 +719,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".randomElement()!
             })
             environment["VFM_VNC_PASSWORD"] = password
+            environment["VFM_VCPU_QOS"] = launchConfiguration.vcpuQoSEnabled ? "1" : "0"
             environment["VFM_WINDOW_CLOSE_EVENT"] = closeEvent
             environment["VFM_WINDOW_READY_EVENT"] = windowReadyEvent
             // The game window yields activation to this process when it opens Settings.
@@ -1748,6 +1760,10 @@ struct RuntimeSettings: View {
                     settingLabel("CPU cores: \(draft.cpus) of \(runtime.host.logicalCores)", pending: pending(\.cpus))
                         .help(cpuHelp)
                 }
+                Toggle(isOn: $draft.vcpuQoSEnabled) {
+                    settingLabel("vCPU QoS", pending: pending(\.vcpuQoSEnabled))
+                }
+                .help("Prefer performance cores for the virtual machine’s CPU threads.")
                 Stepper(value: $draft.memoryGiB, in: runtime.host.memoryRange) {
                     settingLabel("Guest memory: \(draft.memoryGiB) of \(runtime.host.memoryGiB) GB", pending: pending(\.memoryGiB))
                         .help("Up to \(runtime.host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(runtime.host.defaultMemoryGiB) GB.")
