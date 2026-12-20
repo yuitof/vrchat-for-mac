@@ -12,7 +12,7 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 static OUTPUT_MUTED: AtomicBool = AtomicBool::new(false);
 
@@ -105,31 +105,73 @@ const QUEUE_BUFFERS: usize = 3;
 const RATE: u32 = 48_000;
 const PERIOD_FRAMES: usize = 480;
 
+/// Playback target, in periods, that the ring keeps ahead of Core Audio. The guest's graph
+/// clock follows the pace of the host's acknowledgments, so the target is the output
+/// latency the ring adds. It grows by a period each time playback runs dry. It shrinks by
+/// one when, for a whole window, one period less would not have run dry either. The window
+/// is longer after running dry, so the target does not see-saw around a recurring delay.
+/// It starts high enough for the game's start-up and shrinks while the guest keeps up.
+const PLAYBACK_PERIODS: Adapt = Adapt {
+    min: 1,
+    start: 4,
+    max: 10,
+    window: Duration::from_secs(60),
+    after_dry: Duration::from_secs(180),
+};
+const CAPTURE_PERIODS: usize = 3;
+
+#[derive(Clone, Copy)]
+struct Adapt {
+    min: usize,
+    start: usize,
+    max: usize,
+    window: Duration,
+    after_dry: Duration,
+}
+
 struct QueueState {
     aq: AudioQueueRef,
-    capacity: usize,
+    period: usize,
     ring: Mutex<Ring>,
     changed: Condvar,
     /// Playback buffers that Core Audio had to pad with silence.
     underruns: AtomicU32,
 }
 
-#[derive(Default)]
 struct Ring {
     samples: VecDeque<u8>,
-    /// Playback holds silence until the ring is full again, so that one late period
-    /// costs one clean gap instead of a run of fragments.
+    /// Playback holds silence until the ring reaches its target again, so that one late
+    /// period costs one clean gap instead of a run of fragments.
     priming: bool,
+    /// Bytes the ring holds before playback starts, and at most.
+    target: usize,
+    /// Start of the current observation window, and its length.
+    since: Instant,
+    window: Duration,
+    /// The least the ring held when Core Audio asked for a buffer during the window.
+    low: usize,
 }
 
 impl Ring {
+    fn new(target: usize, priming: bool) -> Self {
+        Self {
+            samples: VecDeque::new(),
+            priming,
+            target,
+            since: Instant::now(),
+            window: Duration::ZERO,
+            low: usize::MAX,
+        }
+    }
+
     /// Fills one playback buffer. Returns true if it had to pad with silence.
-    fn play_into(&mut self, out: &mut [u8], capacity: usize) -> bool {
-        if self.priming && self.samples.len() < capacity {
+    fn play_into(&mut self, out: &mut [u8]) -> bool {
+        if self.priming && self.samples.len() < self.target {
             out.fill(0);
             return false;
         }
         self.priming = false;
+        self.low = self.low.min(self.samples.len());
         let n = self.samples.len().min(out.len());
         for (dst, src) in out.iter_mut().zip(self.samples.drain(..n)) {
             *dst = src;
@@ -137,6 +179,21 @@ impl Ring {
         out[n..].fill(0);
         self.priming = n < out.len();
         self.priming
+    }
+
+    /// Grows the playback target after it ran dry. At the end of each window, shrinks it
+    /// if the ring always held a period more than the buffer Core Audio took.
+    fn adapt(&mut self, ran_dry: bool, now: Instant, period: usize, limits: Adapt) {
+        let periods = self.target / period;
+        if ran_dry {
+            self.target = (periods + 1).min(limits.max) * period;
+            (self.since, self.window, self.low) = (now, limits.after_dry, usize::MAX);
+        } else if now.duration_since(self.since) >= self.window.max(limits.window) {
+            if periods > limits.min && self.low != usize::MAX && self.low >= 2 * period {
+                self.target = (periods - 1) * period;
+            }
+            (self.since, self.window, self.low) = (now, limits.window, usize::MAX);
+        }
     }
 }
 
@@ -157,7 +214,11 @@ extern "C" fn output_callback(user: *mut c_void, aq: AudioQueueRef, buf: AudioQu
     let s = unsafe { &*(user as *const QueueState) };
     let b = unsafe { &mut *buf };
     let out = unsafe { std::slice::from_raw_parts_mut(b.data as *mut u8, b.capacity as usize) };
-    if s.ring.lock().unwrap().play_into(out, s.capacity) {
+    let mut ring = s.ring.lock().unwrap();
+    let ran_dry = ring.play_into(out);
+    ring.adapt(ran_dry, Instant::now(), s.period, PLAYBACK_PERIODS);
+    drop(ring);
+    if ran_dry {
         s.underruns.fetch_add(1, Ordering::Relaxed);
     }
     if OUTPUT_MUTED.load(Ordering::Relaxed) {
@@ -181,8 +242,8 @@ extern "C" fn input_callback(
     let b = unsafe { &*buf };
     let data = unsafe { std::slice::from_raw_parts(b.data as *const u8, b.size as usize) };
     let mut ring = s.ring.lock().unwrap();
-    let data = &data[data.len().saturating_sub(s.capacity)..];
-    let excess = (ring.samples.len() + data.len()).saturating_sub(s.capacity);
+    let data = &data[data.len().saturating_sub(ring.target)..];
+    let excess = (ring.samples.len() + data.len()).saturating_sub(ring.target);
     ring.samples.drain(..excess); // keep the newest audio
     ring.samples.extend(data);
     drop(ring);
@@ -206,16 +267,11 @@ impl Queue {
             bits_per_channel: 16,
             reserved: 0,
         };
-        // The guest sends 1024-frame graph quanta about every 21 ms, as two or three periods
-        // at a time, so playback keeps four periods to cover a quantum that arrives late.
-        let capacity = if output { 4 * period } else { 3 * period };
+        let target = period * if output { PLAYBACK_PERIODS.start } else { CAPTURE_PERIODS };
         let mut queue = Self(Box::new(QueueState {
             aq: ptr::null_mut(),
-            capacity,
-            ring: Mutex::new(Ring {
-                samples: VecDeque::with_capacity(capacity),
-                priming: true,
-            }),
+            period,
+            ring: Mutex::new(Ring::new(target, output)),
             changed: Condvar::new(),
             underruns: AtomicU32::new(0),
         }));
@@ -277,10 +333,10 @@ impl Queue {
         let (mut ring, _) = s
             .changed
             .wait_timeout_while(ring, Duration::from_millis(60), |r| {
-                r.samples.len() + data.len() > s.capacity
+                r.samples.len() + data.len() > r.target
             })
             .unwrap();
-        if ring.samples.len() + data.len() > s.capacity {
+        if ring.samples.len() + data.len() > ring.target {
             return false;
         }
         ring.samples.extend(data);
@@ -290,6 +346,12 @@ impl Queue {
     /// Playback buffers padded with silence since the queue opened.
     fn underruns(&self) -> u32 {
         self.0.underruns.load(Ordering::Relaxed)
+    }
+
+    /// The current playback target in milliseconds.
+    fn target_ms(&self) -> usize {
+        let s = &self.0;
+        s.ring.lock().unwrap().target / s.period * 10
     }
 
     fn capture(&self, data: &mut [u8]) {
@@ -318,24 +380,23 @@ mod tests {
     use super::*;
 
     fn ring(bytes: &[u8], priming: bool) -> Ring {
-        Ring {
-            samples: bytes.iter().copied().collect(),
-            priming,
-        }
+        let mut r = Ring::new(8, priming);
+        r.samples.extend(bytes);
+        r
     }
 
     #[test]
     fn playback_waits_for_a_full_ring_before_it_starts() {
         let mut r = ring(&[1; 4], true);
         let mut out = [9; 4];
-        assert!(!r.play_into(&mut out, 8));
+        assert!(!r.play_into(&mut out));
         assert_eq!(out, [0; 4]);
         assert_eq!(r.samples.len(), 4, "priming keeps what has arrived");
 
         r.samples.extend([2; 4]);
-        assert!(!r.play_into(&mut out, 8));
+        assert!(!r.play_into(&mut out));
         assert_eq!(out, [1; 4]);
-        assert!(!r.play_into(&mut out, 8));
+        assert!(!r.play_into(&mut out));
         assert_eq!(out, [2; 4]);
     }
 
@@ -343,17 +404,65 @@ mod tests {
     fn an_underrun_pads_once_and_then_primes_again() {
         let mut r = ring(&[1; 2], false);
         let mut out = [9; 4];
-        assert!(r.play_into(&mut out, 8));
+        assert!(r.play_into(&mut out));
         assert_eq!(out, [1, 1, 0, 0]);
         assert!(r.priming);
 
         // A partial refill is held back instead of being played as another fragment.
         r.samples.extend([3; 4]);
-        assert!(!r.play_into(&mut out, 8));
+        assert!(!r.play_into(&mut out));
         assert_eq!(out, [0; 4]);
         r.samples.extend([4; 4]);
-        assert!(!r.play_into(&mut out, 8));
+        assert!(!r.play_into(&mut out));
         assert_eq!(out, [3; 4]);
+    }
+
+    #[test]
+    fn the_playback_target_grows_when_dry_and_shrinks_only_with_spare_samples() {
+        let limits = Adapt {
+            min: 1,
+            start: 2,
+            max: 3,
+            window: Duration::from_secs(60),
+            after_dry: Duration::from_secs(180),
+        };
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut r = Ring::new(2 * 4, false);
+        r.adapt(true, t0, 4, limits);
+        assert_eq!(r.target, 12);
+        r.adapt(true, t0, 4, limits);
+        assert_eq!(r.target, 12, "capped at the maximum");
+
+        // After running dry, the next window is longer.
+        r.low = 8;
+        r.adapt(false, at(60), 4, limits);
+        assert_eq!(r.target, 12);
+        r.adapt(false, at(180), 4, limits);
+        assert_eq!(r.target, 8, "the ring always held two periods");
+
+        // A window in which the ring dipped to one period keeps the target.
+        r.low = 4;
+        r.adapt(false, at(240), 4, limits);
+        assert_eq!(r.target, 8);
+        // A window without a single request proves nothing.
+        r.adapt(false, at(300), 4, limits);
+        assert_eq!(r.target, 8);
+        r.low = 8;
+        r.adapt(false, at(360), 4, limits);
+        assert_eq!(r.target, 4);
+        r.low = 8;
+        r.adapt(false, at(420), 4, limits);
+        assert_eq!(r.target, 4, "kept at the minimum");
+    }
+
+    #[test]
+    fn playback_records_how_low_the_ring_ran() {
+        let mut r = ring(&[1; 12], false);
+        let mut out = [0; 4];
+        r.play_into(&mut out);
+        r.play_into(&mut out);
+        assert_eq!(r.low, 8);
     }
 
     #[test]

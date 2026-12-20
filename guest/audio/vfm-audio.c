@@ -28,9 +28,17 @@
 #define PERIOD_FRAMES 480
 #define PLAY_BYTES (PERIOD_FRAMES * 4)
 #define CAPTURE_BYTES (PERIOD_FRAMES * 2)
-// The graph delivers 1024-frame quanta, several at once when it catches up after a delay
-// (90-vfm-quantum.conf). Overflow discards the oldest samples.
+// A sink that follows another driver receives quanta on that driver's clock, several at once
+// when it catches up after a delay. Overflow discards the oldest samples.
 #define RING_BYTES (PLAY_BYTES * 8)
+#define HELLO_BYTES 13
+// A sink drives its graph with its own clock, one cycle per quantum. While connected, the
+// clock runs up to 5 % slower or faster to keep about one period queued for the Mac, so the
+// graph follows the pace at which the Mac plays. Cycles stay a quantum apart because
+// asynchronous followers, such as PulseAudio clients, finish during the next quantum.
+#define TARGET_BACKLOG PLAY_BYTES
+#define PACE_GAIN 0.05
+#define PACE_LIMIT 0.05
 // PipeWire's client default (client.conf module-rt rt.prio).
 #define RT_PRIORITY 55
 
@@ -63,6 +71,16 @@ struct endpoint {
     uint8_t packet[PLAY_BYTES];
     size_t sent, received;
     bool staged, pending;
+    // Output only: the clock that drives the sink's graph.
+    struct pw_loop *loop;
+    struct spa_source *clock;
+    struct spa_io_position *position;
+    uint64_t next_cycle;
+    double backlog;
+    // Cycles still running when the next one was due, since the last report.
+    bool triggered;
+    unsigned late;
+    uint64_t reported_at;
 };
 
 struct agent {
@@ -77,11 +95,16 @@ struct agent {
     int status;
 };
 
-static uint64_t now_ms(void)
+static uint64_t now_ns(void)
 {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    return (uint64_t)now.tv_sec * SPA_NSEC_PER_SEC + (uint64_t)now.tv_nsec;
+}
+
+static uint64_t now_ms(void)
+{
+    return now_ns() / SPA_NSEC_PER_MSEC;
 }
 
 static void close_link(struct link *link)
@@ -137,7 +160,7 @@ static bool prepare_link(struct link *link, enum direction direction, uint64_t i
             goto retry;
         link->connecting = false;
     }
-    uint8_t hello[13] = { 'V', 'F', 'A', 1, direction };
+    uint8_t hello[HELLO_BYTES] = { 'V', 'F', 'A', 1, direction };
     id = htole64(id);
     memcpy(hello + 5, &id, sizeof(id));
     if (!transfer(link->fd, hello, sizeof(hello), &link->hello_sent, true))
@@ -187,6 +210,82 @@ static void reset_audio(struct endpoint *node)
     node->ring.start = node->ring.size = 0;
     node->sent = node->received = 0;
     node->staged = node->pending = false;
+}
+
+static uint64_t quantum_ns(const struct spa_io_position *position)
+{
+    if (!position || position->clock.target_rate.denom == 0 || position->clock.target_duration == 0)
+        return 10 * SPA_NSEC_PER_MSEC;
+    return position->clock.target_duration * SPA_NSEC_PER_SEC / position->clock.target_rate.denom;
+}
+
+// Runs on the stream's data loop, which owns the position area.
+static int start_cycle(struct spa_loop *loop, bool async, uint32_t seq, const void *data,
+                       size_t size, void *user_data)
+{
+    (void)loop, (void)async, (void)seq, (void)data, (void)size;
+    struct endpoint *node = user_data;
+    struct spa_io_position *position = node->position;
+    if (position) {
+        uint64_t now = now_ns();
+        position->clock.nsec = now;
+        position->clock.rate = position->clock.target_rate;
+        position->clock.position += position->clock.duration;
+        position->clock.duration = position->clock.target_duration;
+        position->clock.delay = 0;
+        position->clock.rate_diff = 1.0;
+        position->clock.next_nsec = now + quantum_ns(position);
+    }
+    return pw_stream_trigger_process(node->stream);
+}
+
+static void arm_clock(struct endpoint *node, uint64_t at)
+{
+    struct timespec value = { .tv_sec = at / SPA_NSEC_PER_SEC, .tv_nsec = at % SPA_NSEC_PER_SEC };
+    struct timespec none = { 0 };
+    pw_loop_update_timer(node->loop, node->clock, at ? &value : &none, &none, true);
+}
+
+// The next cycle's distance in quanta: longer while samples pile up because the Mac plays
+// slower than the guest clock, shorter while they run out.
+static double pace(const struct endpoint *node)
+{
+    const struct link *link = &node->link;
+    if (link->fd < 0 || link->connecting || link->hello_sent < HELLO_BYTES)
+        return 1.0;
+    double error = (node->backlog - TARGET_BACKLOG) / PLAY_BYTES;
+    return 1.0 + SPA_CLAMP(error * PACE_GAIN, -PACE_LIMIT, PACE_LIMIT);
+}
+
+static void on_clock(void *data, uint64_t expirations)
+{
+    (void)expirations;
+    struct endpoint *node = data;
+    if (!node->running)
+        return;
+    uint64_t now = now_ns();
+    if (pw_stream_is_driving(node->stream)) {
+        node->late += node->triggered;
+        node->triggered = true;
+        pw_loop_invoke(pw_stream_get_data_loop(node->stream), start_cycle, 0, NULL, 0, true, node);
+    }
+    // Samples queued for the Mac, averaged over about 64 cycles.
+    node->backlog += ((double)node->ring.size - node->backlog) / 64;
+    uint64_t step = (uint64_t)(quantum_ns(node->position) * pace(node));
+    uint64_t next = node->next_cycle + step;
+    // After the VM was held up, skip the missed cycles rather than run them back to back.
+    if (next <= now)
+        next = now + step;
+    node->next_cycle = next;
+    arm_clock(node, next);
+
+    if (now - node->reported_at >= 10 * SPA_NSEC_PER_SEC) {
+        if (node->late)
+            fprintf(stderr, "vfm-audio: %s: %u graph cycles were still running when the next "
+                    "was due; pace %.3f\n", node->name, node->late, pace(node));
+        node->late = 0;
+        node->reported_at = now;
+    }
 }
 
 static void pump_audio(struct endpoint *node)
@@ -274,20 +373,44 @@ static void state_changed(void *data, enum pw_stream_state old, enum pw_stream_s
     node->running = state == PW_STREAM_STATE_STREAMING;
     if (old == PW_STREAM_STATE_STREAMING && !node->running)
         reset_audio(node);
+    if (node->clock && node->running != (old == PW_STREAM_STATE_STREAMING)) {
+        node->next_cycle = now_ns();
+        node->backlog = TARGET_BACKLOG;
+        node->triggered = false;
+        arm_clock(node, node->running ? node->next_cycle : 0);
+    }
     if (state == PW_STREAM_STATE_ERROR) {
         fprintf(stderr, "vfm-audio: PipeWire endpoint %s: %s\n", node->name, error);
         node->broken = true;
     }
 }
 
+static void io_changed(void *data, uint32_t id, void *area, uint32_t size)
+{
+    (void)size;
+    struct endpoint *node = data;
+    if (id == SPA_IO_Position)
+        node->position = area;
+}
+
+static void trigger_done(void *data)
+{
+    struct endpoint *node = data;
+    node->triggered = false;
+}
+
 static const struct pw_stream_events stream_events = {
     PW_VERSION_STREAM_EVENTS,
+    .io_changed = io_changed,
     .process = process,
     .state_changed = state_changed,
+    .trigger_done = trigger_done,
 };
 
 static void destroy_endpoint(struct endpoint *node)
 {
+    if (node->clock)
+        pw_loop_destroy_source(node->loop, node->clock);
     pw_stream_destroy(node->stream);
     close_link(&node->link);
     spa_list_remove(&node->list);
@@ -312,7 +435,8 @@ static void add_endpoint(struct agent *agent, uint64_t id, enum direction direct
         PW_KEY_NODE_NAME, key, PW_KEY_NODE_DESCRIPTION, name,
         PW_KEY_MEDIA_CLASS, output ? "Audio/Sink" : "Audio/Source",
         PW_KEY_NODE_LATENCY, "480/48000", PW_KEY_NODE_VIRTUAL, "true",
-        PW_KEY_PRIORITY_SESSION, id == 0 ? "2000" : "1100", NULL);
+        PW_KEY_PRIORITY_SESSION, id == 0 ? "2000" : "1100",
+        PW_KEY_PRIORITY_DRIVER, id == 0 ? "2000" : "1100", NULL);
     if (!properties) {
         free(node);
         return;
@@ -324,6 +448,11 @@ static void add_endpoint(struct agent *agent, uint64_t id, enum direction direct
     }
     // The hook is stored with its endpoint so it outlives callbacks.
     spa_list_append(&agent->endpoints, &node->list);
+    node->loop = pw_main_loop_get_loop(agent->loop);
+    if (output && !(node->clock = pw_loop_add_timer(node->loop, on_clock, node))) {
+        destroy_endpoint(node);
+        return;
+    }
 
     struct spa_audio_info_raw info = {
         .format = SPA_AUDIO_FORMAT_S16_LE, .rate = 48000, .channels = output ? 2 : 1,
@@ -333,8 +462,10 @@ static void add_endpoint(struct agent *agent, uint64_t id, enum direction direct
     struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof(storage));
     const struct spa_pod *format = spa_format_audio_raw_build(&builder, SPA_PARAM_EnumFormat, &info);
     pw_stream_add_listener(node->stream, &node->listener, &stream_events, node);
+    // A sink drives its graph at the pace at which the Mac consumes its periods.
+    enum pw_stream_flags flags = PW_STREAM_FLAG_MAP_BUFFERS | (output ? PW_STREAM_FLAG_DRIVER : 0);
     int result = pw_stream_connect(node->stream, output ? PW_DIRECTION_INPUT : PW_DIRECTION_OUTPUT,
-        PW_ID_ANY, PW_STREAM_FLAG_MAP_BUFFERS, &format, 1);
+        PW_ID_ANY, flags, &format, 1);
     if (result < 0) {
         fprintf(stderr, "vfm-audio: cannot publish %s: %s\n", name, spa_strerror(result));
         destroy_endpoint(node);

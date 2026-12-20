@@ -237,6 +237,7 @@ fn stream(
     let (mut seen, mut unreported, mut since) = (0, 0, Instant::now());
     // Periods received since the last report, to tell a slow guest from a late one.
     let mut received = 0u64;
+    let mut target_ms = queue.as_ref().map_or(0, Queue::target_ms);
     while !stop.load(Ordering::Relaxed) && still_connected(inventory, device) {
         if output {
             socket.read_exact(&mut playback)?;
@@ -250,13 +251,21 @@ fn stream(
                     let rate = received as f64 * period.as_secs_f64() / elapsed.as_secs_f64();
                     eprintln!(
                         "vfm-audio: {} ran dry {unreported} times in {} s; the guest was late \
-                         and sent {:.1}% of real time",
+                         and sent {:.1}% of real time; buffer now {} ms",
                         device.name,
                         elapsed.as_secs(),
-                        rate * 100.0
+                        rate * 100.0,
+                        queue.target_ms()
                     );
                     (unreported, received, since) = (0, 0, Instant::now());
+                } else if unreported == 0 && queue.target_ms() < target_ms {
+                    eprintln!(
+                        "vfm-audio: {} kept up; buffer now {} ms",
+                        device.name,
+                        queue.target_ms()
+                    );
                 }
+                target_ms = queue.target_ms();
                 if !queue.play(&playback) {
                     break;
                 }

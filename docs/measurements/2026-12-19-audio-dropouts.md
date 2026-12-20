@@ -94,3 +94,6 @@ level is not measured.
 - **[V]** The hot-plug patch opens a new PulseAudio connection every 500 ms from inside the game,
   costing about 13 ms of CPU each time under FEX (266 ms of CPU in 10 s for
   `wine_mmdevapi_notification`). A subscription would avoid it.
+
+The Mac now paces the graph and the playback buffer adapts (ADR-0039,
+[2026-12-20 measurements](2026-12-20-mac-paced-audio.md)).

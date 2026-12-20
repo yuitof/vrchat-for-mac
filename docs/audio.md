@@ -45,21 +45,31 @@ service sets `LimitRTPRIO=60` and `LimitNICE=-11`. PipeWire's module-rt then put
 loops at SCHED_FIFO and the main threads at nice -11. vfm-audio runs its main loop, where its
 streams are processed, at SCHED_FIFO 55. `/etc/security/limits.d/90-vfm-nice.conf` lets
 wineserver turn the game's Windows thread priorities into nice values in [-11, 11]. Its
-TIME_CRITICAL audio thread otherwise waits for a CPU longer than it runs.
+TIME_CRITICAL audio thread otherwise waits for a CPU longer than it runs. vCPU threads and the
+host's audio connection threads run at user-interactive QoS.
 
-The guest graph runs at a fixed 1024-frame quantum
-(`/etc/pipewire/pipewire.conf.d/90-vfm-quantum.conf`). Its driver is a timer that catches up
-after the VM was descheduled on the Mac. PipeWire abandons a cycle that has not finished when the
-next one starts (`src/pipewire/impl-node.c:2098-2117` at PipeWire 1.6.12, read from its source) **[V]**, and that audio is
-lost. At VRChat's own 256-frame quantum a busy Mac cost several percent of the audio. The guest
-client keeps 8 periods so catch-up quanta fit, and host playback keeps 4 periods (40 ms) so a
-quantum that arrives late does not run it dry. This adds roughly 35 ms of output latency
-**[I]**. vCPU threads and the host's audio connection threads run at user-interactive QoS.
+## Pace and buffering (ADR-0039)
 
-After an underrun, host playback stays silent until its ring is full again. A late period then
-costs one gap rather than a run of fragments. The launcher log reports underruns that occur
-while the guest is still sending (`… ran dry N times in S s; the guest was late and sent P% of
-real time`). See [the 2026-12-19 measurements](measurements/2026-12-19-audio-dropouts.md).
+Each Mac output in the guest drives its own graph. Its timer starts one cycle per quantum and,
+while the Mac is connected, runs up to 5 % slower or faster to keep about one period queued in
+vfm-audio. The Mac acknowledges a period only when its playback ring has room, so the graph follows
+the pace at which the Mac plays, including a device clock that drifts from the guest's. After the
+VM was held up, the timer skips the missed cycles rather than running them back to back.
+Without a connection it runs at the guest clock.
+
+The graph runs at 1024 frames (`/etc/pipewire/pipewire.conf.d/90-vfm-quantum.conf`). Each cycle
+wakes several processes, and in the VM those wake-ups are late by more than VRChat's 256-frame
+quantum several times every 10 s, which loses that cycle's audio **[V]**.
+
+Host playback keeps an adaptive target of 10–100 ms, starting at 40 ms. Each underrun adds 10 ms.
+After a minute, or three minutes after an underrun, in which the ring always held a period more
+than Core Audio took, it removes 10 ms. After an underrun, playback stays silent until the ring
+reaches the target again, so a late period costs one gap rather than a run of fragments. The
+launcher log reports underruns that occur while the guest is still sending (`… ran dry N times in
+S s; the guest was late and sent P% of real time; buffer now T ms`) and each reduction (`… kept
+up; buffer now T ms`). vfm-audio reports cycles still running when the next was due. See the
+[2026-12-19](measurements/2026-12-19-audio-dropouts.md) and
+[2026-12-20](measurements/2026-12-20-mac-paced-audio.md) measurements.
 
 ## Development and verification
 

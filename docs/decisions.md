@@ -852,3 +852,30 @@ kept, so existing users see a change only when theirs exceed the new limits. On 
 guest gets 4 GiB, below anything measured; those Macs remain unsupported in practice (R-ENV-8).
 Base chips with 4 performance cores get 6 vCPUs, so two run on efficiency cores. Not measured:
 busy instances, other Mac models and why 4 vCPUs fails.
+
+## ADR-0039: Let the Mac pace the guest's audio graph and adapt the playback buffer (requested by the project owner, 2026-12-20)
+
+**Context.** The guest's audio graph ran on PipeWire's timer driver at the guest clock. After the
+VM was held up on a busy Mac, that driver ran the missed cycles back to back and PipeWire abandoned
+those still running, losing audio. A fixed 1024-frame quantum and larger fixed rings (c6027ac)
+made this rare at about 35 ms more latency, in every condition. The owner asked for the Mac to
+set the pace, for a buffer that is small when there is little work and grows under load, and, if
+possible, for VRChat's 256-frame quantum again.
+
+**Decision.**
+- Each Mac output's PipeWire sink is a driver with its own timer, one cycle per quantum. While
+  connected, the timer runs up to 5 % slower or faster to keep about one period queued for the
+  Mac. Missed cycles are skipped. The wire protocol is unchanged: the Mac's acknowledgment is the
+  pace signal.
+- Host playback keeps an adaptive target (10–100 ms, starting at 40 ms): it grows by a period on
+  each underrun and shrinks by one after a window in which one period less would not have run dry.
+- The quantum stays at 1024 frames. Starting a cycle per acknowledgment, one at a time, broke
+  asynchronous followers and fell behind. At 256 frames the clocked driver still lost cycles every
+  few seconds on an idle Mac
+  ([measurements](measurements/2026-12-20-mac-paced-audio.md)).
+
+**Consequences.** Latency at rest falls to about 100 ms and grows only while the Mac is busy.
+Outputs with their own clocks (USB, Bluetooth, displays) should no longer slowly over- or
+underflow; this is not yet measured. A smaller quantum needs the guest's audio processes to wake
+reliably within a few milliseconds. The microphone still follows whichever driver its graph has.
+
