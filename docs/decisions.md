@@ -279,10 +279,11 @@ relative gameplay or absolute menu input.
 macOS 26.6 probe, the game view received no movement events during the overview, so recentering
 stopped automatically **[V]**. [Measurements](measurements/2026-12-13-m11-m18.md#mission-control-and-gameplay-pointer)
 
-**Recenter correction.** Resume normal cursor movement immediately after each recenter. Measure
-the relocation from the live pointer position and account for it on the first event generated
-after the move. Older events can still be queued and carry ordinary mouse movement. The handler
-uses the event's post-recenter position to choose between the original and adjusted delta.
+**Recenter correction.** Resume normal cursor movement immediately after each recenter. Bracket
+the move with timestamps and compare an event inside that interval with the old and new cursor
+positions. Forward ordinary deltas for queued events from before the move. Measure the first
+post-move delta from the center, adding any pre-move displacement that AppKit coalesced into
+that event and has yet to deliver separately.
 [Measurements](measurements/2026-12-19-pointer-recentering.md)
 
 **Shake to locate.** The transparent cursor did not prevent macOS's enlarged "shake to locate"

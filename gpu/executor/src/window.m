@@ -422,7 +422,9 @@ static const struct {
 @property(nonatomic, strong) NSTimer *systemCursorTimer;
 @property(nonatomic) NSPoint lastRecenter;
 @property(nonatomic) NSSize recenterOffset;
-@property(nonatomic) NSTimeInterval recenterTime;
+@property(nonatomic) NSSize motionBeforeRecenter;
+@property(nonatomic) NSTimeInterval recenterStarted;
+@property(nonatomic) NSTimeInterval recenterFinished;
 @property(nonatomic) BOOL inputSuspended;
 @property(nonatomic) BOOL guestInputInUse;
 @property(nonatomic) BOOL supportsCursorState;
@@ -878,19 +880,21 @@ static const struct {
     NSWindow *window = self.window;
     // AppKit can deliver an older location than the cursor we are about to move.
     // The pointer may have overshot the image; bring it back from wherever it is.
-    point = [self convertPoint:window.mouseLocationOutsideOfEventStream fromView:nil];
-    if (fabs(point.x - center.x) < marginX && fabs(point.y - center.y) < marginY) return;
+    NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
+    NSPoint source = [self convertPoint:window.mouseLocationOutsideOfEventStream fromView:nil];
+    if (fabs(source.x - center.x) < marginX && fabs(source.y - center.y) < marginY) return;
     NSScreen *screen = window.screen;
     NSPoint target = [window convertPointToScreen:[self convertPoint:center toView:nil]];
     if (!screen || !NSPointInRect(target, screen.frame)) return;
     CGPoint screenPoint = CGPointMake(target.x - NSMinX(screen.frame), NSMaxY(screen.frame) - target.y);
-    NSTimeInterval recenterTime = NSProcessInfo.processInfo.systemUptime;
     if (CGDisplayMoveCursorToPoint(screen_id(screen), screenPoint) != kCGErrorSuccess) return;
+    self.recenterFinished = NSProcessInfo.processInfo.systemUptime;
     // Resume cursor movement immediately so the next event has an up-to-date location.
     CGAssociateMouseAndMouseCursorPosition(true);
     self.lastRecenter = center;
-    self.recenterOffset = NSMakeSize(center.x - point.x, point.y - center.y);
-    self.recenterTime = recenterTime;
+    self.recenterOffset = NSMakeSize(center.x - source.x, source.y - center.y);
+    self.motionBeforeRecenter = NSMakeSize(source.x - point.x, point.y - source.y);
+    self.recenterStarted = started;
 }
 
 - (void)relativeMotion:(NSEvent *)event atPoint:(NSPoint)point inImage:(NSRect)image {
@@ -903,16 +907,24 @@ static const struct {
         self.relativeClickTime = 0;
     }
     NSSize offset = self.recenterOffset;
-    if (!NSEqualSizes(offset, NSZeroSize) && event.timestamp >= self.recenterTime) {
-        // Queued events from before the warp carry ordinary movement. Reconcile the
-        // first newer event with its location because its delta may include the warp.
-        self.recenterOffset = NSZeroSize;
-        CGFloat errorX = dx - (point.x - self.lastRecenter.x);
-        CGFloat errorY = dy - (self.lastRecenter.y - point.y);
-        CGFloat correctedError = hypot(errorX - offset.width, errorY - offset.height);
-        if (correctedError < hypot(errorX, errorY)) {
-            dx -= offset.width;
-            dy -= offset.height;
+    if (!NSEqualSizes(offset, NSZeroSize)) {
+        CGFloat fromCenterX = point.x - self.lastRecenter.x;
+        CGFloat fromCenterY = self.lastRecenter.y - point.y;
+        CGFloat fromSourceX = fromCenterX + offset.width;
+        CGFloat fromSourceY = fromCenterY + offset.height;
+        // An event generated during the cursor move can still have the old coordinates.
+        // Use its position to tell which side of the warp it belongs to.
+        if (event.timestamp >= self.recenterFinished ||
+            (event.timestamp >= self.recenterStarted &&
+             hypot(fromCenterX, fromCenterY) < hypot(fromSourceX, fromSourceY))) {
+            // AppKit can coalesce motion on both sides of the warp into this event.
+            dx = self.motionBeforeRecenter.width + fromCenterX;
+            dy = self.motionBeforeRecenter.height + fromCenterY;
+            self.recenterOffset = NSZeroSize;
+        } else {
+            // A queued event reports the pre-warp motion itself. Its coordinates can
+            // pass the sampled source before the warp executes, so do not subtract them.
+            self.motionBeforeRecenter = NSZeroSize;
         }
     }
     int16_t x = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, dx)));
