@@ -43,3 +43,100 @@ to 16.67 ms. The probe tested display behavior with a controlled input schedule.
 in sequence. Delays before presentation also contributed to some hitches. The trace covers one
 windowed session and measures drawable order and timing. It does not establish the temporal order
 of the rendered image content or cover fullscreen or external displays.
+
+## December 21 retest during desktop mouse-look
+
+**[V]** On the M1 Max with the built-in display reporting 120 Hz, a diagnostic build
+logged Metal present requests, command-buffer commit times, GPU start and end times, and
+drawable presentation timestamps. A host probe sent four 180-sample left and right turns
+at a nominal 120 Hz, first at ±6 and then at ±12 points per event. TCP 7002 carried the
+corresponding relative input. The test alternated immediate presentation and adaptive
+pacing within the same game session. Statistics exclude gaps between scripted turns.
+
+**[V]** One immediate-presentation gap was 29.94 ms even though the two requests were
+16.29 ms apart and their GPU completions were 16.16 ms apart. Four ordinary +11 or +12
+mouse messages arrived during the gap. A separate dropped frame took 51.93 ms from the
+present request to GPU completion. A later trace recorded a 33.33 ms display gap in which
+the affected frame was committed within 0.05 ms, waited 16.23 ms to start on the GPU, and
+ran for 4.59 ms. Another 41.67 ms gap already had a 36.80 ms interval between present
+requests. These were distinct timing patterns.
+
+**[V]** A 16.67 ms minimum presentation duration reduced display jitter at the observed
+60 fps cadence. The test executor selects this policy for immediate presents from a
+visible host window when 32 requests average within 2.5% of half the current refresh
+rate on a display at 100 Hz or higher. The policy relearns after a long gap, a display
+change, faster consecutive requests, or a slow drawable acquisition. Explicit guest
+presentation durations continue through DXMT. The shorter single-refresh hint still
+had a 25 ms 95th-percentile display interval in its comparison run.
+
+| Paired test | Present requests | Display interval p95 / max | Median request to display |
+|---|---:|---:|---:|
+| A, immediate | 354 | 25.00 / 54.17 ms | 18.10 ms |
+| A, adaptive | 356 | 16.67 / 25.00 ms | 25.46 ms |
+| B, immediate | 356 | 22.22 / 33.33 ms | 18.06 ms |
+| B, adaptive | 357 | 16.67 / 25.00 ms | 24.97 ms |
+| Commit trace, immediate | 352 | 25.00 / 41.67 ms | 19.53 ms |
+| Commit trace, adaptive | 354 | 16.67 / 25.00 ms | 24.80 ms |
+| Commit trace, adaptive repeat | 357 | 16.67 / 25.00 ms | 23.38 ms |
+
+**[I]** Pacing reduces visible timing variation at the cost of several milliseconds from
+request to display. Delays in frame production and Metal queue scheduling can still
+produce a hitch. The timestamp trace narrows where those delays occur. It does not
+identify which other GPU work or guest scheduling activity caused them.
+
+**[V]** The cadence logic was also exercised with a synthetic clock. It entered pacing
+after 32 half-refresh intervals and returned to immediate presentation for faster
+production, a hidden window, and a switch to 60 Hz. In the drawable-acquisition probe,
+one wait longer than half the target period or three consecutive waits longer than
+one sixteenth of the period released pacing.
+
+**[V]** The uninstrumented test executor passed the in-world turn check in a
+1209×680-point window. The largest interval between complete window-capture samples
+during those turns was 18.17 ms. Window-capture timestamps measure a different stage
+from Metal's presentation timestamps. All 11 executor tests passed, and the GPU
+fuzzer completed 30 sessions of 100 iterations without a fault, hang, or abort.
+
+## December 21 follow-up with a stationary view
+
+**[V]** On the same Mac, the window was 1280×720 points and the built-in display
+reported 120 Hz. A diagnostic executor alternated immediate and adaptive Metal
+presents in the same world. It recorded request, command-buffer commit, GPU start
+and end, and positive Metal `presentedTime` by drawable sequence number. The table
+uses two roughly six-second samples per mode, with one pair in each order. All
+requests in those samples had a display timestamp. Segments that included the
+window becoming hidden or reappearing were excluded, and intervals were measured
+within each sample. All 728 adaptive requests used the 16.67 ms minimum duration.
+
+| Measurement | Immediate | Adaptive |
+|---|---:|---:|
+| Displayed frames | 725 | 728 |
+| Display intervals within 0.5 ms of 16.67 ms | 276 / 723 (38.2%) | 701 / 726 (96.6%) |
+| Display intervals below 12.5 ms | 32 | 11 |
+| Display intervals of 24.5 ms or more | 4 | 14 |
+| Display interval p95 / p99 / max | 20.22 / 22.13 / 30.46 ms | 16.67 / 25.00 / 25.00 ms |
+| Present request to display, median | 9.59 ms | 26.70 ms |
+| GPU completion to display, median | 0.37 ms | 17.53 ms |
+
+**[V]** All displayed drawables remained in sequence. In one immediate-presentation
+pair, present requests arrived 16.08 ms apart and the GPU finished them 16.21 ms
+apart. The screen interval was 25.00 ms, followed by 2.08 ms. In a different pair
+the screen interval was 30.46 ms and the requests were already 27.95 ms apart.
+The latter command buffer was committed 0.05 ms after its request and completed
+11.57 ms after the request.
+
+**[V]** Approximately 8 ms guest `/proc/<pid>/task/<tid>/schedstat` samples were
+aligned to the host using the lowest observed SSH delivery offsets. The samples
+covered 24.78 ms of the 27.95 ms request gap. Over the covered interval, the game
+process's main thread accumulated 16.33 ms of CPU time and 0.14 ms of runnable
+wait. The active DXMT encode thread accumulated 1.16 ms of CPU time and 0.07 ms
+of runnable wait. These counters apply to the sampled interval and do not
+identify what executed or which wait accounted for the rest of the gap.
+
+**[I]** Immediate presentation can display adjacent ready frames unevenly. The
+adaptive hint improves the usual spacing by waiting for a minimum duration
+between presents. It added 17.11 ms of median request-to-display time here,
+nearly all after GPU completion, and produced more intervals near 25 ms in
+these stationary samples. Earlier turn samples showed smaller latency increases.
+The request gaps and GPU queue delays measured above are separate sources of a
+hitch. The current measurements do not resolve the cause of the request gaps
+inside the guest or isolate the compositor's scheduling decision.
