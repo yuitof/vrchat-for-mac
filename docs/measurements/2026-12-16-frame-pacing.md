@@ -140,3 +140,37 @@ these stationary samples. Earlier turn samples showed smaller latency increases.
 The request gaps and GPU queue delays measured above are separate sources of a
 hitch. The current measurements do not resolve the cause of the request gaps
 inside the guest or isolate the compositor's scheduling decision.
+
+## December 21 rerun with the game FPS limit set to Unlimited
+
+**[R]** The user changed VRChat's FPS setting to Unlimited before the rerun.
+
+**[V]** The 1280×720-point window was visible on the built-in 120 Hz display.
+The same diagnostic executor alternated immediate and adaptive modes across
+six roughly nine-second stationary samples. It then ran four 180-event scripted
+turns at ±6 and ±12 points per event in each mode, at a nominal 120 Hz.
+Statistics use adjacent positive Metal timestamps within each sample or turn.
+The window stayed visible during the samples. No adaptive minimum-duration
+hint was used in any of them.
+
+| Sample | Present requests/s | Displayed / requested | Display interval p95 / max | Median request to display |
+|---|---:|---:|---:|---:|
+| Stationary, immediate | 88.6 | 2,444 / 2,447 | 13.97 / 35.51 ms | 9.23 ms |
+| Stationary, adaptive eligible | 87.9 | 2,422 / 2,423 | 14.05 / 27.81 ms | 9.26 ms |
+| Turning, immediate | 78.9 | 464 / 467 | 16.67 / 58.33 ms | 19.34 ms |
+| Turning, adaptive eligible | 77.5 | 458 / 463 | 16.67 / 29.17 ms | 18.92 ms |
+
+**[V]** The longest stationary display interval, 35.51 ms, followed a
+38.72 ms gap between present requests. During a scripted turn, one 58.33 ms
+display interval followed a 52.25 ms request gap. A different pair during a
+turn arrived 10.81 ms apart and finished on the GPU 11.32 ms apart, yet was
+displayed 25.48 ms apart. The turn samples also showed a higher median lag from
+GPU completion to display (11.13–11.62 ms) than the stationary samples
+(0.32 ms).
+
+**[I]** The uncapped cadence kept the half-refresh policy inactive in this run.
+Both late requests and delays after GPU completion can still interrupt a turn.
+The timestamp capture measures the delay from the host's Metal present call
+until Metal reports the drawable displayed. It excludes input delivery and
+game work before the call, and does not resolve why display scheduling differed
+between the stationary view and the scripted turns.
