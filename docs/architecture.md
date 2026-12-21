@@ -239,3 +239,6 @@ policy).
 7. If you reopen VRChat during shutdown, the splash waits for the VM to exit, then starts VRChat
    with the current settings. Closing the splash or quitting cancels the pending launch
    ([ADR-0041](decisions.md#adr-0041-queue-a-reopen-during-vm-shutdown)).
+8. **VRChat → Sign Out of Steam…** closes the game and asks the active guest’s Steam client to
+   run its own Sign Out action. Once Steam returns to sign-in, the launcher shuts down the guest
+   and quits. The next launch uses the usual Steam sign-in flow and the existing game installation.

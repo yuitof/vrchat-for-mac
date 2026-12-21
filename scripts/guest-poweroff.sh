@@ -14,7 +14,10 @@ exec "$root/scripts/guest-ssh.sh" '
   R=$HOME/.local/share/Steam
   steam_pattern="^$R/steamrtarm64/steam([[:space:]]|$)"
   if pgrep -f "$steam_pattern" >/dev/null; then
-    LD_LIBRARY_PATH=$R/steamrtarm64 timeout 20 "$R/steamrtarm64/steam" -shutdown >/dev/null 2>&1 || true
+    # The standalone sign-in window needs a window close after signing out.
+    if ! /usr/libexec/vfm/steam-startup close-sign-in >/dev/null 2>&1; then
+      LD_LIBRARY_PATH=$R/steamrtarm64 timeout 20 "$R/steamrtarm64/steam" -shutdown >/dev/null 2>&1 || true
+    fi
     for i in $(seq 40); do pgrep -f "$steam_pattern" >/dev/null || break; sleep 1; done
   fi
   sync

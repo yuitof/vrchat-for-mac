@@ -1139,6 +1139,20 @@ static void post_launcher_request(NSString *event, NSWindow *window) {
     if (registered) notify_cancel(token);
 }
 
+static void activate_launcher(void) {
+    // macOS lets the active app yield and then activate another app from itself.
+    const char *launcherPID = getenv("VFM_LAUNCHER_PID");
+    NSRunningApplication *launcher = launcherPID
+        ? [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)atoi(launcherPID)] : nil;
+    if (!launcher) {
+        fprintf(stderr, "vfm-window: the launcher is not running\n");
+    } else if (@available(macOS 14.0, *)) {
+        [NSApp yieldActivationToApplication:launcher];
+        if (![launcher activateFromApplication:NSRunningApplication.currentApplication options:0])
+            fprintf(stderr, "vfm-window: macOS declined to activate the launcher\n");
+    }
+}
+
 static void request_game_shutdown(NSWindow *window, const char *event) {
     if ([window.contentView isKindOfClass:[VfmView class]]) {
         VfmView *view = (VfmView *)window.contentView;
@@ -1170,18 +1184,7 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     NSString *event = [NSString stringWithFormat:@"%s.settings", readyEvent];
     // The state names the game window's display, where the launcher centers Settings.
     post_launcher_request(event, NSApp.keyWindow ?: NSApp.mainWindow);
-    // Hand activation to the launcher now, while this app is still active: macOS lets the
-    // active app yield and then activate another app from itself.
-    const char *launcherPID = getenv("VFM_LAUNCHER_PID");
-    NSRunningApplication *launcher = launcherPID
-        ? [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)atoi(launcherPID)] : nil;
-    if (!launcher) {
-        fprintf(stderr, "vfm-window: settings: the launcher is not running\n");
-    } else if (@available(macOS 14.0, *)) {
-        [NSApp yieldActivationToApplication:launcher];
-        if (![launcher activateFromApplication:NSRunningApplication.currentApplication options:0])
-            fprintf(stderr, "vfm-window: settings: macOS declined to activate the launcher\n");
-    }
+    activate_launcher();
 }
 - (void)revealLauncherLog:(NSMenuItem *)sender {
     const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
@@ -1220,6 +1223,28 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
         // The splash shows the restart on the game window's display.
         if (response == NSAlertFirstButtonReturn) post_launcher_request(event, window);
+    }];
+}
+- (void)signOutOfSteam:(id)sender {
+    (void)sender;
+    const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
+    NSWindow *window = current_game_window();
+    if (!readyEvent || !window || window.attachedSheet) {
+        NSBeep();
+        return;
+    }
+    NSString *event = [NSString stringWithFormat:@"%s.sign-out-steam", readyEvent];
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"Sign out of Steam?";
+    alert.informativeText = @"Signing out will close VRChat. You’ll need to sign in to Steam the next time you play.";
+    [alert addButtonWithTitle:@"Sign Out"].hasDestructiveAction = YES;
+    [alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\e";
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
+        if (response != NSAlertFirstButtonReturn) return;
+        VfmView *view = (VfmView *)window.contentView;
+        [view saveWindowState];
+        post_launcher_request(event, window);
+        activate_launcher();
     }];
 }
 - (void)windowDidBecomeKey:(NSNotification *)n {
@@ -1583,6 +1608,7 @@ static void install_game_menu(VfmWindowDelegate *target) {
     settings.target = target;
     [appMenu addItem:NSMenuItem.separatorItem];
     [appMenu addItemWithTitle:@"Clear Cache…" action:@selector(clearVRChatCache:) keyEquivalent:@""].target = target;
+    [appMenu addItemWithTitle:@"Sign Out of Steam…" action:@selector(signOutOfSteam:) keyEquivalent:@""].target = target;
     [appMenu addItem:NSMenuItem.separatorItem];
     [appMenu addItemWithTitle:@"Quit VRChat" action:@selector(terminate:) keyEquivalent:@"q"];
     appItem.submenu = appMenu;

@@ -32,6 +32,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         case checkingGame, installingGame, updatingGame, signingInAfterRestart
         case requestingGame, waitingForLaunchOptions
         case choosingDesktopMode, waitingForGameProcess, initializingGame, waitingForWindow, ready
+        case signingOutOfSteam
 
         static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 
@@ -89,6 +90,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .initializingGame: 0.84
             case .waitingForWindow: 0.93
             case .ready: 1
+            case .signingOutOfSteam: 0.95
             }
         }
 
@@ -123,6 +125,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .initializingGame: "Initializing VRChat…"
             case .waitingForWindow: "Waiting for the VRChat window…"
             case .ready: "VRChat window ready"
+            case .signingOutOfSteam: "Signing out of Steam…"
             }
         }
 
@@ -175,6 +178,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var gameDockHandoffDeadline = DispatchTime(uptimeNanoseconds: 0)
     private var settingsToken: Int32?
     private var clearCacheToken: Int32?
+    private var steamSignOutToken: Int32?
     private var logTokens: [Int32] = []
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow? {
@@ -216,6 +220,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var quitAfterShutdown = false
     private var reopenAfterShutdown = false
     private var forceStartupShutdown = false
+    private var signingOutOfSteam = false
 
     let hardware = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
     let host = HostResources.current
@@ -671,14 +676,16 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             closeToken = token
             let readyResult = notify_register_dispatch(windowReadyEvent, &token, .main) { [weak self] receivedToken in
                 MainActor.assumeIsolated {
-                    guard let self, self.windowReadyToken == receivedToken, !self.stopping else { return }
+                    guard let self, self.windowReadyToken == receivedToken, !self.stopping,
+                          !self.signingOutOfSteam else { return }
                     self.setMilestone(.ready)
                     if NSApp.activationPolicy() == .regular, NSApp.setActivationPolicy(.accessory) {
                         // The Dock keeps the launcher's tile for about 550 ms as it removes it.
                         self.gameDockHandoffDeadline = .now() + .milliseconds(600)
                     }
                     DispatchQueue.main.asyncAfter(deadline: self.gameDockHandoffDeadline) { [weak self] in
-                        guard let self, self.windowReadyToken == receivedToken, !self.stopping else { return }
+                        guard let self, self.windowReadyToken == receivedToken, !self.stopping,
+                              !self.signingOutOfSteam else { return }
                         self.startup = .ready
                         self.splashWindow?.orderOut(nil)
                         // The game opens on the splash's display. This event also unmutes the VM.
@@ -719,6 +726,18 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 return
             }
             clearCacheToken = token
+            let steamSignOutResult = notify_register_dispatch("\(windowReadyEvent).sign-out-steam", &token, .main) { [weak self] token in
+                MainActor.assumeIsolated {
+                    guard let self, self.steamSignOutToken == token else { return }
+                    self.signOutOfSteam(on: Self.screen(notifiedBy: token))
+                }
+            }
+            guard steamSignOutResult == NOTIFY_STATUS_OK else {
+                cancelWindowEvents()
+                failStartup("Could not listen for Steam sign-out requests.")
+                return
+            }
+            steamSignOutToken = token
             // Finder requests stay in the launcher; the executor has no access to the log files.
             for (event, url) in [("vm-log", log), ("launch-log", launchLog)] {
                 let result = notify_register_dispatch("\(windowReadyEvent).\(event)", &token, .main) { [weak self] token in
@@ -1083,10 +1102,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private func didStop(_ result: Int32) {
+        let interruptedSignOut = signingOutOfSteam
         readiness?.cancel()
         readiness = nil
         cancelGameLaunch()
         cancelWindowEvents()
+        signingOutOfSteam = false
         vm = nil
         cameraPermission = nil
         ProcessInfo.processInfo.enableAutomaticTermination("The virtual machine is running.")
@@ -1118,7 +1139,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         } else if startup == .failed {
             stopping = false
         } else {
-            let title = startup == .ready ? "VRChat stopped unexpectedly" : "VRChat couldn’t start"
+            let title = if interruptedSignOut {
+                "Couldn’t sign out of Steam"
+            } else if startup == .ready {
+                "VRChat stopped unexpectedly"
+            } else {
+                "VRChat couldn’t start"
+            }
             failStartup(result == 0 ? "The virtual machine stopped unexpectedly."
                                     : "The virtual machine exited with status \(result).",
                         title: title)
@@ -1127,6 +1154,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func closeSession() {
+        // The sign-out flow owns shutdown after it starts closing the game.
+        guard !signingOutOfSteam else { return }
         // AppKit can wait in a modal run loop when terminate() is deferred.
         // Finish the asynchronous shutdown before initiating a programmatic quit.
         if reopenAfterShutdown {
@@ -1142,6 +1171,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func requestQuit() -> NSApplication.TerminateReply {
+        guard !signingOutOfSteam else { return .terminateCancel }
         if vm != nil {
             quitPending = true
             closeSession()
@@ -1191,11 +1221,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         if let windowReadyToken { notify_cancel(windowReadyToken) }
         if let settingsToken { notify_cancel(settingsToken) }
         if let clearCacheToken { notify_cancel(clearCacheToken) }
+        if let steamSignOutToken { notify_cancel(steamSignOutToken) }
         for token in logTokens { notify_cancel(token) }
         closeToken = nil
         windowReadyToken = nil
         settingsToken = nil
         clearCacheToken = nil
+        steamSignOutToken = nil
         logTokens.removeAll()
         gameActivationEvent = nil
     }
@@ -1227,6 +1259,53 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case 2: self.failStartup("Steam did not finish closing VRChat.", title: title)
             case 3: self.failStartup("VRChat quit, but its cache could not be deleted.", title: title)
             default: self.failStartup("The virtual machine did not respond.", title: title)
+            }
+        }
+    }
+
+    private func signOutOfSteam(on screen: NSScreen?) {
+        guard startup == .ready, running, !stopping, !signingOutOfSteam, let process = vm else { return }
+        signingOutOfSteam = true
+        cancelGameLaunch()
+        startup = .inProgress
+        setMilestone(.signingOutOfSteam)
+        if let target = screen ?? splashScreen { centerSplash(on: target) }
+        splashWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+
+        Task {
+            while vm === process {
+                let quitResult = await guestCommand("scripts/guest-quit-vrchat.sh", ["--graceful"])
+                guard vm === process else { return }
+                let message: String
+                switch quitResult {
+                case 0:
+                    let signOutResult = await guestCommand("scripts/guest-steam-sign-out.sh", [])
+                    guard vm === process else { return }
+                    if signOutResult == 0 {
+                        signingOutOfSteam = false
+                        closeSession()
+                        return
+                    }
+                    message = "Steam didn’t return to its sign-in window."
+                case 1: message = "VRChat didn’t close."
+                case 2: message = "Steam is still closing the VRChat session."
+                default: message = "The virtual machine didn’t respond."
+                }
+
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "Couldn’t sign out of Steam"
+                alert.informativeText = message
+                alert.addButton(withTitle: "Retry")
+                alert.addButton(withTitle: "Quit VRChat").keyEquivalent = "\u{1b}"
+                NSApp.activate()
+                let response = alert.runModal()
+                guard vm === process else { return }
+                if response == .alertFirstButtonReturn { continue }
+                signingOutOfSteam = false
+                closeSession()
+                return
             }
         }
     }
