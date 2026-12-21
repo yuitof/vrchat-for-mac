@@ -244,3 +244,50 @@ the host mouse path under the conditions tested. A separate native replay
 with pointer activity did not reproduce the same relationship consistently.
 The traces narrow the effect to host presentation scheduling during VRChat
 mouse-look. They do not identify the precise macOS scheduling decision.
+
+## December 21 comparison of system and transparent cursor hiding
+
+**[V]** The installed launcher started a temporary executor built from `c3c6538`.
+The test used the built-in ProMotion display and a visible 1512×949-point game
+window. The executor independently toggled its system cursor hide
+(`NSCursor.hide`) and its transparent AppKit cursor rectangle, while preserving
+relative input and recentering. For each cursor state, it recorded two passes
+of four 180-event turns using six-point mouse steps at 120 Hz, reversing
+direction every 18 events. The analysis trimmed the first and last 150 ms
+of each turn.
+
+**[V]** DXMT supplied an 8.33 ms minimum duration during the measured gameplay
+in this session. The diagnostic build also repeated the matrix with immediate
+presentation substituted at the validated host Metal call. In that comparison,
+every sampled request used immediate presentation.
+
+| Cursor state, immediate presentation | Requested frames/s | Display gaps within 0.35 ms of an 8.33 ms multiple | p95 absolute difference between display and GPU gaps | Median GPU completion to display | Present request to display p50 / p95 | Display gap p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| Transparent cursor and system hide | 67.7 | 92.0% | 6.61 ms | 9.61 ms | 20.34 / 24.22 ms | 25.00 ms |
+| System hide only | 64.4 | 94.7% | 6.40 ms | 8.79 ms | 20.54 / 24.15 ms | 25.00 ms |
+| Transparent cursor only | 65.5 | 7.8% | 0.25 ms | 0.44 ms | 11.32 / 14.02 ms | 24.59 ms |
+| Visible arrow | 63.7 | 10.8% | 0.23 ms | 0.47 ms | 12.36 / 14.32 ms | 25.00 ms |
+
+**[V]** With the guest's 8.33 ms minimum duration in use, the median wait
+after GPU completion was 4.70 ms with both hiding methods and 5.94 ms with the
+transparent cursor alone. The p99 display gap was 25.00 ms in both modes.
+The latency benefit from using just the transparent cursor was specific to
+the immediate-presentation comparison.
+
+**[V]** A separate immediate-presentation repeat compared both hiding methods
+with the transparent cursor alone while Instruments recorded a Metal System
+Trace. Both samples displayed 301 frames at approximately 63 requests/s.
+The median wait from GPU completion to display was 9.36 ms and 0.43 ms
+respectively. Median request-to-display latency was 21.20 ms and 11.77 ms.
+The p95 absolute difference between GPU and display gaps was 6.71 ms and
+0.33 ms.
+
+**[I]** System cursor hiding explains why normal mouse-look shifted most
+immediate presents onto the 8.33 ms grid in this test. Removing the system
+hide can reduce latency when Metal is presenting immediately. In the
+transparent-cursor run, seven of the eight gaps of at least 24.5 ms were
+dominated by late requests, so the change cannot eliminate all visible
+hitches. The display timestamps alone do not identify the internal macOS
+path used for each drawable. A transparent cursor can still allow macOS
+shake-to-locate to reveal the pointer during fast motion.
+[Shake-to-locate measurements](2026-12-19-shake-to-locate.md)
