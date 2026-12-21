@@ -100,6 +100,7 @@ pub struct Context<B: Blobs> {
     recent_failures: Vec<Instant>,
     /// Protocol v1 (DXMT call forwarding), enabled with `enable_v1`.
     v1: Option<v1::V1>,
+    deferred_slots: [bool; p::REPLY_SLOTS as usize],
     /// Messages processed and rejected (statistics / tests).
     pub processed: u64,
     pub rejected: u64,
@@ -148,6 +149,7 @@ impl<B: Blobs> Context<B> {
             lost: false,
             recent_failures: Vec::new(),
             v1: None,
+            deferred_slots: [false; p::REPLY_SLOTS as usize],
             processed: 0,
             rejected: 0,
         };
@@ -166,12 +168,22 @@ impl<B: Blobs> Context<B> {
 
     /// Mirror fired event notifications: raise each slot, then bump the generation
     /// in slot 0 that guest listener threads wait on.
-    fn flush_events(&self) {
-        let Some(v) = &self.v1 else { return };
-        for (slot, seq, out) in v.events.take_replies() {
+    fn flush_events(&mut self) {
+        let Some(v) = &mut self.v1 else { return };
+        let pipelines = v.take_pipeline_replies();
+        let replies = v.events.take_replies();
+        let fired = v.events.take();
+        for (slot, seq, out) in replies {
+            self.deferred_slots[slot as usize] = false;
             self.reply(slot, seq, p::Status::Ok, &out);
         }
-        let fired = v.events.take();
+        for reply in pipelines {
+            self.deferred_slots[reply.slot as usize] = false;
+            if reply.status != p::Status::Ok {
+                self.fail(reply.seq, reply.opcode, reply.status, false);
+            }
+            self.reply(reply.slot, reply.seq, reply.status, &reply.body);
+        }
         if fired.is_empty() {
             return;
         }
@@ -268,6 +280,9 @@ impl<B: Blobs> Context<B> {
     /// Process every complete message currently in the ring. Returns how many
     /// were consumed. Never blocks on the client.
     pub fn process(&mut self) -> usize {
+        if self.lost {
+            return 0;
+        }
         self.flush_events();
         let mut count = 0;
         let ring_bytes = p::RING_BYTES as u64;
@@ -354,7 +369,8 @@ impl<B: Blobs> Context<B> {
         let valid_header = hdr.flags & !p::F_KNOWN == 0
             && hdr.reserved == 0
             && hdr.seq > self.last_seq
-            && (!sync || hdr.reply_slot < p::REPLY_SLOTS);
+            && (!sync || (hdr.reply_slot < p::REPLY_SLOTS
+                && !self.deferred_slots[hdr.reply_slot as usize]));
         if !valid_header {
             self.fail(hdr.seq, hdr.opcode, p::Status::BadMessage, true);
             return;
@@ -381,7 +397,9 @@ impl<B: Blobs> Context<B> {
             }
         };
         let deferred = self.v1.as_ref().is_some_and(|v| v.deferred) && status == p::Status::Ok;
-        if sync && !deferred {
+        if deferred {
+            self.deferred_slots[hdr.reply_slot as usize] = true;
+        } else if sync {
             self.reply(hdr.reply_slot, hdr.seq, status, &out);
         }
     }

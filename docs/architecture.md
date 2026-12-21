@@ -135,6 +135,10 @@ aarch64 helper the client starts next to the game (ADR-0014). The host never par
 receives the finished AIR and hands it to Metal's compiler service. Caches are keyed by content hash and stored under the app's `Cache/`
 directory at a host-chosen path. Guest-supplied paths are ignored (DXMT internals §3.5). VRChat loads
 user-generated shaders continuously, so pipeline compilation latency is a primary risk (R-PERF-2).
+**[V]** The executor queues render and mesh pipeline creation on Metal worker threads and
+answers the original protocol v1 request when compilation completes. Other guest threads can
+keep submitting commands. DXMT waits at first use when a pipeline is still compiling
+(`external/dxmt/src/d3d11/d3d11_context_impl.cpp:4835`). [Measurements](measurements/2026-12-21-heavy-world-render-stalls.md)
 
 ## 4. Guest environment
 

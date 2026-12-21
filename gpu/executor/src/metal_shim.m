@@ -178,6 +178,14 @@ void vfmx_texture_read(obj tex, uint32_t x, uint32_t y, uint32_t w, uint32_t h, 
     [(__bridge id<MTLTexture>)tex getBytes:dst bytesPerRow:bytes_per_row fromRegion:MTLRegionMake2D(x, y, w, h) mipmapLevel:0];
 }
 
+// Run the validated DXMT pipeline thunk on a worker. The Rust work item
+// owns everything the thunk needs, including retained Metal objects.
+void vfmx_pipeline_compile_async(void (*work)(void *), void *ctx) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool { work(ctx); }
+    });
+}
+
 // Blocking waits on a helper queue, so the executor thread never blocks
 // (protocol v1 deferred replies). The callback runs on that queue.
 void vfmx_cmdbuf_wait_async(void *cmdbuf, vfmx_event_cb cb, void *ctx) {

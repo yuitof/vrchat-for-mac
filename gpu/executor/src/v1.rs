@@ -27,6 +27,7 @@ use std::ffi::{CString, c_void};
 use vfm_gpu_proto::v1_tables as t;
 use vfm_gpu_proto::{self as p, Status};
 
+mod pipeline;
 mod special;
 mod state;
 
@@ -72,6 +73,7 @@ unsafe extern "C" {
 }
 
 /// DXMT's Unix-side Metal functions, built by scripts/build-dxmt-host.sh.
+#[derive(Clone)]
 pub struct Dxmt {
     funcs: *const Option<UnixFn>,
 }
@@ -139,6 +141,7 @@ pub struct EventQueue {
     freed: std::sync::Mutex<Vec<(u32, u64, u64)>>,
     /// Deferred replies (reply slot, seq, reply bytes) of blocking waits.
     replies: std::sync::Mutex<Vec<(u32, u64, Vec<u8>)>>,
+    pipelines: std::sync::Mutex<Vec<pipeline::CompletedPipeline>>,
     /// Wakes the executor's thread (the provider worker) after a notification.
     waker: Option<Box<dyn Fn() + Send + Sync>>,
 }
@@ -149,6 +152,7 @@ impl EventQueue {
             pending: std::sync::Mutex::new(Vec::new()),
             freed: std::sync::Mutex::new(Vec::new()),
             replies: std::sync::Mutex::new(Vec::new()),
+            pipelines: std::sync::Mutex::new(Vec::new()),
             waker,
         })
     }
@@ -332,6 +336,7 @@ pub struct V1 {
     pub current: Option<(u32, u64)>,
     /// Set by a call that answers later: the context must not reply now.
     pub deferred: bool,
+    pipelines: pipeline::PendingPipelines,
     /// Command buffer and encoder state (Metal's usage rules: state.rs).
     enc: state::Encoding,
 }
@@ -388,7 +393,7 @@ fn wr(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
 
 impl V1 {
     pub fn new(dxmt: Dxmt, events: std::sync::Arc<EventQueue>) -> V1 {
-        V1 { dxmt, enc: Default::default(), objs: (0..256).map(|_| Table::default()).collect(), scratch: Vec::new(), events, stats: None, arena_use: None, current: None, deferred: false }
+        V1 { dxmt, enc: Default::default(), objs: (0..256).map(|_| Table::default()).collect(), scratch: Vec::new(), events, stats: None, arena_use: None, current: None, deferred: false, pipelines: Default::default() }
     }
 
     // ---- handles -------------------------------------------------------------
@@ -415,10 +420,10 @@ impl V1 {
     fn check_new(&self, h: u64, ty: u16) -> Result<(), Status> {
         let (hty, gen_, idx) = (p::handle_type(h) as u16, p::handle_gen(h), p::handle_index(h));
         let tbl = &self.objs[hty as u8 as usize];
-        if hty != ty || gen_ == 0 || tbl.contains_key(&idx) {
+        if hty != ty || gen_ == 0 || tbl.contains_key(&idx) || self.pipelines.reserves(hty, idx) {
             return Err(Status::BadHandle);
         }
-        if tbl.len() >= MAX_OBJECTS {
+        if self.pipelines.at_quota(hty, tbl.len()) {
             return Err(Status::OutOfMemory);
         }
         Ok(())
@@ -905,6 +910,9 @@ impl V1 {
                 }
             }
             return r;
+        }
+        if matches!(call.name, "_MTLDevice_newRenderPipelineState" | "_MTLDevice_newMeshRenderPipelineState") {
+            return self.compile_pipeline(index, &body[..size], &body[size..], arenas, out);
         }
         // retain/release are mirrored, never forwarded blindly
         if index == 0 || index == 1 {
