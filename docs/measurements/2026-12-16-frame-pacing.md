@@ -282,12 +282,23 @@ respectively. Median request-to-display latency was 21.20 ms and 11.77 ms.
 The p95 absolute difference between GPU and display gaps was 6.71 ms and
 0.33 ms.
 
+**[V]** The same Instruments trace reported built-in-display VSync events.
+Within the individual turns, 195 of 363 VSync intervals were about 16.67 ms
+with the system cursor hidden. With the transparent cursor only, 530 of 556
+VSync intervals were about 8.33 ms. Trimming another 100 ms from either end
+of each turn left the medians at 16.67 ms and 8.33 ms respectively.
+Instruments reported composited display surfaces in both conditions. The
+trace attributes a direct-to-display eligibility failure to edge antialiasing
+with fractional edge positions in both conditions.
+
 **[I]** System cursor hiding explains why normal mouse-look shifted most
-immediate presents onto the 8.33 ms grid in this test. Removing the system
+immediate presents onto the 8.33 ms grid in this test. The associated
+change in VSync cadence is consistent with a change in ProMotion scheduling
+within the composited path. The trace does not expose why macOS chooses
+that cadence when the system cursor is hidden. Removing the system
 hide can reduce latency when Metal is presenting immediately. In the
 transparent-cursor run, seven of the eight gaps of at least 24.5 ms were
 dominated by late requests, so the change cannot eliminate all visible
-hitches. The display timestamps alone do not identify the internal macOS
-path used for each drawable. A transparent cursor can still allow macOS
+hitches. A transparent cursor can still allow macOS
 shake-to-locate to reveal the pointer during fast motion.
 [Shake-to-locate measurements](2026-12-19-shake-to-locate.md)
