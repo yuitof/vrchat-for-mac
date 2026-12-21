@@ -174,3 +174,73 @@ The timestamp capture measures the delay from the host's Metal present call
 until Metal reports the drawable displayed. It excludes input delivery and
 game work before the call, and does not resolve why display scheduling differed
 between the stationary view and the scripted turns.
+
+## December 21 comparison of guest and Mac mouse paths
+
+**[V]** A diagnostic executor recorded request, commit, GPU start and completion,
+and Metal's drawable presentation timestamp on the M1 Max. VRChat remained at
+Unlimited in a visible 1280×720-point window on the built-in 120 Hz display.
+Each test ran two sets of four 180-event turns at ±6 and ±12 points at 120 Hz.
+The Mac probe posted relative HID movement through the usual input path. The
+guest probe called the same `XTestFakeRelativeMotionEvent` function used by the
+input agent (`guest/input-agent/vfm-input-agent.c:485`) directly on the guest's
+X server. This left the Mac pointer stationary. The first and last 150 ms of
+each turn were excluded. In a separate check, downsampled host window captures
+changed by 50.83 RGB levels on average during the guest-only turn, compared with
+0.07 while stationary and 0.08 after the reverse turn.
+
+| Turn input and Metal policy | Requests/s | Median GPU completion to display | Present request to display p50 / p95 | Display gap p95 / p99 / max | Zero display timestamps |
+|---|---:|---:|---:|---:|---:|
+| Guest only, immediate | 83.4 | 0.34 ms | 8.09 / 11.06 ms | 15.52 / 18.48 / 32.53 ms | 3 / 789 |
+| Mac mouse, immediate | 81.9 | 11.98 ms | 19.78 / 26.01 ms | 16.67 / 20.83 / 33.33 ms | 25 / 782 |
+| Mac mouse, minimum display duration of 8.33 ms | 81.0 | 11.89 ms | 19.76 / 23.58 ms | 16.67 / 25.00 / 33.33 ms | 0 / 773 |
+| Mac mouse, absolute target of request time plus 12 ms | 81.5 | 16.13 ms | 24.06 / 27.92 ms | 16.67 / 16.67 / 25.00 ms | 0 / 778 |
+
+**[V]** Adjacent frames finished on the GPU 11.91 ms apart at the median in
+the guest-only runs and 12.19 ms apart in the Mac mouse runs. The p95 absolute
+difference between the display gap and the GPU-completion gap increased from
+0.65 ms to 6.33 ms. Under immediate presentation, 75.8% of Mac-mouse display
+intervals were within 0.35 ms of a multiple of 8.33 ms, against 3.6% of guest-only
+display intervals. Only 1.8% of the Mac-mouse GPU-completion intervals fell near
+that grid. The window remained visible in both tests.
+
+**[V]** A separate native Metal window replayed 471 GPU-completion times from
+the earlier unlimited turn trace as its submission schedule. The immediate
+run reproduced a 6.89 ms p95 difference between GPU-completion gaps and display
+gaps. Display sync, the 8.33 ms minimum duration, and a 12 ms absolute target
+each put the native replay's display intervals on the 8.33 ms grid. They raised
+median request-to-display latency from 4.63 ms to 20.41, 20.10, and 24.10 ms
+respectively. These values describe the native replay only.
+[Metal minimum display duration](https://developer.apple.com/documentation/metal/mtlcommandbuffer/present%28_%3Aafterminimumduration%3A%29)
+[Metal absolute presentation time](https://developer.apple.com/documentation/metal/mtlcommandbuffer/present%28_%3Aattime%3A%29)
+
+**[I]** The difference between the two input paths appears after GPU completion.
+Most display intervals on the Mac mouse path land on a refresh grid while
+GPU completion stays irregular. The absolute target reduced the worst gap
+observed in the live comparison and added 4.28 ms to median latency. The
+minimum-duration test eliminated zero display timestamps in its samples and
+had similar median latency, but more gaps of at least 24.5 ms than the immediate
+run. These tests used different series of live frames, so the single largest
+gap in each series also reflects variation in frame production.
+
+### Separating Mac pointer recentering from mouse activity
+
+**[V]** A second diagnostic build alternated normal recentering and suppressing
+the call to move the Mac pointer back to the window center. Both modes kept
+AppKit mouse events and relative movement to the guest. The host probe reversed
+its six-point input every 18 events at 120 Hz, which kept the pointer inside
+the game window even with recentering suppressed. Two sets of four turns ran
+in each mode with the game window visible. The trace observed 93 recenters in
+the measured sections with normal recentering and zero with it suppressed.
+
+| Immediate presentation | Requests/s | Median GPU completion to display | p95 absolute difference between GPU and display gaps | Present request to display p50 / p95 |
+|---|---:|---:|---:|---:|
+| Normal pointer recentering | 73.6 | 10.82 ms | 6.01 ms | 19.46 / 23.63 ms |
+| Pointer recentering suppressed | 74.1 | 10.85 ms | 5.95 ms | 19.47 / 23.66 ms |
+
+**[I]** Pointer recentering is unnecessary for the delay pattern to occur.
+Guest-only camera turns avoid most of the delay, so the effect depends on
+the host mouse path under the conditions tested. A separate native replay
+with pointer activity did not reproduce the same relationship consistently.
+The traces narrow the effect to host presentation scheduling during VRChat
+mouse-look. They do not identify the precise macOS scheduling decision.
