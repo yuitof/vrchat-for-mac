@@ -6,7 +6,7 @@
 //
 // Input in the window goes to the guest's input agent (guest/input-agent), which
 // injects it into the guest X server. Click to engage relative gameplay input.
-// During gameplay, mouse events in the focused view can recenter the Mac cursor.
+// A gameplay click locks the Mac cursor until gameplay mouse events go idle.
 // When Wine releases confinement, use absolute positions over the game image
 // and let the Mac cursor cross the window edge.
 //
@@ -412,19 +412,13 @@ static const struct {
 @interface VfmView : NSView <CALayerDelegate>
 @property(nonatomic) BOOL relativeMouse;
 @property(nonatomic) BOOL mouseArmed;
-@property(nonatomic) NSPoint relativeClickPoint;
-@property(nonatomic) NSTimeInterval relativeClickTime;
+@property(nonatomic) NSTimeInterval pointerLockTime;
+@property(nonatomic) BOOL firstLockedMotion;
 @property(nonatomic) BOOL releaseShortcutHeld;
 @property(nonatomic) BOOL pointerInWindow;
 @property(nonatomic) BOOL hidesImageCursor;
-@property(nonatomic) BOOL hidesSystemCursor;
 @property(nonatomic) NSTimeInterval lastRelativeMotion;
-@property(nonatomic, strong) NSTimer *systemCursorTimer;
-@property(nonatomic) NSPoint lastRecenter;
-@property(nonatomic) NSSize recenterOffset;
-@property(nonatomic) NSSize motionBeforeRecenter;
-@property(nonatomic) NSTimeInterval recenterStarted;
-@property(nonatomic) NSTimeInterval recenterFinished;
+@property(nonatomic, strong) NSTimer *pointerLockTimer;
 @property(nonatomic) BOOL inputSuspended;
 @property(nonatomic) BOOL guestInputInUse;
 @property(nonatomic) BOOL supportsCursorState;
@@ -719,39 +713,24 @@ static const struct {
 
 - (void)updateCursorVisibility {
     BOOL softwareCursor = (self.guestCursor & CURSOR_FREE) && !(self.guestCursor & CURSOR_VISIBLE);
-    BOOL hide = [self acceptsGameInput] && (self.relativeMouse || softwareCursor);
-    if (!([self acceptsGameInput] && self.relativeMouse)) [self showSystemCursor];
+    BOOL hide = [self acceptsGameInput] && (self.mouseArmed || softwareCursor);
     if (hide == self.hidesImageCursor) return;
     self.hidesImageCursor = hide;
     [self.window invalidateCursorRectsForView:self];
 }
 
-// The transparent image cursor doesn't stop macOS from drawing its enlarged
-// "shake to locate" pointer during fast gameplay turns. Hide the system cursor
-// while relative motion arrives. Mission Control can open with the game window
-// still key, but the view then receives no motion, so the cursor returns once
-// motion has been idle briefly.
-#define SYSTEM_CURSOR_IDLE 0.3
+// Mission Control can take over mouse events while the game stays key.
+#define POINTER_LOCK_IDLE 0.3
 
-- (void)hideSystemCursorDuringMotion {
-    self.lastRelativeMotion = NSProcessInfo.processInfo.systemUptime;
-    if (self.hidesSystemCursor) return;
-    self.hidesSystemCursor = YES;
-    [NSCursor hide];
+- (void)startPointerLockTimer {
     __weak VfmView *weak = self;
-    self.systemCursorTimer = [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
+    self.pointerLockTimer = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
         VfmView *v = weak;
         if (!v) { [timer invalidate]; return; }
-        if (NSProcessInfo.processInfo.systemUptime - v.lastRelativeMotion >= SYSTEM_CURSOR_IDLE) [v showSystemCursor];
+        if (NSProcessInfo.processInfo.systemUptime - v.lastRelativeMotion >= POINTER_LOCK_IDLE)
+            v.relativeMouse = NO;
     }];
-}
-
-- (void)showSystemCursor {
-    if (!self.hidesSystemCursor) return;
-    self.hidesSystemCursor = NO;
-    [self.systemCursorTimer invalidate];
-    self.systemCursorTimer = nil;
-    [NSCursor unhide];
+    [NSRunLoop.mainRunLoop addTimer:self.pointerLockTimer forMode:NSRunLoopCommonModes];
 }
 
 - (void)resetCursorRects {
@@ -763,18 +742,31 @@ static const struct {
 
 - (void)setRelativeMouse:(BOOL)relativeMouse {
     if (relativeMouse == _relativeMouse) return;
+    CGError status = CGAssociateMouseAndMouseCursorPosition(!relativeMouse);
+    if (status != kCGErrorSuccess) {
+        fprintf(stderr, "vfm-window: could not %s Mac pointer (%d)\n",
+                relativeMouse ? "lock" : "release", status);
+        if (relativeMouse) return;
+    }
     _relativeMouse = relativeMouse;
-    self.relativeClickTime = 0;
-    self.recenterOffset = NSZeroSize;
+    if (relativeMouse) {
+        self.pointerLockTime = NSProcessInfo.processInfo.systemUptime;
+        self.lastRelativeMotion = self.pointerLockTime;
+        self.firstLockedMotion = YES;
+        self.mouseArmed = YES;
+        [self startPointerLockTimer];
+    } else {
+        [self.pointerLockTimer invalidate];
+        self.pointerLockTimer = nil;
+    }
     [self updateCursorVisibility];
 }
 
 - (BOOL)releaseMouseAtWindowControls:(NSPoint)point {
-    // During gameplay the pointer is hidden and recentered, so it reaches the
-    // controls only by overshooting between two events.
+    // A locked pointer stays in the game image until its lock expires.
     if (self.relativeMouse || ![self pointInWindowControls:point]) return NO;
     self.mouseArmed = NO;
-    self.relativeMouse = NO;
+    [self updateCursorVisibility];
     return YES;
 }
 
@@ -814,7 +806,10 @@ static const struct {
         fprintf(stderr, "vfm-window: guest pointer %s\n", mode == CURSOR_LOCKED ? "confined" : "free");
     }
     self.guestCursor = valid_cursor_flags(flags) ? flags : 0;
-    if (mode != CURSOR_LOCKED) self.relativeMouse = NO;
+    if (mode != CURSOR_LOCKED) {
+        self.mouseArmed = NO;
+        self.relativeMouse = NO;
+    }
     [self updateCursorVisibility];
 }
 
@@ -871,68 +866,6 @@ static const struct {
     return YES;
 }
 
-- (void)recenterPointerFrom:(NSPoint)point inImage:(NSRect)image {
-    // Use a small area around the center so ordinary movement doesn't need a warp.
-    CGFloat marginX = MIN(48, NSWidth(image) / 4);
-    CGFloat marginY = MIN(48, NSHeight(image) / 4);
-    NSPoint center = NSMakePoint(NSMidX(image), NSMidY(image));
-    if (NSIsEmptyRect(image) || (fabs(point.x - center.x) < marginX && fabs(point.y - center.y) < marginY)) return;
-    NSWindow *window = self.window;
-    // AppKit can deliver an older location than the cursor we are about to move.
-    // The pointer may have overshot the image; bring it back from wherever it is.
-    NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
-    NSPoint source = [self convertPoint:window.mouseLocationOutsideOfEventStream fromView:nil];
-    if (fabs(source.x - center.x) < marginX && fabs(source.y - center.y) < marginY) return;
-    NSScreen *screen = window.screen;
-    NSPoint target = [window convertPointToScreen:[self convertPoint:center toView:nil]];
-    if (!screen || !NSPointInRect(target, screen.frame)) return;
-    CGPoint screenPoint = CGPointMake(target.x - NSMinX(screen.frame), NSMaxY(screen.frame) - target.y);
-    if (CGDisplayMoveCursorToPoint(screen_id(screen), screenPoint) != kCGErrorSuccess) return;
-    self.recenterFinished = NSProcessInfo.processInfo.systemUptime;
-    // Resume cursor movement immediately so the next event has an up-to-date location.
-    CGAssociateMouseAndMouseCursorPosition(true);
-    self.lastRecenter = center;
-    self.recenterOffset = NSMakeSize(center.x - source.x, source.y - center.y);
-    self.motionBeforeRecenter = NSMakeSize(source.x - point.x, point.y - source.y);
-    self.recenterStarted = started;
-}
-
-- (void)relativeMotion:(NSEvent *)event atPoint:(NSPoint)point inImage:(NSRect)image {
-    CGFloat dx = event.deltaX, dy = event.deltaY;
-    if (self.relativeClickTime) {
-        // The first AppKit delta can include motion from before the click armed the mouse.
-        if (event.timestamp <= self.relativeClickTime) return;
-        dx = point.x - self.relativeClickPoint.x;
-        dy = self.relativeClickPoint.y - point.y;
-        self.relativeClickTime = 0;
-    }
-    NSSize offset = self.recenterOffset;
-    if (!NSEqualSizes(offset, NSZeroSize)) {
-        CGFloat fromCenterX = point.x - self.lastRecenter.x;
-        CGFloat fromCenterY = self.lastRecenter.y - point.y;
-        CGFloat fromSourceX = fromCenterX + offset.width;
-        CGFloat fromSourceY = fromCenterY + offset.height;
-        // An event generated during the cursor move can still have the old coordinates.
-        // Use its position to tell which side of the warp it belongs to.
-        if (event.timestamp >= self.recenterFinished ||
-            (event.timestamp >= self.recenterStarted &&
-             hypot(fromCenterX, fromCenterY) < hypot(fromSourceX, fromSourceY))) {
-            // AppKit can coalesce motion on both sides of the warp into this event.
-            dx = self.motionBeforeRecenter.width + fromCenterX;
-            dy = self.motionBeforeRecenter.height + fromCenterY;
-            self.recenterOffset = NSZeroSize;
-        } else {
-            // A queued event reports the pre-warp motion itself. Its coordinates can
-            // pass the sampled source before the warp executes, so do not subtract them.
-            self.motionBeforeRecenter = NSZeroSize;
-        }
-    }
-    int16_t x = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, dx)));
-    int16_t y = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, dy)));
-    if (x || y) [self sendGameInput:EV_REL down:0 value:(uint16_t)x payload:(uint16_t)y];
-    if (NSEqualSizes(self.recenterOffset, NSZeroSize)) [self recenterPointerFrom:point inImage:image];
-}
-
 - (void)motion:(NSEvent *)e {
     if (![self acceptsGameInput]) return;
     NSPoint point = [self convertPoint:e.locationInWindow fromView:nil];
@@ -942,26 +875,26 @@ static const struct {
         [self position:e];
         return;
     }
-    NSRect image = [self gameInputRect];
     if (!self.relativeMouse) {
-        if (!NSPointInRect(point, image)) return;
-        if (!self.mouseArmed || !(self.guestCursor & CURSOR_LOCKED)) return;
-        self.relativeMouse = YES;
+        // Only the focused game view can resume an existing gameplay capture.
+        // The overview gets the motion events while Mission Control is open.
+        if (self.mouseArmed && (self.guestCursor & CURSOR_LOCKED) &&
+            NSPointInRect(point, [self gameInputRect])) self.relativeMouse = YES;
+        return;
     }
-    // A fast flick can carry the pointer past the image or the window edge
-    // between two events. The key window still receives the motion, so keep it
-    // as gameplay input and recenter from there.
-    [self hideSystemCursorDuringMotion];
-    [self relativeMotion:e atPoint:point inImage:image];
+    if (e.timestamp <= self.pointerLockTime) return;
+    self.lastRelativeMotion = NSProcessInfo.processInfo.systemUptime;
+    if (self.firstLockedMotion) {
+        // This delta can include cursor movement made before the lock.
+        self.firstLockedMotion = NO;
+        return;
+    }
+    int16_t x = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, e.deltaX)));
+    int16_t y = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, e.deltaY)));
+    if (x || y) [self sendGameInput:EV_REL down:0 value:(uint16_t)x payload:(uint16_t)y];
 }
 - (void)mouseEntered:(NSEvent *)e { (void)e; self.pointerInWindow = YES; }
-- (void)mouseExited:(NSEvent *)e {
-    (void)e;
-    self.pointerInWindow = NO;
-    // During gameplay, motion outside the view still recenters the pointer.
-    if (self.relativeMouse) return;
-    self.recenterOffset = NSZeroSize;
-}
+- (void)mouseExited:(NSEvent *)e { (void)e; self.pointerInWindow = NO; }
 - (void)mouseMoved:(NSEvent *)e { [self motion:e]; }
 - (void)mouseDragged:(NSEvent *)e { [self motion:e]; }
 - (void)rightMouseDragged:(NSEvent *)e { [self motion:e]; }
@@ -973,11 +906,8 @@ static const struct {
     if (!self.relativeMouse) {
         NSPoint point = [self convertPoint:e.locationInWindow fromView:nil];
         if (!NSPointInRect(point, [self gameInputRect])) return;
-        self.mouseArmed = YES;
         if (!(self.guestCursor & CURSOR_FREE)) {
             self.relativeMouse = YES;
-            self.relativeClickPoint = point;
-            self.relativeClickTime = e.timestamp;
             return;  // the first gameplay click engages the mouse
         }
         if (![self position:e]) return;
@@ -1066,6 +996,7 @@ static const struct {
         self.releaseShortcutHeld = YES;
         self.mouseArmed = NO;
         self.relativeMouse = NO;
+        [self updateCursorVisibility];
         return YES;
     }
     if ([self acceptsGameInput] && [self performEditingShortcut:e modifiers:modifiers]) return YES;

@@ -268,30 +268,25 @@ monitor mode follows the focused Mac window's display, in both directions betwee
 larger displays. Only AppKit display geometry drives those changes. DXMT synchronizes Wine
 to the acknowledged desktop size before issuing the Win32 window resize.
 
-## ADR-0017: Recenter the Mac pointer from gameplay events (provisional)
+## ADR-0017: Let the game view release a gameplay pointer lock on idle (experimental)
 
-**Decision.** Keep the macOS pointer associated with the mouse. The focused game view uses a
-transparent cursor over the game image during relative gameplay and recenters the pointer when
-it receives motion outside a small area around the center. The guest's confinement state selects
-relative gameplay or absolute menu input.
+**Decision.** A gameplay click arms the focused game view and disconnects physical mouse
+movement from the macOS pointer. The view forwards the motion deltas to the guest and assigns a
+transparent cursor to the game image. Pointer visibility stays scoped to that view.
 
-**Reason.** Mission Control can handle the pointer while the game window remains key. In the
-macOS 26.6 probe, the game view received no movement events during the overview, so recentering
-stopped automatically **[V]**. [Measurements](measurements/2026-12-13-m11-m18.md#mission-control-and-gameplay-pointer)
+**Idle release.** The view checks every 100 ms and reconnects the pointer after 300 ms with no
+gameplay motion. An ordinary pause also releases the lock. A fresh movement event inside the
+armed game view resumes the lock while the guest is confined. Menu entry, focus loss, and
+Shift-Command-Escape clear the armed state, so a new click is needed to start gameplay capture.
+The first event after locking is discarded because it can include earlier pointer movement.
 
-**Recenter correction.** Resume normal cursor movement immediately after each recenter. Bracket
-the move with timestamps and compare an event inside that interval with the old and new cursor
-positions. Forward ordinary deltas for queued events from before the move. Measure the first
-post-move delta from the center, adding any pre-move displacement that AppKit coalesced into
-that event and has yet to deliver separately.
-[Measurements](measurements/2026-12-19-pointer-recentering.md)
-
-**Shake to locate.** The transparent cursor did not prevent macOS's enlarged "shake to locate"
-pointer, and macOS offers no per-app switch. The view also hides the system cursor while gameplay
-motion arrives. It shows it again after 0.3 s without motion, so the pointer returns in Mission
-Control. Once gameplay is engaged, motion outside the image or over the window controls still
-counts as relative input and recenters, so a large shake cannot leave gameplay.
-[Measurements](measurements/2026-12-19-shake-to-locate.md)
+**Reason.** Mission Control can receive movement while VRChat remains active and its window
+remains key. The game view received no motion events during the earlier overview probe **[V]**.
+A previous implementation moved the associated cursor back to the game center on gameplay
+events. System cursor hiding covered shake-to-locate, and affected the display cadence in an
+immediate-presentation trace **[V]**.
+[Idle pointer lock measurements](measurements/2026-12-21-idle-pointer-lock.md)
+[Presentation measurements](measurements/2026-12-16-frame-pacing.md#december-21-comparison-of-system-and-transparent-cursor-hiding)
 
 **Confinement updates.** The focused view subscribes on its existing input connection. The guest
 sends a snapshot and subsequent changes based on X11 structure and cursor notifications. Closing
