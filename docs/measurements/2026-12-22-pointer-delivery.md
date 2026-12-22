@@ -108,3 +108,52 @@ does not expose which branch the AppKit handler took around each
 warp. No independent scene replacement was confirmed in this pass.
 The scene change during world entry in the earlier pointer-lock
 experiment remains a separate unresolved observation.
+
+## Dec 22 paired-input test with the fixed pointer
+
+**[V]** The app built from the merge commit `5c6d08e` ran on the
+built-in ProMotion display with VRChat in a world and the real
+pointer lock engaged. A host IOHID probe posted 120 pairs of
+same-direction 20-unit requests, alternating the direction between
+pairs and waiting about 148 ms after each pair. The requested
+intra-pair intervals were 6, 10, 16, 24, and 32 ms, with 24 pairs per
+setting. The probe then posted six steady turns. Mac loopback TCP,
+guest packet ingress, and XI2 recorded the actual deltas and gaps.
+ScreenCaptureKit collected 3,832 complete 320×180 luminance samples.
+All 2,879 relative messages matched in order and value at all three
+boundaries. The requested paired deltas came through as 19 or
+20 units each.
+
+**[V]** Image matching compared each captured sample with the
+stationary view just before that pair. A sampled intermediate
+position between 25% and 75% of the settled displacement counted
+as two visible steps. The median settled displacement was
+approximately 11 pixels at capture resolution.
+
+| Time between X11 events | Pairs | One visible step | Two visible steps |
+|---|---:|---:|---:|
+| Up to 6 ms | 5 | 4 | 1 |
+| Over 6 ms through 14 ms | 37 | 16 | 21 |
+| Over 14 ms | 78 | 1 | 77 |
+
+**[V]** One pair sent 11.11 ms apart on the Mac arrived 10.37 ms
+apart at guest ingress and 9 ms apart at X11. It showed the whole
+11-pixel turn in one captured step. A different pair sent
+8.58 ms apart arrived 8.17 ms apart at ingress and 7 ms apart at
+X11. It reached a 6-pixel intermediate position, then 12 pixels
+total in the next capture 16.67 ms later.
+
+**[V]** In a steady +6 turn, two messages sent 11.76 ms apart on Mac
+loopback arrived together in one guest TCP segment. Another pair,
+13.06 ms apart on the Mac, arrived in separate guest TCP packets
+less than 1 µs apart. Both pairs had matching X11 timestamps within
+each pair. Nearby capture gaps of 51.00 ms and 75.25 ms prevent
+attributing the subsequent visible step to one of these pairs.
+Across the steady turns, the p99 gaps were 19.40 ms on the Mac,
+19.98 ms at guest ingress, and 20 ms at X11.
+
+**[I]** The same input can appear as one larger step or two smaller
+steps. Shorter delivery gaps increase the chance of the events
+landing together, while their phase relative to the game's updates
+and window sampling also matters. These measurements do not
+identify the exact game update that consumed each event.
