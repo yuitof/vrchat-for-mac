@@ -44,3 +44,45 @@ this experiment.
 
 **[V]** All 12 executor tests passed. This change only touches host window
 input and does not change the GPU protocol or its validation.
+
+## Presentation latency
+
+**[V]** A timing build alternated the regular executor's recentering and system
+cursor hide with the experimental lock and transparent view cursor. Both ran in
+the same fullscreen VRChat session on the built-in ProMotion display. The same
+120 Hz host probe oscillated by six-point steps, and a loopback trace verified
+the relative input sent to the guest. Each sample covered four 180-event turns
+with the first and last 150 ms trimmed. The host recorded the Metal present call,
+GPU completion, and drawable presentation timestamps. The comparison used
+both the actual guest request for an 8.33 ms minimum display duration and a
+temporary host override to immediate presentation. No game setting was changed.
+
+**[V]** Three samples were captured per condition. The cursor's horizontal
+position spanned 90–102 points in the regular samples and 6 points in every
+lock sample, which includes the position difference across reacquisitions.
+Across the guest-policy samples, the host sent 1,708 regular and 1,701
+locked relative messages during the measured intervals. The immediate
+samples sent 1,673 and 1,669, respectively.
+
+| Metal policy and cursor mode | Requests/s | Displayed / requested | Present request to display p50 / p95 | GPU completion to display p50 | Display gap p95 / p99 |
+|---|---:|---:|---:|---:|---:|
+| Guest minimum duration, regular | 69.9 | 1,001 / 1,001 | 16.74 / 22.16 ms | 4.63 ms | 20.83 / 20.84 ms |
+| Guest minimum duration, lock | 69.9 | 1,001 / 1,001 | 17.16 / 23.19 ms | 4.68 ms | 20.83 / 25.00 ms |
+| Immediate, regular | 67.1 | 961 / 961 | 20.60 / 24.66 ms | 7.90 ms | 20.06 / 25.00 ms |
+| Immediate, lock | 66.5 | 946 / 952 | 12.79 / 22.22 ms | 0.47 ms | 20.83 / 25.91 ms |
+
+**[V]** The three paired changes in median request-to-display latency with
+the guest minimum were +1.77, +0.26, and −0.66 ms. With immediate presentation,
+the lock reduced that median by 7.33, 7.83, and 8.16 ms. In the immediate
+samples the share of display intervals within 0.35 ms of a multiple of
+8.33 ms fell from 87.7% to 11.6%. Six immediate lock requests returned a
+zero presentation timestamp in the capture.
+
+**[I]** Under the normal guest requests observed here, the lock did not
+give a consistent latency benefit. Under immediate presentation it
+reduced typical latency mostly after GPU completion, while the p99 display
+interval was slightly longer. This compares the two complete cursor paths
+and does not distinguish the effect of pointer disassociation from removal
+of system cursor hiding. The measured latency starts at the host request
+to Metal. It excludes mouse input delivery, guest processing, and physical
+pixel response.
