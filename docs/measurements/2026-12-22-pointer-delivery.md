@@ -63,3 +63,48 @@ game update without TCP altering the input values. The rare older burst
 cannot be assigned to a specific stage on the available timestamps. These
 tests do not establish which event the player felt or how VRChat grouped
 the individual input events.
+
+## Live pass with the player's mouse
+
+**[R]** The player reported recreating both the sudden camera jumps and
+the isolated odd-looking frames during this pass.
+
+**[V]** The player turned the camera in the installed regular executor
+while the same four input probes recorded passively. ScreenCaptureKit
+also delivered 8,355 complete 320×180 luminance samples over 143.87 s
+with the cursor excluded. All 5,106 relative messages matched in value
+and order at Mac loopback, guest ingress, and XI2. TCP capture reported
+zero kernel drops.
+
+**[V]** Five pairs of consecutive messages during slow turns had
+opposite horizontal deltas, each at least 40 units with a combined
+horizontal displacement within four units of zero. The members were
+8.09–8.57 ms apart. In the first example the nearby horizontal deltas
+were +1 to +2. The Mac sent (+49, +3) and then (−47, −3), and the
+HID listener recorded (−47, −3) just after the first send. Both
+messages reached X11 unchanged. In a leftward example, the HID
+listener recorded (+48, 0) and the Mac sent (−50, −1) followed
+by (+48, 0).
+
+**[V]** The two strongest isolated image changes in the capture
+coincided with those two examples. In samples 1879–1881, the world
+shifted roughly 14 pixels horizontally, then returned in the next
+sample. The gaps either side were 11.15 and 14.36 ms. In samples
+6574–6576 the world shifted about 15 pixels in the opposite direction
+and returned about 14 pixels. The gaps were 10.33 and 15.60 ms. These
+are image displacements at capture resolution. The estimated shifts
+come from minimizing mean absolute luminance error over horizontal
+and vertical translations. Both triplets were inspected visually.
+
+**[V]** Another slow turn sent a single +50 horizontal delta between
+ordinary +1 and +2 deltas. The HID listener recorded a −47 horizontal
+event just after the +50 send. The captured view took an approximately
+16-pixel step and continued turning from that position.
+
+**[I]** The sudden steps and one-frame reversals in these examples
+share a host input signature consistent with pointer recentering.
+The live capture observes the HID events and output messages, but
+does not expose which branch the AppKit handler took around each
+warp. No independent scene replacement was confirmed in this pass.
+The scene change during world entry in the earlier pointer-lock
+experiment remains a separate unresolved observation.
