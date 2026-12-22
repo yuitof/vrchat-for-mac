@@ -983,4 +983,10 @@ occlusion and focus changes also participate in input cleanup.
 **[V]** With Accessibility unavailable, the pointer keeps the idle fallback
 and the executor checks for missed releases only on keys it forwarded.
 The guest input and cursor-state transports are unchanged.
+
+**[V]** Because the Dock notifies only after the overview is fully open,
+the launcher also listens, read-only, for WindowServer's vertical Dock
+swipe event. The executor treats the swipe's began phase as entry. A
+cancelled swipe resolves with `AXExposeExit` or an overview check
+400 ms after the swipe ends.
 [Live measurements](measurements/2026-12-22-mission-control-input.md)

@@ -9,8 +9,23 @@ import ApplicationServices
 final class MissionControlObserver: NSObject {
     // Keep in sync with window.m.
     private enum State: UInt64 { case unavailable, closed, open }
-    nonisolated private static let opened = "AXExposeShowAllWindows"
+    private static let opened = "AXExposeShowAllWindows"
+    private static let frontWindows = "AXExposeShowFrontWindows"
     private static let closed = "AXExposeExit"
+
+    // WindowServer's Dock swipe event on macOS 26. The public event tap has
+    // no symbolic constants for these fields. Listen only to this event type.
+    private enum DockSwipe {
+        static let mask: CGEventMask = 1 << 30
+        static let subtype = CGEventField(rawValue: 110)!
+        static let axis = CGEventField(rawValue: 123)!
+        static let phase = CGEventField(rawValue: 132)!
+        static let swipe: Int64 = 23
+        static let vertical: Int64 = 2
+        static let began: Int64 = 1
+        static let ended: Int64 = 4
+        static let cancelled: Int64 = 8
+    }
 
     private let name: String
     private let token: Int32
@@ -19,6 +34,10 @@ final class MissionControlObserver: NSObject {
     private var observer: AXObserver?
     private var dockPID: pid_t?
     private var dock: AXUIElement?
+    private var gestureTap: CFMachPort?
+    private var gestureSource: CFRunLoopSource?
+    private var unconfirmedEntry = false
+    private var gestureExitCheck: Task<Void, Never>?
 
     static var hasAccess: Bool { AXIsProcessTrusted() }
 
@@ -77,7 +96,7 @@ final class MissionControlObserver: NSObject {
         if dockPID == app.processIdentifier {
             // Some returns can miss the exit callback. Focus/space changes and
             // clicks addressed to the game can ask us to confirm the overview closed.
-            if state == .open, overviewIsOpen() == false { publish(.closed) }
+            if state == .open, !unconfirmedEntry, overviewIsOpen() == false { publish(.closed) }
             return
         }
         removeObserver()
@@ -87,8 +106,8 @@ final class MissionControlObserver: NSObject {
         let status = AXObserverCreate(app.processIdentifier, { _, _, notification, context in
             guard let context else { return }
             let owner = Unmanaged<MissionControlObserver>.fromOpaque(context).takeUnretainedValue()
-            let opened = notification as String == MissionControlObserver.opened
-            MainActor.assumeIsolated { owner.publish(opened ? .open : .closed) }
+            let notification = notification as String
+            MainActor.assumeIsolated { owner.handleDockNotification(notification) }
         }, &newObserver)
         guard status == .success, let newObserver else {
             publish(.unavailable)
@@ -101,11 +120,73 @@ final class MissionControlObserver: NSObject {
                 return
             }
         }
+        // The same vertical gesture stream is used for App Exposé.
+        AXObserverAddNotification(newObserver, dock, Self.frontWindows as CFString, context)
         self.observer = newObserver
         self.dock = dock
         dockPID = app.processIdentifier
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(newObserver), .commonModes)
         publish(overviewIsOpen() == true ? .open : .closed)
+        observeGesture()
+    }
+
+    private func handleDockNotification(_ notification: String) {
+        gestureExitCheck?.cancel()
+        gestureExitCheck = nil
+        unconfirmedEntry = false
+        publish(notification == Self.closed ? .closed : .open)
+    }
+
+    private func observeGesture() {
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+            eventsOfInterest: DockSwipe.mask, callback: { _, type, event, context in
+                if let context {
+                    let owner = Unmanaged<MissionControlObserver>.fromOpaque(context).takeUnretainedValue()
+                    MainActor.assumeIsolated { owner.handleGesture(type: type, event: event) }
+                }
+                return Unmanaged.passUnretained(event)
+            }, userInfo: context
+        ), let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else { return }
+        gestureTap = tap
+        gestureSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+    private func handleGesture(type: CGEventType, event: CGEvent) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let gestureTap { CGEvent.tapEnable(tap: gestureTap, enable: true) }
+            checkUnconfirmedExit()
+            return
+        }
+        guard event.getIntegerValueField(DockSwipe.subtype) == DockSwipe.swipe,
+              event.getIntegerValueField(DockSwipe.axis) == DockSwipe.vertical else { return }
+
+        switch event.getIntegerValueField(DockSwipe.phase) {
+        case DockSwipe.began where state == .closed:
+            unconfirmedEntry = true
+            publish(.open)
+        case DockSwipe.ended, DockSwipe.cancelled:
+            checkUnconfirmedExit()
+        default:
+            break
+        }
+    }
+
+    private func checkUnconfirmedExit() {
+        guard unconfirmedEntry else { return }
+        gestureExitCheck?.cancel()
+        gestureExitCheck = Task { [weak self] in
+            // An interrupted gesture normally produces AXExposeExit as the
+            // animation finishes. Recheck once if the Dock never calls back.
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let self else { return }
+            unconfirmedEntry = false
+            gestureExitCheck = nil
+            refresh()
+        }
     }
 
     private func overviewIsOpen() -> Bool? {
@@ -124,6 +205,13 @@ final class MissionControlObserver: NSObject {
     }
 
     private func removeObserver() {
+        gestureExitCheck?.cancel()
+        gestureExitCheck = nil
+        unconfirmedEntry = false
+        if let gestureSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), gestureSource, .commonModes) }
+        if let gestureTap { CFMachPortInvalidate(gestureTap) }
+        gestureSource = nil
+        gestureTap = nil
         if let observer {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
