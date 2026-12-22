@@ -157,3 +157,53 @@ steps. Shorter delivery gaps increase the chance of the events
 landing together, while their phase relative to the game's updates
 and window sampling also matters. These measurements do not
 identify the exact game update that consumed each event.
+
+## Higher-rate motion during pointer lock
+
+**[V]** A standalone AppKit view disassociated the Mac cursor and counted
+ordinary motion callbacks while an IOHID probe posted two-unit steps. With a
+nominal 500 Hz source that actually posted about 395 events/s, the default
+AppKit view received about 120 callbacks/s. Turning off AppKit mouse
+coalescing gave about 398 callbacks/s. In a repeat at approximately 400
+posts/s, about 70% of the uncoalesced callbacks arrived less than 0.35 ms
+apart and the p95 interval was still 8.30–8.32 ms. This increased the
+number of callbacks without spacing them like the source.
+
+**[V]** A listen-only Core Graphics tap restricted to the test process saw
+the early events individually. At approximately 400 posts/s, the tap
+received 395–403 events/s with 2.45–2.49 ms median callback gaps. At about
+760 posts/s it received 750–767 events/s with 1.28–1.31 ms median gaps.
+[AppKit mouse coalescing](https://developer.apple.com/documentation/appkit/nsevent/ismousecoalescingenabled)
+[Core Graphics event taps](https://developer.apple.com/documentation/coregraphics/cgevent)
+
+**[V]** An experimental executor routes ordinary mouse movement through a
+process-local tap only while the game view has an active relative lock.
+AppKit handles unlocked movement, drags and buttons. If the tap cannot
+start or is disabled, the game view forwards AppKit motion. Both paths
+use the existing TCP input connection and guest input agent. A live A/B
+run alternated the two paths, waiting for the idle release before setting
+up each turn. The table reports medians across two trials of each setting
+with successful IOHID posts, window focus and the initial lock acquisition
+excluded from the measured intervals.
+
+| Nominal IOHID rate | Actual posts/s, AppKit / tap | XI2 messages/s, AppKit / tap | XI2 gap p50 / p95, AppKit | XI2 gap p50 / p95, tap |
+|---|---:|---:|---:|---:|
+| 240 Hz | 159 / 160 | 135 / 160 | 8 / 10.5 ms | 6 / 11.5 ms |
+| 500 Hz | 298 / 319 | 137 / 319 | 8 / 9 ms | 3 / 7.5 ms |
+| 1,000 Hz | 603 / 599 | 140 / 599 | 8 / 9 ms | 1 / 6 ms |
+
+**[V]** All 3,585 relative messages matched at Mac loopback, guest ingress,
+and XI2. The tap runs sent the requested two-unit steps individually.
+The TCP capture recorded zero kernel drops. At the highest source rate,
+the median of the per-trial maximum XI2 gaps increased from 10.5 to
+13.5 ms even as the p95 gap decreased. Display and physical scanout
+latency were not measured in this comparison.
+
+**[V]** With the tap active, a menu test sent 36 absolute positions and no
+relative motion while the menu was open. Manual release restored free
+cursor motion and the next 36 moves sent no relative messages. A 550 ms
+pause allowed automatic reacquisition when the game received movement
+again. Mission Control let the cursor move across the 54-point probe
+range, starting about 562 ms after opening. After returning, ordinary
+movement reacquired the lock. These tests used IOHID motion and X11 traces
+on the built-in display.

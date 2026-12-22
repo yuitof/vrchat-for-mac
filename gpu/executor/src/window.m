@@ -411,6 +411,7 @@ static const struct {
 
 @interface VfmView : NSView <CALayerDelegate>
 @property(nonatomic) BOOL relativeMouse;
+@property(nonatomic) CFMachPortRef relativeMotionTap;
 @property(nonatomic) BOOL mouseArmed;
 @property(nonatomic) NSTimeInterval pointerLockTime;
 @property(nonatomic) BOOL firstLockedMotion;
@@ -461,8 +462,25 @@ static const struct {
 - (void)saveWindowState;
 - (void)startCursorUpdates;
 - (void)stopGameInput;
+- (void)forwardRelativeMotionX:(CGFloat)dx y:(CGFloat)dy atTime:(NSTimeInterval)timestamp;
+- (void)stopRelativeMotionTap;
 - (void)performEditingOperation:(uint8_t)operation;
 @end
+
+static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *context) {
+    (void)proxy;
+    VfmView *view = (__bridge VfmView *)context;
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        // AppKit may still be holding events delivered by the tap before it was disabled.
+        view.pointerLockTime = NSProcessInfo.processInfo.systemUptime;
+        [view stopRelativeMotionTap];
+    } else {
+        [view forwardRelativeMotionX:CGEventGetIntegerValueField(event, kCGMouseEventDeltaX)
+                                   y:CGEventGetIntegerValueField(event, kCGMouseEventDeltaY)
+                              atTime:(NSTimeInterval)CGEventGetTimestamp(event) / NSEC_PER_SEC];
+    }
+    return event;
+}
 
 @interface VfmMetalLayer : CAMetalLayer
 @end
@@ -740,6 +758,31 @@ static const struct {
     if (!NSIsEmptyRect(image)) [self addCursorRect:image cursor:invisible_cursor()];
 }
 
+- (void)startRelativeMotionTap {
+    // Listen only to movement addressed to this executor. Drags, buttons and menu
+    // motion continue through their AppKit handlers.
+    CFMachPortRef tap = CGEventTapCreateForPid(getpid(), kCGHeadInsertEventTap, kCGEventTapOptionListenOnly,
+        CGEventMaskBit(kCGEventMouseMoved), game_motion_event, (__bridge void *)self);
+    if (!tap) return;
+    CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(NULL, tap, 0);
+    if (!source) {
+        CFMachPortInvalidate(tap);
+        CFRelease(tap);
+        return;
+    }
+    self.relativeMotionTap = tap;
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+    CFRelease(source);
+}
+
+- (void)stopRelativeMotionTap {
+    CFMachPortRef tap = self.relativeMotionTap;
+    if (!tap) return;
+    self.relativeMotionTap = NULL;
+    CFMachPortInvalidate(tap);
+    CFRelease(tap);
+}
+
 - (void)setRelativeMouse:(BOOL)relativeMouse {
     if (relativeMouse == _relativeMouse) return;
     CGError status = CGAssociateMouseAndMouseCursorPosition(!relativeMouse);
@@ -754,8 +797,10 @@ static const struct {
         self.lastRelativeMotion = self.pointerLockTime;
         self.firstLockedMotion = YES;
         self.mouseArmed = YES;
+        [self startRelativeMotionTap];
         [self startPointerLockTimer];
     } else {
+        [self stopRelativeMotionTap];
         [self.pointerLockTimer invalidate];
         self.pointerLockTimer = nil;
     }
@@ -882,15 +927,20 @@ static const struct {
             NSPointInRect(point, [self gameInputRect])) self.relativeMouse = YES;
         return;
     }
-    if (e.timestamp <= self.pointerLockTime) return;
+    if (!self.relativeMotionTap || e.type != NSEventTypeMouseMoved)
+        [self forwardRelativeMotionX:e.deltaX y:e.deltaY atTime:e.timestamp];
+}
+
+- (void)forwardRelativeMotionX:(CGFloat)dx y:(CGFloat)dy atTime:(NSTimeInterval)timestamp {
+    if (!self.relativeMouse || ![self acceptsGameInput] || timestamp <= self.pointerLockTime) return;
     self.lastRelativeMotion = NSProcessInfo.processInfo.systemUptime;
     if (self.firstLockedMotion) {
         // This delta can include cursor movement made before the lock.
         self.firstLockedMotion = NO;
         return;
     }
-    int16_t x = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, e.deltaX)));
-    int16_t y = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, e.deltaY)));
+    int16_t x = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, dx)));
+    int16_t y = (int16_t)lround(MAX(INT16_MIN, MIN(INT16_MAX, dy)));
     if (x || y) [self sendGameInput:EV_REL down:0 value:(uint16_t)x payload:(uint16_t)y];
 }
 - (void)mouseEntered:(NSEvent *)e { (void)e; self.pointerInWindow = YES; }
