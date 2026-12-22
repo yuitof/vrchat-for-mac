@@ -115,15 +115,16 @@ if ! "$ssh" 'test -x /usr/libexec/vfm/steam-agreement'; then
   exit 19
 fi
 if steam_version=$(steam_check network); then
-  case "$steam_version" in ''|*[!0-9]*) exit 12 ;; esac
+  case "$steam_version" in ''|*[!0-9]*) exit 20 ;; esac
 else
   result=$?
-  echo "guest-launch-vrchat: the guest could not reach Valve's Steam update service" >&2
+  echo "guest-launch-vrchat: Steam update check failed (status $result)" >&2
   case "$result" in
     6) exit 15 ;;
+    7) exit 11 ;;
     28) exit 16 ;;
     35|51|60) exit 17 ;;
-    *) exit 11 ;;
+    *) exit 20 ;;
   esac
 fi
 "$ssh" 'pgrep -x VRChat.exe >/dev/null' && { progress W; exit 0; }

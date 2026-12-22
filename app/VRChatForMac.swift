@@ -1346,7 +1346,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     } else if result == 19 || self.milestone == .waitingForAgreement {
                         self.stopStartup("VRChat agreement review did not complete.")
                     } else if result == 11 {
-                        self.failStartup("The virtual machine could not reach Steam. Check the connection and try again.")
+                        self.failStartup("VRChat couldn’t connect to Steam’s update server. Check your Mac’s internet connection, then try again.",
+                                         title: "Internet connection problem")
                     } else if result == 12 {
                         self.failStartup("Steam could not start or finish installing.")
                     } else if result == 13 {
@@ -1354,13 +1355,18 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     } else if result == 14 {
                         self.failStartup("Steam could not prepare Proton or FEX. Check Steam Downloads.")
                     } else if result == 15 {
-                        self.failStartup("The virtual machine could not resolve Steam’s update server. Check DNS and try again.")
+                        self.failStartup("VRChat couldn’t find Steam’s update server. Check your Mac’s internet connection and DNS settings, then try again.",
+                                         title: "Internet connection problem")
                     } else if result == 16 {
-                        self.failStartup("The virtual machine’s connection to Steam timed out. Try again.")
+                        self.failStartup("The connection to Steam’s update server timed out. Check your Mac’s internet connection, then try again.",
+                                         title: "Internet connection problem")
                     } else if result == 17 {
                         self.failStartup("The virtual machine could not verify Steam’s secure connection.")
                     } else if result == 18 {
                         self.failStartup("The guest needs a launcher update.")
+                    } else if result == 20 {
+                        self.failStartup("VRChat couldn’t complete Steam’s update check. Try again in a moment.",
+                                         title: "Steam update check failed")
                     } else if self.startup != .ready {
                         self.failStartup("VRChat did not finish starting. Check Steam.")
                     }
