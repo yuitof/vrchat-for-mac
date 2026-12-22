@@ -48,6 +48,19 @@ final class MissionControlObserver: NSObject {
     private static var askedThisLaunch = false
     private var hadAccess = false
     private var accessTimer: Timer?
+    // The prompt has been shown once. Afterwards the user turns access on in System Settings.
+    private static let promptShownKey = "accessibilityPromptShown"
+    // The code directory hash of the build the user granted access to.
+    private static let grantedBuildKey = "accessibilityGrantedBuild"
+
+    private static let buildHash: String? = {
+        var code: SecCode?
+        var info: CFDictionary?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecCodeCopySigningInformation(code as! SecStaticCode, [], &info) == errSecSuccess,
+              let unique = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data else { return nil }
+        return unique.map { String(format: "%02x", $0) }.joined()
+    }()
 
     /// Shows the system Accessibility prompt. This app is ad-hoc signed, so a grant
     /// covers one build only. After an update the old entry still exists. It hides
@@ -69,11 +82,29 @@ final class MissionControlObserver: NSObject {
         }
     }
 
-    // Ask at most once per launch: at the start of a game session without access,
-    // or later if access is lost while the game runs.
+    /// Asks once ever. A user who declines turns access on in System Settings.
+    /// The one exception restores a grant that an update voided.
+    private static func askIfAppropriate() {
+        let preferences = UserDefaults.standard
+        let grantedBuild = preferences.string(forKey: grantedBuildKey)
+        if grantedBuild != nil, grantedBuild == buildHash {
+            preferences.removeObject(forKey: grantedBuildKey)  // the user revoked it
+            return
+        }
+        guard grantedBuild != nil || !preferences.bool(forKey: promptShownKey), !askedThisLaunch else { return }
+        askedThisLaunch = true
+        preferences.set(true, forKey: promptShownKey)
+        preferences.removeObject(forKey: grantedBuildKey)
+        askForAccess()
+    }
+
+    private static func recordGrant() {
+        UserDefaults.standard.set(buildHash, forKey: grantedBuildKey)
+    }
+
     private func watchAccess() {
         hadAccess = Self.hasAccess
-        if !hadAccess { Self.askOncePerLaunch() }
+        if hadAccess { Self.recordGrant() } else { Self.askIfAppropriate() }
         accessTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkAccess() }
         }
@@ -83,14 +114,12 @@ final class MissionControlObserver: NSObject {
         let access = Self.hasAccess
         guard access != hadAccess else { return }
         hadAccess = access
+        if access {
+            Self.recordGrant()
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.grantedBuildKey)  // revoked by the user
+        }
         refresh()
-        if !access { Self.askOncePerLaunch() }
-    }
-
-    private static func askOncePerLaunch() {
-        guard !askedThisLaunch else { return }
-        askedThisLaunch = true
-        askForAccess()
     }
 
     init?(name: String) {

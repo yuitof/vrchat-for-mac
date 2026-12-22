@@ -268,7 +268,10 @@ monitor mode follows the focused Mac window's display, in both directions betwee
 larger displays. Only AppKit display geometry drives those changes. DXMT synchronizes Wine
 to the acknowledged desktop size before issuing the Win32 window resize.
 
-## ADR-0017: Let the game view release a gameplay pointer lock on idle (experimental)
+## ADR-0017: Let the game view release a gameplay pointer lock on idle (superseded by ADR-0044)
+
+**Superseded.** The idle release also fired on ordinary pauses. It was removed. Without
+Accessibility, the executor now detects the overview from the window list (ADR-0044).
 
 **Decision.** A gameplay click arms the focused game view and disconnects physical mouse
 movement from the macOS pointer. The view forwards the motion deltas to the guest and assigns a
@@ -980,9 +983,14 @@ game window can accept input again on exit, and clicking the game image
 engages mouse-look when the guest reports confinement. Fullscreen
 occlusion and focus changes also participate in input cleanup.
 
-**[V]** With Accessibility unavailable, the pointer keeps the idle fallback
-and the executor checks for missed releases only on keys it forwarded.
-The guest input and cursor-state transports are unchanged.
+**[V]** Without Accessibility, the executor checks for missed releases
+on keys it forwarded. While the game is active it also reads the
+on-screen window IDs every 30 ms. When a screen-sized Dock window at level 18
+appears, the executor treats it as overview entry. When that window goes
+away, the executor treats it as exit. The idle pointer release (ADR-0017)
+was removed. The polling runs only while the launcher reports its
+observer unavailable. The guest input and cursor-state transports are
+unchanged.
 
 **[V]** Because the Dock notifies only after the overview is fully open,
 the launcher also taps WindowServer's vertical Dock swipe event. The
@@ -997,8 +1005,11 @@ Dock kept focus. The executor locks the pointer again without a click
 if the capture was engaged at entry, unless the user released it with
 Cmd-Shift-Esc.
 
-**[V]** The launcher shows the system Accessibility prompt itself, at
-most once per launch. It first resets its own entry, because an ad-hoc
-signed update leaves a stale grant that hides the app in System Settings.
-It notices granted or revoked access within 2 s.
+**[V]** The launcher shows the system Accessibility prompt itself, once.
+A user who declines or revokes access turns it on in System Settings.
+The launcher asks again only when an update voided a grant the user
+gave. It records the code directory hash of the granted build to detect
+that case. Before prompting, the launcher resets its own entry, because
+an ad-hoc signed update leaves a stale grant that hides the app in
+System Settings. It notices granted or revoked access within 2 s.
 [Live measurements](measurements/2026-12-22-mission-control-input.md)

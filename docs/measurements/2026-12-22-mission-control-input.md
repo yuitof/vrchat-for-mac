@@ -17,11 +17,10 @@ when the callback arrives, which releases the guest's held keys and
 buttons and unlocks the pointer. The window's hidden and focus-loss
 handlers also release input. When the overview closes, the game accepts
 input again if visible and focused. A fresh gameplay click engages the
-pointer. The 100 ms pointer idle checks are inactive when the Dock
-observer is available. Accessibility access is optional. The launcher
-asks for it on its own (see Permissions). Without it, pointer idle
-release remains available and the executor checks the physical state of
-keys it already forwarded.
+pointer. Accessibility access is optional. The launcher asks for it on
+its own (see Permissions). Without it, the executor detects the overview
+from the window list (see Fallback without Accessibility). It also checks
+the physical state of keys it already forwarded.
 
 ## Live checks
 
@@ -48,7 +47,8 @@ and a free cursor in VRChat's Escape menu in both modes.
 
 **[V]** With the Dock observer unavailable, the signed windowed game
 released W in X11 about 25 ms after the probe posted W-up during Mission
-Control, before the overview closed. The guest evdev trace contained the
+Control, before the overview closed. This ran before the window-list
+fallback existed. The guest evdev trace contained the
 reconciled key-up. All 22 executor and VMM tests passed.
 
 **[I]** Dock notification availability and timing can vary across macOS
@@ -138,9 +138,11 @@ Settings did not list it, and new requests did not show the app until
 `tccutil reset Accessibility <bundle id>` removed the entry. The same
 applies to any update of an ad-hoc signed release.
 
-**[V]** The launcher asks for access on its own, at most once per
-launch. It asks when a game session starts without access, or later if
-access is lost during the launch. Settings has no button for it. Before
+**[V]** The launcher asks for access on its own, once. A user who
+declines or revokes access turns it on in System Settings. The launcher
+asks again only when an update voided a grant the user gave. It stores
+the code directory hash of the build that had access and compares it
+with its own. Settings has no button for it. Before
 showing the system prompt, the launcher resets its own Accessibility
 entry. That clears an entry left by an earlier build and has no effect when
 no entry exists. The launcher checks access every 2 s. When the user
@@ -148,7 +150,9 @@ turned on access, the observer became available without a restart.
 When the user turned it off, the observer became unavailable. After a
 rebuild left a stale allowed entry, the next launch reset it and
 prompted. The app then appeared, switched off, in System Settings. After the user turned access off in a launch that had
-already prompted, no second prompt appeared.
+already prompted, no second prompt appeared. A later build launched
+without access, with no recorded grant, showed the prompt once and
+recorded that it had.
 
 **[I]** macOS offers no Allow button for Accessibility. Its prompt
 offers only Deny and Open System Settings.
@@ -178,3 +182,35 @@ app's window keeps that app frontmost.
 **[V]** Locked means six +6 relative events left the Mac cursor fixed.
 Free means the same input moved it 36 points. All 22 executor and VMM tests
 passed.
+
+## Fallback without Accessibility
+
+**[V]** On macOS 26.6 a Dock window at level 18 covering the display
+appeared in the window list 28 ms after a synthetic swipe began. It was
+gone after the swipe was cancelled or the overview closed. Window counts
+in these runs ranged from 44 to 63 and did not change the level.
+Reading only the on-screen window IDs (`CGWindowListCreate`) cost about 55 µs of process CPU per call. Reading
+full window descriptions cost about 200 µs. With 44 windows, the wall
+times were 190–230 µs and 860–960 µs. The executor reads the IDs every 30 ms
+while the game is active and the launcher's observer is unavailable. It
+describes only new windows. It then watches the found window's ID until it
+disappears.
+
+**[V]** Results with Accessibility denied and the launcher reporting
+its observer unavailable:
+
+| Game window | Trial | X11 released W after the swipe began | Locked after return without a click | Pointer during the swipe |
+| --- | --- | ---: | --- | --- |
+| Windowed | 1.2 s pause in mouse-look | n/a | still locked after the pause | n/a |
+| Windowed | cancelled swipe | 73 ms | yes | free |
+| Windowed | completed, Escape | 99 ms | yes | free |
+| Windowed | release shortcut, then cancelled swipe | 60 ms | no, stays free | free |
+| Fullscreen | 1.2 s pause in mouse-look | n/a | still locked after the pause | n/a |
+| Fullscreen | cancelled swipe | 111 ms | yes | free |
+| Fullscreen | completed, Escape | 91 ms | yes | free |
+
+**[V]** The game stayed frontmost after every trial. The executor never
+saw WindowManager take focus in these runs. So its own `NSApp activate`
+fallback for that case did not run and is untested. All 22 executor and
+VMM tests passed.
+
