@@ -15,6 +15,7 @@ path = "src/main.rs"
 # (see scripts/build-libkrun.sh). Path dependency into the fetched upstream.
 krun = { package = "libkrun-via-libc", path = "../external/libkrun/bindings/libkrun-via-libc", features = ["ffier-strong", "blk", "net", "gpu", "input"] }
 vfm-audio = { path = "../audio" }
+krun-input = { path = "../external/libkrun/src/input", features = ["bindgen_clang_runtime"] }
 libc = "0.2"
 # Discord IPC payloads (src/discord.rs)
 serde_json = "1"

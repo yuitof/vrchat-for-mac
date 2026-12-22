@@ -56,6 +56,10 @@ if [ "$#" -eq 1 ] && [ "$1" = --input-agent ]; then
     cat > "$tmp"
     sudo -n install -m 755 "$tmp" /usr/libexec/vfm/vfm-input-agent.new
     sudo -n mv /usr/libexec/vfm/vfm-input-agent.new /usr/libexec/vfm/vfm-input-agent' < "$agent"
+  "$ssh" 'sudo -n install -m 644 /dev/stdin /etc/udev/rules.d/70-vfm-relative-motion.rules
+    sudo -n udevadm control --reload
+    sudo -n udevadm trigger --subsystem-match=input
+    sudo -n udevadm settle' < "$root/guest/rootfs/overlay/etc/udev/rules.d/70-vfm-relative-motion.rules"
   restart_input_agent
   exit
 elif [ "$#" -eq 1 ] && [ "$1" = --steam-launcher ]; then

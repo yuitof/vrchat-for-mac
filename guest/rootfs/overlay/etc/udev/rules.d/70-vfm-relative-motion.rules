@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: MIT
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="VFM relative motion", OWNER="vfm", MODE="0600", SYMLINK+="vfm-relative-motion"

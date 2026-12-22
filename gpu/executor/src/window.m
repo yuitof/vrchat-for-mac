@@ -29,10 +29,12 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 #include "../../../guest/input-agent/display-layout.h"
 #include "../../../guest/input-agent/clipboard-protocol.h"
+#include "../../../guest/input-agent/virtio-pointer.h"
 
 // ---- input channel ------------------------------------------------------------------------
 // 8-byte messages: [u8 type][u8 down][u16 a][u32 b]
@@ -54,6 +56,8 @@ typedef void (^ClipboardReply)(NSData *);
 
 // Connection and frame state are owned by input_queue.
 static int input_fd = -1;
+static int virtual_motion_fd = -1;
+static BOOL input_supports_virtual_motion;
 static dispatch_queue_t input_queue;
 static dispatch_source_t input_read_source;
 static InputReply input_cursor_update;
@@ -75,6 +79,9 @@ static void input_close(void) {
     input_capabilities_known = NO;
     input_supports_layout = NO;
     input_supports_clipboard = NO;
+    input_supports_virtual_motion = NO;
+    if (virtual_motion_fd >= 0) close(virtual_motion_fd);
+    virtual_motion_fd = -1;
     input_close_after_copy = NO;
     input_copy_reply = nil;
     input_clipboard_body = nil;
@@ -231,7 +238,37 @@ static BOOL input_negotiate(void) {
     input_capabilities_known = YES;
     input_supports_layout = (reply & VFM_LAYOUT_FEATURE) != 0;
     input_supports_clipboard = (reply & VFM_CLIPBOARD_FEATURE) != 0;
+    input_supports_virtual_motion = (reply & VFM_VIRTIO_POINTER_FEATURE) != 0;
     return YES;
+}
+
+static BOOL input_write_virtual_motion(uint16_t dx, uint16_t dy) {
+    const char *path = getenv("VFM_VIRTIO_POINTER_SOCKET");
+    if (!path || !input_negotiate() || !input_supports_virtual_motion) return NO;
+    if (virtual_motion_fd < 0) {
+        struct sockaddr_un address = {.sun_family = AF_UNIX};
+        size_t length = strlcpy(address.sun_path, path, sizeof address.sun_path);
+        if (!length || length >= sizeof address.sun_path) return NO;
+        int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (fd < 0) return NO;
+        if (connect(fd, (struct sockaddr *)&address, SUN_LEN(&address)) != 0) {
+            close(fd);
+            input_supports_virtual_motion = NO;
+            return NO;
+        }
+        virtual_motion_fd = fd;
+        fprintf(stderr, "vfm-window: using virtio-input for relative motion\n");
+    }
+    uint8_t report[4] = { (uint8_t)dx, (uint8_t)(dx >> 8), (uint8_t)dy, (uint8_t)(dy >> 8) };
+    ssize_t sent;
+    do { sent = send(virtual_motion_fd, report, sizeof report, MSG_DONTWAIT); }
+    while (sent < 0 && errno == EINTR);
+    if (sent == sizeof report) return YES;
+    fprintf(stderr, "vfm-window: virtio-input send failed (%d), using TCP\n", errno);
+    close(virtual_motion_fd);
+    virtual_motion_fd = -1;
+    input_supports_virtual_motion = NO;
+    return NO;
 }
 
 static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, InputReply complete, InputReply cursor_update) {
@@ -239,6 +276,7 @@ static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, In
     dispatch_async(input_queue, ^{
         input_close_after_copy = NO;
         input_connect();
+        if (type == EV_REL && input_write_virtual_motion(a, (uint16_t)b)) return;
         uint64_t value = 0;
         if (input_fd >= 0) {
             if (!input_write(msg) || (complete && !input_read_reply(&value))) {

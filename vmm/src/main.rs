@@ -16,6 +16,7 @@ use std::process::{Command, exit};
 
 mod camera;
 mod discord;
+mod pointer;
 
 struct Args {
     kernel: String,
@@ -440,6 +441,16 @@ fn main() {
     if let Some(path) = &args.ssh_authorized_key {
         cmdline.push(format!("vfm.ssh_key={}", ssh_key_parameter(path)));
     }
+    let pointer = if std::env::var_os("VFM_EXPERIMENT_VIRTIO_INPUT").as_deref() == Some("1".as_ref()) {
+        let endpoint = pointer::Endpoint::start().unwrap_or_else(|e| fail("start virtual pointer", e));
+        // SAFETY: before starting the display and network services. The path is host-local.
+        unsafe { std::env::set_var("VFM_VIRTIO_POINTER_SOCKET", endpoint.path()) };
+        eprintln!("vfm-vmm: virtual pointer socket {}", endpoint.path().display());
+        Some(endpoint)
+    } else {
+        None
+    };
+
     let launcher_password = std::env::var_os("VFM_VNC_PASSWORD");
     // SAFETY: still single-threaded. The desktop password is only for this VM.
     unsafe { std::env::remove_var("VFM_VNC_PASSWORD") };
@@ -539,6 +550,10 @@ fn main() {
             forwards.push((22, 2222));
         }
         devices.add(net_device(&forwards));
+    }
+
+    if let Some(endpoint) = &pointer {
+        devices.add(endpoint.device().unwrap_or_else(|e| fail("attach virtual pointer", e)));
     }
 
     if args.gpu {

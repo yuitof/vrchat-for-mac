@@ -924,3 +924,25 @@ during shutdown, and replaced a pending native quit. The splash kept its window 
 startup. The Quit menu, native quit, and splash close each cancelled the request. Another reopen
 restored it, and a nonzero VM exit showed the shutdown error.
 
+
+## ADR-0042 — Try a virtio-input device for relative mouse motion
+
+**[V]** The `experiment/virtio-input` branch can attach a relative-motion
+device when the VMM starts with `VFM_EXPERIMENT_VIRTIO_INPUT=1`. The
+executor sends each relative delta as a four-byte Unix datagram to the
+VMM. The VMM publishes Linux relative-axis events followed by
+`SYN_REPORT` through libkrun's input backend. The guest input agent
+reads the matching evdev device and injects one XTest motion per report
+while the guest pointer is confined and the host has a cursor subscription.
+[Pinned libkrun input ABI](../external/libkrun/include/libkrun_input.h#L25)
+[Guest relay](../guest/input-agent/vfm-input-agent.c)
+
+**[V]** TCP carries the existing control connection, including cursor
+state, keys, clicks, menu positions, layout, and clipboard. A guest
+without the device continues receiving relative motion over TCP. The
+device and the control connection both run without a playback buffer.
+
+**[I]** The experiment is opt-in because it introduces a second input
+route with independent scheduling. The same route's latency varied
+between passes even when the order and values of all measured events
+matched. [Measurements](measurements/2026-12-22-virtio-input.md)
