@@ -17,12 +17,9 @@
 #import <Carbon/Carbon.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
-#include <arpa/inet.h>
 #include <errno.h>
 #include <float.h>
 #include <math.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
 #include <notify.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,7 +33,7 @@
 #include "../../../guest/input-agent/clipboard-protocol.h"
 #include "../../../guest/input-agent/virtio-pointer.h"
 
-// ---- input channel ------------------------------------------------------------------------
+// ---- virtio-input events and virtio-vsock control --------------------------------------------
 // 8-byte messages: [u8 type][u8 down][u16 a][u32 b]
 //   1 key      down, keysym in b (X11 keysym)
 //   2 button   down, a = X button (1 left, 2 middle, 3 right, 4/5 wheel up/down, 6/7 wheel left/right)
@@ -56,8 +53,8 @@ typedef void (^ClipboardReply)(NSData *);
 
 // Connection and frame state are owned by input_queue.
 static int input_fd = -1;
-static int virtual_motion_fd = -1;
-static BOOL input_supports_virtual_motion;
+static int input_events_fd = -1;
+static uint32_t input_session, input_sequence;
 static dispatch_queue_t input_queue;
 static dispatch_source_t input_read_source;
 static InputReply input_cursor_update;
@@ -79,9 +76,9 @@ static void input_close(void) {
     input_capabilities_known = NO;
     input_supports_layout = NO;
     input_supports_clipboard = NO;
-    input_supports_virtual_motion = NO;
-    if (virtual_motion_fd >= 0) close(virtual_motion_fd);
-    virtual_motion_fd = -1;
+    input_session = input_sequence = 0;
+    if (input_events_fd >= 0) close(input_events_fd);
+    input_events_fd = -1;
     input_close_after_copy = NO;
     input_copy_reply = nil;
     input_clipboard_body = nil;
@@ -171,24 +168,29 @@ static BOOL input_read_reply(uint64_t *value) {
     return NO;
 }
 
-static void input_connect(void) {
-    if (input_fd >= 0) return;
-    const char *p = getenv("VFM_INPUT_PORT");
-    int port = p ? atoi(p) : 7002;
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) return;
-    struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port),
-                              .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+static int input_open_socket(const char *path, int type) {
+    if (!path) return -1;
+    struct sockaddr_un address = { .sun_family = AF_UNIX };
+    size_t length = strlcpy(address.sun_path, path, sizeof address.sun_path);
+    if (!length || length >= sizeof address.sun_path) return -1;
+    int fd = socket(AF_UNIX, type, 0);
+    if (fd < 0) return -1;
     int one = 1;
-    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
     struct timeval timeout = { .tv_sec = 1 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
-    if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
+    if (connect(fd, (struct sockaddr *)&address, SUN_LEN(&address)) != 0) {
         close(fd);
-        return;
+        return -1;
     }
+    return fd;
+}
+
+static void input_connect(void) {
+    if (input_fd >= 0) return;
+    int fd = input_open_socket(getenv("VFM_VIRTIO_INPUT_CONTROL"), SOCK_STREAM);
+    if (fd < 0) return;
     input_fd = fd;
     input_read_source = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, fd, 0, input_queue);
     dispatch_source_set_cancel_handler(input_read_source, ^{ close(fd); });
@@ -238,36 +240,39 @@ static BOOL input_negotiate(void) {
     input_capabilities_known = YES;
     input_supports_layout = (reply & VFM_LAYOUT_FEATURE) != 0;
     input_supports_clipboard = (reply & VFM_CLIPBOARD_FEATURE) != 0;
-    input_supports_virtual_motion = (reply & VFM_VIRTIO_POINTER_FEATURE) != 0;
+    if (!(reply & VFM_VIRTIO_INPUT_FEATURE)) {
+        input_close();
+        return NO;
+    }
     return YES;
 }
 
-static BOOL input_write_virtual_motion(uint16_t dx, uint16_t dy) {
-    const char *path = getenv("VFM_VIRTIO_POINTER_SOCKET");
-    if (!path || !input_negotiate() || !input_supports_virtual_motion) return NO;
-    if (virtual_motion_fd < 0) {
-        struct sockaddr_un address = {.sun_family = AF_UNIX};
-        size_t length = strlcpy(address.sun_path, path, sizeof address.sun_path);
-        if (!length || length >= sizeof address.sun_path) return NO;
-        int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
-        if (fd < 0) return NO;
-        if (connect(fd, (struct sockaddr *)&address, SUN_LEN(&address)) != 0) {
-            close(fd);
-            input_supports_virtual_motion = NO;
-            return NO;
-        }
-        virtual_motion_fd = fd;
-        fprintf(stderr, "vfm-window: using virtio-input for relative motion\n");
+static BOOL input_write_event(NSData *message) {
+    if (!input_negotiate()) return NO;
+    if (!input_session) {
+        input_events_fd = input_open_socket(getenv("VFM_VIRTIO_INPUT_EVENTS"), SOCK_DGRAM);
+        if (input_events_fd < 0) return NO;
+        uint32_t session;
+        do { session = arc4random(); } while (!session);
+        uint64_t reply;
+        if (!input_write(input_message(VFM_VIRTIO_INPUT_SESSION, 0, 0, session)) ||
+            !input_read_reply(&reply) || reply != VFM_VIRTIO_INPUT_FEATURE) return NO;
+        input_session = session;
+        fprintf(stderr, "vfm-window: using virtio-input for keyboard and pointer, vsock for control\n");
     }
-    uint8_t report[4] = { (uint8_t)dx, (uint8_t)(dx >> 8), (uint8_t)dy, (uint8_t)(dy >> 8) };
+    if (input_sequence == UINT32_MAX) return NO;
+    uint32_t sequence = ++input_sequence;
+    uint8_t report[VFM_VIRTIO_INPUT_REPORT_SIZE];
+    for (unsigned i = 0; i < 4; i++) {
+        report[i] = (uint8_t)(input_session >> (8 * i));
+        report[4 + i] = (uint8_t)(sequence >> (8 * i));
+    }
+    memcpy(report + 8, message.bytes, 8);
     ssize_t sent;
-    do { sent = send(virtual_motion_fd, report, sizeof report, MSG_DONTWAIT); }
+    do { sent = send(input_events_fd, report, sizeof report, MSG_DONTWAIT); }
     while (sent < 0 && errno == EINTR);
     if (sent == sizeof report) return YES;
-    fprintf(stderr, "vfm-window: virtio-input send failed (%d), using TCP\n", errno);
-    close(virtual_motion_fd);
-    virtual_motion_fd = -1;
-    input_supports_virtual_motion = NO;
+    fprintf(stderr, "vfm-window: virtio-input send failed (%d)\n", errno);
     return NO;
 }
 
@@ -276,7 +281,10 @@ static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, In
     dispatch_async(input_queue, ^{
         input_close_after_copy = NO;
         input_connect();
-        if (type == EV_REL && input_write_virtual_motion(a, (uint16_t)b)) return;
+        if (type >= EV_KEY && type <= EV_ABS) {
+            if (input_fd >= 0 && !input_write_event(msg)) input_close();
+            return;
+        }
         uint64_t value = 0;
         if (input_fd >= 0) {
             if (!input_write(msg) || (complete && !input_read_reply(&value))) {
@@ -339,7 +347,10 @@ static void input_edit(uint8_t operation, NSData *text, ClipboardReply reply) {
             [message appendData:text];
             header = message;
         }
-        if (!input_write(header)) { input_close(); return; }
+        // The guest waits for prior keyboard/pointer events before applying the edit.
+        if ((input_sequence &&
+             !input_write(input_message(VFM_VIRTIO_INPUT_SESSION, 1, 0, input_sequence))) ||
+            !input_write(header)) { input_close(); return; }
         if (reply) {
             now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
             int64_t remaining = now < deadline ? (int64_t)(deadline - now) : 0;
@@ -355,6 +366,9 @@ static void release_guest_input(void) {
         if (input_copy_reply) {
             if (input_write(input_message(VFM_INPUT_CLIPBOARD, VFM_CLIPBOARD_RELEASE_INPUT, 0, 0))) {
                 input_close_after_copy = YES;
+                input_session = input_sequence = 0;
+                if (input_events_fd >= 0) close(input_events_fd);
+                input_events_fd = -1;
                 return;
             }
         }

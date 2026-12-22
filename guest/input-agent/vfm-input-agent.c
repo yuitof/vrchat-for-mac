@@ -1,7 +1,7 @@
 /* vfm-input-agent: injects input from the Mac's game windows into the guest X
- * server (XTest). The host connects through the VM NAT's TCP forward
- * (127.0.0.1:7002 on the Mac -> 10.0.2.15:7002 in the guest); nothing else can
- * reach the port. One connection at a time; 8-byte messages:
+ * server (XTest). The desktop VM delivers key and pointer reports via
+ * virtio-input and connects over vsock for cursor, layout, and clipboard.
+ * Older VMMs use the TCP listener and the same eight-byte message format.
  *
  *   [u8 type][u8 down][u16 a][u32 b]   (little-endian)
  *   1 key       X keysym b, pressed if down
@@ -17,6 +17,8 @@
  *               EVENT | flags whenever they change on this connection
  *   7 layout    configure the output list negotiated with desktop down=2
  *   8 clipboard execute an editing shortcut with optional text (clipboard-protocol.h)
+ *   9 session   open an evdev session (down=0, token in b) or wait for earlier
+ *               evdev reports before an edit (down=1, sequence in b)
  *
  * Every key or button pressed through a connection is released when it closes.
  * SPDX-License-Identifier: MIT
@@ -43,45 +45,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/socket.h>
+#include <linux/vm_sockets.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 static Display *dpy;
-static int virtual_motion = -1;
-static int64_t virtual_dx, virtual_dy;
-static bool virtual_sync_lost;
-
-static void read_virtual_motion(short ready, bool inject) {
-    // Bound the amount processed on one wake so buttons and X11 state can progress.
-    struct input_event events[96];
-    ssize_t bytes = (ready & POLLIN) ? read(virtual_motion, events, sizeof events) : 0;
-    if (bytes < 0 && (errno == EINTR || errno == EAGAIN)) return;
-    if (bytes <= 0) {
-        close(virtual_motion);
-        virtual_motion = -1;
-        return;
-    }
-    for (size_t i = 0; i < (size_t)bytes / sizeof events[0]; i++) {
-        const struct input_event *event = &events[i];
-        if (event->type == EV_SYN && event->code == SYN_DROPPED) {
-            virtual_sync_lost = true;
-            virtual_dx = virtual_dy = 0;
-        } else if (event->type == EV_SYN && event->code == SYN_REPORT) {
-            if (inject && !virtual_sync_lost && (virtual_dx || virtual_dy) &&
-                virtual_dx >= INT16_MIN && virtual_dx <= INT16_MAX &&
-                virtual_dy >= INT16_MIN && virtual_dy <= INT16_MAX) {
-                XTestFakeRelativeMotionEvent(dpy, (int)virtual_dx, (int)virtual_dy, 0);
-                XFlush(dpy);
-            }
-            virtual_dx = virtual_dy = 0;
-            virtual_sync_lost = false;
-        } else if (inject && !virtual_sync_lost && event->type == EV_REL) {
-            if (event->code == REL_X) virtual_dx += event->value;
-            if (event->code == REL_Y) virtual_dy += event->value;
-        }
-    }
-}
+static int virtual_input = -1;
+static bool use_vsock;
 
 static unsigned char held_keys[256], held_buttons[16];
 static int randr_event = -1;
@@ -100,6 +72,7 @@ struct cursor_stream {
     bool subscribed;
     Window clip;
     uint8_t flags;
+    uint32_t input_session, input_sequence;
 };
 
 static int ignore_destroyed_window(Display *display, XErrorEvent *event) {
@@ -503,21 +476,19 @@ static bool handle_clipboard(struct cursor_stream *stream, const uint8_t *messag
     }
 }
 
-static bool handle(int connection, struct cursor_stream *stream, const uint8_t m[8]) {
-    uint16_t a = m[2] | m[3] << 8;
-    uint32_t b = m[4] | m[5] << 8 | m[6] << 16 | (uint32_t)m[7] << 24;
-    switch (m[0]) {
+static void inject_input(uint8_t type, bool down, uint16_t a, uint32_t b) {
+    switch (type) {
     case 1: {
         KeyCode kc = XKeysymToKeycode(dpy, (KeySym)b);
-        if (!kc) return true;
-        XTestFakeKeyEvent(dpy, kc, m[1] != 0, 0);
-        held_keys[kc] = m[1] != 0;
+        if (!kc) return;
+        XTestFakeKeyEvent(dpy, kc, down, 0);
+        held_keys[kc] = down;
         break;
     }
     case 2:
-        if (a == 0 || a >= 16) return true;
-        XTestFakeButtonEvent(dpy, a, m[1] != 0, 0);
-        held_buttons[a] = m[1] != 0;
+        if (a == 0 || a >= 16) return;
+        XTestFakeButtonEvent(dpy, a, down, 0);
+        held_buttons[a] = down;
         break;
     case 3:
         XTestFakeRelativeMotionEvent(dpy, (int16_t)a, (int16_t)(uint16_t)b, 0);
@@ -537,11 +508,107 @@ static bool handle(int connection, struct cursor_stream *stream, const uint8_t m
                      x + (int)((uint64_t)a * w / 65536), y + (int)((uint64_t)b * h / 65536));
         break;
     }
+    }
+    XFlush(dpy);
+}
+
+enum { VIRTUAL_RELATIVE = 1, VIRTUAL_ABSOLUTE, VIRTUAL_SCAN };
+struct virtual_report {
+    uint32_t session, sequence, payload;
+    uint8_t type;
+    int32_t dx, dy;
+};
+static struct virtual_report report;
+
+static bool read_virtual_input(short ready, struct cursor_stream *stream) {
+    struct input_event events[96];
+    if (!(ready & POLLIN)) return false;
+    ssize_t bytes = read(virtual_input, events, sizeof events);
+    if (bytes < 0 && (errno == EINTR || errno == EAGAIN)) return true;
+    if (bytes <= 0 || (size_t)bytes % sizeof events[0]) return false;
+
+    // Keep partial reports across reads. An inactive stream drains old
+    // reports without letting them affect the new connection.
+    for (size_t i = 0; i < (size_t)bytes / sizeof events[0]; i++) {
+        const struct input_event *event = &events[i];
+        if (event->type == EV_SYN && event->code == SYN_DROPPED) {
+            report = (struct virtual_report){0};
+            return stream == NULL;
+        }
+        if (event->type == EV_SYN && event->code == SYN_REPORT) {
+            if (stream && stream->input_session && report.session == stream->input_session) {
+                if (report.sequence != stream->input_sequence + 1) {
+                    report = (struct virtual_report){0};
+                    return false;
+                }
+                stream->input_sequence = report.sequence;
+                if (report.type == VIRTUAL_RELATIVE && stream->flags == CURSOR_LOCKED) {
+                    inject_input(3, false, (uint16_t)report.dx, (uint16_t)report.dy);
+                } else if (report.type == VIRTUAL_ABSOLUTE) {
+                    inject_input(4, false, (uint16_t)report.payload, report.payload >> 16);
+                } else if (report.type == VIRTUAL_SCAN) {
+                    bool down = (report.payload & (1u << 16)) != 0;
+                    if (report.payload & (1u << 24)) inject_input(2, down, (uint16_t)report.payload, 0);
+                    else inject_input(1, down, 0, (uint16_t)report.payload);
+                }
+            }
+            report = (struct virtual_report){0};
+        } else if (event->type == EV_MSC) {
+            switch (event->code) {
+            case MSC_SERIAL: report.session = (uint32_t)event->value; break;
+            case MSC_TIMESTAMP: report.sequence = (uint32_t)event->value; break;
+            case MSC_SCAN: report.type = VIRTUAL_SCAN; report.payload = (uint32_t)event->value; break;
+            case MSC_RAW: report.type = VIRTUAL_ABSOLUTE; report.payload = (uint32_t)event->value; break;
+            }
+        } else if (event->type == EV_REL && (event->code == REL_X || event->code == REL_Y)) {
+            report.type = VIRTUAL_RELATIVE;
+            if (event->code == REL_X) report.dx = event->value;
+            else report.dy = event->value;
+        }
+    }
+    return true;
+}
+
+static int64_t monotonic_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * INT64_C(1000) + ts.tv_nsec / 1000000;
+}
+
+static bool wait_for_input(struct cursor_stream *stream, uint32_t sequence) {
+    // Clipboard edits on vsock must follow preceding input on the other queue.
+    // If a report was lost, close the session and release held input.
+    int64_t deadline = monotonic_ms() + VFM_CLIPBOARD_TIMEOUT_MS;
+    while (stream->input_sequence < sequence) {
+        int64_t left = deadline - monotonic_ms();
+        if (left <= 0) return false;
+        struct pollfd fd = {.fd = virtual_input, .events = POLLIN};
+        int ready = poll(&fd, 1, (int)left);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready <= 0 || !read_virtual_input(fd.revents, stream)) return false;
+    }
+    return true;
+}
+
+static bool handle(int connection, struct cursor_stream *stream, const uint8_t m[8]) {
+    uint16_t a = m[2] | m[3] << 8;
+    uint32_t b = m[4] | m[5] << 8 | m[6] << 16 | (uint32_t)m[7] << 24;
+    switch (m[0]) {
+    case 1: case 2: case 3: case 4:
+        if (use_vsock) return false;
+        inject_input(m[0], m[1] != 0, a, b);
+        return true;
+    case VFM_VIRTIO_INPUT_SESSION:
+        if (!use_vsock || virtual_input < 0 || a || !b) return false;
+        if (m[1] == 1) return stream->input_session && wait_for_input(stream, b);
+        if (m[1] != 0 || stream->input_session) return false;
+        stream->input_session = b;
+        return reply_u64(connection, VFM_VIRTIO_INPUT_FEATURE);
     case 5: {
         if (m[1] == 2) {
             uint64_t features = INPUT_CURSOR_FEATURE | VFM_LAYOUT_FEATURE;
             if (vfm_clipboard_available()) features |= VFM_CLIPBOARD_FEATURE;
-            if (virtual_motion >= 0) features |= VFM_VIRTIO_POINTER_FEATURE;
+            if (virtual_input >= 0) features |= VFM_VIRTIO_INPUT_FEATURE;
             return reply_u64(connection, features);
         }
         uint64_t desktop = set_desktop(a, b);
@@ -557,8 +624,6 @@ static bool handle(int connection, struct cursor_stream *stream, const uint8_t m
     default:
         return true;
     }
-    XFlush(dpy);
-    return true;
 }
 
 static void serve(int connection) {
@@ -567,20 +632,15 @@ static void serve(int connection) {
     struct cursor_stream stream = {0};
     struct pollfd fds[] = {{ .fd = connection, .events = POLLIN },
                            { .fd = ConnectionNumber(dpy), .events = POLLIN },
-                           { .fd = virtual_motion, .events = POLLIN }};
-    virtual_dx = virtual_dy = 0;
+                           { .fd = virtual_input, .events = POLLIN }};
     while (send_cursor_changes(connection, &stream) && vfm_clipboard_expire(connection)) {
         int timeout = XEventsQueued(dpy, QueuedAlready) ? 0 : vfm_clipboard_poll_timeout();
-        fds[2].fd = virtual_motion;
+        fds[2].fd = virtual_input;
         int ready = poll(fds, 3, timeout);
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0 || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) break;
-        if (fds[2].revents) {
-            bool connected = !(fds[0].revents & (POLLERR | POLLHUP | POLLNVAL));
-            read_virtual_motion(fds[2].revents, connected && stream.subscribed && stream.flags == CURSOR_LOCKED);
-            // Renegotiate over TCP after losing the device so the host falls back.
-            if (virtual_motion < 0) break;
-        }
+        if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) break;
+        if (fds[2].revents && !read_virtual_input(fds[2].revents, &stream)) break;
         if (!fds[0].revents) continue;
         ssize_t count = read(connection, message + have, size - have);
         if (count < 0 && errno == EINTR) continue;
@@ -621,6 +681,38 @@ static void serve(int connection) {
     vfm_clipboard_cancel();
 }
 
+static bool boot_uses_vsock(void) {
+    FILE *file = fopen("/proc/cmdline", "r");
+    if (!file) return false;
+    char arg[4096];
+    bool found = false;
+    while (fscanf(file, "%4095s", arg) == 1) {
+        if (!strcmp(arg, "vfm.virtio_input")) { found = true; break; }
+    }
+    fclose(file);
+    return found;
+}
+
+static int input_listener(int port) {
+    int ls = socket(use_vsock ? AF_VSOCK : AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (ls < 0) return -1;
+    int bound;
+    if (use_vsock) {
+        struct sockaddr_vm sa = { .svm_family = AF_VSOCK, .svm_port = (unsigned)port,
+                                  .svm_cid = VMADDR_CID_ANY };
+        bound = bind(ls, (struct sockaddr *)&sa, sizeof sa);
+    } else {
+        const int one = 1;
+        setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port),
+                                  .sin_addr.s_addr = htonl(INADDR_ANY) };
+        bound = bind(ls, (struct sockaddr *)&sa, sizeof sa);
+    }
+    if (!bound && !listen(ls, 1)) return ls;
+    close(ls);
+    return -1;
+}
+
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     if (!(dpy = XOpenDisplay(NULL))) { fprintf(stderr, "vfm-input-agent: cannot open display\n"); return 1; }
@@ -641,27 +733,39 @@ int main(int argc, char **argv) {
     }
     vfm_clipboard_init(dpy, xfixes_event, reply_clipboard);
     int port = argc > 1 ? atoi(argv[1]) : 7002;
-    int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
-    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_ANY) };
-    if (bind(ls, (struct sockaddr *)&sa, sizeof sa) || listen(ls, 1)) { perror("vfm-input-agent: listen"); return 1; }
-    virtual_motion = open(VFM_VIRTIO_POINTER_DEVICE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    use_vsock = boot_uses_vsock();
+    if (use_vsock) {
+        virtual_input = open(VFM_VIRTIO_INPUT_DEVICE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (virtual_input < 0) { perror("vfm-input-agent: open virtio-input"); return 1; }
+    }
+    int ls = input_listener(port);
+    if (ls < 0) { perror("vfm-input-agent: listen"); return 1; }
     struct pollfd idle[] = {{ .fd = ls, .events = POLLIN },
                             { .fd = ConnectionNumber(dpy), .events = POLLIN },
-                            { .fd = virtual_motion, .events = POLLIN }};
+                            { .fd = virtual_input, .events = POLLIN }};
     struct cursor_stream unused = {0};
     for (;;) {
         // Serve selection requests even after the host game window loses focus.
         if (!send_cursor_changes(-1, &unused)) return 1;
-        idle[2].fd = virtual_motion;
+        idle[2].fd = virtual_input;
         int ready = poll(idle, 3, XEventsQueued(dpy, QueuedAlready) ? 0 : -1);
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0 || ((idle[0].revents | idle[1].revents) & (POLLERR | POLLHUP | POLLNVAL))) return 1;
-        if (idle[2].revents) read_virtual_motion(idle[2].revents, false);
+        if (idle[2].revents & (POLLERR | POLLHUP | POLLNVAL)) return 1;
+        if (idle[2].revents) read_virtual_input(idle[2].revents, NULL);
         if (!(idle[0].revents & POLLIN)) continue;
-        int c = accept(ls, NULL, NULL);
+        struct sockaddr_vm peer;
+        socklen_t peer_size = sizeof peer;
+        int c = accept(ls, (struct sockaddr *)&peer, &peer_size);
         if (c < 0) continue;
-        setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+        if (use_vsock && (peer_size != sizeof peer || peer.svm_cid != VMADDR_CID_HOST)) {
+            close(c);
+            continue;
+        }
+        if (!use_vsock) {
+            const int one = 1;
+            setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+        }
         struct timeval timeout = { .tv_sec = 1 };
         setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
         serve(c);

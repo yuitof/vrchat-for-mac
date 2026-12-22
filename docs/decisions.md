@@ -927,6 +927,8 @@ restored it, and a nonzero VM exit showed the shutdown error.
 
 ## ADR-0042 — Try a virtio-input device for relative mouse motion
 
+Superseded on the experimental branch by ADR-0043.
+
 **[V]** The `experiment/virtio-input` branch can attach a relative-motion
 device when the VMM starts with `VFM_EXPERIMENT_VIRTIO_INPUT=1`. The
 executor sends each relative delta as a four-byte Unix datagram to the
@@ -946,3 +948,22 @@ device and the control connection both run without a playback buffer.
 route with independent scheduling. The same route's latency varied
 between passes even when the order and values of all measured events
 matched. [Measurements](measurements/2026-12-22-virtio-input.md)
+
+## ADR-0043 — Move desktop input off the TCP forward
+
+**[V]** On `experiment/virtio-input`, the desktop VMM sends every keyboard
+and pointer event through one virtio-input device. The private host Unix
+datagram carries a session and sequence with each event. The guest agent
+consumes the evdev reports and preserves the existing XTest and X pointer
+warp behavior. The session prevents queued events from a closed window
+session reaching the next one. The sequence allows the guest to apply a
+clipboard edit after earlier evdev reports. [Pinned libkrun input
+ABI](../external/libkrun/src/input/libkrun_input.h#L56)
+
+**[V]** Clipboard text and editing requests, cursor updates, and display
+layout use virtio-vsock. The VMM's host Unix stream listener forwards to
+the guest agent's vsock listener. This boot config creates no TCP input
+forward and the guest opens no TCP input listener. The guest agent
+retains the legacy TCP listener when booted by an older VMM without the
+virtio-input kernel flag. [Pinned libkrun vsock listener setup, f6f5811a](../external/libkrun/src/devices/src/virtio/vsock/muxer_thread.rs#L229)
+[Measurements](measurements/2026-12-22-virtio-window-input.md)
