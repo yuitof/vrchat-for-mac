@@ -396,10 +396,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Opens Settings in front, centered on `screen` when it was closed: the game window's
     /// display when the game asks, otherwise the splash's display or the primary display.
-    func enableMissionControlDetection() {
-        if MissionControlObserver.requestAccess() { missionControl?.refresh() }
-    }
-
     func showSettings(on screen: NSScreen? = nil) {
         let window: NSWindow
         let wasVisible = settingsWindow?.isVisible == true
@@ -2020,12 +2016,6 @@ struct RuntimeSettings: View {
                 Text("Screenshots")
             } footer: {
                 nextLaunchNote(visible: pending(\.screenshotsFolder))
-            }
-            if !MissionControlObserver.hasAccess {
-                Section("Input") {
-                    Button("Enable Mission Control Detection…", action: runtime.enableMissionControlDetection)
-                        .help("Allow VRChat for Mac to release game input when Mission Control opens.")
-                }
             }
             Section("Webcam") {
                 Picker("Camera quality", selection: $cameraQuality) {

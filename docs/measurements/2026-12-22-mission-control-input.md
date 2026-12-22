@@ -18,9 +18,10 @@ buttons and unlocks the pointer. The window's hidden and focus-loss
 handlers also release input. When the overview closes, the game accepts
 input again if visible and focused. A fresh gameplay click engages the
 pointer. The 100 ms pointer idle checks are inactive when the Dock
-observer is available. The macOS settings permission is optional. Without
-it, pointer idle release remains available and the executor checks the
-physical state of keys it already forwarded.
+observer is available. Accessibility access is optional. The launcher
+asks for it on its own (see Permissions). Without it, pointer idle
+release remains available and the executor checks the physical state of
+keys it already forwarded.
 
 ## Live checks
 
@@ -136,6 +137,21 @@ as allowed in the TCC database. It no longer matched the app, System
 Settings did not list it, and new requests did not show the app until
 `tccutil reset Accessibility <bundle id>` removed the entry. The same
 applies to any update of an ad-hoc signed release.
+
+**[V]** The launcher asks for access on its own, at most once per
+launch. It asks when a game session starts without access, or later if
+access is lost during the launch. Settings has no button for it. Before
+showing the system prompt, the launcher resets its own Accessibility
+entry. That clears an entry left by an earlier build and has no effect when
+no entry exists. The launcher checks access every 2 s. When the user
+turned on access, the observer became available without a restart.
+When the user turned it off, the observer became unavailable. After a
+rebuild left a stale allowed entry, the next launch reset it and
+prompted. The app then appeared, switched off, in System Settings. After the user turned access off in a launch that had
+already prompted, no second prompt appeared.
+
+**[I]** macOS offers no Allow button for Accessibility. Its prompt
+offers only Deny and Open System Settings.
 
 ## Returning to the game
 

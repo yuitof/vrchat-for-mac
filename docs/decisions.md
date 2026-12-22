@@ -996,4 +996,9 @@ it. The launcher makes the game frontmost again if WindowManager or the
 Dock kept focus. The executor locks the pointer again without a click
 if the capture was engaged at entry, unless the user released it with
 Cmd-Shift-Esc.
+
+**[V]** The launcher shows the system Accessibility prompt itself, at
+most once per launch. It first resets its own entry, because an ad-hoc
+signed update leaves a stale grant that hides the app in System Settings.
+It notices granted or revoked access within 2 s.
 [Live measurements](measurements/2026-12-22-mission-control-input.md)

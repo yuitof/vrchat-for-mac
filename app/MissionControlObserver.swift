@@ -45,8 +45,52 @@ final class MissionControlObserver: NSObject {
 
     static var hasAccess: Bool { AXIsProcessTrusted() }
 
-    static func requestAccess() -> Bool {
-        AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    private static var askedThisLaunch = false
+    private var hadAccess = false
+    private var accessTimer: Timer?
+
+    /// Shows the system Accessibility prompt. This app is ad-hoc signed, so a grant
+    /// covers one build only. After an update the old entry still exists. It hides
+    /// the app in System Settings and suppresses the prompt. Clear this app's own
+    /// entry first. That is harmless when there is none or the user denied access.
+    private static func askForAccess() {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        Task.detached {
+            let reset = Process()
+            reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            reset.arguments = ["reset", "Accessibility", bundleID]
+            reset.standardOutput = FileHandle.nullDevice
+            reset.standardError = FileHandle.nullDevice
+            if (try? reset.run()) != nil { reset.waitUntilExit() }
+            await MainActor.run {
+                guard !hasAccess else { return }
+                _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+            }
+        }
+    }
+
+    // Ask at most once per launch: at the start of a game session without access,
+    // or later if access is lost while the game runs.
+    private func watchAccess() {
+        hadAccess = Self.hasAccess
+        if !hadAccess { Self.askOncePerLaunch() }
+        accessTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkAccess() }
+        }
+    }
+
+    private func checkAccess() {
+        let access = Self.hasAccess
+        guard access != hadAccess else { return }
+        hadAccess = access
+        refresh()
+        if !access { Self.askOncePerLaunch() }
+    }
+
+    private static func askOncePerLaunch() {
+        guard !askedThisLaunch else { return }
+        askedThisLaunch = true
+        askForAccess()
     }
 
     init?(name: String) {
@@ -70,9 +114,12 @@ final class MissionControlObserver: NSObject {
             self.refreshToken = refreshToken
         }
         refresh()
+        watchAccess()
     }
 
     func stop() {
+        accessTimer?.invalidate()
+        accessTimer = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         removeObserver()
         if let refreshToken { notify_cancel(refreshToken) }
