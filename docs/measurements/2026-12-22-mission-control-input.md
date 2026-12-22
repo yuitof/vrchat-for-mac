@@ -97,6 +97,13 @@ happened with the launcher paused, so it is not caused by the observer.
 After the cancelled swipes in fullscreen the game stayed active and
 accepted the next W press without a click.
 
+**[R]** On a physical trackpad with Mission Control set to four fingers
+and three-finger vertical swipe turned off (verified in
+`com.apple.AppleMultitouchTrackpad`), a four-finger swipe released held
+keys, and a three-finger vertical swipe neither opened Mission Control nor
+released input. The Dock swipe event follows the configured gesture,
+not the finger count.
+
 **[I]** The synthetic swipes reproduce the Dock's event stream, but they
 are not a physical trackpad. The event type and field numbers are
 undocumented and may change in a later macOS release. Without the event
