@@ -118,7 +118,7 @@ done
 swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \
     "$root/app/VRChatForMac.swift" "$root/app/Updater.swift" "$root/app/HostResources.swift" \
-    "$root/app/CameraPermission.swift" \
+    "$root/app/CameraPermission.swift" "$root/app/MissionControlObserver.swift" \
     "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
     -o "$macos/VRChatForMac"

@@ -167,6 +167,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     private var vm: Process?
     private var cameraPermission: CameraPermission?
+    private var missionControl: MissionControlObserver?
     private var readiness: Task<Void, Never>?
     private var gameLaunch: Process?
     private var launchProgress: FileHandle?
@@ -395,6 +396,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Opens Settings in front, centered on `screen` when it was closed: the game window's
     /// display when the game asks, otherwise the splash's display or the primary display.
+    func enableMissionControlDetection() {
+        if MissionControlObserver.requestAccess() { missionControl?.refresh() }
+    }
+
     func showSettings(on screen: NSScreen? = nil) {
         let window: NSWindow
         let wasVisible = settingsWindow?.isVisible == true
@@ -700,6 +705,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             }
             windowReadyToken = token
             gameActivationEvent = "\(windowReadyEvent).activate"
+            missionControl = MissionControlObserver(name: "\(windowReadyEvent).mission-control")
             let settingsResult = notify_register_dispatch("\(windowReadyEvent).settings", &token, .main) { [weak self] token in
                 MainActor.assumeIsolated {
                     guard let self, self.settingsToken == token, !self.stopping else { return }
@@ -1217,6 +1223,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private func cancelWindowEvents() {
+        missionControl?.stop()
+        missionControl = nil
         if let closeToken { notify_cancel(closeToken) }
         if let windowReadyToken { notify_cancel(windowReadyToken) }
         if let settingsToken { notify_cancel(settingsToken) }
@@ -2012,6 +2020,12 @@ struct RuntimeSettings: View {
                 Text("Screenshots")
             } footer: {
                 nextLaunchNote(visible: pending(\.screenshotsFolder))
+            }
+            if !MissionControlObserver.hasAccess {
+                Section("Input") {
+                    Button("Enable Mission Control Detection…", action: runtime.enableMissionControlDetection)
+                        .help("Allow VRChat for Mac to release game input when Mission Control opens.")
+                }
             }
             Section("Webcam") {
                 Picker("Camera quality", selection: $cameraQuality) {

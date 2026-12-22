@@ -6,7 +6,7 @@
 //
 // Input in the window goes to the guest's input agent (guest/input-agent), which
 // injects it into the guest X server. Click to engage relative gameplay input.
-// A gameplay click locks the Mac cursor until gameplay mouse events go idle.
+// A gameplay click locks the Mac cursor. The launcher reports when Mission Control takes over.
 // When Wine releases confinement, use absolute positions over the game image
 // and let the Mac cursor cross the window edge.
 //
@@ -47,6 +47,13 @@ enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5, EV_CUR
 #define INPUT_CURSOR_STREAM (UINT64_C(1) << 62)
 #define INPUT_CURSOR_EVENT (UINT64_C(1) << 61)
 enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4 };
+
+// Matches the launcher's per-session notification state.
+typedef enum {
+    MISSION_CONTROL_UNAVAILABLE, MISSION_CONTROL_CLOSED, MISSION_CONTROL_OPEN
+} MissionControlState;
+static MissionControlState mission_control_state;
+static NSString *mission_control_refresh_event;
 
 typedef void (^InputReply)(uint64_t);
 typedef void (^ClipboardReply)(NSData *);
@@ -472,6 +479,8 @@ static const struct {
 @property(nonatomic) BOOL hidesImageCursor;
 @property(nonatomic) NSTimeInterval lastRelativeMotion;
 @property(nonatomic, strong) NSTimer *pointerLockTimer;
+@property(nonatomic, strong) NSTimer *heldKeyTimer;
+@property(nonatomic) NSMutableIndexSet *heldKeys;
 @property(nonatomic) BOOL inputSuspended;
 @property(nonatomic) BOOL guestInputInUse;
 @property(nonatomic) BOOL supportsCursorState;
@@ -513,6 +522,7 @@ static const struct {
 - (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen;
 - (void)saveWindowState;
 - (void)startCursorUpdates;
+- (void)updateInputFallbacks;
 - (void)stopGameInput;
 - (void)forwardRelativeMotionX:(CGFloat)dx y:(CGFloat)dy atTime:(NSTimeInterval)timestamp;
 - (void)stopRelativeMotionTap;
@@ -748,7 +758,9 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 
 - (BOOL)acceptsGameInput {
-    return !self.inputSuspended && self.window.isKeyWindow && NSApp.isActive;
+    return !self.inputSuspended && mission_control_state != MISSION_CONTROL_OPEN &&
+           self.window.isKeyWindow && NSApp.isActive &&
+           (self.window.occlusionState & NSWindowOcclusionStateVisible);
 }
 
 - (CGFloat)windowControlsBottom {
@@ -789,7 +801,10 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     [self.window invalidateCursorRectsForView:self];
 }
 
-// Mission Control can take over mouse events while the game stays key.
+// With no launcher observer, the overview can take over while the game stays key.
+static BOOL key_is_down(CGKeyCode code) {
+    return CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, code);
+}
 #define POINTER_LOCK_IDLE 0.3
 
 - (void)startPointerLockTimer {
@@ -801,6 +816,37 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
             v.relativeMouse = NO;
     }];
     [NSRunLoop.mainRunLoop addTimer:self.pointerLockTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)updateInputFallbacks {
+    BOOL fallback = mission_control_state == MISSION_CONTROL_UNAVAILABLE;
+    if (fallback && self.relativeMouse) {
+        if (!self.pointerLockTimer) [self startPointerLockTimer];
+    } else {
+        [self.pointerLockTimer invalidate];
+        self.pointerLockTimer = nil;
+    }
+
+    if (!fallback || !self.heldKeys.count) {
+        [self.heldKeyTimer invalidate];
+        self.heldKeyTimer = nil;
+        return;
+    }
+    if (self.heldKeyTimer) return;
+    __weak VfmView *weak = self;
+    self.heldKeyTimer = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
+        VfmView *v = weak;
+        if (!v) { [timer invalidate]; return; }
+        if (![v acceptsGameInput]) { [v stopGameInput]; return; }
+        [v.heldKeys.copy enumerateIndexesUsingBlock:^(NSUInteger code, BOOL *stop) {
+            (void)stop;
+            if (key_is_down((CGKeyCode)code)) return;
+            [v.heldKeys removeIndex:code];
+            [v sendGameInput:EV_KEY down:0 value:0 payload:keysym_of((unsigned short)code)];
+        }];
+        [v updateInputFallbacks];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.heldKeyTimer forMode:NSRunLoopCommonModes];
 }
 
 - (void)resetCursorRects {
@@ -850,17 +896,15 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
         self.firstLockedMotion = YES;
         self.mouseArmed = YES;
         [self startRelativeMotionTap];
-        [self startPointerLockTimer];
     } else {
         [self stopRelativeMotionTap];
-        [self.pointerLockTimer invalidate];
-        self.pointerLockTimer = nil;
     }
+    [self updateInputFallbacks];
     [self updateCursorVisibility];
 }
 
 - (BOOL)releaseMouseAtWindowControls:(NSPoint)point {
-    // A locked pointer stays in the game image until its lock expires.
+    // A locked pointer stays in the game image until capture is released.
     if (self.relativeMouse || ![self pointInWindowControls:point]) return NO;
     self.mouseArmed = NO;
     [self updateCursorVisibility];
@@ -878,6 +922,8 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     [self.editingKeys removeAllIndexes];
     self.pointerInWindow = NO;
     self.heldButtons = 0;
+    [self.heldKeys removeAllIndexes];
+    [self updateInputFallbacks];
     self.guestCursor = 0;
     self.relativeMouse = NO;
     [self updateCursorVisibility];
@@ -948,6 +994,8 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 }
 
 - (void)startCursorUpdates {
+    if (mission_control_state == MISSION_CONTROL_OPEN && self.window.isKeyWindow && NSApp.isActive)
+        notify_post(mission_control_refresh_event.UTF8String);
     if (!self.supportsCursorState || self.cursorUpdatesStarted || ![self acceptsGameInput]) return;
     self.cursorUpdatesStarted = YES;
     [self requestCursorState:YES];
@@ -1003,6 +1051,8 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 - (void)otherMouseDragged:(NSEvent *)e { [self motion:e]; }
 
 - (void)buttonDown:(uint16_t)button event:(NSEvent *)e {
+    if (mission_control_state == MISSION_CONTROL_OPEN && self.window.isKeyWindow && NSApp.isActive)
+        notify_post(mission_control_refresh_event.UTF8String);
     if (![self acceptsGameInput] || [self releaseMouseAtWindowControls:e.locationInWindow]) return;
     self.pointerInWindow = YES;
     if (!self.relativeMouse) {
@@ -1104,14 +1154,28 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     if ([self acceptsGameInput] && [self performEditingShortcut:e modifiers:modifiers]) return YES;
     return [super performKeyEquivalent:e];
 }
+- (void)forwardKey:(unsigned short)code down:(BOOL)down {
+    uint32_t ks = keysym_of(code);
+    if (!ks) return;
+    // Observe only hardware keys we forwarded. Caps Lock is a toggle, not a hold.
+    if (!down) {
+        [self.heldKeys removeIndex:code];
+    } else if (mission_control_state == MISSION_CONTROL_UNAVAILABLE &&
+               code != kVK_CapsLock && key_is_down(code)) {
+        if (!self.heldKeys) self.heldKeys = [NSMutableIndexSet indexSet];
+        [self.heldKeys addIndex:code];
+    }
+    [self sendGameInput:EV_KEY down:down value:0 payload:ks];
+    [self updateInputFallbacks];
+}
+
 - (void)keyDown:(NSEvent *)e {
     if (![self acceptsGameInput]) return;
     if (e.modifierFlags & NSEventModifierFlagCommand) { [super keyDown:e]; return; }   // keep macOS shortcuts
     if (e.isARepeat) return;                                                        // the guest repeats keys itself
     // AppKit may consume the key-up for a key equivalent.
     if (e.keyCode == kVK_Escape) self.releaseShortcutHeld = NO;
-    uint32_t ks = keysym_of(e.keyCode);
-    if (ks) [self sendGameInput:EV_KEY down:1 value:0 payload:ks];
+    [self forwardKey:e.keyCode down:YES];
 }
 - (void)keyUp:(NSEvent *)e {
     if ([self.editingKeys containsIndex:e.keyCode]) {
@@ -1123,8 +1187,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
         self.releaseShortcutHeld = NO;
         return;
     }
-    uint32_t ks = keysym_of(e.keyCode);
-    if (ks) [self sendGameInput:EV_KEY down:0 value:0 payload:ks];
+    [self forwardKey:e.keyCode down:NO];
 }
 - (void)flagsChanged:(NSEvent *)e {
     if (![self acceptsGameInput]) return;
@@ -1135,7 +1198,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
               : (ks == 0xffe3 || ks == 0xffe4) ? !!(f & NSEventModifierFlagControl)
               : (ks == 0xffe9 || ks == 0xffea) ? !!(f & NSEventModifierFlagOption)
               : !!(f & NSEventModifierFlagCapsLock);
-    [self sendGameInput:EV_KEY down:down value:0 payload:ks];
+    [self forwardKey:e.keyCode down:down];
 }
 @end
 
@@ -1365,8 +1428,11 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     NSWindow *w = n.object;
     VfmView *v = (VfmView *)w.contentView;
     [v updateDisplayPacing];
+    BOOL visible = (w.occlusionState & NSWindowOcclusionStateVisible) != 0;
+    if (visible) [v startCursorUpdates];
+    else [v stopGameInput];
     fprintf(stderr, "vfm-window: %s (app active %d, key %d)\n",
-            (w.occlusionState & NSWindowOcclusionStateVisible) ? "visible" : "hidden",
+            visible ? "visible" : "hidden",
             NSApp.isActive, w.isKeyWindow);
 }
 @end
@@ -1435,6 +1501,33 @@ static void listen_for_game_activation(const char *readyEvent) {
     }
 }
 
+static void read_mission_control_state(int token) {
+    uint64_t state;
+    if (notify_get_state(token, &state) != NOTIFY_STATUS_OK || state > MISSION_CONTROL_OPEN) return;
+    MissionControlState previous = mission_control_state;
+    if (state == previous) return;
+    mission_control_state = (MissionControlState)state;
+    fprintf(stderr, "vfm-window: Mission Control %s\n", state == MISSION_CONTROL_OPEN ? "opened" :
+            state == MISSION_CONTROL_UNAVAILABLE ? "observer unavailable" :
+            previous == MISSION_CONTROL_OPEN ? "closed" : "observer available");
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.contentView isKindOfClass:[VfmView class]]) continue;
+        VfmView *view = (VfmView *)window.contentView;
+        if (state == MISSION_CONTROL_OPEN || state == MISSION_CONTROL_UNAVAILABLE) [view stopGameInput];
+        [view updateInputFallbacks];
+        if (state != MISSION_CONTROL_OPEN) [view startCursorUpdates];
+    }
+}
+
+static void listen_for_mission_control(const char *readyEvent) {
+    NSString *event = [NSString stringWithFormat:@"%s.mission-control", readyEvent];
+    mission_control_refresh_event = [event stringByAppendingString:@".refresh"];
+    int token;
+    if (notify_register_dispatch(event.UTF8String, &token, dispatch_get_main_queue(), ^(int token) {
+        read_mission_control_state(token);
+    }) == NOTIFY_STATUS_OK) read_mission_control_state(token);
+}
+
 // The packaged app orders the splash out before acknowledging the handoff. The
 // acknowledgement's state names the splash's display (0 when unknown).
 // This runs on the executor thread so AppKit can keep servicing existing windows.
@@ -1490,7 +1583,10 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
                                                        name:NSApplicationDidResignActiveNotification object:NSApp];
             [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(applicationDidBecomeActive:)
                                                        name:NSApplicationDidBecomeActiveNotification object:NSApp];
-            if (readyEvent) listen_for_game_activation(readyEvent);
+            if (readyEvent) {
+                listen_for_game_activation(readyEvent);
+                listen_for_mission_control(readyEvent);
+            }
         }
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 720)
                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |

@@ -967,3 +967,20 @@ forward and the guest opens no TCP input listener. The guest agent
 retains the legacy TCP listener when booted by an older VMM without the
 virtio-input kernel flag. [Pinned libkrun vsock listener setup, f6f5811a](../external/libkrun/src/devices/src/virtio/vsock/muxer_thread.rs#L229)
 [Measurements](measurements/2026-12-22-virtio-window-input.md)
+
+## ADR-0044 — Release game input on Mission Control entry
+
+**[V]** The macOS launcher observes the Dock's `AXExposeShowAllWindows`
+and `AXExposeExit` notifications, then shares the overview state with
+its game executor over a per-session host notification. Accessibility
+access stays in the launcher. The executor blocks gameplay input while
+the overview is open and uses the normal input-session cleanup to
+release held keys, held buttons, and pointer capture. A visible, focused
+game window can accept input again on exit, and clicking the game image
+engages mouse-look when the guest reports confinement. Fullscreen
+occlusion and focus changes also participate in input cleanup.
+
+**[V]** With Accessibility unavailable, the pointer keeps the idle fallback
+and the executor checks for missed releases only on keys it forwarded.
+The guest input and cursor-state transports are unchanged.
+[Live measurements](measurements/2026-12-22-mission-control-input.md)
