@@ -86,3 +86,78 @@ and does not distinguish the effect of pointer disassociation from removal
 of system cursor hiding. The measured latency starts at the host request
 to Metal. It excludes mouse input delivery, guest processing, and physical
 pixel response.
+
+## Dec 22 follow-up on jerks and isolated scene changes
+
+**[V]** On the same Mac, an instrumented lock build ran VRChat via the
+installed launcher after a clean VM restart. The 64.6 s capture logged Metal
+present requests, command buffer commit/start/completion, and drawable
+presentation timestamps. ScreenCaptureKit captured 4,671 complete 320×180
+luminance samples of the game window, with the cursor excluded. A host IOHID
+probe posted 24 turns of 180 horizontal movements at a nominal 120 Hz, using
+signed six- or twelve-point steps. TCP 7002 was captured on loopback and
+decoded into the guest's eight-byte input messages.
+
+**[V]** Twenty turns had at least 100 relative messages during the turn, which
+confirmed they reached the guest as mouse-look. Trimming 160 ms from the
+beginning and 50 ms from the end of each of those turns left 2,998 relative
+messages. No horizontal delta reversed the requested direction. Every
+vertical delta was zero. The largest received horizontal step was 36 on a
+turn using twelve-point steps.
+
+| Present policy with the pointer locked | Display intervals | p50 / p95 / p99 | Longest | Reversed drawable IDs |
+|---|---:|---:|---:|---:|
+| Guest-requested minimum duration | 720 | 12.50 / 25.00 / 37.50 ms | 54.17 ms | 0 |
+| Immediate host diagnostic override | 935 | 13.67 / 31.20 / 57.41 ms | 150.00 ms | 0 |
+
+**[V]** Under the guest policy, one consecutive drawable pair was displayed
+37.50 ms apart. Its present requests and GPU completions were 39.38 and
+39.57 ms apart. A different pair displayed 20.83 ms apart after requests
+12.30 ms apart and GPU completions 12.62 ms apart. With the diagnostic
+override, examples were 50.22 ms displayed against 53.69 ms between requests
+and 49.92 ms between completions, and 27.03 ms displayed against 15.77 ms
+between requests and 15.50 ms between completions.
+
+**[I]** A longer gap between frames can make a steady turn look jerky. The
+examples show gaps arising both before GPU completion and after it, even
+during monotonic input with the pointer locked. The trace does not isolate
+what delayed the guest's next present request.
+
+**[V]** During world entry, before any guest relative motion, screen sample
+127 briefly showed a close-up textured surface in place of the room while
+the HUD held its position. The prior view returned in sample 128. The capture
+gap before the changed image was 277.76 ms, followed by a 16.42 ms gap. A
+nearby drawable pair had a 283.33 ms display gap. The second command buffer
+took 227.33 ms from commit to GPU start and ran for 4.38 ms. Screen capture
+samples lack drawable IDs, so the timings associate the stall with the incident
+without identifying the drawable that contained the changed image.
+
+**[V]** A screen-space comparison of adjacent triplets measured mean absolute
+luminance error after allowing translations of up to 56 pixels horizontally
+and six vertically. Skipping the changed sample reduced the error from
+37.83 and 36.09 for its two neighbors to 17.59 between those neighbors. Using
+the same comparison on 1,871 triplets from the measured locked turns found no
+similar isolated replacement. **[I]** The frame during world entry shows a
+visible scene change independent of mouse-look input. The capture does not
+distinguish game-side geometry or camera changes from a rendering fault.
+
+## Dec 22 Mission Control event checks
+
+**[V]** A read-only Core Graphics HID event tap and a TCP 7002 trace ran while
+the host probe opened Mission Control and continued moving the locked pointer.
+The last relative packet went out 128 ms after the launch request. Between
+that packet and the first sampled cursor movement, 362 ms later, the tap
+received 23 motion events and no relative packets reached the guest.
+
+**[V]** In three fullscreen repeats on the built-in display, AppKit reported
+the window occluded with the game still key. The notification was logged
+49–60 ms before the first observed cursor movement. In three repeats with
+the game window at 1209×680 points on the same display, the window remained
+visible according to AppKit. Cursor movement resumed 425–512 ms after the
+Mission Control launch request with the idle release.
+
+**[I]** AppKit occlusion alone cannot replace the timer in both window modes.
+The HID tap can distinguish motion handled by the system from a stationary
+mouse in the recorded trial. It only signals the difference after motion
+occurs, and a tap would add an input-monitoring dependency to the pointer
+lock path. The lock experiment still uses its idle timer.
