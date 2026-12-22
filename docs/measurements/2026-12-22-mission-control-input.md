@@ -64,11 +64,11 @@ synthetic vertical Dock swipes, the old build kept W pressed in X11 until a
 later W press and release, about 2.1 s after the swipe began. The Dock
 still sent `AXExposeExit` 134–141 ms after each cancel.
 
-**[V]** WindowServer delivers each Dock swipe to a listen-only
-session event tap as event type 30 with subtype 23 (field 110), axis 2 for
+**[V]** WindowServer delivers each Dock swipe to a session event tap as
+event type 30 with subtype 23 (field 110), axis 2 for
 vertical (field 123) and phase 1/4/8 for began/ended/cancelled (field 132).
-The launcher now listens for type 30 only and treats a vertical
-began phase as Mission Control entry. `AXExposeShowAllWindows`,
+The launcher taps type 30 only and treats a vertical began phase as
+Mission Control entry. `AXExposeShowAllWindows`,
 `AXExposeShowFrontWindows` (App Exposé) or `AXExposeExit` then confirm
 the result. If neither arrives within 400 ms of the swipe ending, the
 launcher reads the Dock's overview element again. [Field and phase meanings
@@ -108,3 +108,57 @@ not the finger count.
 are not a physical trackpad. The event type and field numbers are
 undocumented and may change in a later macOS release. Without the event
 tap, the observer still handles completed entries.
+
+## Permissions
+
+**[V]** A probe app launched with `open`, so that macOS checked its own
+identity rather than a terminal's, reported these results on macOS 26.6:
+
+| Signal | No permission | Accessibility only |
+| --- | --- | --- |
+| Dock `AXExpose…` notifications | `kAXErrorAPIDisabled` | delivered |
+| Listen-only session tap (Dock swipe, mouse moved) | created, receives nothing | created, receives nothing |
+| `CGEventSourceKeyState` (HID system state) | works | works |
+| `CGEventSourceCounterForEventType`, seconds since last event | works | works |
+| Window list owner, layer and bounds | works | works |
+
+**[V]** Listen-only taps need Input Monitoring. The earlier runs passed
+because the launcher inherited a terminal's permissions. The launcher
+now uses a pass-through tap (`defaultTap`) that returns each event unchanged.
+Accessibility alone allows it. It runs on its own thread, so
+the launcher's main thread cannot delay the system gesture. With only
+Accessibility granted to the test bundle, X11 released a held W 5–19 ms
+after each of six synthetic swipes began.
+
+**[V]** The bundle is ad-hoc signed, so its Accessibility entry
+requires one code directory hash. After a rebuild the entry still read
+as allowed in the TCC database. It no longer matched the app, System
+Settings did not list it, and new requests did not show the app until
+`tccutil reset Accessibility <bundle id>` removed the entry. The same
+applies to any update of an ad-hoc signed release.
+
+## Returning to the game
+
+**[V]** When Mission Control opens within 1 s of the executor losing
+an engaged or armed pointer, the executor remembers the capture. If the
+game is focused within 2 s after the overview closes and the guest
+reports a confined cursor, the executor locks the pointer again, as a
+gameplay click would. If the cursor ended outside the game image, it
+first moves to the point where the capture stopped. The release shortcut
+(Cmd-Shift-Esc) clears the remembered capture. When the overview closes
+and WindowManager or the Dock becomes frontmost within 1 s, the launcher
+uses Accessibility to make the game frontmost again. Choosing another
+app's window keeps that app frontmost.
+
+| Game window | Trial | Cursor locked after return without a click | Game frontmost after return |
+| --- | --- | --- | --- |
+| Windowed | cancelled swipe | yes | yes |
+| Windowed | completed, Escape | yes | yes |
+| Windowed | release shortcut, then cancelled swipe | no, stays free | yes |
+| Fullscreen | cancelled swipe | yes | yes |
+| Fullscreen | completed, Escape | yes | yes |
+| Fullscreen | release shortcut, then cancelled swipe | no, stays free | yes |
+
+**[V]** Locked means six +6 relative events left the Mac cursor fixed.
+Free means the same input moved it 36 points. All 22 executor and VMM tests
+passed.

@@ -985,8 +985,15 @@ and the executor checks for missed releases only on keys it forwarded.
 The guest input and cursor-state transports are unchanged.
 
 **[V]** Because the Dock notifies only after the overview is fully open,
-the launcher also listens, read-only, for WindowServer's vertical Dock
-swipe event. The executor treats the swipe's began phase as entry. A
-cancelled swipe resolves with `AXExposeExit` or an overview check
-400 ms after the swipe ends.
+the launcher also taps WindowServer's vertical Dock swipe event. The
+executor treats the swipe's began phase as entry. The tap passes each event
+through unchanged on its own thread. Listen-only taps would need Input
+Monitoring as a second permission. A cancelled swipe resolves with
+`AXExposeExit` or an overview check 400 ms after the swipe ends.
+
+**[V]** Returning from the overview restores the game as the user left
+it. The launcher makes the game frontmost again if WindowManager or the
+Dock kept focus. The executor locks the pointer again without a click
+if the capture was engaged at entry, unless the user released it with
+Cmd-Shift-Esc.
 [Live measurements](measurements/2026-12-22-mission-control-input.md)

@@ -478,6 +478,11 @@ static const struct {
 @property(nonatomic) BOOL pointerInWindow;
 @property(nonatomic) BOOL hidesImageCursor;
 @property(nonatomic) NSTimeInterval lastRelativeMotion;
+// Mouse-look that Mission Control interrupted, restored when the game is focused again.
+@property(nonatomic) NSTimeInterval captureLostTime;
+@property(nonatomic) CGPoint captureLostPoint;
+@property(nonatomic) BOOL resumeCapture;
+@property(nonatomic) NSTimeInterval resumeDeadline;
 @property(nonatomic, strong) NSTimer *pointerLockTimer;
 @property(nonatomic, strong) NSTimer *heldKeyTimer;
 @property(nonatomic) NSMutableIndexSet *heldKeys;
@@ -524,6 +529,8 @@ static const struct {
 - (void)startCursorUpdates;
 - (void)updateInputFallbacks;
 - (void)stopGameInput;
+- (void)noteOverviewEntry;
+- (void)noteOverviewExit;
 - (void)forwardRelativeMotionX:(CGFloat)dx y:(CGFloat)dy atTime:(NSTimeInterval)timestamp;
 - (void)stopRelativeMotionTap;
 - (void)performEditingOperation:(uint8_t)operation;
@@ -911,7 +918,18 @@ static BOOL key_is_down(CGKeyCode code) {
     return YES;
 }
 
+static CGPoint cursor_location(void) {
+    CGEventRef event = CGEventCreate(NULL);
+    CGPoint point = event ? CGEventGetLocation(event) : CGPointZero;
+    if (event) CFRelease(event);
+    return point;
+}
+
 - (void)stopGameInput {
+    if (self.relativeMouse || self.mouseArmed) {
+        self.captureLostTime = NSProcessInfo.processInfo.systemUptime;
+        self.captureLostPoint = cursor_location();
+    }
     self.inputEpoch++;
     [self.legacyCursorTimer invalidate];
     self.legacyCursorTimer = nil;
@@ -954,6 +972,48 @@ static BOOL key_is_down(CGKeyCode code) {
         self.relativeMouse = NO;
     }
     [self updateCursorVisibility];
+    [self resumeCaptureAfterOverview];
+}
+
+#define OVERVIEW_CAPTURE_WINDOW 1.0  // capture lost this close to entry counts as interrupted
+#define OVERVIEW_RESUME_WINDOW 2.0   // the game must be focused this soon after the overview closes
+
+- (void)noteOverviewEntry {
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    self.resumeCapture = self.captureLostTime > 0 && now - self.captureLostTime < OVERVIEW_CAPTURE_WINDOW;
+    self.resumeDeadline = 0;
+}
+
+- (void)noteOverviewExit {
+    if (self.resumeCapture) self.resumeDeadline = NSProcessInfo.processInfo.systemUptime + OVERVIEW_RESUME_WINDOW;
+}
+
+// Returning from Mission Control to a focused game restores mouse-look as a gameplay click would.
+- (void)resumeCaptureAfterOverview {
+    if (!self.resumeCapture || !self.resumeDeadline || mission_control_state == MISSION_CONTROL_OPEN) return;
+    if (NSProcessInfo.processInfo.systemUptime > self.resumeDeadline) {
+        self.resumeCapture = NO;
+        return;
+    }
+    if (self.relativeMouse || ![self acceptsGameInput]) return;
+    uint8_t mode = self.guestCursor & (CURSOR_LOCKED | CURSOR_FREE);
+    if (mode == CURSOR_FREE) self.resumeCapture = NO;  // the game has left mouse-look
+    if (mode != CURSOR_LOCKED) return;
+    self.resumeCapture = NO;
+
+    // Global display coordinates start at the top left of the primary display.
+    NSRect image = [self.window convertRectToScreen:[self convertRect:[self gameInputRect] toView:nil]];
+    CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
+    CGRect global = CGRectMake(NSMinX(image), top - NSMaxY(image), NSWidth(image), NSHeight(image));
+    if (CGRectIsEmpty(global)) return;
+    if (!CGRectContainsPoint(global, cursor_location())) {
+        CGPoint point = self.captureLostPoint;
+        if (!CGRectContainsPoint(global, point)) point = CGPointMake(CGRectGetMidX(global), CGRectGetMidY(global));
+        CGWarpMouseCursorPosition(point);
+    }
+    self.pointerInWindow = YES;
+    self.relativeMouse = YES;
+    fprintf(stderr, "vfm-window: resumed mouse-look after Mission Control\n");
 }
 
 - (void)requestCursorState:(BOOL)subscribe {
@@ -1146,6 +1206,7 @@ static BOOL key_is_down(CGKeyCode code) {
     if ([self acceptsGameInput] && e.keyCode == kVK_Escape &&
         modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift)) {
         self.releaseShortcutHeld = YES;
+        self.resumeCapture = NO;
         self.mouseArmed = NO;
         self.relativeMouse = NO;
         [self updateCursorVisibility];
@@ -1514,6 +1575,8 @@ static void read_mission_control_state(int token) {
         if (![window.contentView isKindOfClass:[VfmView class]]) continue;
         VfmView *view = (VfmView *)window.contentView;
         if (state == MISSION_CONTROL_OPEN || state == MISSION_CONTROL_UNAVAILABLE) [view stopGameInput];
+        if (state == MISSION_CONTROL_OPEN) [view noteOverviewEntry];
+        else if (previous == MISSION_CONTROL_OPEN) [view noteOverviewExit];
         [view updateInputFallbacks];
         if (state != MISSION_CONTROL_OPEN) [view startCursorUpdates];
     }
