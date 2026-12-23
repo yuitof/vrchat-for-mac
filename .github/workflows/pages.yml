@@ -48,6 +48,13 @@ jobs:
                 test -f "$path" || { echo "::error file=site/$page::missing $path"; exit 1; }
               done
           done
+          # So must every release file, such as the installer package (ADR-0047). A new file is
+          # there once the first release with it is published.
+          grep -ohE 'https://github\.com/[^" ]+/releases/latest/download/[^" ]+' *.html | sort -u |
+            while read -r url; do
+              curl -fsSIL --retry 3 -o /dev/null "$url" ||
+                { echo "::error::The latest release does not have $url"; exit 1; }
+            done
 
       - uses: actions/configure-pages@v5
 
