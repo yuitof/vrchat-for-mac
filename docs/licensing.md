@@ -199,7 +199,7 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
   [SIL Open Font License 1.1](social-preview/OFL.txt).
 - **[V]** The guide's version has its own [editable](social-preview/A-Twilight-guide.editable.svg) and
   [outlined](social-preview/A-Twilight-guide.svg) SVGs. Only the text
-  and the colors of the headline and rule differ. Both PNGs are the outlined SVG rendered at
+  block differs: its words, its color and the omitted rule. Both PNGs are the outlined SVG rendered at
   2400 × 1260 with `rsvg-convert` and reduced to 1200 × 630 with a Lanczos filter; this reproduces
   the landing page's PNG pixel for pixel.
 
