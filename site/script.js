@@ -9,15 +9,15 @@
   // ---------- Taglines ----------
   // Start with a random tagline, then show the others in a shuffled order. Each new order
   // leaves out the tagline on screen, so the same one never appears twice in a row. Letters
-  // come into focus from left to right and blur away from right to left. The blur is smallest on
-  // the first letter and grows towards the last, so it builds up as a tagline appears.
+  // come into focus from left to right and blur away from right to left. Either way, the
+  // first letter to move has the smallest blur and the last to move has the largest.
 
   const taglines = Array.from(document.querySelectorAll(".taglines > span"));
   const taglinePeriod = 5000;
   const letterDuration = 340;
   const letterStagger = 28;
-  const smallestBlur = 0; // em, on the first letter
-  const largestBlur = 0.5; // em, on the last letter
+  const smallestBlur = 0; // em, on the first letter to move
+  const largestBlur = 0.5; // em, on the last letter to move
   let current = Math.floor(Math.random() * taglines.length);
   let upcoming = [];
 
@@ -57,10 +57,10 @@
   const fadeLetters = async (letters, appearing, startDelay = 0) => {
     const sharp = { opacity: 1, filter: "blur(0)" };
     const animations = letters.map((letter, index) => {
-      const position = index / Math.max(1, letters.length - 1);
-      const blur = smallestBlur + (largestBlur - smallestBlur) * position;
-      const blurred = { opacity: 0, filter: `blur(${blur}em)` };
       const order = appearing ? index : letters.length - 1 - index;
+      const progress = order / Math.max(1, letters.length - 1);
+      const blur = smallestBlur + (largestBlur - smallestBlur) * progress;
+      const blurred = { opacity: 0, filter: `blur(${blur}em)` };
       return letter.animate(appearing ? [blurred, sharp] : [sharp, blurred], {
         duration: letterDuration,
         delay: startDelay + order * letterStagger,
