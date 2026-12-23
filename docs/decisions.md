@@ -810,6 +810,10 @@ in whoever scans it.
   icons. As in Apple Support's articles, the picture shows the whole window in light mode with
   nothing behind it. A white backdrop keeps the wallpaper from tinting the sidebar, which is
   scrolled past the account name.
+- Four pictures show installing with the package (ADR-0047, requested by the project owner,
+  2026-12-23): macOS's alert that blocks it, Open Anyway in Privacy & Security, and the
+  Installer's first and last pages. They are made by hand in the same way. The alert is captured
+  over white, because on its own its translucent background turns grey. The pages name no version.
 - `tools/guide-screenshots/capture.sh` makes the launcher's screenshots. It compiles copies of the launcher's
   sources with a driver that opens each window with sample data and captures it with
   `screencapture`. The harness has its own bundle identifier, starts no VM, does not contact
@@ -1088,3 +1092,48 @@ release builds already install Meson and Ninja.
 the speaker played, at its room-noise floor. A near-end sound passed with 1.1 dB loss
 alone and 8.5 dB while the game played, and VRChat ran without underruns
 ([measurement](measurements/2026-12-23-aec3.md)).
+
+## ADR-0047 — Publish an installer package and link to it from the website (requested by the project owner, 2026-12-23)
+
+**Context.** Installing needed Terminal, with `curl` or Homebrew. The project owner asked for a
+package that every release builds and the website links to. An install is more than copying the
+app: the artwork is added on the Mac (ADR-0029), and the virtual disk is created, or updated by
+booting it (ADR-0031). `install.sh` does all of this as the user, who must own the app, the disk
+and the SSH key.
+
+**Decision.**
+- `scripts/build-pkg.sh` builds `VRChat-for-Mac.pkg` with `pkgbuild` and `productbuild` from the
+  release's `VRChat.app.zip` and `system.img.tar.xz`. The release workflow's `pkg` job runs it,
+  installs the result on its runner as a test, and the release publishes it. The name has no
+  version, so `releases/latest/download/VRChat-for-Mac.pkg` always leads to the newest one.
+- The package has no payload. Its scripts folder carries both files, their checksums and
+  `install.sh`, and `installer/postinstall` runs `install.sh --release-files` on that folder. The
+  checks, artwork, disk and app are handled as from Terminal, and the app is replaced only after
+  the disk update succeeded.
+- It allows only installs for the current user, with `auth="none"`. **[V]** Installer then runs
+  the script as that user in their session, asks for no administrator password and leaves no
+  receipt. The app still goes to `/Applications`, which administrators can write to. A standard
+  user gets `install.sh`'s message that it cannot.
+- The system image is in the package because **[V]** `pkgbuild` gives scripts 600 s, which a
+  260 MB download can exceed, and Installer shows no progress while a script runs.
+- Installer does not show why a script failed, so the script shows an alert with `install.sh`'s
+  message. The output goes to `~/Library/Logs/VRChat for Mac/pkg-install.log`.
+- The package is not signed. Like the app it has no Developer ID, so Gatekeeper blocks it until
+  the user clicks Open Anyway in System Settings. The website says so next to the download, and
+  the guide shows the steps. Homebrew and Terminal installs do not meet Gatekeeper and stay.
+- The Pages workflow fails when a page links to a release file that the latest release does not
+  have, so the site cannot publish the link before the first release with the package.
+
+**Alternatives.** A package that installs the app as its payload, as root: files owned by root
+would stop the app from updating itself (ADR-0033), Installer could move the install to another
+copy of the app that it finds, and the disk would still have to be made as the user.
+
+**Consequences.** **[V]** On the M1 Max with macOS 26.6 (2026-12-23), with v0.1.2's files, a
+separate instance and another app name: the package is 284 MB and builds in 8 s. A new install took
+27 s, and an update, which booted the existing disk and copied 1755 files, took 40 s and kept the
+disk and key. Both ran with the `installer` command, and the update also in the Installer app. With
+port 2222 in use the install failed, the alert named the port and the app and disk stayed as they
+were. A copy marked as downloaded was blocked with the alert and the Open Anyway button that the
+guide shows. **[U]** The confirmation after Open Anyway, macOS 15, a standard user and the `pkg` job
+on GitHub's runners are untested. Every release grows by the package's size.
+

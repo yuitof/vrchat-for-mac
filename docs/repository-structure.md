@@ -9,6 +9,7 @@ vrchat-for-mac/
 ├── install.sh                   installer (curl … | sh): download the release, install VRChat.app;
 │                                --in-place for the Homebrew cask (ADR-0032)                [exists]
 ├── uninstall.sh                 uninstaller (curl … | sh): remove the app and, after asking, its data [exists]
+├── installer/                   what the installer package shows and runs (ADR-0047)   [exists]
 ├── deps/sources.lock            pinned upstreams (ADR-0001)                        [exists]
 ├── scripts/                     fetch-deps.sh, build, release and install scripts     [exists]
 ├── tools/hwprobe/               host capability probe (Swift)                      [exists]

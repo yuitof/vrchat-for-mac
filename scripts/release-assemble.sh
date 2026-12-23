@@ -1,6 +1,6 @@
 #!/bin/sh
 # Assemble the files of a GitHub release from the workflow's artifacts (.github/workflows/release.yml):
-# the app, the system image, the license notices, the corresponding sources and SHA256SUMS.
+# the app, the system image, the installer package with both, the license notices, the corresponding sources and SHA256SUMS.
 #
 #   scripts/release-assemble.sh ARTIFACTS_DIR OUTPUT_DIR
 #
@@ -16,7 +16,7 @@ commit=$(git -C "$root" rev-parse HEAD)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
-cp "$artifacts/app/VRChat.app.zip" "$artifacts/system-image/system.img.tar.xz" "$dist/"
+cp "$artifacts/app/VRChat.app.zip" "$artifacts/system-image/system.img.tar.xz" "$artifacts/pkg/VRChat-for-Mac.pkg" "$dist/"
 cp "$artifacts/system-image/guest-packages.tsv" "$artifacts/system-image/fex-mesa-packages.tsv" "$dist/"
 
 # ---- Corresponding sources ---------------------------------------------------------------
@@ -112,7 +112,8 @@ VRChat for Mac's own code is MIT-licensed (\`LICENSE\` in \`vrchat-for-mac-$vers
 commit \`$commit\`). The release also contains the software below under its own licenses. Each
 component's source is a file of this release. VRChat, Steam and Easy Anti-Cheat are not included:
 Steam installs them on the user's Mac. The VRChat and Steam artwork is downloaded on each Mac at
-install time and is not part of this release (\`docs/licensing.md\` §5–6).
+install time and is not part of this release (\`docs/licensing.md\` §5–6). \`VRChat-for-Mac.pkg\`
+contains \`VRChat.app\` and \`system.img\`, so everything below applies to it as well.
 
 | Component | Where | License | Source in this release |
 |---|---|---|---|
@@ -147,7 +148,10 @@ EOF
 } > "$notices"
 
 cat > "$dist/RELEASE-NOTES.md" <<EOF
-Prebuilt VRChat for Mac $version (commit \`$commit\`). Install or update with:
+Prebuilt VRChat for Mac $version (commit \`$commit\`). To install or update, open
+\`VRChat-for-Mac.pkg\` below. It is not notarized by Apple, so macOS blocks it until you
+[allow it in System Settings](https://yuitof.github.io/vrchat-for-mac/guide.html#open-anyway).
+Or use Terminal:
 
     curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh
 
@@ -155,9 +159,9 @@ or with Homebrew (\`brew upgrade\` updates it):
 
     brew install --cask ${GITHUB_REPOSITORY%%/*}/tap/vrchat-for-mac
 
-The installer downloads \`VRChat.app.zip\` and \`system.img.tar.xz\`, checks them against
-\`SHA256SUMS\`, and adds the VRChat and Steam artwork on your Mac. See \`THIRD-PARTY-NOTICES.md\`
-for the licenses and the source files of this release.
+These download \`VRChat.app.zip\` and \`system.img.tar.xz\`, check them against
+\`SHA256SUMS\`, and add the VRChat and Steam artwork on your Mac. The package contains the same
+two files. See \`THIRD-PARTY-NOTICES.md\` for the licenses and the source files of this release.
 EOF
 
 (cd "$dist" && shasum -a 256 -- * | grep -v ' SHA256SUMS$' > SHA256SUMS)

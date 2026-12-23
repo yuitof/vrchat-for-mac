@@ -24,13 +24,23 @@ The [install guide](https://yuitof.github.io/vrchat-for-mac/guide.html) walks th
 from installing to the first launch.
 
 You need an Apple silicon Mac with macOS 15 or later and at least 20 GB of free space. VRChat
-needs more space once Steam downloads it. No developer tools are needed. Run:
+needs more space once Steam downloads it. No developer tools are needed.
+
+Download and open
+[VRChat-for-Mac.pkg](https://github.com/yuitof/vrchat-for-mac/releases/latest/download/VRChat-for-Mac.pkg).
+The package is not signed or notarized, so macOS blocks it until you click **Open Anyway** in
+System Settings → Privacy & Security
+([steps](https://yuitof.github.io/vrchat-for-mac/guide.html#open-anyway)). It carries the same
+app, Linux system and `install.sh` as below and installs them without an administrator password
+(ADR-0047). Its log is `~/Library/Logs/VRChat for Mac/pkg-install.log`.
+
+Or run this in Terminal, which macOS does not block:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh
 ```
 
-The installer downloads the latest [release](https://github.com/yuitof/vrchat-for-mac/releases),
+This downloads the latest [release](https://github.com/yuitof/vrchat-for-mac/releases),
 which GitHub Actions builds from this repository (`.github/workflows/release.yml`, ADR-0031):
 `VRChat.app.zip` and `system.img.tar.xz`, the Linux system for the virtual machine (about
 300 MB together). It checks both against the release's `SHA256SUMS`. Then it adds the Press Kit
@@ -61,6 +71,8 @@ replaced only after the disk update succeeded. To pass options, run `curl -fsSL 
 - `--version TAG` installs that release instead of the latest one.
 - `--in-place` keeps the app already at `--app` and only adds the artwork and creates or updates
   the disk for the app's release. The Homebrew cask uses it.
+- `--release-files DIR` uses `VRChat.app.zip`, `system.img.tar.xz` and `SHA256SUMS` in `DIR`
+  instead of downloading them. The installer package uses it.
 - `--from-source` builds everything on your Mac instead (`scripts/install-from-source.sh`).
   It needs Xcode with its Metal toolchain, [Homebrew](https://brew.sh) and
   [Docker Desktop](https://www.docker.com/products/docker-desktop/) storing images with
@@ -90,7 +102,7 @@ one installation: `uninstall.sh` does not tell Homebrew that the app is gone.
 
 ### Removing
 
-To remove VRChat for Mac installed with the command above, run:
+To remove VRChat for Mac installed with the package or the command above, run:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh
