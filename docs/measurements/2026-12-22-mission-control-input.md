@@ -165,10 +165,10 @@ game is focused within 2 s after the overview closes and the guest
 reports a confined cursor, the executor locks the pointer again, as a
 gameplay click would. If the cursor ended outside the game image, it
 first moves to the point where the capture stopped. The release shortcut
-(Cmd-Shift-Esc) clears the remembered capture. When the overview closes
-and WindowManager or the Dock becomes frontmost within 1 s, the launcher
-uses Accessibility to make the game frontmost again. Choosing another
-app's window keeps that app frontmost.
+(Cmd-Shift-Esc) clears the remembered capture. In this run, when the
+overview closed and WindowManager or the Dock became frontmost within 1 s,
+the launcher used Accessibility to make the game frontmost again. That
+code was later removed (see Focus after the overview).
 
 | Game window | Trial | Cursor locked after return without a click | Game frontmost after return |
 | --- | --- | --- | --- |
@@ -217,8 +217,9 @@ overview close, it called `NSApp activate`. The system ignored the call,
 and WindowManager stayed frontmost for the remaining 2.4 s in three
 trials. A request through the executor's existing `focus_game_window()`
 uses the deprecated `activateIgnoringOtherApps:`. That request
-made the game frontmost again. The fallback now uses it. The fallback also
-checks when it detects the close, because focus can move before then.
+made the game frontmost again. The fallback used it for the runs below,
+checking again when it detected the close, because focus can move before
+then. That code was later removed (see Focus after the overview).
 
 | Trial (windowed, Accessibility denied) | WindowManager frontmost | Game frontmost again |
 | --- | --- | --- |
@@ -255,4 +256,12 @@ Stage Manager in these runs, and the fallback handles both cases.
 
 **[I]** `activateIgnoringOtherApps:` has been deprecated since macOS 14.
 A later release may ignore it like `activate`.
+
+## Focus after the overview
+
+**[V]** By decision, neither the launcher nor the executor takes focus
+back after the overview (ADR-0044). When Stage Manager leaves
+WindowManager frontmost, the game stays unfocused. Its pointer stays
+visible and free until the user returns to the game. Pointer hiding and
+the lock both require the game window to be key in the active app.
 

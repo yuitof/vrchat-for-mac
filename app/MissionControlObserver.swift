@@ -37,11 +37,6 @@ final class MissionControlObserver: NSObject {
     private var gestureTap: CFMachPort?
     private var unconfirmedEntry = false
     private var gestureExitCheck: Task<Void, Never>?
-    // The game was frontmost when the overview opened.
-    private var gameAtEntry: NSRunningApplication?
-    private var returnDeadline: Date?
-    // System UI that can keep focus after the overview closes without the user choosing it.
-    private static let overviewApps: Set<String> = ["com.apple.WindowManager", "com.apple.dock"]
 
     static var hasAccess: Bool { AXIsProcessTrusted() }
 
@@ -157,7 +152,6 @@ final class MissionControlObserver: NSObject {
 
     @objc private func workspaceChanged(_ notification: Notification) {
         refresh()
-        returnFocusToGame()
     }
 
     @objc private func dockChanged(_ notification: Notification) {
@@ -320,39 +314,8 @@ final class MissionControlObserver: NSObject {
     private func publish(_ newState: State) {
         guard state != newState else { return }
         if notify_set_state(token, newState.rawValue) == NOTIFY_STATUS_OK {
-            let previous = state
             state = newState
             notify_post(name)
-            if newState == .open {
-                let front = NSWorkspace.shared.frontmostApplication
-                gameAtEntry = Self.isGame(front) ? front : nil
-                returnDeadline = nil
-            } else if previous == .open, newState == .closed, gameAtEntry != nil {
-                returnDeadline = Date().addingTimeInterval(1)
-                returnFocusToGame()
-            }
         }
-    }
-
-    private static func isGame(_ app: NSRunningApplication?) -> Bool {
-        guard let executable = app?.executableURL?.resolvingSymlinksInPath() else { return false }
-        return executable == Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/VRChat").resolvingSymlinksInPath()
-    }
-
-    // An interrupted swipe can leave WindowManager frontmost. Give focus back to the game
-    // the user was playing, but keep any app they chose from the overview.
-    private func returnFocusToGame() {
-        guard let game = gameAtEntry, let deadline = returnDeadline, state == .closed else { return }
-        guard Date() < deadline, !game.isTerminated, let front = NSWorkspace.shared.frontmostApplication else {
-            gameAtEntry = nil
-            returnDeadline = nil
-            return
-        }
-        if front.processIdentifier == game.processIdentifier { return }  // macOS may still move focus
-        gameAtEntry = nil
-        returnDeadline = nil
-        guard let id = front.bundleIdentifier, Self.overviewApps.contains(id) else { return }
-        AXUIElementSetAttributeValue(AXUIElementCreateApplication(game.processIdentifier),
-                                     kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     }
 }

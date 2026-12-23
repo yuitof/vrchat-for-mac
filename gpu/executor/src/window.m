@@ -56,12 +56,10 @@ static MissionControlState mission_control_state;
 static NSString *mission_control_refresh_event;
 // Without the launcher's observer, the executor watches the window list for the overview.
 static CGWindowID overview_window;
-static NSTimeInterval overview_closed_time;
 static BOOL overview_open(void) {
     return mission_control_state == MISSION_CONTROL_OPEN || overview_window != 0;
 }
 static void update_overview_watch(void);
-static void reclaim_focus_after_overview(void);
 
 typedef void (^InputReply)(uint64_t);
 typedef void (^ClipboardReply)(NSData *);
@@ -1404,7 +1402,6 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
             [(VfmView *)window.contentView stopGameInput];
         }
     }
-    reclaim_focus_after_overview();
     update_overview_watch();
 }
 - (void)applicationDidBecomeActive:(NSNotification *)n {
@@ -1608,10 +1605,8 @@ static void poll_window_list(void) {
     if (overview_window) {
         if (!CFArrayContainsValue(ids, CFRangeMake(0, CFArrayGetCount(ids)), (const void *)(uintptr_t)overview_window)) {
             overview_window = 0;
-            overview_closed_time = NSProcessInfo.processInfo.systemUptime;
             fprintf(stderr, "vfm-window: Mission Control closed (window list)\n");
             apply_overview(NO);
-            reclaim_focus_after_overview();  // focus may already have moved
         }
     } else if (!overview_ids || !CFEqual(ids, overview_ids)) {
         overview_window = find_dock_overview(ids, overview_ids);
@@ -1643,20 +1638,6 @@ static void update_overview_watch(void) {
         if (overview_ids) CFRelease(overview_ids);
         overview_ids = NULL;
     }
-}
-
-// Without Accessibility the launcher cannot return focus. A cancelled swipe leaves
-// WindowManager frontmost. Take focus back if the overview just closed and left
-// system UI frontmost. On macOS 26.6 the system ignores NSApp activate here but
-// honors the deprecated activateIgnoringOtherApps: in focus_game_window().
-static void reclaim_focus_after_overview(void) {
-    if (mission_control_state != MISSION_CONTROL_UNAVAILABLE || !overview_closed_time || NSApp.isActive ||
-        NSProcessInfo.processInfo.systemUptime - overview_closed_time > 1.0) return;
-    NSString *front = NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier;
-    if (![front isEqualToString:@"com.apple.WindowManager"] && ![front isEqualToString:@"com.apple.dock"]) return;
-    overview_closed_time = 0;
-    BOOL focused = focus_game_window();
-    fprintf(stderr, "vfm-window: %s focus after Mission Control\n", focused ? "took back" : "could not take back");
 }
 
 static void read_mission_control_state(int token) {

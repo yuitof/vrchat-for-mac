@@ -989,10 +989,8 @@ on-screen window IDs every 30 ms. When a screen-sized Dock window at level 18
 appears, the executor treats it as overview entry. When that window goes
 away, the executor treats it as exit. The idle pointer release (ADR-0017)
 was removed. The polling runs only while the launcher reports its
-observer unavailable. When a cancelled swipe leaves WindowManager
-frontmost, the executor takes focus back with `activateIgnoringOtherApps:`.
-The system ignores `NSApp activate` there. The guest input and
-cursor-state transports are unchanged.
+observer unavailable. The guest input and cursor-state transports are
+unchanged.
 
 **[V]** Because the Dock notifies only after the overview is fully open,
 the launcher also taps WindowServer's vertical Dock swipe event. The
@@ -1001,11 +999,15 @@ through unchanged on its own thread. Listen-only taps would need Input
 Monitoring as a second permission. A cancelled swipe resolves with
 `AXExposeExit` or an overview check 400 ms after the swipe ends.
 
-**[V]** Returning from the overview restores the game as the user left
-it. The launcher makes the game frontmost again if WindowManager or the
-Dock kept focus. The executor locks the pointer again without a click
-if the capture was engaged at entry, unless the user released it with
-Cmd-Shift-Esc.
+**[V]** If the capture was engaged at entry and the game window is
+focused when the overview closes, the executor locks the pointer again
+without a click. Cmd-Shift-Esc before the swipe keeps it free. Neither
+the launcher nor the executor takes focus back. With Stage Manager on, a
+cancelled swipe over a windowed game leaves WindowManager frontmost. The
+game then stays unfocused with a visible, free pointer until the user
+returns to it. An earlier revision took focus back, through Accessibility
+or the deprecated `activateIgnoringOtherApps:`. It was removed by choice:
+the pointer is hidden and locked only while the window is focused.
 
 **[V]** The launcher shows the system Accessibility prompt itself, once.
 A user who declines or revokes access turns it on in System Settings.
