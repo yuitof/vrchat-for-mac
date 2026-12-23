@@ -271,9 +271,12 @@ html:not(.js) .gallery-nav { display: none; }
   background: none; border: 0; padding: 0; cursor: pointer;
 }
 .link-button:hover { text-decoration: underline; }
+.install-commands { margin-top: 32px; }
+.link-button[aria-expanded="true"] { color: var(--text); font-weight: 600; cursor: default; text-decoration: none; }
+html:not(.js) .install-commands { display: none; }
 
 /* With script, the commands share one grid cell, so switching between them moves nothing. */
-.commands { max-width: 680px; margin: 32px auto 0; text-align: left; }
+.commands { max-width: 680px; margin: 16px auto 0; text-align: left; }
 .command + .command { margin-top: 20px; }
 .js .commands { display: grid; }
 .js .command {
@@ -431,6 +434,9 @@ html:not(.js) .gallery-nav { display: none; }
   border-radius: 16px;
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 6px 20px rgba(0, 0, 0, 0.1);
 }
+
+/* macOS alerts have rounder corners than windows. */
+.article .alert-shot { border-radius: 30px; }
 
 .article .sosumi {
   font-size: 12px; line-height: 1.33337; letter-spacing: -0.01em; color: rgba(0, 0, 0, 0.56);

@@ -102,8 +102,9 @@
       <div class="container narrow">
         <h2 class="install-title reveal" id="install-title">Experience VRChat on Apple silicon.</h2>
         <div class="install-actions reveal">
-          <button class="pill install-toggle" type="button" aria-expanded="true" aria-controls="cmd-homebrew">Install with Homebrew</button>
-          <p class="install-alt">Don’t use Homebrew? <button class="link-button install-toggle" type="button" aria-expanded="false" aria-controls="cmd-terminal">Install from Terminal</button></p>
+          <a class="pill" href="https://github.com/yuitof/vrchat-for-mac/releases/latest/download/VRChat-for-Mac.pkg">Download for Mac</a>
+          <p class="install-alt">macOS blocks the installer the first time. <a href="guide.html#open-anyway">Here’s how to open it</a>.</p>
+          <p class="install-alt install-commands">Or install with <button class="link-button install-toggle" type="button" aria-expanded="true" aria-controls="cmd-homebrew">Homebrew</button> or <button class="link-button install-toggle" type="button" aria-expanded="false" aria-controls="cmd-terminal">Terminal</button>.</p>
           <div class="commands">
             <div class="command is-open" id="cmd-homebrew">
               <p class="command-label">Homebrew</p>
@@ -166,7 +167,11 @@
             <p>Apple silicon Macs with macOS 15 or later are the target. Testing so far has been on an M1&nbsp;Max running macOS&nbsp;26. Other chips and versions are part of milestone M17.</p>
           </details>
           <details>
-            <summary>What does the installer download?</summary>
+            <summary>Why does macOS block the installer?</summary>
+            <p>The installer isn’t notarized by Apple, so macOS can’t confirm who made it or that Apple checked it for malware. You have to allow it in System Settings. Only do that for an installer you downloaded from this page or the project’s GitHub releases. <a href="guide.html#open-anyway">See the steps</a>. The Homebrew and Terminal commands don’t need this.</p>
+          </details>
+          <details>
+            <summary>What does it install?</summary>
             <p>The app and the virtual machine’s Linux system from the project’s <a href="https://github.com/yuitof/vrchat-for-mac/releases">GitHub releases</a>, which GitHub Actions builds from the public source. They don’t contain Steam, VRChat, EAC or VRChat artwork: Steam installs VRChat, and the installer fetches the artwork from VRChat’s Press Kit on your Mac. Each release lists its open-source licenses and includes the corresponding source.</p>
           </details>
           <details>
