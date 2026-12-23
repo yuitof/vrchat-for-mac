@@ -313,3 +313,25 @@ Ctrl-Up opened the system UI. Escape or the same shortcut closed it.
 
 **[I]** The game tests for this design are pending: whether held keys
 and the pointer are released and mouse-look returns on close, in a world.
+
+## Grant left behind by an update
+
+**[V]** On 2026-12-23 a source install replaced a test build. The Cmd-Tab
+switcher then left the pointer locked, and the executor log had no
+`system overlay` line at all, not even `observer available`. The TCC
+entry for `org.vfm.launcher` was allowed, but its requirement named the
+test build's code directory hash (`c067c11a…`). The installed app's was
+`6c90e9a0…`. tccd logged `Failed to match existing code requirement` at
+launch, and again after the switch was turned on in System Settings.
+The requirement still named the old build after that.
+
+**[V]** The launcher had not prompted. Its preferences held no granted
+build, only the flag that it had asked once before. **[I]** The switch
+had been turned off in the test build, which cleared the grant record.
+The launcher now asks once per installed build (ADR-0044).
+
+**[V]** The installed build with that rule (`43cffeab…`) reset the old
+entry and prompted at launch. After the grant, the TCC requirement named
+this build and the executor logged `observer available` in the same
+session. **[R]** The project owner confirmed that Cmd-Tab then released
+the pointer in a world, and that the next launch did not ask again.

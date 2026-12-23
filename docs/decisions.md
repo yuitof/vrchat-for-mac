@@ -803,7 +803,14 @@ in whoever scans it.
 - It has two screenshots (`site/guide/*.webp`), of the launcher's own windows as the app looks
   without the artwork: first-run Settings and Steam sign-in. The owner chose to leave out the
   splash, the Terminal output and the game window. Text describes those steps.
-- `tools/guide-screenshots/capture.sh` makes the screenshots. It compiles copies of the launcher's
+- Two more pictures show macOS windows: the Accessibility prompt and Privacy & Security in
+  System Settings (requested by the project owner, 2026-12-23). They are made by hand and not
+  edited. A sample app named VRChat with its own bundle identifier triggers the prompt. The
+  Privacy & Security page is used rather than the list of apps, because it shows no app names or
+  icons. As in Apple Support's articles, the picture shows the whole window in light mode with
+  nothing behind it. A white backdrop keeps the wallpaper from tinting the sidebar, which is
+  scrolled past the account name.
+- `tools/guide-screenshots/capture.sh` makes the launcher's screenshots. It compiles copies of the launcher's
   sources with a driver that opens each window with sample data and captures it with
   `screencapture`. The harness has its own bundle identifier, starts no VM, does not contact
   Steam and does not write the launcher's preferences. A shell loop answers the sign-in window in
@@ -1031,22 +1038,26 @@ returns to it. An earlier revision took focus back, through Accessibility
 or the deprecated `activateIgnoringOtherApps:`. It was removed by choice:
 the pointer is hidden and locked only while the window is focused.
 
-**[V]** The launcher shows the system Accessibility prompt itself, once.
-A user who declines or revokes access turns it on in System Settings.
-The launcher asks again only when an update voided a grant the user
-gave. It records the code directory hash of the granted build to detect
-that case. Before prompting, the launcher resets its own entry, because
-an ad-hoc signed update leaves a stale grant that hides the app in
-System Settings. It checks access once at launch, while the splash is up.
-After that it relies on the `com.apple.accessibility.api` distributed
+**[V]** The launcher shows the system Accessibility prompt itself, once per
+installed build, when access is missing. Within a build, a user who
+declines or revokes access turns it on in System Settings. An update has
+to ask again: macOS ties the entry of an ad-hoc signed app to one code
+directory hash. After an update, System Settings can show the switch on
+while macOS refuses access to the new build, and toggling it changes only
+the old entry. Before prompting, the launcher resets its own entry. An
+earlier revision asked only once ever, except to restore a grant that an
+update voided. It stayed silent when the user had turned access off
+before updating, and then no switch in System Settings worked. A stable
+signing identity would remove the need to ask after updates.
+
+The launcher checks access once at launch, while the splash is up. After
+that it relies on the `com.apple.accessibility.api` distributed
 notification that System Settings posts, and does not poll. It observes it
 with immediate delivery, because the launcher runs as an inactive
-background app during play. It checks 0.5 s and 3 s after the
-notification, because the trust state can lag. On shutdown it updates
-the stored grant from the live state, so a notification missed during
-the session cannot mislead the next launch's prompt decision. Observer
-availability itself is reread at launch and whenever an app switch or
-Space change refreshes the observer. **[I]** until verified on macOS 26.6.
+background app during play. It rechecks 0.5 s and 3 s after the
+notification, because the trust state can lag. App switches and Space
+changes also refresh the observer. **[V]** on macOS 26.6: a grant given
+during startup brought the observer up without a restart.
 [Live measurements](measurements/2026-12-22-mission-control-input.md)
 
 ## ADR-0046 — Cancel the game's echo from the microphone with WebRTC's AEC3 (requested by the project owner, 2026-12-23)
