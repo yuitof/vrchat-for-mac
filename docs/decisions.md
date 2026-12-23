@@ -992,6 +992,10 @@ input-session cleanup to release held keys, held buttons and pointer capture.
   keyboard and opens the state. The destruction of that window, or
   Spotlight hiding, closes it. A notification banner creates a window
   without taking focus, so it does not count.
+- **Cmd-Tab app switcher:** the Dock focuses its `AXProcessSwitcherList`
+  when the switcher appears, which opens the state. The list's destruction,
+  when the user switches or dismisses it, closes it. A key lifted while the
+  switcher was up can no longer stay held in the game.
 - On app switches, Space changes and clicks addressed to the game, the
   launcher rechecks the Dock and the panels, so a missed callback cannot
   leave input blocked.

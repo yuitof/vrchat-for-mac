@@ -4,8 +4,8 @@ import AppKit
 import ApplicationServices
 
 /// Watches the system UI that takes the keyboard and pointer away from a focused game:
-/// Mission Control and App Exposé (Dock), Notification Center, Control Center and
-/// Spotlight, which also shows Apps. Everything is event-driven through Accessibility.
+/// Mission Control, App Exposé and the Cmd-Tab app switcher (Dock), Notification Center,
+/// Control Center and Spotlight, which also shows Apps. Everything is event-driven through Accessibility.
 /// The launcher owns that access. The executor receives only the combined state
 /// through its per-session host notification, plus a release pulse.
 @MainActor
@@ -16,6 +16,8 @@ final class MissionControlObserver: NSObject {
     private static let frontWindows = "AXExposeShowFrontWindows"
     private static let closed = "AXExposeExit"
     private static let dockID = "com.apple.dock"
+    // The Cmd-Tab app switcher belongs to the Dock and announces itself by focusing this list.
+    private static let switcherSubrole = "AXProcessSwitcherList"
     // Panels announce that they took the keyboard with a focused-window change. A
     // notification banner creates a window without taking focus, so it does not count.
     private static let panelIDs: Set<String> = ["com.apple.notificationcenterui", "com.apple.controlcenter", "com.apple.Spotlight"]
@@ -195,8 +197,9 @@ final class MissionControlObserver: NSObject {
         if dockPID != dockApp.processIdentifier {
             if let dockPID { forget(dockPID) }
             let pid = dockApp.processIdentifier
-            // App Exposé is optional; the overview itself is required.
-            guard observe(pid, required: [Self.opened, Self.closed], optional: [Self.frontWindows]) else {
+            // App Exposé and the app switcher are optional; the overview itself is required.
+            guard observe(pid, required: [Self.opened, Self.closed],
+                          optional: [Self.frontWindows, kAXFocusedUIElementChangedNotification]) else {
                 publish(.unavailable)
                 return
             }
@@ -214,7 +217,7 @@ final class MissionControlObserver: NSObject {
         // A missed callback must not leave input blocked. Focus and Space changes,
         // and clicks addressed to the game, ask for this check.
         if overviewOpen, overviewIsOpen() == false { overviewOpen = false }
-        for pid in openPanels.keys where !panelIsOpen(pid) { openPanels[pid] = nil }
+        for (pid, element) in openPanels where !panelIsOpen(pid, element) { openPanels[pid] = nil }
         publishCurrent()
     }
 
@@ -254,9 +257,11 @@ final class MissionControlObserver: NSObject {
                 // during the gesture can have lost their key-up to the Dock.
                 notify_post("\(name).release")
             }
-        case kAXFocusedWindowChangedNotification:
+        case kAXFocusedWindowChangedNotification, kAXFocusedUIElementChangedNotification:
+            // A panel's window, or the Dock's app switcher, took the keyboard. Its
+            // destruction closes it. Other focus moves inside the Dock do not count.
+            if pid == dockPID, Self.subrole(of: element) != Self.switcherSubrole { return }
             guard let observer = observers[pid] else { return }
-            // The panel's window took the keyboard. Its destruction closes it.
             AXObserverAddNotification(observer, element, kAXUIElementDestroyedNotification as CFString,
                                       Unmanaged.passUnretained(self).toOpaque())
             openPanels[pid] = element
@@ -270,8 +275,17 @@ final class MissionControlObserver: NSObject {
         publishCurrent()
     }
 
-    private func panelIsOpen(_ pid: pid_t) -> Bool {
+    private static func subrole(of element: AXUIElement) -> String? {
         var value: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &value)
+        return value as? String
+    }
+
+    // The element still exists and, for a panel, its process still has a focused window.
+    private func panelIsOpen(_ pid: pid_t, _ element: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) == .success else { return false }
+        if pid == dockPID { return true }
         return AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute as CFString,
                                              &value) == .success && value != nil
     }

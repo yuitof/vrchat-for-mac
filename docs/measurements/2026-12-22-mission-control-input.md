@@ -308,6 +308,8 @@ Ctrl-Up opened the system UI. Escape or the same shortcut closed it.
 | Completed vertical swipe | `AXExposeShowAllWindows` at the end of the gesture | 728 ms (gesture end) | `AXExposeExit` | after Escape |
 | Cancelled vertical swipe | none; `AXExposeExit` only | stays closed; release signal 860 ms after the start | — | — |
 | Notification banner | none (Control Center created a window without focus 6 s later) | stays closed | — | — |
+| Cmd-Tab switcher, dismissed with Escape | Dock focused element changed (`AXProcessSwitcherList`) | 292 ms | list destroyed | 55 ms after Escape |
+| Cmd-Tab switcher, switching apps | Dock focused element changed (`AXProcessSwitcherList`) | 291 ms | list destroyed | about 60 ms after releasing Cmd |
 
 **[I]** The game tests for this design are pending: whether held keys
 and the pointer are released and mouse-look returns on close, in a world.
