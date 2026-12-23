@@ -104,8 +104,21 @@ final class MissionControlObserver: NSObject {
     private func watchAccess() {
         hadAccess = Self.hasAccess
         if hadAccess { Self.recordGrant() } else { Self.askIfAppropriate() }
+        // The launcher is a background app during play; AppKit can hold distributed
+        // notifications for inactive apps, so ask for immediate delivery.
         DistributedNotificationCenter.default().addObserver(
-            self, selector: #selector(accessChanged(_:)), name: Self.accessChanged, object: nil)
+            self, selector: #selector(accessChanged(_:)), name: Self.accessChanged, object: nil,
+            suspensionBehavior: .deliverImmediately)
+    }
+
+    // Bring the stored grant up to date with the live state. Called on shutdown, so a
+    // notification missed during the session cannot mislead the next launch.
+    private static func reconcileGrant() {
+        if hasAccess {
+            recordGrant()
+        } else if UserDefaults.standard.string(forKey: grantedBuildKey) == buildHash {
+            UserDefaults.standard.removeObject(forKey: grantedBuildKey)  // revoked by the user
+        }
     }
 
     // The trust state can lag the notification, so check twice.
@@ -157,6 +170,7 @@ final class MissionControlObserver: NSObject {
     }
 
     func stop() {
+        Self.reconcileGrant()
         accessChecks.forEach { $0.cancel() }
         DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)

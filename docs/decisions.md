@@ -1025,8 +1025,12 @@ that case. Before prompting, the launcher resets its own entry, because
 an ad-hoc signed update leaves a stale grant that hides the app in
 System Settings. It checks access once at launch, while the splash is up.
 After that it relies on the `com.apple.accessibility.api` distributed
-notification that System Settings posts, and does not poll. It checks
-0.5 s and 3 s after the notification, because the trust state can lag. A
-missed notification is caught at the next launch, or when an app switch or
-Space change makes the observer refresh. **[I]** until verified on macOS 26.6.
+notification that System Settings posts, and does not poll. It observes it
+with immediate delivery, because the launcher runs as an inactive
+background app during play. It checks 0.5 s and 3 s after the
+notification, because the trust state can lag. On shutdown it updates
+the stored grant from the live state, so a notification missed during
+the session cannot mislead the next launch's prompt decision. Observer
+availability itself is reread at launch and whenever an app switch or
+Space change refreshes the observer. **[I]** until verified on macOS 26.6.
 [Live measurements](measurements/2026-12-22-mission-control-input.md)
