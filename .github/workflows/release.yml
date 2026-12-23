@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 #
 # Builds VRChat for Mac's prebuilt release (ADR-0031): VRChat.app without artwork, the guest
-# system image, the license notices and corresponding sources. A tag v* publishes a GitHub
-# release, which install.sh downloads. Other runs keep the files as workflow artifacts.
+# system image, the installer package with both (ADR-0047), the license notices and corresponding
+# sources. A tag v* publishes a GitHub release, which install.sh downloads and whose package the
+# website links to. Other runs keep the files as workflow artifacts.
 # No LLVM is compiled (ADR-0030); the Mac jobs only compile Metal shaders and the app.
 name: Release
 
@@ -225,8 +226,36 @@ jobs:
             dist/homebrew-sources
       - *report
 
+  pkg:
+    needs: [app, rootfs]
+    runs-on: macos-15
+    steps:
+      - *clone
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: artifacts/app }
+      - uses: actions/download-artifact@v4
+        with: { name: system-image, path: artifacts/system-image }
+      - name: Build the installer package
+        run: |
+          mkdir -p dist
+          scripts/build-pkg.sh artifacts/app/VRChat.app.zip artifacts/system-image/system.img.tar.xz \
+            dist/VRChat-for-Mac.pkg 2>&1 | tee -a "$LOG"
+      - name: Install the package on this runner
+        # A new install, which starts no virtual machine: the runners cannot run one.
+        run: |
+          status=0
+          installer -pkg dist/VRChat-for-Mac.pkg -target CurrentUserHomeDirectory 2>&1 | tee -a "$LOG" || status=$?
+          tee -a "$LOG" < "$HOME/Library/Logs/VRChat for Mac/pkg-install.log"
+          [ "$status" -eq 0 ]
+          codesign --verify --deep --strict /Applications/VRChat.app
+          test -s "$HOME/Library/Application Support/VRChat for Mac/Instances/default/system.img"
+          test -s "$HOME/Library/Application Support/VRChat for Mac/Instances/default/ssh/id_ed25519"
+      - uses: actions/upload-artifact@v4
+        with: { name: pkg, path: dist/VRChat-for-Mac.pkg, retention-days: 7, compression-level: 0 }
+      - *report
+
   release:
-    needs: [app, rootfs, kernel, guest]
+    needs: [app, rootfs, kernel, guest, pkg]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

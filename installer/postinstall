@@ -1,0 +1,33 @@
+#!/bin/sh
+# Installs VRChat for Mac from VRChat-for-Mac.pkg (ADR-0047). macOS Installer runs this as the
+# user, not as root, in the folder with the files that scripts/build-pkg.sh packed next to it:
+# install.sh and the release's app and system image. install.sh does the same as from Terminal,
+# without the download. Installer cannot show why a script failed, so an alert does.
+#
+# SPDX-License-Identifier: MIT
+set -u
+
+files=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+logs="$HOME/Library/Logs/VRChat for Mac"
+log="$logs/pkg-install.log"
+mkdir -p "$logs" || exit 1
+
+status=0
+sh "$files/install.sh" --release-files "$files" < /dev/null > "$log" 2>&1 || status=$?
+# Installer keeps this output in /var/log/install.log.
+cat "$log"
+[ "$status" -ne 0 ] || exit 0
+
+reason=$(awk '/^(Error: |Fix these)/ { found = 1 } found' "$log" | sed 's/^Error: //')
+# The installer command has no window to go with.
+if [ -z "${COMMAND_LINE_INSTALL:-}" ]; then
+    osascript - "${reason:-The installer stopped.}
+
+The log is in Library/Logs/VRChat for Mac/pkg-install.log in your home folder." > /dev/null 2>&1 <<'EOS' || true
+on run argv
+    activate
+    display alert "VRChat for Mac wasn’t installed" message (item 1 of argv) as critical
+end run
+EOS
+fi
+exit "$status"

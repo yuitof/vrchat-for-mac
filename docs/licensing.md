@@ -97,7 +97,7 @@ adds the items below to every release.
 - [ ] Use “VRChat” descriptively and state the launcher’s unofficial status. Check bundled
       resources, repository media and published artifacts for third-party logos and artwork. Verify
       documented permission for any included asset. See [Press Kit artwork and marks](#5-press-kit-artwork-and-marks).
-      Release files contain no VRChat or Steam artwork (ADR-0029). The app's display name
+      Release files, including the installer package, contain no VRChat or Steam artwork (ADR-0029). The app's display name
       "VRChat" is the project owner's open decision.
 
 ## 5. Press Kit artwork and marks

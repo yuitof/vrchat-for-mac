@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- What macOS Installer shows and requires (ADR-0047). scripts/build-pkg.sh fills in @VERSION@.
+     Installing for the current user only runs the postinstall script as that user, without an
+     administrator password. The app still goes to /Applications. -->
+<installer-gui-script minSpecVersion="2">
+    <title>VRChat for Mac</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+    <allowed-os-versions>
+        <os-version min="15.0"/>
+    </allowed-os-versions>
+    <choices-outline>
+        <line choice="default"/>
+    </choices-outline>
+    <choice id="default" visible="false">
+        <pkg-ref id="org.vfm.installer"/>
+    </choice>
+    <pkg-ref id="org.vfm.installer" version="@VERSION@" auth="none">VRChat-for-Mac-files.pkg</pkg-ref>
+</installer-gui-script>

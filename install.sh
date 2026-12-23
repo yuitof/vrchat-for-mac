@@ -26,6 +26,8 @@
 #                     app built from source, it is the release that the source is based on, or the
 #                     latest one if the build did not know it.
 #   --capacity GIB    how large a new virtual disk is, 64 without this. An existing one keeps its size.
+#   --release-files DIR  use the release's VRChat.app.zip, system.img.tar.xz and SHA256SUMS in DIR
+#                     instead of downloading them. The installer package carries them (ADR-0047).
 #   --launcher-pid PID  the running app that started this update (ADR-0033); it does not
 #                     count as a running VRChat
 #
@@ -61,6 +63,7 @@ fi
 
 app=/Applications/VRChat.app
 press_kit=
+release_files=
 version=
 check_only=no
 in_place=no
@@ -115,7 +118,8 @@ problem() {
 
 usage() {
     say "Usage: install.sh [--check] [--app PATH] [--press-kit DIR] [--version TAG] [--in-place]"
-    say "                  [--disk-only] [--capacity GIB] [--launcher-pid PID] [--from-source]"
+    say "                  [--disk-only] [--capacity GIB] [--release-files DIR] [--launcher-pid PID]"
+    say "                  [--from-source]"
     say "       curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | sh -s -- [options]"
 }
 
@@ -150,6 +154,10 @@ parse_arguments() {
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
                 version=$2
                 shift ;;
+            --release-files)
+                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+                release_files=$2
+                shift ;;
             --launcher-pid)
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
                 launcher_pid=$2
@@ -170,6 +178,10 @@ parse_arguments() {
     if [ -n "$press_kit" ]; then
         [ -d "$press_kit" ] || die "Press Kit folder not found: $press_kit"
         press_kit=$(CDPATH= cd -- "$press_kit" && pwd)
+    fi
+    if [ -n "$release_files" ]; then
+        [ -d "$release_files" ] || die "Release files folder not found: $release_files"
+        release_files=$(CDPATH= cd -- "$release_files" && pwd)
     fi
     if [ "$in_place" = yes ] || [ "$disk_only" = yes ]; then
         [ -x "$app/Contents/MacOS/vfm-vmm" ] || die "No VRChat for Mac app at $app."
@@ -238,15 +250,20 @@ release_url() {
     fi
 }
 
-# Downloads release file NAME into the work folder and checks it against SHA256SUMS.
+# Downloads release file NAME into the work folder, or copies it from --release-files, and checks
+# it against SHA256SUMS.
 fetch() {
     name=$1
     file="$work/$name"
-    progress=--silent
-    [ "${2:-}" = progress ] && progress=--progress-bar
-    curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 \
-        $progress --show-error --output "$file" "$(release_url "$name")" ||
-        die "Could not download $name from the release. See https://github.com/$repo/releases"
+    if [ -n "$release_files" ]; then
+        cp -- "$release_files/$name" "$file" || die "Could not copy $name from $release_files."
+    else
+        progress=--silent
+        [ "${2:-}" = progress ] && progress=--progress-bar
+        curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 \
+            $progress --show-error --output "$file" "$(release_url "$name")" ||
+            die "Could not download $name from the release. See https://github.com/$repo/releases"
+    fi
     [ "$name" = SHA256SUMS ] && return 0
     expected=$(awk -v name="$name" '$2 == name || $2 == "*" name { print $1 }' "$work/SHA256SUMS")
     [ -n "$expected" ] || die "SHA256SUMS does not list $name."
@@ -284,7 +301,11 @@ cleanup() {
 }
 
 prepare_app() {
-    step "Downloading VRChat for Mac${version:+ $version}"
+    if [ -n "$release_files" ]; then
+        step "Unpacking VRChat for Mac"
+    else
+        step "Downloading VRChat for Mac${version:+ $version}"
+    fi
     fetch SHA256SUMS
     fetch VRChat.app.zip progress
     ditto -x -k "$work/VRChat.app.zip" "$work/app" || die "Could not unpack VRChat.app.zip."
@@ -315,7 +336,11 @@ prepare_key() {
 }
 
 fetch_system() {
-    step "Downloading the Linux system for the virtual machine"
+    if [ -n "$release_files" ]; then
+        step "Unpacking the Linux system for the virtual machine"
+    else
+        step "Downloading the Linux system for the virtual machine"
+    fi
     fetch system.img.tar.xz progress
     mkdir "$work/system"
     tar -xf "$work/system.img.tar.xz" -C "$work/system" system.img || die "Could not unpack the system image."

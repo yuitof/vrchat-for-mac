@@ -71,8 +71,9 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
 - `scripts/fetch-deps.sh [names…] | --verify | --list`: fetch and verify upstream sources.
 - `swift tools/hwprobe/hwprobe.swift`: print host capabilities as JSON.
 - Releases: `.github/workflows/release.yml` builds them on GitHub Actions; a tag `v*` publishes.
-  `install.sh` installs the latest release, `install.sh --from-source` builds locally,
-  `uninstall.sh` removes everything (ADR-0031). No LLVM is compiled (ADR-0030).
+  `scripts/build-pkg.sh` packs a release's app and system image into `VRChat-for-Mac.pkg`, which the
+  website links to (ADR-0047). `install.sh` installs the latest release, `install.sh --from-source`
+  builds locally, `uninstall.sh` removes everything (ADR-0031). No LLVM is compiled (ADR-0030).
 - Prebuilt image locally: `scripts/build-rootfs.sh --image FILE`. Test it as a separate instance
   (`VFM_INSTANCE=name`); never overwrite the default instance's disk.
 
