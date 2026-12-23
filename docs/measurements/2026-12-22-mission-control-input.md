@@ -230,8 +230,25 @@ checks when it detects the close, because focus can move before then.
 | Control: WindowManager made frontmost without a swipe | yes | no, stays |
 
 **[V]** VRChat was at its login screen during those trials, so the guest
-cursor was free. Whether mouse-look resumes after the executor takes
-focus back is untested. All 22 executor and VMM tests passed.
+cursor was free. All 22 executor and VMM tests passed.
+
+**[V]** A later run used the same build, in a world with the guest
+cursor confined. Each trial clicked the game image, held W, and then
+made a cancelled swipe. Nothing made the game frontmost after the swipe.
+
+| Game window (in a world, Accessibility denied) | WindowManager frontmost | Game frontmost again | Locked after return without a click |
+| --- | --- | --- | --- |
+| Windowed, trial 1 | yes | after 24 ms | yes |
+| Windowed, trial 2 | yes | after 79 ms | yes |
+| Windowed, trial 3 | yes | after 48 ms | yes |
+| Fullscreen, six trials | no, the game stayed frontmost | n/a | yes |
+
+**[V]** In every windowed trial the executor logged that it took back
+focus and then that it resumed mouse-look. Stage Manager was on
+(`com.apple.WindowManager GloballyEnabled = 1`).
+
+**[I]** WindowManager, the Stage Manager process, may take focus only
+while Stage Manager is on. These runs did not test with it off.
 
 **[I]** `activateIgnoringOtherApps:` has been deprecated since macOS 14.
 A later release may ignore it like `activate`.
