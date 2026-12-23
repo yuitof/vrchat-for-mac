@@ -9,10 +9,17 @@
   // ---------- Taglines ----------
   // Start with a random tagline, then show the others in a shuffled order. Each new order
   // leaves out the tagline on screen, so the same one never appears twice in a row. Letters
-  // appear from left to right and leave from right to left.
+  // come into focus from left to right and blur away from right to left. Either way, the
+  // first letter to move has the smallest blur and the last to move has the largest, with
+  // most of the growth near the end.
 
   const taglines = Array.from(document.querySelectorAll(".taglines > span"));
   const taglinePeriod = 5000;
+  const letterDuration = 340;
+  const letterStagger = 28;
+  const smallestBlur = 0; // em, on the first letter to move
+  const largestBlur = 0.5; // em, on the last letter to move
+  const blurCurve = 3; // 1 grows evenly; higher stays small for longer, then grows sharply
   let current = Math.floor(Math.random() * taglines.length);
   let upcoming = [];
 
@@ -50,13 +57,16 @@
   });
 
   const fadeLetters = async (letters, appearing, startDelay = 0) => {
-    const startOpacity = appearing ? 0 : 1;
+    const sharp = { opacity: 1, filter: "blur(0)" };
     const animations = letters.map((letter, index) => {
       const order = appearing ? index : letters.length - 1 - index;
-      return letter.animate([{ opacity: startOpacity }, { opacity: 1 - startOpacity }], {
-        duration: 170,
-        delay: startDelay + order * 28,
-        easing: "ease-out",
+      const progress = order / Math.max(1, letters.length - 1);
+      const blur = smallestBlur + (largestBlur - smallestBlur) * progress ** blurCurve;
+      const blurred = { opacity: 0, filter: `blur(${blur}em)` };
+      return letter.animate(appearing ? [blurred, sharp] : [sharp, blurred], {
+        duration: letterDuration,
+        delay: startDelay + order * letterStagger,
+        easing: appearing ? "ease-out" : "ease-in",
         fill: "both",
       });
     });
@@ -113,7 +123,7 @@
     const titleFadeIn = 700;
     const lettersStart = 450;
     const letterCount = taglineLetters[current]?.length ?? 0;
-    const lettersEnd = lettersStart + Math.max(0, letterCount - 1) * 28 + 170;
+    const lettersEnd = lettersStart + Math.max(0, letterCount - 1) * letterStagger + letterDuration;
     const riseStart = Math.max(titleFadeIn, lettersEnd) + 400;
     const riseDuration = 1000;
     const riseEnd = riseStart + riseDuration;
