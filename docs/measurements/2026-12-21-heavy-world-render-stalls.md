@@ -54,3 +54,34 @@ pixels with zero mismatches, including a real Metal pipeline creation that
 took 59.4 ms. The executor and provider passed 13 tests, and the protocol v1
 fuzzer completed 60 sessions of 120 iterations with zero faults, hangs or
 aborts.
+
+## Two-world retest with deferred compilation
+
+**[V]** The installed build from `c3c6538` was observed with its existing
+frame statistics enabled over approximately ten minutes. The test used guest
+thread samples, guest memory counters and a short host stack sample. The user
+reported that freezes still occurred **[R]**.
+
+**[V]** In the first world, the video player repeatedly retried video URL
+resolution through `yt-dlp.exe` under Wine and FEX. The repeating pauses
+tracked those launches about every 5.5 seconds. In three consecutive samples
+around 14:07 UTC, Unity's render thread stopped for about 680–700 ms. DXMT's
+encode and completion threads were asleep, and the game main thread used
+about 320 ms of guest CPU before waiting on a child process and then a futex.
+The corresponding host presentation request intervals were about 740 ms.
+Between 14:04:50 and 14:09:50 UTC, 52 of 56 reporting windows had a maximum
+interval of at least 500 ms. No Metal pipeline creations of at least 50 ms
+were logged in that period, and the guest used zero swap.
+
+**[V]** The regular pattern stopped when the player left the first world.
+The second world's asset load produced irregular gaps. The guest peaked at
+about 5.1 GiB of zram swap usage and accumulated about 5.6 seconds with all
+non-idle tasks stalled on memory pressure between 14:09:52 and 14:12:40 UTC.
+Some worker-side Metal pipeline creations also exceeded 100 ms, including
+one measured at 261.5 ms. The GPU recovery count remained steady and the guest
+recorded no OOM kills.
+
+**[I]** Repeated video resolution explains the first world's periodic pauses.
+The second world's measurements show several delays during loading and
+gameplay. The five-second presentation statistics do not assign each second
+world gap to a particular pipeline or memory stall.
