@@ -6,7 +6,7 @@
 //
 // Input in the window goes to the guest's input agent (guest/input-agent), which
 // injects it into the guest X server. Click to engage relative gameplay input.
-// A gameplay click locks the Mac cursor until gameplay mouse events go idle.
+// A gameplay click locks the Mac cursor. The launcher reports when Mission Control takes over.
 // When Wine releases confinement, use absolute positions over the game image
 // and let the Mac cursor cross the window edge.
 //
@@ -17,24 +17,23 @@
 #import <Carbon/Carbon.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
-#include <arpa/inet.h>
 #include <errno.h>
 #include <float.h>
 #include <math.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
 #include <notify.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 #include "../../../guest/input-agent/display-layout.h"
 #include "../../../guest/input-agent/clipboard-protocol.h"
+#include "../../../guest/input-agent/virtio-pointer.h"
 
-// ---- input channel ------------------------------------------------------------------------
+// ---- virtio-input events and virtio-vsock control --------------------------------------------
 // 8-byte messages: [u8 type][u8 down][u16 a][u32 b]
 //   1 key      down, keysym in b (X11 keysym)
 //   2 button   down, a = X button (1 left, 2 middle, 3 right, 4/5 wheel up/down, 6/7 wheel left/right)
@@ -49,11 +48,24 @@ enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5, EV_CUR
 #define INPUT_CURSOR_EVENT (UINT64_C(1) << 61)
 enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4 };
 
+// Matches the launcher's per-session notification state.
+typedef enum {
+    MISSION_CONTROL_UNAVAILABLE, MISSION_CONTROL_CLOSED, MISSION_CONTROL_OPEN
+} MissionControlState;
+static MissionControlState mission_control_state;
+static NSString *mission_control_refresh_event;
+// Open while Mission Control or a system panel has the keyboard (launcher's observer).
+static BOOL overview_open(void) {
+    return mission_control_state == MISSION_CONTROL_OPEN;
+}
+
 typedef void (^InputReply)(uint64_t);
 typedef void (^ClipboardReply)(NSData *);
 
 // Connection and frame state are owned by input_queue.
 static int input_fd = -1;
+static int input_events_fd = -1;
+static uint32_t input_session, input_sequence;
 static dispatch_queue_t input_queue;
 static dispatch_source_t input_read_source;
 static InputReply input_cursor_update;
@@ -75,6 +87,9 @@ static void input_close(void) {
     input_capabilities_known = NO;
     input_supports_layout = NO;
     input_supports_clipboard = NO;
+    input_session = input_sequence = 0;
+    if (input_events_fd >= 0) close(input_events_fd);
+    input_events_fd = -1;
     input_close_after_copy = NO;
     input_copy_reply = nil;
     input_clipboard_body = nil;
@@ -164,24 +179,29 @@ static BOOL input_read_reply(uint64_t *value) {
     return NO;
 }
 
-static void input_connect(void) {
-    if (input_fd >= 0) return;
-    const char *p = getenv("VFM_INPUT_PORT");
-    int port = p ? atoi(p) : 7002;
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) return;
-    struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port),
-                              .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+static int input_open_socket(const char *path, int type) {
+    if (!path) return -1;
+    struct sockaddr_un address = { .sun_family = AF_UNIX };
+    size_t length = strlcpy(address.sun_path, path, sizeof address.sun_path);
+    if (!length || length >= sizeof address.sun_path) return -1;
+    int fd = socket(AF_UNIX, type, 0);
+    if (fd < 0) return -1;
     int one = 1;
-    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
     struct timeval timeout = { .tv_sec = 1 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
-    if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
+    if (connect(fd, (struct sockaddr *)&address, SUN_LEN(&address)) != 0) {
         close(fd);
-        return;
+        return -1;
     }
+    return fd;
+}
+
+static void input_connect(void) {
+    if (input_fd >= 0) return;
+    int fd = input_open_socket(getenv("VFM_VIRTIO_INPUT_CONTROL"), SOCK_STREAM);
+    if (fd < 0) return;
     input_fd = fd;
     input_read_source = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, fd, 0, input_queue);
     dispatch_source_set_cancel_handler(input_read_source, ^{ close(fd); });
@@ -231,7 +251,40 @@ static BOOL input_negotiate(void) {
     input_capabilities_known = YES;
     input_supports_layout = (reply & VFM_LAYOUT_FEATURE) != 0;
     input_supports_clipboard = (reply & VFM_CLIPBOARD_FEATURE) != 0;
+    if (!(reply & VFM_VIRTIO_INPUT_FEATURE)) {
+        input_close();
+        return NO;
+    }
     return YES;
+}
+
+static BOOL input_write_event(NSData *message) {
+    if (!input_negotiate()) return NO;
+    if (!input_session) {
+        input_events_fd = input_open_socket(getenv("VFM_VIRTIO_INPUT_EVENTS"), SOCK_DGRAM);
+        if (input_events_fd < 0) return NO;
+        uint32_t session;
+        do { session = arc4random(); } while (!session);
+        uint64_t reply;
+        if (!input_write(input_message(VFM_VIRTIO_INPUT_SESSION, 0, 0, session)) ||
+            !input_read_reply(&reply) || reply != VFM_VIRTIO_INPUT_FEATURE) return NO;
+        input_session = session;
+        fprintf(stderr, "vfm-window: using virtio-input for keyboard and pointer, vsock for control\n");
+    }
+    if (input_sequence == UINT32_MAX) return NO;
+    uint32_t sequence = ++input_sequence;
+    uint8_t report[VFM_VIRTIO_INPUT_REPORT_SIZE];
+    for (unsigned i = 0; i < 4; i++) {
+        report[i] = (uint8_t)(input_session >> (8 * i));
+        report[4 + i] = (uint8_t)(sequence >> (8 * i));
+    }
+    memcpy(report + 8, message.bytes, 8);
+    ssize_t sent;
+    do { sent = send(input_events_fd, report, sizeof report, MSG_DONTWAIT); }
+    while (sent < 0 && errno == EINTR);
+    if (sent == sizeof report) return YES;
+    fprintf(stderr, "vfm-window: virtio-input send failed (%d)\n", errno);
+    return NO;
 }
 
 static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, InputReply complete, InputReply cursor_update) {
@@ -239,6 +292,10 @@ static void input_request(uint8_t type, uint8_t down, uint16_t a, uint32_t b, In
     dispatch_async(input_queue, ^{
         input_close_after_copy = NO;
         input_connect();
+        if (type >= EV_KEY && type <= EV_ABS) {
+            if (input_fd >= 0 && !input_write_event(msg)) input_close();
+            return;
+        }
         uint64_t value = 0;
         if (input_fd >= 0) {
             if (!input_write(msg) || (complete && !input_read_reply(&value))) {
@@ -301,7 +358,10 @@ static void input_edit(uint8_t operation, NSData *text, ClipboardReply reply) {
             [message appendData:text];
             header = message;
         }
-        if (!input_write(header)) { input_close(); return; }
+        // The guest waits for prior keyboard/pointer events before applying the edit.
+        if ((input_sequence &&
+             !input_write(input_message(VFM_VIRTIO_INPUT_SESSION, 1, 0, input_sequence))) ||
+            !input_write(header)) { input_close(); return; }
         if (reply) {
             now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
             int64_t remaining = now < deadline ? (int64_t)(deadline - now) : 0;
@@ -317,6 +377,9 @@ static void release_guest_input(void) {
         if (input_copy_reply) {
             if (input_write(input_message(VFM_INPUT_CLIPBOARD, VFM_CLIPBOARD_RELEASE_INPUT, 0, 0))) {
                 input_close_after_copy = YES;
+                input_session = input_sequence = 0;
+                if (input_events_fd >= 0) close(input_events_fd);
+                input_events_fd = -1;
                 return;
             }
         }
@@ -418,8 +481,10 @@ static const struct {
 @property(nonatomic) BOOL releaseShortcutHeld;
 @property(nonatomic) BOOL pointerInWindow;
 @property(nonatomic) BOOL hidesImageCursor;
-@property(nonatomic) NSTimeInterval lastRelativeMotion;
-@property(nonatomic, strong) NSTimer *pointerLockTimer;
+// Mouse-look outlives focus loss and is restored whenever the game is focused again.
+@property(nonatomic) BOOL wantsCapture;
+@property(nonatomic) CGPoint captureLostPoint;
+@property(nonatomic, strong) NSTimer *resumeTimer;
 @property(nonatomic) BOOL inputSuspended;
 @property(nonatomic) BOOL guestInputInUse;
 @property(nonatomic) BOOL supportsCursorState;
@@ -696,7 +761,9 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 
 - (BOOL)acceptsGameInput {
-    return !self.inputSuspended && self.window.isKeyWindow && NSApp.isActive;
+    return !self.inputSuspended && !overview_open() &&
+           self.window.isKeyWindow && NSApp.isActive &&
+           (self.window.occlusionState & NSWindowOcclusionStateVisible);
 }
 
 - (CGFloat)windowControlsBottom {
@@ -735,20 +802,6 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     if (hide == self.hidesImageCursor) return;
     self.hidesImageCursor = hide;
     [self.window invalidateCursorRectsForView:self];
-}
-
-// Mission Control can take over mouse events while the game stays key.
-#define POINTER_LOCK_IDLE 0.3
-
-- (void)startPointerLockTimer {
-    __weak VfmView *weak = self;
-    self.pointerLockTimer = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
-        VfmView *v = weak;
-        if (!v) { [timer invalidate]; return; }
-        if (NSProcessInfo.processInfo.systemUptime - v.lastRelativeMotion >= POINTER_LOCK_IDLE)
-            v.relativeMouse = NO;
-    }];
-    [NSRunLoop.mainRunLoop addTimer:self.pointerLockTimer forMode:NSRunLoopCommonModes];
 }
 
 - (void)resetCursorRects {
@@ -792,30 +845,38 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
         if (relativeMouse) return;
     }
     _relativeMouse = relativeMouse;
+    fprintf(stderr, "vfm-window: Mac pointer %s\n", relativeMouse ? "locked" : "released");
     if (relativeMouse) {
         self.pointerLockTime = NSProcessInfo.processInfo.systemUptime;
-        self.lastRelativeMotion = self.pointerLockTime;
         self.firstLockedMotion = YES;
         self.mouseArmed = YES;
+        self.wantsCapture = YES;
         [self startRelativeMotionTap];
-        [self startPointerLockTimer];
     } else {
         [self stopRelativeMotionTap];
-        [self.pointerLockTimer invalidate];
-        self.pointerLockTimer = nil;
     }
     [self updateCursorVisibility];
 }
 
 - (BOOL)releaseMouseAtWindowControls:(NSPoint)point {
-    // A locked pointer stays in the game image until its lock expires.
+    // A locked pointer stays in the game image until capture is released.
     if (self.relativeMouse || ![self pointInWindowControls:point]) return NO;
     self.mouseArmed = NO;
     [self updateCursorVisibility];
     return YES;
 }
 
+static CGPoint cursor_location(void) {
+    CGEventRef event = CGEventCreate(NULL);
+    CGPoint point = event ? CGEventGetLocation(event) : CGPointZero;
+    if (event) CFRelease(event);
+    return point;
+}
+
 - (void)stopGameInput {
+    if (self.relativeMouse || self.mouseArmed) self.captureLostPoint = cursor_location();
+    [self.resumeTimer invalidate];
+    self.resumeTimer = nil;
     self.inputEpoch++;
     [self.legacyCursorTimer invalidate];
     self.legacyCursorTimer = nil;
@@ -856,6 +917,45 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
         self.relativeMouse = NO;
     }
     [self updateCursorVisibility];
+    [self resumeCaptureIfFocused];
+}
+
+// Focus loss, a hidden window, the overview or the game's menu release the pointer but keep
+// the intent. Only the release shortcut clears it.
+// When the game window is focused and visible again and the guest is still in mouse-look,
+// lock the pointer as a gameplay click would.
+- (void)resumeCaptureIfFocused {
+    if (!self.wantsCapture || self.relativeMouse) return;
+    // The game's menu frees the cursor; closing it returns to mouse-look without a click.
+    if ((self.guestCursor & (CURSOR_LOCKED | CURSOR_FREE)) != CURSOR_LOCKED || ![self acceptsGameInput]) return;
+    if (NSEvent.pressedMouseButtons) {
+        // Let a title bar drag or a resize finish before taking the pointer.
+        if (self.resumeTimer) return;
+        __weak VfmView *weak = self;
+        self.resumeTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
+            VfmView *v = weak;
+            if (v && NSEvent.pressedMouseButtons) return;
+            [timer invalidate];
+            if (!v) return;
+            v.resumeTimer = nil;
+            [v resumeCaptureIfFocused];
+        }];
+        return;
+    }
+
+    // Global display coordinates start at the top left of the primary display.
+    NSRect image = [self.window convertRectToScreen:[self convertRect:[self gameInputRect] toView:nil]];
+    CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
+    CGRect global = CGRectMake(NSMinX(image), top - NSMaxY(image), NSWidth(image), NSHeight(image));
+    if (CGRectIsEmpty(global)) return;
+    if (!CGRectContainsPoint(global, cursor_location())) {
+        CGPoint point = self.captureLostPoint;
+        if (!CGRectContainsPoint(global, point)) point = CGPointMake(CGRectGetMidX(global), CGRectGetMidY(global));
+        CGWarpMouseCursorPosition(point);
+    }
+    self.pointerInWindow = YES;
+    self.relativeMouse = YES;
+    fprintf(stderr, "vfm-window: resumed mouse-look\n");
 }
 
 - (void)requestCursorState:(BOOL)subscribe {
@@ -896,6 +996,8 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 }
 
 - (void)startCursorUpdates {
+    if (mission_control_state == MISSION_CONTROL_OPEN && self.window.isKeyWindow && NSApp.isActive)
+        notify_post(mission_control_refresh_event.UTF8String);
     if (!self.supportsCursorState || self.cursorUpdatesStarted || ![self acceptsGameInput]) return;
     self.cursorUpdatesStarted = YES;
     [self requestCursorState:YES];
@@ -933,7 +1035,6 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 
 - (void)forwardRelativeMotionX:(CGFloat)dx y:(CGFloat)dy atTime:(NSTimeInterval)timestamp {
     if (!self.relativeMouse || ![self acceptsGameInput] || timestamp <= self.pointerLockTime) return;
-    self.lastRelativeMotion = NSProcessInfo.processInfo.systemUptime;
     if (self.firstLockedMotion) {
         // This delta can include cursor movement made before the lock.
         self.firstLockedMotion = NO;
@@ -951,6 +1052,8 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 - (void)otherMouseDragged:(NSEvent *)e { [self motion:e]; }
 
 - (void)buttonDown:(uint16_t)button event:(NSEvent *)e {
+    if (mission_control_state == MISSION_CONTROL_OPEN && self.window.isKeyWindow && NSApp.isActive)
+        notify_post(mission_control_refresh_event.UTF8String);
     if (![self acceptsGameInput] || [self releaseMouseAtWindowControls:e.locationInWindow]) return;
     self.pointerInWindow = YES;
     if (!self.relativeMouse) {
@@ -1044,6 +1147,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     if ([self acceptsGameInput] && e.keyCode == kVK_Escape &&
         modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift)) {
         self.releaseShortcutHeld = YES;
+        self.wantsCapture = NO;
         self.mouseArmed = NO;
         self.relativeMouse = NO;
         [self updateCursorVisibility];
@@ -1052,14 +1156,21 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     if ([self acceptsGameInput] && [self performEditingShortcut:e modifiers:modifiers]) return YES;
     return [super performKeyEquivalent:e];
 }
+- (void)forwardKey:(unsigned short)code down:(BOOL)down {
+    uint32_t ks = keysym_of(code);
+    if (!ks) return;
+    [self sendGameInput:EV_KEY down:down value:0 payload:ks];
+}
+
 - (void)keyDown:(NSEvent *)e {
     if (![self acceptsGameInput]) return;
-    if (e.modifierFlags & NSEventModifierFlagCommand) { [super keyDown:e]; return; }   // keep macOS shortcuts
+    // Menu and system shortcuts are handled before keyDown. Drop the rest silently
+    // instead of letting AppKit play the alert sound; they never reach the game.
+    if (e.modifierFlags & NSEventModifierFlagCommand) return;
     if (e.isARepeat) return;                                                        // the guest repeats keys itself
     // AppKit may consume the key-up for a key equivalent.
     if (e.keyCode == kVK_Escape) self.releaseShortcutHeld = NO;
-    uint32_t ks = keysym_of(e.keyCode);
-    if (ks) [self sendGameInput:EV_KEY down:1 value:0 payload:ks];
+    [self forwardKey:e.keyCode down:YES];
 }
 - (void)keyUp:(NSEvent *)e {
     if ([self.editingKeys containsIndex:e.keyCode]) {
@@ -1071,8 +1182,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
         self.releaseShortcutHeld = NO;
         return;
     }
-    uint32_t ks = keysym_of(e.keyCode);
-    if (ks) [self sendGameInput:EV_KEY down:0 value:0 payload:ks];
+    [self forwardKey:e.keyCode down:NO];
 }
 - (void)flagsChanged:(NSEvent *)e {
     if (![self acceptsGameInput]) return;
@@ -1083,7 +1193,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
               : (ks == 0xffe3 || ks == 0xffe4) ? !!(f & NSEventModifierFlagControl)
               : (ks == 0xffe9 || ks == 0xffea) ? !!(f & NSEventModifierFlagOption)
               : !!(f & NSEventModifierFlagCapsLock);
-    [self sendGameInput:EV_KEY down:down value:0 payload:ks];
+    [self forwardKey:e.keyCode down:down];
 }
 @end
 
@@ -1313,8 +1423,11 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     NSWindow *w = n.object;
     VfmView *v = (VfmView *)w.contentView;
     [v updateDisplayPacing];
+    BOOL visible = (w.occlusionState & NSWindowOcclusionStateVisible) != 0;
+    if (visible) [v startCursorUpdates];
+    else [v stopGameInput];
     fprintf(stderr, "vfm-window: %s (app active %d, key %d)\n",
-            (w.occlusionState & NSWindowOcclusionStateVisible) ? "visible" : "hidden",
+            visible ? "visible" : "hidden",
             NSApp.isActive, w.isKeyWindow);
 }
 @end
@@ -1383,6 +1496,55 @@ static void listen_for_game_activation(const char *readyEvent) {
     }
 }
 
+static void apply_overview(BOOL open) {
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.contentView isKindOfClass:[VfmView class]]) continue;
+        VfmView *view = (VfmView *)window.contentView;
+        if (open) [view stopGameInput];
+        else [view startCursorUpdates];  // mouse-look resumes if the game is focused
+    }
+}
+
+// A Mission Control swipe that was cancelled before the overview opened. Keys pressed
+// during the gesture can have lost their key-up to the Dock, so release everything and
+// let a focused game return to mouse-look.
+static void release_after_gesture(void) {
+    fprintf(stderr, "vfm-window: released input after a cancelled Mission Control swipe\n");
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.contentView isKindOfClass:[VfmView class]]) continue;
+        VfmView *view = (VfmView *)window.contentView;
+        [view stopGameInput];
+        if (!overview_open()) [view startCursorUpdates];
+    }
+}
+
+static void read_mission_control_state(int token) {
+    uint64_t state;
+    if (notify_get_state(token, &state) != NOTIFY_STATUS_OK || state > MISSION_CONTROL_OPEN) return;
+    MissionControlState previous = mission_control_state;
+    if (state == previous) return;
+    mission_control_state = (MissionControlState)state;
+    fprintf(stderr, "vfm-window: system overlay %s\n", state == MISSION_CONTROL_OPEN ? "opened" :
+            state == MISSION_CONTROL_UNAVAILABLE ? "observer unavailable" :
+            previous == MISSION_CONTROL_OPEN ? "closed" : "observer available");
+    BOOL wasOpen = previous == MISSION_CONTROL_OPEN, isOpen = state == MISSION_CONTROL_OPEN;
+    if (isOpen != wasOpen) apply_overview(isOpen);
+}
+
+static void listen_for_mission_control(const char *readyEvent) {
+    NSString *event = [NSString stringWithFormat:@"%s.mission-control", readyEvent];
+    mission_control_refresh_event = [event stringByAppendingString:@".refresh"];
+    int token;
+    if (notify_register_dispatch(event.UTF8String, &token, dispatch_get_main_queue(), ^(int token) {
+        read_mission_control_state(token);
+    }) == NOTIFY_STATUS_OK) read_mission_control_state(token);
+    NSString *release = [event stringByAppendingString:@".release"];
+    if (notify_register_dispatch(release.UTF8String, &token, dispatch_get_main_queue(), ^(int token) {
+        (void)token;
+        release_after_gesture();
+    }) != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: could not listen for gesture releases\n");
+}
+
 // The packaged app orders the splash out before acknowledging the handoff. The
 // acknowledgement's state names the splash's display (0 when unknown).
 // This runs on the executor thread so AppKit can keep servicing existing windows.
@@ -1438,7 +1600,10 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
                                                        name:NSApplicationDidResignActiveNotification object:NSApp];
             [NSNotificationCenter.defaultCenter addObserver:delegate selector:@selector(applicationDidBecomeActive:)
                                                        name:NSApplicationDidBecomeActiveNotification object:NSApp];
-            if (readyEvent) listen_for_game_activation(readyEvent);
+            if (readyEvent) {
+                listen_for_game_activation(readyEvent);
+                listen_for_mission_control(readyEvent);
+            }
         }
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 720)
                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
@@ -1636,5 +1801,14 @@ void vfmx_app_run(void) {
     delegate = [VfmWindowDelegate new];
     NSApp.delegate = delegate;
     if (packaged) install_game_menu(delegate);
+    // AppKit does not deliver key-ups to the window while Command is held. Without this,
+    // releasing W with Command down would leave the avatar walking.
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyUp handler:^NSEvent *(NSEvent *e) {
+        if (!(e.modifierFlags & NSEventModifierFlagCommand)) return e;
+        NSView *view = e.window.contentView;
+        if (![view isKindOfClass:[VfmView class]]) return e;
+        [(VfmView *)view keyUp:e];
+        return nil;
+    }];
     [NSApp run];
 }

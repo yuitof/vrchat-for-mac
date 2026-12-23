@@ -268,7 +268,10 @@ monitor mode follows the focused Mac window's display, in both directions betwee
 larger displays. Only AppKit display geometry drives those changes. DXMT synchronizes Wine
 to the acknowledged desktop size before issuing the Win32 window resize.
 
-## ADR-0017: Let the game view release a gameplay pointer lock on idle (experimental)
+## ADR-0017: Let the game view release a gameplay pointer lock on idle (superseded by ADR-0044)
+
+**Superseded.** The idle release also fired on ordinary pauses. It was removed. The
+launcher now reports Mission Control and system panels from Accessibility events (ADR-0044).
 
 **Decision.** A gameplay click arms the focused game view and disconnects physical mouse
 movement from the macOS pointer. The view forwards the motion deltas to the guest and assigns a
@@ -479,7 +482,10 @@ Command+Shift+Z send the corresponding Control shortcuts in the guest. The launc
 window expose the same VRChat, Edit and Help menus. The game routes Edit commands through the
 same input path as their shortcuts. Launcher text fields use native editing, including the
 Settings window when the launcher is an accessory app. Older agents still handle the previous
-input protocol. See
+input protocol. Other Command shortcuts in the game window are dropped silently, without the
+alert sound, and never reach the guest. A game key released while Command is held still
+releases in the guest: an app-level monitor catches the key-up that AppKit would otherwise
+withhold. See
 [clipboard verification](measurements/2026-12-16-clipboard.md).
 
 ## ADR-0027: Publish a static project website from site/ with GitHub Actions (accepted)
@@ -923,6 +929,125 @@ activation notification while the session was running, queued one launch across 
 during shutdown, and replaced a pending native quit. The splash kept its window through the next
 startup. The Quit menu, native quit, and splash close each cancelled the request. Another reopen
 restored it, and a nonzero VM exit showed the shutdown error.
+
+## ADR-0042 — Try a virtio-input device for relative mouse motion
+
+Superseded on the experimental branch by ADR-0043.
+
+**[V]** The `experiment/virtio-input` branch can attach a relative-motion
+device when the VMM starts with `VFM_EXPERIMENT_VIRTIO_INPUT=1`. The
+executor sends each relative delta as a four-byte Unix datagram to the
+VMM. The VMM publishes Linux relative-axis events followed by
+`SYN_REPORT` through libkrun's input backend. The guest input agent
+reads the matching evdev device and injects one XTest motion per report
+while the guest pointer is confined and the host has a cursor subscription.
+[Pinned libkrun input ABI](../external/libkrun/include/libkrun_input.h#L25)
+[Guest relay](../guest/input-agent/vfm-input-agent.c)
+
+**[V]** TCP carries the existing control connection, including cursor
+state, keys, clicks, menu positions, layout, and clipboard. A guest
+without the device continues receiving relative motion over TCP. The
+device and the control connection both run without a playback buffer.
+
+**[I]** The experiment is opt-in because it introduces a second input
+route with independent scheduling. The same route's latency varied
+between passes even when the order and values of all measured events
+matched. [Measurements](measurements/2026-12-22-virtio-input.md)
+
+## ADR-0043 — Move desktop input off the TCP forward
+
+**[V]** On `experiment/virtio-input`, the desktop VMM sends every keyboard
+and pointer event through one virtio-input device. The private host Unix
+datagram carries a session and sequence with each event. The guest agent
+consumes the evdev reports and preserves the existing XTest and X pointer
+warp behavior. The session prevents queued events from a closed window
+session reaching the next one. The sequence allows the guest to apply a
+clipboard edit after earlier evdev reports. [Pinned libkrun input
+ABI](../external/libkrun/src/input/libkrun_input.h#L56)
+
+**[V]** Clipboard text and editing requests, cursor updates, and display
+layout use virtio-vsock. The VMM's host Unix stream listener forwards to
+the guest agent's vsock listener. This boot config creates no TCP input
+forward and the guest opens no TCP input listener. The guest agent
+retains the legacy TCP listener when booted by an older VMM without the
+virtio-input kernel flag. [Pinned libkrun vsock listener setup, f6f5811a](../external/libkrun/src/devices/src/virtio/vsock/muxer_thread.rs#L229)
+[Measurements](measurements/2026-12-22-virtio-window-input.md)
+
+## ADR-0044 — Release game input when system UI takes it
+
+**Event-driven, no polling.** The macOS launcher uses its Accessibility
+access to watch the system UI that takes the keyboard and pointer from a
+focused game. It shares one open/closed state with its game executor over
+a per-session host notification, plus a one-off release signal. While the
+state is open, the executor blocks gameplay input and uses the normal
+input-session cleanup to release held keys, held buttons and pointer capture.
+
+- **Mission Control and App Exposé:** the Dock's `AXExposeShowAllWindows`
+  and `AXExposeShowFrontWindows` open the state, and `AXExposeExit` closes
+  it. Input is not released when a swipe begins, only when the gesture
+  resolves. A completed swipe opens the overview at finger lift. A
+  cancelled swipe never opens it, but the Dock still sends
+  `AXExposeExit`. The launcher then sends the release signal, because keys
+  lifted during the gesture can have lost their key-up to the Dock.
+- **Notification Center, Control Center and Spotlight (including Apps):**
+  a focused-window change in the panel's process means it took the
+  keyboard and opens the state. The destruction of that window, or
+  Spotlight hiding, closes it. A notification banner creates a window
+  without taking focus, so it does not count.
+- **Cmd-Tab app switcher:** the Dock focuses its `AXProcessSwitcherList`
+  when the switcher appears, which opens the state. The list's destruction,
+  when the user switches or dismisses it, closes it. A key lifted while the
+  switcher was up can no longer stay held in the game.
+- On app switches, Space changes and clicks addressed to the game, the
+  launcher rechecks the Dock and the panels, so a missed callback cannot
+  leave input blocked.
+
+**[V]** for the launcher's events (see the measurements). Without
+Accessibility there is no detection. Focus loss, a hidden window and
+Cmd-Shift-Esc still release input, but a cancelled swipe can leave a key
+held until it is pressed again. Earlier revisions polled the window list
+every 30 ms for the Dock's level-18 window, checked forwarded keys every
+50 ms, released input when a swipe began (an event tap on WindowServer's
+Dock swipe event) and, before that, released the pointer after 300 ms
+without motion (ADR-0017). All of these were removed in favor of this
+design. Horizontal swipes and pinches are not watched. Their effects reach
+the game as focus loss, a hidden window or a Spotlight panel.
+
+**Mouse-look follows focus.** A gameplay click starts mouse-look, and the
+executor remembers it. Losing focus, hiding the window, switching Spaces
+or opening the overview releases the pointer but keeps that intent.
+Whenever the game window is key in the active app and visible again, and
+the guest still reports a confined cursor, the executor hides and locks the
+pointer without a click. The same applies when the game's menu closes.
+A drag or resize that is still holding a mouse button finishes first.
+Only Cmd-Shift-Esc clears the intent, so a click is needed again. ADR-0017
+had made a menu visit clear it too (2026-12-21); that is reverted. **[V]** for
+returning from Mission Control (see the measurements). **[I]** for other
+focus returns until measured. Neither
+the launcher nor the executor takes focus back. With Stage Manager on, a
+cancelled swipe over a windowed game leaves WindowManager frontmost. The
+game then stays unfocused with a visible, free pointer until the user
+returns to it. An earlier revision took focus back, through Accessibility
+or the deprecated `activateIgnoringOtherApps:`. It was removed by choice:
+the pointer is hidden and locked only while the window is focused.
+
+**[V]** The launcher shows the system Accessibility prompt itself, once.
+A user who declines or revokes access turns it on in System Settings.
+The launcher asks again only when an update voided a grant the user
+gave. It records the code directory hash of the granted build to detect
+that case. Before prompting, the launcher resets its own entry, because
+an ad-hoc signed update leaves a stale grant that hides the app in
+System Settings. It checks access once at launch, while the splash is up.
+After that it relies on the `com.apple.accessibility.api` distributed
+notification that System Settings posts, and does not poll. It observes it
+with immediate delivery, because the launcher runs as an inactive
+background app during play. It checks 0.5 s and 3 s after the
+notification, because the trust state can lag. On shutdown it updates
+the stored grant from the live state, so a notification missed during
+the session cannot mislead the next launch's prompt decision. Observer
+availability itself is reread at launch and whenever an app switch or
+Space change refreshes the observer. **[I]** until verified on macOS 26.6.
+[Live measurements](measurements/2026-12-22-mission-control-input.md)
 
 ## ADR-0046 — Cancel the game's echo from the microphone with WebRTC's AEC3 (requested by the project owner, 2026-12-23)
 

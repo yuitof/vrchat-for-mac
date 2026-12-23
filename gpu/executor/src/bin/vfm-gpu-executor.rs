@@ -315,7 +315,6 @@ fn enter_sandbox() {
         .unwrap_or_else(|| exe_dir.clone());
     let cache = home.join("Library/Caches/vfm");
     let _ = std::fs::create_dir_all(&cache);
-    let port: u16 = std::env::var("VFM_INPUT_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7002);
     let profile = format!(
         r#"(version 1)
 (allow default)
@@ -327,7 +326,6 @@ fn enter_sandbox() {
 {window_state_rule}
 (deny process-exec* process-fork)
 (deny network*)
-(allow network-outbound (remote tcp "localhost:{port}"))
 (allow network-outbound (remote unix-socket))
 "#,
         home = q(&home),

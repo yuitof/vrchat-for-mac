@@ -16,6 +16,7 @@ use std::process::{Command, exit};
 
 mod camera;
 mod discord;
+mod pointer;
 
 struct Args {
     kernel: String,
@@ -72,7 +73,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --no-discord  disable the game's Discord Rich Presence on the Mac";
 
 /// VNC port on the Mac for the development desktop (guest 5900).
-const INPUT_PORT: u16 = 7002;
+const INPUT_PORT: u32 = 7002;
 const VNC_HOST_PORT: u16 = 5905;
 const BYTES_PER_GIB: u64 = 1 << 30;
 
@@ -440,6 +441,17 @@ fn main() {
     if let Some(path) = &args.ssh_authorized_key {
         cmdline.push(format!("vfm.ssh_key={}", ssh_key_parameter(path)));
     }
+    let window_input = args.vnc.then(|| {
+        let endpoint = pointer::Endpoint::start().unwrap_or_else(|e| fail("start virtual input", e));
+        // SAFETY: before starting the display and network services. Both paths are host-local.
+        unsafe {
+            std::env::set_var("VFM_VIRTIO_INPUT_EVENTS", endpoint.events_path());
+            std::env::set_var("VFM_VIRTIO_INPUT_CONTROL", endpoint.control_path());
+        }
+        cmdline.push("vfm.virtio_input".into());
+        endpoint
+    });
+
     let launcher_password = std::env::var_os("VFM_VNC_PASSWORD");
     // SAFETY: still single-threaded. The desktop password is only for this VM.
     unsafe { std::env::remove_var("VFM_VNC_PASSWORD") };
@@ -532,13 +544,15 @@ fn main() {
         let mut forwards: Vec<(u16, u16)> = args.forwards.iter().map(|f| parse_forward(f)).collect();
         if args.vnc {
             forwards.push((5900, VNC_HOST_PORT));
-            // guest input agent: events from host game windows (gpu/executor/src/window.m)
-            forwards.push((INPUT_PORT, INPUT_PORT));
         }
         if args.dev_ssh {
             forwards.push((22, 2222));
         }
         devices.add(net_device(&forwards));
+    }
+
+    if let Some(endpoint) = &window_input {
+        devices.add(endpoint.device().unwrap_or_else(|e| fail("attach virtual input", e)));
     }
 
     if args.gpu {
@@ -594,9 +608,12 @@ fn main() {
     let discord_bridge = args.discord.then(discord::Bridge::start).and_then(|bridge| {
         bridge.inspect_err(|e| eprintln!("vfm-vmm: Discord Rich Presence unavailable: {e}")).ok()
     });
-    if audio_bridge.is_some() || camera_bridge.is_some() || discord_bridge.is_some() {
+    if window_input.is_some() || audio_bridge.is_some() || camera_bridge.is_some() || discord_bridge.is_some() {
         let mut vsock = krun::VsockDevice::new(3, krun::TsiFlags::empty())
-            .unwrap_or_else(|e| fail("media vsock", e));
+            .unwrap_or_else(|e| fail("configure vsock", e));
+        if let Some(endpoint) = &window_input {
+            vsock.add_unix_port(INPUT_PORT, endpoint.control_path(), true);
+        }
         if let Some(audio) = &audio_bridge {
             vsock.add_unix_port(vfm_audio::PORT, audio.path(), false);
         }
