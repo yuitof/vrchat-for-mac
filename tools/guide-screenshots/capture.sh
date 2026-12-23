@@ -37,7 +37,7 @@ codesign --force --sign - "$app" 2>/dev/null
 GUIDE_OUTPUT="$work/png" "$app/Contents/MacOS/GuideScreenshots"
 
 mkdir -p "$output"
-# The accessibility-*.webp pictures show macOS windows and are made by hand (ADR-0037).
+# accessibility-prompt.webp and privacy-security.webp show macOS windows and are made by hand (ADR-0037).
 count=0
 for png in "$work/png"/*.png; do
     [ -f "$png" ] || continue
