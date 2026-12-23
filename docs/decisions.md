@@ -924,3 +924,22 @@ during shutdown, and replaced a pending native quit. The splash kept its window 
 startup. The Quit menu, native quit, and splash close each cancelled the request. Another reopen
 restored it, and a nonzero VM exit showed the shutdown error.
 
+
+## ADR-0046 — Try WebRTC's AEC3 to cancel the game's echo from the microphone
+
+**[I]** The microphone picks up the game's sound from the Mac's speakers and sends it back
+to other players. Echo cancellation needs the signal sent to the speaker as a reference.
+Taking it on the host avoids the guest's late wake-ups and the varying 10–100 ms host
+playback buffer (ADR-0039) that a guest-side canceller would have to follow. Unlike
+Apple's voice processing (ADR-0045 on `experiment/vpio`, which measured 16 dB of ducking at its minimum level), a software canceller works with
+any device pair and leaves other apps' audio undimmed.
+
+**[V]** On `experiment/aec3`, `vfm-audio` links the freedesktop.org fork of WebRTC audio
+processing, v2.1, pinned in `deps/sources.lock` and built statically with Meson by
+`scripts/build-webrtc-apm.sh`. Abseil comes from the upstream's Meson wrap, which pins its
+archive by SHA-256. The library's API is C++, so a small C++ shim (`audio/src/aec3.cc`)
+gives Rust a C ABI; this is glue in the sense of ADR-0008. The first output queue's played
+periods are the reference and the first input queue's captured periods are cancelled, on
+Core Audio's queue threads. Only AEC3 and its high-pass filter are enabled.
+`VFM_ECHO_CANCELLATION=0` disables it. The source and release builds already install Meson and Ninja.
+

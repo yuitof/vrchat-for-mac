@@ -221,7 +221,20 @@ fn stream(
 ) -> io::Result<()> {
     let output = device.direction == Direction::Output;
     let queue = match Queue::open(output, &device.uid) {
-        Ok(queue) => Some(queue),
+        Ok(queue) => {
+            if queue.cancels_echo() {
+                let role = if output {
+                    "the echo reference"
+                } else {
+                    "echo-cancelled"
+                };
+                eprintln!(
+                    "vfm-audio: {} {:?} is {role}",
+                    device.name, device.direction
+                );
+            }
+            Some(queue)
+        }
         Err(status) => {
             eprintln!(
                 "vfm-audio: cannot start {:?} for {} (OSStatus {status})",

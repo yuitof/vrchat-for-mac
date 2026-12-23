@@ -4,6 +4,7 @@
 
 mod bridge;
 mod devices;
+mod echo;
 
 pub use bridge::{Bridge, PORT};
 
@@ -136,6 +137,8 @@ struct QueueState {
     changed: Condvar,
     /// Playback buffers that Core Audio had to pad with silence.
     underruns: AtomicU32,
+    /// This queue's playback is the echo canceller's reference, or its capture is cancelled.
+    echo: Option<echo::Claim>,
 }
 
 struct Ring {
@@ -224,6 +227,9 @@ extern "C" fn output_callback(user: *mut c_void, aq: AudioQueueRef, buf: AudioQu
     if OUTPUT_MUTED.load(Ordering::Relaxed) {
         out.fill(0);
     }
+    if let Some(claim) = &s.echo {
+        echo::render(claim, out);
+    }
     b.size = b.capacity;
     s.changed.notify_all();
     unsafe { AudioQueueEnqueueBuffer(aq, buf, 0, ptr::null()) };
@@ -240,7 +246,12 @@ extern "C" fn input_callback(
     // SAFETY: as in output_callback.
     let s = unsafe { &*(user as *const QueueState) };
     let b = unsafe { &*buf };
-    let data = unsafe { std::slice::from_raw_parts(b.data as *const u8, b.size as usize) };
+    // The buffer is ours until it is enqueued again.
+    let data = unsafe { std::slice::from_raw_parts_mut(b.data as *mut u8, b.size as usize) };
+    if let Some(claim) = &s.echo {
+        echo::capture(claim, data);
+    }
+    let data = &*data;
     let mut ring = s.ring.lock().unwrap();
     let data = &data[data.len().saturating_sub(ring.target)..];
     let excess = (ring.samples.len() + data.len()).saturating_sub(ring.target);
@@ -267,15 +278,22 @@ impl Queue {
             bits_per_channel: 16,
             reserved: 0,
         };
-        let target = period * if output { PLAYBACK_PERIODS.start } else { CAPTURE_PERIODS };
+        let target = period
+            * if output {
+                PLAYBACK_PERIODS.start
+            } else {
+                CAPTURE_PERIODS
+            };
         let mut queue = Self(Box::new(QueueState {
             aq: ptr::null_mut(),
             period,
             ring: Mutex::new(Ring::new(target, output)),
             changed: Condvar::new(),
             underruns: AtomicU32::new(0),
+            echo: None,
         }));
         let user = (&mut *queue.0 as *mut QueueState).cast();
+        queue.0.echo = echo::Claim::new(output, user as usize);
         let mut aq = ptr::null_mut();
         let status = unsafe {
             if output {
@@ -341,6 +359,11 @@ impl Queue {
         }
         ring.samples.extend(data);
         true
+    }
+
+    /// Whether the echo canceller uses this queue.
+    fn cancels_echo(&self) -> bool {
+        self.0.echo.is_some()
     }
 
     /// Playback buffers padded with silence since the queue opened.
