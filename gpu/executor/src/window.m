@@ -845,6 +845,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
         if (relativeMouse) return;
     }
     _relativeMouse = relativeMouse;
+    fprintf(stderr, "vfm-window: Mac pointer %s\n", relativeMouse ? "locked" : "released");
     if (relativeMouse) {
         self.pointerLockTime = NSProcessInfo.processInfo.systemUptime;
         self.firstLockedMotion = YES;
