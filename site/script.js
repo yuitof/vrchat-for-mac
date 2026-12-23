@@ -16,7 +16,7 @@
   const taglinePeriod = 5000;
   const letterDuration = 340;
   const letterStagger = 28;
-  const smallestBlur = 0.08; // em, on the first letter
+  const smallestBlur = 0; // em, on the first letter
   const largestBlur = 0.5; // em, on the last letter
   let current = Math.floor(Math.random() * taglines.length);
   let upcoming = [];
