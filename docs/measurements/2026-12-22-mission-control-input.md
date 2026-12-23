@@ -329,3 +329,9 @@ The requirement still named the old build after that.
 build, only the flag that it had asked once before. **[I]** The switch
 had been turned off in the test build, which cleared the grant record.
 The launcher now asks once per installed build (ADR-0044).
+
+**[V]** The installed build with that rule (`43cffeab…`) reset the old
+entry and prompted at launch. After the grant, the TCC requirement named
+this build and the executor logged `observer available` in the same
+session. **[R]** The project owner confirmed that Cmd-Tab then released
+the pointer in a world, and that the next launch did not ask again.
