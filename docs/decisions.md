@@ -989,8 +989,10 @@ on-screen window IDs every 30 ms. When a screen-sized Dock window at level 18
 appears, the executor treats it as overview entry. When that window goes
 away, the executor treats it as exit. The idle pointer release (ADR-0017)
 was removed. The polling runs only while the launcher reports its
-observer unavailable. The guest input and cursor-state transports are
-unchanged.
+observer unavailable. When a cancelled swipe leaves WindowManager
+frontmost, the executor takes focus back with `activateIgnoringOtherApps:`.
+The system ignores `NSApp activate` there. The guest input and
+cursor-state transports are unchanged.
 
 **[V]** Because the Dock notifies only after the overview is fully open,
 the launcher also taps WindowServer's vertical Dock swipe event. The

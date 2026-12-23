@@ -209,8 +209,30 @@ its observer unavailable:
 | Fullscreen | cancelled swipe | 111 ms | yes | free |
 | Fullscreen | completed, Escape | 91 ms | yes | free |
 
-**[V]** The game stayed frontmost after every trial. The executor never
-saw WindowManager take focus in these runs. So its own `NSApp activate`
-fallback for that case did not run and is untested. All 22 executor and
-VMM tests passed.
+**[V]** The game stayed frontmost after every trial in this run. In a later
+windowed run with no click before the swipe, each cancelled swipe left
+WindowManager frontmost about 1.1 s after the trial started. The same
+happened with Terminal in front. After the executor detected the
+overview close, it called `NSApp activate`. The system ignored the call,
+and WindowManager stayed frontmost for the remaining 2.4 s in three
+trials. A request through the executor's existing `focus_game_window()`
+uses the deprecated `activateIgnoringOtherApps:`. That request
+made the game frontmost again. The fallback now uses it. The fallback also
+checks when it detects the close, because focus can move before then.
+
+| Trial (windowed, Accessibility denied) | WindowManager frontmost | Game frontmost again |
+| --- | --- | --- |
+| Cancelled swipe 1 | yes | after 59 ms |
+| Cancelled swipe 2 | yes | after 33 ms |
+| Cancelled swipe 3 | yes | after 55 ms |
+| Cancelled swipe with click and W, 1 | yes | after 53 ms |
+| Cancelled swipe with click and W, 2 | yes | after 25 ms |
+| Control: WindowManager made frontmost without a swipe | yes | no, stays |
+
+**[V]** VRChat was at its login screen during those trials, so the guest
+cursor was free. Whether mouse-look resumes after the executor takes
+focus back is untested. All 22 executor and VMM tests passed.
+
+**[I]** `activateIgnoringOtherApps:` has been deprecated since macOS 14.
+A later release may ignore it like `activate`.
 

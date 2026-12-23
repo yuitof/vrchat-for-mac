@@ -1611,6 +1611,7 @@ static void poll_window_list(void) {
             overview_closed_time = NSProcessInfo.processInfo.systemUptime;
             fprintf(stderr, "vfm-window: Mission Control closed (window list)\n");
             apply_overview(NO);
+            reclaim_focus_after_overview();  // focus may already have moved
         }
     } else if (!overview_ids || !CFEqual(ids, overview_ids)) {
         overview_window = find_dock_overview(ids, overview_ids);
@@ -1644,16 +1645,18 @@ static void update_overview_watch(void) {
     }
 }
 
-// Without Accessibility the launcher cannot return focus. Ask for it back if the
-// overview just closed and left system UI frontmost.
+// Without Accessibility the launcher cannot return focus. A cancelled swipe leaves
+// WindowManager frontmost. Take focus back if the overview just closed and left
+// system UI frontmost. On macOS 26.6 the system ignores NSApp activate here but
+// honors the deprecated activateIgnoringOtherApps: in focus_game_window().
 static void reclaim_focus_after_overview(void) {
-    if (mission_control_state != MISSION_CONTROL_UNAVAILABLE || !overview_closed_time ||
+    if (mission_control_state != MISSION_CONTROL_UNAVAILABLE || !overview_closed_time || NSApp.isActive ||
         NSProcessInfo.processInfo.systemUptime - overview_closed_time > 1.0) return;
     NSString *front = NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier;
     if (![front isEqualToString:@"com.apple.WindowManager"] && ![front isEqualToString:@"com.apple.dock"]) return;
     overview_closed_time = 0;
-    [NSApp activate];
-    fprintf(stderr, "vfm-window: asked to return focus after Mission Control\n");
+    BOOL focused = focus_game_window();
+    fprintf(stderr, "vfm-window: %s focus after Mission Control\n", focused ? "took back" : "could not take back");
 }
 
 static void read_mission_control_state(int token) {
