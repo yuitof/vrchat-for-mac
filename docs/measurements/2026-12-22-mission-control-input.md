@@ -288,3 +288,27 @@ was open, so the executor's physical-key check did not release it.
 focus. None of the Mission Control detectors sees these panels. Because the
 game stays active and key, the pointer remains captured while a panel is
 open. The user cannot move the cursor onto it.
+
+## Event-driven detection
+
+**[V]** The window-list fallback, the held-key check and the swipe tap
+were later removed (ADR-0044). The sections above record what they
+measured. An Accessibility probe and then the launcher's own observer,
+built into a harness, ran on macOS 26.6 with Finder frontmost. Globe-N,
+Globe-C, a synthetic pinch, Cmd-Space, synthetic vertical Dock swipes and
+Ctrl-Up opened the system UI. Escape or the same shortcut closed it.
+
+| System UI | Accessibility event that opens it | State open after the trigger | Closes on | State closed after the close |
+| --- | --- | ---: | --- | ---: |
+| Notification Center | focused window changed (`AXSystemDialog`) | 165 ms | window destroyed | 471 ms |
+| Control Center | focused window changed | 425 ms | window destroyed | 388 ms |
+| Apps (pinch) | Spotlight focused window changed | 96 ms | window destroyed, Spotlight hidden | after the second Escape |
+| Spotlight (Cmd-Space) | focused window changed | 248 ms | window destroyed, Spotlight hidden | 931 ms |
+| Mission Control (Ctrl-Up) | `AXExposeShowAllWindows` | 446 ms | `AXExposeExit` | 451 ms |
+| Completed vertical swipe | `AXExposeShowAllWindows` at the end of the gesture | 728 ms (gesture end) | `AXExposeExit` | after Escape |
+| Cancelled vertical swipe | none; `AXExposeExit` only | stays closed; release signal 860 ms after the start | — | — |
+| Notification banner | none (Control Center created a window without focus 6 s later) | stays closed | — | — |
+
+**[I]** The game tests for this design are pending: whether held keys
+and the pointer are released and mouse-look returns on close, in a world.
+

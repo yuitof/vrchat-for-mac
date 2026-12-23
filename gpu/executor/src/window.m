@@ -54,12 +54,10 @@ typedef enum {
 } MissionControlState;
 static MissionControlState mission_control_state;
 static NSString *mission_control_refresh_event;
-// Without the launcher's observer, the executor watches the window list for the overview.
-static CGWindowID overview_window;
+// Open while Mission Control or a system panel has the keyboard (launcher's observer).
 static BOOL overview_open(void) {
-    return mission_control_state == MISSION_CONTROL_OPEN || overview_window != 0;
+    return mission_control_state == MISSION_CONTROL_OPEN;
 }
-static void update_overview_watch(void);
 
 typedef void (^InputReply)(uint64_t);
 typedef void (^ClipboardReply)(NSData *);
@@ -487,8 +485,6 @@ static const struct {
 @property(nonatomic) BOOL wantsCapture;
 @property(nonatomic) CGPoint captureLostPoint;
 @property(nonatomic, strong) NSTimer *resumeTimer;
-@property(nonatomic, strong) NSTimer *heldKeyTimer;
-@property(nonatomic) NSMutableIndexSet *heldKeys;
 @property(nonatomic) BOOL inputSuspended;
 @property(nonatomic) BOOL guestInputInUse;
 @property(nonatomic) BOOL supportsCursorState;
@@ -530,7 +526,6 @@ static const struct {
 - (void)applyGuestSize:(uint64_t)pixels fullscreen:(uint32_t)fullscreen;
 - (void)saveWindowState;
 - (void)startCursorUpdates;
-- (void)updateInputFallbacks;
 - (void)stopGameInput;
 - (void)forwardRelativeMotionX:(CGFloat)dx y:(CGFloat)dy atTime:(NSTimeInterval)timestamp;
 - (void)stopRelativeMotionTap;
@@ -809,35 +804,6 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     [self.window invalidateCursorRectsForView:self];
 }
 
-// With no launcher observer, the overview can take over while the game stays key.
-static BOOL key_is_down(CGKeyCode code) {
-    return CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, code);
-}
-
-- (void)updateInputFallbacks {
-    BOOL fallback = mission_control_state == MISSION_CONTROL_UNAVAILABLE;
-    if (!fallback || !self.heldKeys.count) {
-        [self.heldKeyTimer invalidate];
-        self.heldKeyTimer = nil;
-        return;
-    }
-    if (self.heldKeyTimer) return;
-    __weak VfmView *weak = self;
-    self.heldKeyTimer = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
-        VfmView *v = weak;
-        if (!v) { [timer invalidate]; return; }
-        if (![v acceptsGameInput]) { [v stopGameInput]; return; }
-        [v.heldKeys.copy enumerateIndexesUsingBlock:^(NSUInteger code, BOOL *stop) {
-            (void)stop;
-            if (key_is_down((CGKeyCode)code)) return;
-            [v.heldKeys removeIndex:code];
-            [v sendGameInput:EV_KEY down:0 value:0 payload:keysym_of((unsigned short)code)];
-        }];
-        [v updateInputFallbacks];
-    }];
-    [NSRunLoop.mainRunLoop addTimer:self.heldKeyTimer forMode:NSRunLoopCommonModes];
-}
-
 - (void)resetCursorRects {
     [super resetCursorRects];
     if (!self.hidesImageCursor) return;
@@ -888,7 +854,6 @@ static BOOL key_is_down(CGKeyCode code) {
     } else {
         [self stopRelativeMotionTap];
     }
-    [self updateInputFallbacks];
     [self updateCursorVisibility];
 }
 
@@ -921,8 +886,6 @@ static CGPoint cursor_location(void) {
     [self.editingKeys removeAllIndexes];
     self.pointerInWindow = NO;
     self.heldButtons = 0;
-    [self.heldKeys removeAllIndexes];
-    [self updateInputFallbacks];
     self.guestCursor = 0;
     self.relativeMouse = NO;
     [self updateCursorVisibility];
@@ -1195,16 +1158,7 @@ static CGPoint cursor_location(void) {
 - (void)forwardKey:(unsigned short)code down:(BOOL)down {
     uint32_t ks = keysym_of(code);
     if (!ks) return;
-    // Observe only hardware keys we forwarded. Caps Lock is a toggle, not a hold.
-    if (!down) {
-        [self.heldKeys removeIndex:code];
-    } else if (mission_control_state == MISSION_CONTROL_UNAVAILABLE &&
-               code != kVK_CapsLock && key_is_down(code)) {
-        if (!self.heldKeys) self.heldKeys = [NSMutableIndexSet indexSet];
-        [self.heldKeys addIndex:code];
-    }
     [self sendGameInput:EV_KEY down:down value:0 payload:ks];
-    [self updateInputFallbacks];
 }
 
 - (void)keyDown:(NSEvent *)e {
@@ -1396,13 +1350,11 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
             [(VfmView *)window.contentView stopGameInput];
         }
     }
-    update_overview_watch();
 }
 - (void)applicationDidBecomeActive:(NSNotification *)n {
     (void)n;
     NSView *view = NSApp.keyWindow.contentView;
     if ([view isKindOfClass:[VfmView class]]) [(VfmView *)view startCursorUpdates];
-    update_overview_watch();
 }
 - (BOOL)windowShouldClose:(NSWindow *)w {
     const char *event = getenv("VFM_WINDOW_CLOSE_EVENT");
@@ -1546,86 +1498,20 @@ static void apply_overview(BOOL open) {
         if (![window.contentView isKindOfClass:[VfmView class]]) continue;
         VfmView *view = (VfmView *)window.contentView;
         if (open) [view stopGameInput];
-        [view updateInputFallbacks];
-        if (!open) [view startCursorUpdates];
+        else [view startCursorUpdates];  // mouse-look resumes if the game is focused
     }
 }
 
-// macOS 26 adds a screen-sized Dock window at this level as Mission Control or
-// App Exposé starts to open, including partway through a trackpad swipe. The
-// level is undocumented. This is only a fallback for when the launcher has no
-// Accessibility access. Reading the list needs no permission.
-#define DOCK_OVERVIEW_LEVEL 18
-#define OVERVIEW_POLL_INTERVAL 0.03
-static NSTimer *overview_timer;
-static CFArrayRef overview_ids;  // on-screen window IDs at the last poll
-
-static CGWindowID find_dock_overview(CFArrayRef ids, CFArrayRef previous) {
-    // Describe only windows that appeared since the last poll.
-    CFMutableArrayRef added = CFArrayCreateMutable(NULL, 0, NULL);
-    CFIndex count = CFArrayGetCount(ids);
-    for (CFIndex i = 0; i < count; ++i) {
-        const void *id = CFArrayGetValueAtIndex(ids, i);
-        if (!previous || !CFArrayContainsValue(previous, CFRangeMake(0, CFArrayGetCount(previous)), id))
-            CFArrayAppendValue(added, id);
-    }
-    CGWindowID found = 0;
-    if (CFArrayGetCount(added)) {
-        pid_t dock = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.dock"]
-                         .firstObject.processIdentifier;
-        NSArray *descriptions = CFBridgingRelease(CGWindowListCreateDescriptionFromArray(added));
-        for (NSDictionary *info in descriptions) {
-            CGRect bounds;
-            if ([info[(id)kCGWindowOwnerPID] intValue] != dock ||
-                [info[(id)kCGWindowLayer] intValue] != DOCK_OVERVIEW_LEVEL ||
-                !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(id)kCGWindowBounds], &bounds) ||
-                bounds.size.width < 300 || bounds.size.height < 200) continue;
-            found = [info[(id)kCGWindowNumber] unsignedIntValue];
-            break;
-        }
-    }
-    CFRelease(added);
-    return found;
-}
-
-static void poll_window_list(void) {
-    CFArrayRef ids = CGWindowListCreate(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
-    if (!ids) return;
-    if (overview_window) {
-        if (!CFArrayContainsValue(ids, CFRangeMake(0, CFArrayGetCount(ids)), (const void *)(uintptr_t)overview_window)) {
-            overview_window = 0;
-            fprintf(stderr, "vfm-window: Mission Control closed (window list)\n");
-            apply_overview(NO);
-        }
-    } else if (!overview_ids || !CFEqual(ids, overview_ids)) {
-        overview_window = find_dock_overview(ids, overview_ids);
-        if (overview_window) {
-            fprintf(stderr, "vfm-window: Mission Control opened (window list)\n");
-            apply_overview(YES);
-        }
-    }
-    if (overview_ids) CFRelease(overview_ids);
-    overview_ids = ids;
-}
-
-// Poll only in fallback mode, while the game is active or the overview is open.
-static void update_overview_watch(void) {
-    BOOL watch = mission_control_state == MISSION_CONTROL_UNAVAILABLE && (NSApp.isActive || overview_window);
-    if (watch == (overview_timer != nil)) return;
-    if (watch) {
-        overview_timer = [NSTimer timerWithTimeInterval:OVERVIEW_POLL_INTERVAL repeats:YES block:^(NSTimer *timer) {
-            (void)timer;
-            poll_window_list();
-            update_overview_watch();
-        }];
-        overview_timer.tolerance = 0.005;
-        [NSRunLoop.mainRunLoop addTimer:overview_timer forMode:NSRunLoopCommonModes];
-        poll_window_list();
-    } else {
-        [overview_timer invalidate];
-        overview_timer = nil;
-        if (overview_ids) CFRelease(overview_ids);
-        overview_ids = NULL;
+// A Mission Control swipe that was cancelled before the overview opened. Keys pressed
+// during the gesture can have lost their key-up to the Dock, so release everything and
+// let a focused game return to mouse-look.
+static void release_after_gesture(void) {
+    fprintf(stderr, "vfm-window: released input after a cancelled Mission Control swipe\n");
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.contentView isKindOfClass:[VfmView class]]) continue;
+        VfmView *view = (VfmView *)window.contentView;
+        [view stopGameInput];
+        if (!overview_open()) [view startCursorUpdates];
     }
 }
 
@@ -1635,24 +1521,11 @@ static void read_mission_control_state(int token) {
     MissionControlState previous = mission_control_state;
     if (state == previous) return;
     mission_control_state = (MissionControlState)state;
-    fprintf(stderr, "vfm-window: Mission Control %s\n", state == MISSION_CONTROL_OPEN ? "opened" :
+    fprintf(stderr, "vfm-window: system overlay %s\n", state == MISSION_CONTROL_OPEN ? "opened" :
             state == MISSION_CONTROL_UNAVAILABLE ? "observer unavailable" :
             previous == MISSION_CONTROL_OPEN ? "closed" : "observer available");
-    BOOL wasOpen = previous == MISSION_CONTROL_OPEN || overview_window != 0;
-    if (state != MISSION_CONTROL_UNAVAILABLE) overview_window = 0;  // the observer replaces the fallback
-    BOOL isOpen = overview_open();
-    if (isOpen != wasOpen) {
-        apply_overview(isOpen);
-    } else {
-        for (NSWindow *window in NSApp.windows) {
-            if (![window.contentView isKindOfClass:[VfmView class]]) continue;
-            VfmView *view = (VfmView *)window.contentView;
-            if (state == MISSION_CONTROL_UNAVAILABLE) [view stopGameInput];
-            [view updateInputFallbacks];
-            if (!isOpen) [view startCursorUpdates];
-        }
-    }
-    update_overview_watch();
+    BOOL wasOpen = previous == MISSION_CONTROL_OPEN, isOpen = state == MISSION_CONTROL_OPEN;
+    if (isOpen != wasOpen) apply_overview(isOpen);
 }
 
 static void listen_for_mission_control(const char *readyEvent) {
@@ -1662,6 +1535,11 @@ static void listen_for_mission_control(const char *readyEvent) {
     if (notify_register_dispatch(event.UTF8String, &token, dispatch_get_main_queue(), ^(int token) {
         read_mission_control_state(token);
     }) == NOTIFY_STATUS_OK) read_mission_control_state(token);
+    NSString *release = [event stringByAppendingString:@".release"];
+    if (notify_register_dispatch(release.UTF8String, &token, dispatch_get_main_queue(), ^(int token) {
+        (void)token;
+        release_after_gesture();
+    }) != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: could not listen for gesture releases\n");
 }
 
 // The packaged app orders the splash out before acknowledging the handoff. The

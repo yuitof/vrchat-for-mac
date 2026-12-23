@@ -3,8 +3,11 @@
 import AppKit
 import ApplicationServices
 
-/// The launcher owns Accessibility access. The executor receives only the
-/// current state through its per-session host notification.
+/// Watches the system UI that takes the keyboard and pointer away from a focused game:
+/// Mission Control and App Exposé (Dock), Notification Center, Control Center and
+/// Spotlight, which also shows Apps. Everything is event-driven through Accessibility.
+/// The launcher owns that access. The executor receives only the combined state
+/// through its per-session host notification, plus a release pulse.
 @MainActor
 final class MissionControlObserver: NSObject {
     // Keep in sync with window.m.
@@ -12,31 +15,20 @@ final class MissionControlObserver: NSObject {
     private static let opened = "AXExposeShowAllWindows"
     private static let frontWindows = "AXExposeShowFrontWindows"
     private static let closed = "AXExposeExit"
-
-    // WindowServer's Dock swipe event on macOS 26. The public event tap has
-    // no symbolic constants for these fields. The tap sees only this event type.
-    fileprivate enum DockSwipe {
-        static let mask: CGEventMask = 1 << 30
-        static let subtype = CGEventField(rawValue: 110)!
-        static let axis = CGEventField(rawValue: 123)!
-        static let phase = CGEventField(rawValue: 132)!
-        static let swipe: Int64 = 23
-        static let vertical: Int64 = 2
-        static let began: Int64 = 1
-        static let ended: Int64 = 4
-        static let cancelled: Int64 = 8
-    }
+    private static let dockID = "com.apple.dock"
+    // Panels announce that they took the keyboard with a focused-window change. A
+    // notification banner creates a window without taking focus, so it does not count.
+    private static let panelIDs: Set<String> = ["com.apple.notificationcenterui", "com.apple.controlcenter", "com.apple.Spotlight"]
 
     private let name: String
     private let token: Int32
     private var refreshToken: Int32?
     private var state = State.unavailable
-    private var observer: AXObserver?
+    private var observers: [pid_t: AXObserver] = [:]
     private var dockPID: pid_t?
     private var dock: AXUIElement?
-    private var gestureTap: CFMachPort?
-    private var unconfirmedEntry = false
-    private var gestureExitCheck: Task<Void, Never>?
+    private var overviewOpen = false
+    private var openPanels: [pid_t: AXUIElement] = [:]
 
     static var hasAccess: Bool { AXIsProcessTrusted() }
 
@@ -157,7 +149,7 @@ final class MissionControlObserver: NSObject {
             workspace.addObserver(self, selector: #selector(workspaceChanged(_:)), name: transition, object: nil)
         }
         for transition in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            workspace.addObserver(self, selector: #selector(dockChanged(_:)), name: transition, object: nil)
+            workspace.addObserver(self, selector: #selector(systemUIChanged(_:)), name: transition, object: nil)
         }
         var refreshToken: Int32 = 0
         if notify_register_dispatch("\(name).refresh", &refreshToken, .main, { [weak self] _ in
@@ -174,7 +166,7 @@ final class MissionControlObserver: NSObject {
         accessChecks.forEach { $0.cancel() }
         DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
-        removeObserver()
+        removeObservers()
         if let refreshToken { notify_cancel(refreshToken) }
         notify_cancel(token)
     }
@@ -183,132 +175,105 @@ final class MissionControlObserver: NSObject {
         refresh()
     }
 
-    @objc private func dockChanged(_ notification: Notification) {
-        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        guard app?.bundleIdentifier == "com.apple.dock" else { return }
+    @objc private func systemUIChanged(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              let id = app.bundleIdentifier, id == Self.dockID || Self.panelIDs.contains(id) else { return }
+        if notification.name == NSWorkspace.didTerminateApplicationNotification {
+            forget(app.processIdentifier)
+        }
         refresh()
     }
 
     func refresh() {
         guard Self.hasAccess,
-              let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
+              let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: Self.dockID)
                 .first(where: { !$0.isTerminated }) else {
-            removeObserver()
+            removeObservers()
             publish(.unavailable)
             return
         }
-        if dockPID == app.processIdentifier {
-            // Some returns can miss the exit callback. Focus/space changes and
-            // clicks addressed to the game can ask us to confirm the overview closed.
-            if state == .open, !unconfirmedEntry, overviewIsOpen() == false { publish(.closed) }
-            return
-        }
-        removeObserver()
-
-        let dock = AXUIElementCreateApplication(app.processIdentifier)
-        var newObserver: AXObserver?
-        let status = AXObserverCreate(app.processIdentifier, { _, _, notification, context in
-            guard let context else { return }
-            let owner = Unmanaged<MissionControlObserver>.fromOpaque(context).takeUnretainedValue()
-            let notification = notification as String
-            MainActor.assumeIsolated { owner.handleDockNotification(notification) }
-        }, &newObserver)
-        guard status == .success, let newObserver else {
-            publish(.unavailable)
-            return
-        }
-        let context = Unmanaged.passUnretained(self).toOpaque()
-        for notification in [Self.opened, Self.closed] {
-            guard AXObserverAddNotification(newObserver, dock, notification as CFString, context) == .success else {
+        if dockPID != dockApp.processIdentifier {
+            if let dockPID { forget(dockPID) }
+            let pid = dockApp.processIdentifier
+            // App Exposé is optional; the overview itself is required.
+            guard observe(pid, required: [Self.opened, Self.closed], optional: [Self.frontWindows]) else {
                 publish(.unavailable)
                 return
             }
+            dockPID = pid
+            dock = AXUIElementCreateApplication(pid)
+            overviewOpen = overviewIsOpen() == true
         }
-        // The same vertical gesture stream is used for App Exposé.
-        AXObserverAddNotification(newObserver, dock, Self.frontWindows as CFString, context)
-        self.observer = newObserver
-        self.dock = dock
-        dockPID = app.processIdentifier
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(newObserver), .commonModes)
-        publish(overviewIsOpen() == true ? .open : .closed)
-        observeGesture()
+        for id in Self.panelIDs {
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            where !app.isTerminated && observers[app.processIdentifier] == nil {
+                _ = observe(app.processIdentifier, required: [kAXFocusedWindowChangedNotification],
+                            optional: [kAXApplicationHiddenNotification])
+            }
+        }
+        // A missed callback must not leave input blocked. Focus and Space changes,
+        // and clicks addressed to the game, ask for this check.
+        if overviewOpen, overviewIsOpen() == false { overviewOpen = false }
+        for pid in openPanels.keys where !panelIsOpen(pid) { openPanels[pid] = nil }
+        publishCurrent()
     }
 
-    private func handleDockNotification(_ notification: String) {
-        gestureExitCheck?.cancel()
-        gestureExitCheck = nil
-        unconfirmedEntry = false
-        publish(notification == Self.closed ? .closed : .open)
-    }
-
-    // A listen-only tap needs Input Monitoring on macOS 26. A tap that passes
-    // every event through unchanged needs only the Accessibility access this
-    // observer already has. It runs on its own thread so a busy main thread
-    // cannot delay the system's gesture.
-    private func observeGesture() {
+    private func observe(_ pid: pid_t, required: [String], optional: [String]) -> Bool {
+        var newObserver: AXObserver?
+        let status = AXObserverCreate(pid, { _, element, notification, context in
+            guard let context else { return }
+            let owner = Unmanaged<MissionControlObserver>.fromOpaque(context).takeUnretainedValue()
+            let notification = notification as String
+            MainActor.assumeIsolated { owner.handle(notification, element: element) }
+        }, &newObserver)
+        guard status == .success, let newObserver else { return false }
+        let app = AXUIElementCreateApplication(pid)
         let context = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-            eventsOfInterest: DockSwipe.mask, callback: { _, type, event, context in
-                guard let context else { return Unmanaged.passUnretained(event) }
-                let owner = Unmanaged<MissionControlObserver>.fromOpaque(context).takeUnretainedValue()
-                let disabled = type == .tapDisabledByTimeout || type == .tapDisabledByUserInput
-                let phase: Int64? = disabled ? nil : MissionControlObserver.verticalSwipePhase(event)
-                if disabled || phase != nil {
-                    DispatchQueue.main.async { MainActor.assumeIsolated { owner.handleGesture(phase: phase) } }
-                }
-                return Unmanaged.passUnretained(event)
-            }, userInfo: context
-        ) else { return }
-        gestureTap = tap
-        nonisolated(unsafe) let port = tap  // CFMachPort is thread-safe
-        let thread = Thread {
-            guard let source = CFMachPortCreateRunLoopSource(nil, port, 0) else { return }
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
-            CGEvent.tapEnable(tap: port, enable: true)
-            CFRunLoopRun()  // returns once removeObserver() invalidates the tap
+        for notification in required {
+            guard AXObserverAddNotification(newObserver, app, notification as CFString, context) == .success else { return false }
         }
-        thread.name = "Dock swipe tap"
-        thread.qualityOfService = .userInteractive
-        thread.start()
+        for notification in optional {
+            AXObserverAddNotification(newObserver, app, notification as CFString, context)
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(newObserver), .commonModes)
+        observers[pid] = newObserver
+        return true
     }
 
-    nonisolated private static func verticalSwipePhase(_ event: CGEvent) -> Int64? {
-        guard event.getIntegerValueField(DockSwipe.subtype) == DockSwipe.swipe,
-              event.getIntegerValueField(DockSwipe.axis) == DockSwipe.vertical else { return nil }
-        return event.getIntegerValueField(DockSwipe.phase)
-    }
-
-    private func handleGesture(phase: Int64?) {
-        guard let gestureTap else { return }
-        guard let phase else {
-            CGEvent.tapEnable(tap: gestureTap, enable: true)
-            checkUnconfirmedExit()
+    private func handle(_ notification: String, element: AXUIElement) {
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
+        switch notification {
+        case Self.opened, Self.frontWindows:
+            overviewOpen = true
+        case Self.closed:
+            if overviewOpen {
+                overviewOpen = false
+            } else {
+                // A swipe that was cancelled before the overview opened. Keys pressed
+                // during the gesture can have lost their key-up to the Dock.
+                notify_post("\(name).release")
+            }
+        case kAXFocusedWindowChangedNotification:
+            guard let observer = observers[pid] else { return }
+            // The panel's window took the keyboard. Its destruction closes it.
+            AXObserverAddNotification(observer, element, kAXUIElementDestroyedNotification as CFString,
+                                      Unmanaged.passUnretained(self).toOpaque())
+            openPanels[pid] = element
+        case kAXUIElementDestroyedNotification, kAXApplicationHiddenNotification:
+            if let entry = openPanels.first(where: { $0.key == pid || CFEqual($0.value, element) }) {
+                openPanels[entry.key] = nil
+            }
+        default:
             return
         }
-        switch phase {
-        case DockSwipe.began where state == .closed:
-            unconfirmedEntry = true
-            publish(.open)
-        case DockSwipe.ended, DockSwipe.cancelled:
-            checkUnconfirmedExit()
-        default:
-            break
-        }
+        publishCurrent()
     }
 
-    private func checkUnconfirmedExit() {
-        guard unconfirmedEntry else { return }
-        gestureExitCheck?.cancel()
-        gestureExitCheck = Task { [weak self] in
-            // An interrupted gesture normally produces AXExposeExit as the
-            // animation finishes. Recheck once if the Dock never calls back.
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled, let self else { return }
-            unconfirmedEntry = false
-            gestureExitCheck = nil
-            refresh()
-        }
+    private func panelIsOpen(_ pid: pid_t) -> Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute as CFString,
+                                             &value) == .success && value != nil
     }
 
     private func overviewIsOpen() -> Bool? {
@@ -326,18 +291,26 @@ final class MissionControlObserver: NSObject {
         return false
     }
 
-    private func removeObserver() {
-        gestureExitCheck?.cancel()
-        gestureExitCheck = nil
-        unconfirmedEntry = false
-        if let gestureTap { CFMachPortInvalidate(gestureTap) }
-        gestureTap = nil
-        if let observer {
+    private func forget(_ pid: pid_t) {
+        if let observer = observers.removeValue(forKey: pid) {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
-        observer = nil
-        dock = nil
-        dockPID = nil
+        openPanels[pid] = nil
+        if pid == dockPID {
+            dockPID = nil
+            dock = nil
+            overviewOpen = false
+        }
+    }
+
+    private func removeObservers() {
+        for pid in Array(observers.keys) { forget(pid) }
+        openPanels.removeAll()
+    }
+
+    private func publishCurrent() {
+        guard state != .unavailable || dockPID != nil else { return }
+        publish(overviewOpen || !openPanels.isEmpty ? .open : .closed)
     }
 
     private func publish(_ newState: State) {

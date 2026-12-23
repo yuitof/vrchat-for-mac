@@ -270,8 +270,8 @@ to the acknowledged desktop size before issuing the Win32 window resize.
 
 ## ADR-0017: Let the game view release a gameplay pointer lock on idle (superseded by ADR-0044)
 
-**Superseded.** The idle release also fired on ordinary pauses. It was removed. Without
-Accessibility, the executor now detects the overview from the window list (ADR-0044).
+**Superseded.** The idle release also fired on ordinary pauses. It was removed. The
+launcher now reports Mission Control and system panels from Accessibility events (ADR-0044).
 
 **Decision.** A gameplay click arms the focused game view and disconnects physical mouse
 movement from the macOS pointer. The view forwards the motion deltas to the guest and assigns a
@@ -971,33 +971,41 @@ retains the legacy TCP listener when booted by an older VMM without the
 virtio-input kernel flag. [Pinned libkrun vsock listener setup, f6f5811a](../external/libkrun/src/devices/src/virtio/vsock/muxer_thread.rs#L229)
 [Measurements](measurements/2026-12-22-virtio-window-input.md)
 
-## ADR-0044 — Release game input on Mission Control entry
+## ADR-0044 — Release game input when system UI takes it
 
-**[V]** The macOS launcher observes the Dock's `AXExposeShowAllWindows`
-and `AXExposeExit` notifications, then shares the overview state with
-its game executor over a per-session host notification. Accessibility
-access stays in the launcher. The executor blocks gameplay input while
-the overview is open and uses the normal input-session cleanup to
-release held keys, held buttons, and pointer capture. A visible, focused
-game window can accept input again on exit, and clicking the game image
-engages mouse-look when the guest reports confinement. Fullscreen
-occlusion and focus changes also participate in input cleanup.
+**Event-driven, no polling.** The macOS launcher uses its Accessibility
+access to watch the system UI that takes the keyboard and pointer from a
+focused game. It shares one open/closed state with its game executor over
+a per-session host notification, plus a one-off release signal. While the
+state is open, the executor blocks gameplay input and uses the normal
+input-session cleanup to release held keys, held buttons and pointer capture.
 
-**[V]** Without Accessibility, the executor checks for missed releases
-on keys it forwarded. While the game is active it also reads the
-on-screen window IDs every 30 ms. When a screen-sized Dock window at level 18
-appears, the executor treats it as overview entry. When that window goes
-away, the executor treats it as exit. The idle pointer release (ADR-0017)
-was removed. The polling runs only while the launcher reports its
-observer unavailable. The guest input and cursor-state transports are
-unchanged.
+- **Mission Control and App Exposé:** the Dock's `AXExposeShowAllWindows`
+  and `AXExposeShowFrontWindows` open the state, and `AXExposeExit` closes
+  it. Input is not released when a swipe begins, only when the gesture
+  resolves. A completed swipe opens the overview at finger lift. A
+  cancelled swipe never opens it, but the Dock still sends
+  `AXExposeExit`. The launcher then sends the release signal, because keys
+  lifted during the gesture can have lost their key-up to the Dock.
+- **Notification Center, Control Center and Spotlight (including Apps):**
+  a focused-window change in the panel's process means it took the
+  keyboard and opens the state. The destruction of that window, or
+  Spotlight hiding, closes it. A notification banner creates a window
+  without taking focus, so it does not count.
+- On app switches, Space changes and clicks addressed to the game, the
+  launcher rechecks the Dock and the panels, so a missed callback cannot
+  leave input blocked.
 
-**[V]** Because the Dock notifies only after the overview is fully open,
-the launcher also taps WindowServer's vertical Dock swipe event. The
-executor treats the swipe's began phase as entry. The tap passes each event
-through unchanged on its own thread. Listen-only taps would need Input
-Monitoring as a second permission. A cancelled swipe resolves with
-`AXExposeExit` or an overview check 400 ms after the swipe ends.
+**[V]** for the launcher's events (see the measurements). Without
+Accessibility there is no detection. Focus loss, a hidden window and
+Cmd-Shift-Esc still release input, but a cancelled swipe can leave a key
+held until it is pressed again. Earlier revisions polled the window list
+every 30 ms for the Dock's level-18 window, checked forwarded keys every
+50 ms, released input when a swipe began (an event tap on WindowServer's
+Dock swipe event) and, before that, released the pointer after 300 ms
+without motion (ADR-0017). All of these were removed in favor of this
+design. Horizontal swipes and pinches are not watched. Their effects reach
+the game as focus loss, a hidden window or a Spotlight panel.
 
 **Mouse-look follows focus.** A gameplay click starts mouse-look, and the
 executor remembers it. Losing focus, hiding the window, switching Spaces
