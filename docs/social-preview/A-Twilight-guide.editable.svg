@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="630" viewBox="0 0 1200 630" role="img">
-<title>VRChat for Mac — Setup guide</title>
+<title>VRChat for Mac — Installation guide</title>
 <desc>Learn how to start playing on your Mac.
 Festival atrium by HeliusRift — https://knowbody.online/image/7KA6K
 Soft pink avatar by Solo — https://knowbody.online/image/WCiM9
@@ -160,7 +160,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  </g>
 </g>
 <g id="copy">
-  <text x="59" y="349" font-family="Inter, sans-serif" font-size="62" font-weight="700" letter-spacing="-2.5" text-anchor="start" fill="#1d1d1f" style="font-optical-sizing:none">Setup guide</text>
+  <text x="59" y="336" font-family="Inter, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.34" text-anchor="start" fill="#1d1d1f" style="font-optical-sizing:none">Installation guide</text>
   <text x="63" y="402" font-family="Inter, sans-serif" font-size="23" font-weight="400" letter-spacing="-0.4" text-anchor="start" fill="#505050" style="font-optical-sizing:none">Learn how to start playing on your Mac.</text>
   <text x="63" y="590" font-family="Inter, sans-serif" font-size="12" font-weight="400" letter-spacing="0" text-anchor="start" fill="#737373" style="font-optical-sizing:none">Photography: Solo · HeliusRift</text>
 </g>
