@@ -803,7 +803,12 @@ in whoever scans it.
 - It has two screenshots (`site/guide/*.webp`), of the launcher's own windows as the app looks
   without the artwork: first-run Settings and Steam sign-in. The owner chose to leave out the
   splash, the Terminal output and the game window. Text describes those steps.
-- `tools/guide-screenshots/capture.sh` makes the screenshots. It compiles copies of the launcher's
+- Two more pictures show the macOS Accessibility prompt and the switch in System Settings
+  (requested by the project owner, 2026-12-23). They are made by hand, because they show Apple's
+  windows. A sample app named VRChat with its own bundle identifier triggers the prompt. The
+  System Settings picture is shortened to the VRChat row, with the plain app icon in place of the
+  artwork, so it shows no other apps and no account name.
+- `tools/guide-screenshots/capture.sh` makes the launcher's screenshots. It compiles copies of the launcher's
   sources with a driver that opens each window with sample data and captures it with
   `screencapture`. The harness has its own bundle identifier, starts no VM, does not contact
   Steam and does not write the launcher's preferences. A shell loop answers the sign-in window in
