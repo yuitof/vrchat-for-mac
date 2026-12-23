@@ -34,15 +34,11 @@ final class MissionControlObserver: NSObject {
 
     static var hasAccess: Bool { AXIsProcessTrusted() }
 
-    private static var askedThisLaunch = false
-    private var hadAccess = false
     private var accessChecks: [Task<Void, Never>] = []
     // System Settings posts this when any app's Accessibility switch changes.
     private static let accessChanged = Notification.Name("com.apple.accessibility.api")
-    // The prompt has been shown once. Afterwards the user turns access on in System Settings.
-    private static let promptShownKey = "accessibilityPromptShown"
-    // The code directory hash of the build the user granted access to.
-    private static let grantedBuildKey = "accessibilityGrantedBuild"
+    // The code directory hash of the last build that had access or asked for it.
+    private static let promptBuildKey = "accessibilityPromptBuild"
 
     private static let buildHash: String? = {
         var code: SecCode?
@@ -54,9 +50,8 @@ final class MissionControlObserver: NSObject {
     }()
 
     /// Shows the system Accessibility prompt. This app is ad-hoc signed, so a grant
-    /// covers one build only. After an update the old entry still exists. It hides
-    /// the app in System Settings and suppresses the prompt. Clear this app's own
-    /// entry first. That is harmless when there is none or the user denied access.
+    /// covers one build only. After an update the old build's entry still exists and
+    /// suppresses the prompt. Clear this app's own entry first. That is harmless when there is none or the user denied access.
     private static func askForAccess() {
         guard let bundleID = Bundle.main.bundleIdentifier else { return }
         Task.detached {
@@ -73,46 +68,27 @@ final class MissionControlObserver: NSObject {
         }
     }
 
-    /// Asks once ever. A user who declines turns access on in System Settings.
-    /// The one exception restores a grant that an update voided.
-    private static func askIfAppropriate() {
+    /// Asks once per installed build. macOS ties the entry of an ad-hoc signed app to one
+    /// build, so after an update the switch in System Settings still controls the old build
+    /// and cannot turn access on. Within a build, a user who declined or revoked access
+    /// turns it on there.
+    private static func askOncePerBuild() {
+        guard let buildHash else { return }
         let preferences = UserDefaults.standard
-        let grantedBuild = preferences.string(forKey: grantedBuildKey)
-        if grantedBuild != nil, grantedBuild == buildHash {
-            preferences.removeObject(forKey: grantedBuildKey)  // the user revoked it
-            return
-        }
-        guard grantedBuild != nil || !preferences.bool(forKey: promptShownKey), !askedThisLaunch else { return }
-        askedThisLaunch = true
-        preferences.set(true, forKey: promptShownKey)
-        preferences.removeObject(forKey: grantedBuildKey)
-        askForAccess()
-    }
-
-    private static func recordGrant() {
-        UserDefaults.standard.set(buildHash, forKey: grantedBuildKey)
+        let seen = preferences.string(forKey: promptBuildKey) == buildHash
+        preferences.set(buildHash, forKey: promptBuildKey)
+        if !seen, !hasAccess { askForAccess() }
     }
 
     // Checked once at launch, while the splash is up, then only when the system says
     // an Accessibility switch changed. No polling.
     private func watchAccess() {
-        hadAccess = Self.hasAccess
-        if hadAccess { Self.recordGrant() } else { Self.askIfAppropriate() }
+        Self.askOncePerBuild()
         // The launcher is a background app during play; AppKit can hold distributed
         // notifications for inactive apps, so ask for immediate delivery.
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(accessChanged(_:)), name: Self.accessChanged, object: nil,
             suspensionBehavior: .deliverImmediately)
-    }
-
-    // Bring the stored grant up to date with the live state. Called on shutdown, so a
-    // notification missed during the session cannot mislead the next launch.
-    private static func reconcileGrant() {
-        if hasAccess {
-            recordGrant()
-        } else if UserDefaults.standard.string(forKey: grantedBuildKey) == buildHash {
-            UserDefaults.standard.removeObject(forKey: grantedBuildKey)  // revoked by the user
-        }
     }
 
     // The trust state can lag the notification, so check twice.
@@ -122,21 +98,9 @@ final class MissionControlObserver: NSObject {
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled else { return }
-                self?.checkAccess()
+                self?.refresh()
             }
         }
-    }
-
-    private func checkAccess() {
-        let access = Self.hasAccess
-        guard access != hadAccess else { return }
-        hadAccess = access
-        if access {
-            Self.recordGrant()
-        } else {
-            UserDefaults.standard.removeObject(forKey: Self.grantedBuildKey)  // revoked by the user
-        }
-        refresh()
     }
 
     init?(name: String) {
@@ -164,7 +128,6 @@ final class MissionControlObserver: NSObject {
     }
 
     func stop() {
-        Self.reconcileGrant()
         accessChecks.forEach { $0.cancel() }
         DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
