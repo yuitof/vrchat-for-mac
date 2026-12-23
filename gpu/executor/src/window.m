@@ -483,11 +483,10 @@ static const struct {
 @property(nonatomic) BOOL releaseShortcutHeld;
 @property(nonatomic) BOOL pointerInWindow;
 @property(nonatomic) BOOL hidesImageCursor;
-// Mouse-look that Mission Control interrupted, restored when the game is focused again.
-@property(nonatomic) NSTimeInterval captureLostTime;
+// Mouse-look outlives focus loss and is restored whenever the game is focused again.
+@property(nonatomic) BOOL wantsCapture;
 @property(nonatomic) CGPoint captureLostPoint;
-@property(nonatomic) BOOL resumeCapture;
-@property(nonatomic) NSTimeInterval resumeDeadline;
+@property(nonatomic, strong) NSTimer *resumeTimer;
 @property(nonatomic, strong) NSTimer *heldKeyTimer;
 @property(nonatomic) NSMutableIndexSet *heldKeys;
 @property(nonatomic) BOOL inputSuspended;
@@ -533,8 +532,6 @@ static const struct {
 - (void)startCursorUpdates;
 - (void)updateInputFallbacks;
 - (void)stopGameInput;
-- (void)noteOverviewEntry;
-- (void)noteOverviewExit;
 - (void)forwardRelativeMotionX:(CGFloat)dx y:(CGFloat)dy atTime:(NSTimeInterval)timestamp;
 - (void)stopRelativeMotionTap;
 - (void)performEditingOperation:(uint8_t)operation;
@@ -886,6 +883,7 @@ static BOOL key_is_down(CGKeyCode code) {
         self.pointerLockTime = NSProcessInfo.processInfo.systemUptime;
         self.firstLockedMotion = YES;
         self.mouseArmed = YES;
+        self.wantsCapture = YES;
         [self startRelativeMotionTap];
     } else {
         [self stopRelativeMotionTap];
@@ -910,10 +908,9 @@ static CGPoint cursor_location(void) {
 }
 
 - (void)stopGameInput {
-    if (self.relativeMouse || self.mouseArmed) {
-        self.captureLostTime = NSProcessInfo.processInfo.systemUptime;
-        self.captureLostPoint = cursor_location();
-    }
+    if (self.relativeMouse || self.mouseArmed) self.captureLostPoint = cursor_location();
+    [self.resumeTimer invalidate];
+    self.resumeTimer = nil;
     self.inputEpoch++;
     [self.legacyCursorTimer invalidate];
     self.legacyCursorTimer = nil;
@@ -956,34 +953,34 @@ static CGPoint cursor_location(void) {
         self.relativeMouse = NO;
     }
     [self updateCursorVisibility];
-    [self resumeCaptureAfterOverview];
+    [self resumeCaptureIfFocused];
 }
 
-#define OVERVIEW_CAPTURE_WINDOW 1.0  // capture lost this close to entry counts as interrupted
-#define OVERVIEW_RESUME_WINDOW 2.0   // the game must be focused this soon after the overview closes
-
-- (void)noteOverviewEntry {
-    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    self.resumeCapture = self.captureLostTime > 0 && now - self.captureLostTime < OVERVIEW_CAPTURE_WINDOW;
-    self.resumeDeadline = 0;
-}
-
-- (void)noteOverviewExit {
-    if (self.resumeCapture) self.resumeDeadline = NSProcessInfo.processInfo.systemUptime + OVERVIEW_RESUME_WINDOW;
-}
-
-// Returning from Mission Control to a focused game restores mouse-look as a gameplay click would.
-- (void)resumeCaptureAfterOverview {
-    if (!self.resumeCapture || !self.resumeDeadline || overview_open()) return;
-    if (NSProcessInfo.processInfo.systemUptime > self.resumeDeadline) {
-        self.resumeCapture = NO;
+// Focus loss, a hidden window or the overview release the pointer but keep the intent.
+// When the game window is focused and visible again and the guest is still in mouse-look,
+// lock the pointer as a gameplay click would.
+- (void)resumeCaptureIfFocused {
+    if (!self.wantsCapture || self.relativeMouse) return;
+    uint8_t mode = self.guestCursor & (CURSOR_LOCKED | CURSOR_FREE);
+    if (mode == CURSOR_FREE) {
+        self.wantsCapture = NO;  // the game has left mouse-look
         return;
     }
-    if (self.relativeMouse || ![self acceptsGameInput]) return;
-    uint8_t mode = self.guestCursor & (CURSOR_LOCKED | CURSOR_FREE);
-    if (mode == CURSOR_FREE) self.resumeCapture = NO;  // the game has left mouse-look
-    if (mode != CURSOR_LOCKED) return;
-    self.resumeCapture = NO;
+    if (mode != CURSOR_LOCKED || ![self acceptsGameInput]) return;
+    if (NSEvent.pressedMouseButtons) {
+        // Let a title bar drag or a resize finish before taking the pointer.
+        if (self.resumeTimer) return;
+        __weak VfmView *weak = self;
+        self.resumeTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
+            VfmView *v = weak;
+            if (v && NSEvent.pressedMouseButtons) return;
+            [timer invalidate];
+            if (!v) return;
+            v.resumeTimer = nil;
+            [v resumeCaptureIfFocused];
+        }];
+        return;
+    }
 
     // Global display coordinates start at the top left of the primary display.
     NSRect image = [self.window convertRectToScreen:[self convertRect:[self gameInputRect] toView:nil]];
@@ -997,7 +994,7 @@ static CGPoint cursor_location(void) {
     }
     self.pointerInWindow = YES;
     self.relativeMouse = YES;
-    fprintf(stderr, "vfm-window: resumed mouse-look after Mission Control\n");
+    fprintf(stderr, "vfm-window: resumed mouse-look\n");
 }
 
 - (void)requestCursorState:(BOOL)subscribe {
@@ -1189,7 +1186,7 @@ static CGPoint cursor_location(void) {
     if ([self acceptsGameInput] && e.keyCode == kVK_Escape &&
         modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift)) {
         self.releaseShortcutHeld = YES;
-        self.resumeCapture = NO;
+        self.wantsCapture = NO;
         self.mouseArmed = NO;
         self.relativeMouse = NO;
         [self updateCursorVisibility];
@@ -1551,12 +1548,7 @@ static void apply_overview(BOOL open) {
     for (NSWindow *window in NSApp.windows) {
         if (![window.contentView isKindOfClass:[VfmView class]]) continue;
         VfmView *view = (VfmView *)window.contentView;
-        if (open) {
-            [view stopGameInput];
-            [view noteOverviewEntry];
-        } else {
-            [view noteOverviewExit];
-        }
+        if (open) [view stopGameInput];
         [view updateInputFallbacks];
         if (!open) [view startCursorUpdates];
     }

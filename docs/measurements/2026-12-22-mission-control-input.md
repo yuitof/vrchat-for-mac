@@ -145,7 +145,8 @@ the code directory hash of the build that had access and compares it
 with its own. Settings has no button for it. Before
 showing the system prompt, the launcher resets its own Accessibility
 entry. That clears an entry left by an earlier build and has no effect when
-no entry exists. The launcher checks access every 2 s. When the user
+no entry exists. The launcher checked access every 2 s in these runs.
+It now relies on the system notification instead (ADR-0044). When the user
 turned on access, the observer became available without a restart.
 When the user turned it off, the observer became unavailable. After a
 rebuild left a stale allowed entry, the next launch reset it and

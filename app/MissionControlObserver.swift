@@ -43,6 +43,9 @@ final class MissionControlObserver: NSObject {
     private static var askedThisLaunch = false
     private var hadAccess = false
     private var accessTimer: Timer?
+    private var accessChecks: [Task<Void, Never>] = []
+    // System Settings posts this when any app's Accessibility switch changes.
+    private static let accessChanged = Notification.Name("com.apple.accessibility.api")
     // The prompt has been shown once. Afterwards the user turns access on in System Settings.
     private static let promptShownKey = "accessibilityPromptShown"
     // The code directory hash of the build the user granted access to.
@@ -100,8 +103,23 @@ final class MissionControlObserver: NSObject {
     private func watchAccess() {
         hadAccess = Self.hasAccess
         if hadAccess { Self.recordGrant() } else { Self.askIfAppropriate() }
-        accessTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(accessChanged(_:)), name: Self.accessChanged, object: nil)
+        // A safety net in case the notification is missed or renamed.
+        accessTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkAccess() }
+        }
+    }
+
+    // The trust state can lag the notification, so check twice.
+    @objc private func accessChanged(_ notification: Notification) {
+        accessChecks.forEach { $0.cancel() }
+        accessChecks = [0.5, 3].map { delay in
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled else { return }
+                self?.checkAccess()
+            }
         }
     }
 
@@ -144,6 +162,8 @@ final class MissionControlObserver: NSObject {
     func stop() {
         accessTimer?.invalidate()
         accessTimer = nil
+        accessChecks.forEach { $0.cancel() }
+        DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         removeObserver()
         if let refreshToken { notify_cancel(refreshToken) }

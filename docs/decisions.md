@@ -999,9 +999,16 @@ through unchanged on its own thread. Listen-only taps would need Input
 Monitoring as a second permission. A cancelled swipe resolves with
 `AXExposeExit` or an overview check 400 ms after the swipe ends.
 
-**[V]** If the capture was engaged at entry and the game window is
-focused when the overview closes, the executor locks the pointer again
-without a click. Cmd-Shift-Esc before the swipe keeps it free. Neither
+**Mouse-look follows focus.** A gameplay click starts mouse-look, and the
+executor remembers it. Losing focus, hiding the window, switching Spaces
+or opening the overview releases the pointer but keeps that intent.
+Whenever the game window is key in the active app and visible again, and
+the guest still reports a confined cursor, the executor hides and locks the
+pointer without a click. A drag or resize that is still holding a mouse
+button finishes first. Cmd-Shift-Esc, or the game leaving mouse-look
+(its menu), clears the intent, so a click is needed again. **[V]** for
+returning from Mission Control (see the measurements). **[I]** for other
+focus returns until measured. Neither
 the launcher nor the executor takes focus back. With Stage Manager on, a
 cancelled swipe over a windowed game leaves WindowManager frontmost. The
 game then stays unfocused with a visible, free pointer until the user
@@ -1015,5 +1022,9 @@ The launcher asks again only when an update voided a grant the user
 gave. It records the code directory hash of the granted build to detect
 that case. Before prompting, the launcher resets its own entry, because
 an ad-hoc signed update leaves a stale grant that hides the app in
-System Settings. It notices granted or revoked access within 2 s.
+System Settings. It notices granted or revoked access through the
+`com.apple.accessibility.api` distributed notification that System Settings
+posts. It checks 0.5 s and 3 s after the notification, because the trust
+state can lag. A check every 5 minutes covers a missed notification. **[I]**
+until verified on macOS 26.6.
 [Live measurements](measurements/2026-12-22-mission-control-input.md)
