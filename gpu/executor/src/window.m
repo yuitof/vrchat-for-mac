@@ -956,17 +956,14 @@ static CGPoint cursor_location(void) {
     [self resumeCaptureIfFocused];
 }
 
-// Focus loss, a hidden window or the overview release the pointer but keep the intent.
+// Focus loss, a hidden window, the overview or the game's menu release the pointer but keep
+// the intent. Only the release shortcut clears it.
 // When the game window is focused and visible again and the guest is still in mouse-look,
 // lock the pointer as a gameplay click would.
 - (void)resumeCaptureIfFocused {
     if (!self.wantsCapture || self.relativeMouse) return;
-    uint8_t mode = self.guestCursor & (CURSOR_LOCKED | CURSOR_FREE);
-    if (mode == CURSOR_FREE) {
-        self.wantsCapture = NO;  // the game has left mouse-look
-        return;
-    }
-    if (mode != CURSOR_LOCKED || ![self acceptsGameInput]) return;
+    // The game's menu frees the cursor; closing it returns to mouse-look without a click.
+    if ((self.guestCursor & (CURSOR_LOCKED | CURSOR_FREE)) != CURSOR_LOCKED || ![self acceptsGameInput]) return;
     if (NSEvent.pressedMouseButtons) {
         // Let a title bar drag or a resize finish before taking the pointer.
         if (self.resumeTimer) return;

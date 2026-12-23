@@ -1004,9 +1004,10 @@ executor remembers it. Losing focus, hiding the window, switching Spaces
 or opening the overview releases the pointer but keeps that intent.
 Whenever the game window is key in the active app and visible again, and
 the guest still reports a confined cursor, the executor hides and locks the
-pointer without a click. A drag or resize that is still holding a mouse
-button finishes first. Cmd-Shift-Esc, or the game leaving mouse-look
-(its menu), clears the intent, so a click is needed again. **[V]** for
+pointer without a click. The same applies when the game's menu closes.
+A drag or resize that is still holding a mouse button finishes first.
+Only Cmd-Shift-Esc clears the intent, so a click is needed again. ADR-0017
+had made a menu visit clear it too (2026-12-21); that is reverted. **[V]** for
 returning from Mission Control (see the measurements). **[I]** for other
 focus returns until measured. Neither
 the launcher nor the executor takes focus back. With Stage Manager on, a
