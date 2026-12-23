@@ -180,11 +180,12 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
 
 ### Social preview
 
-- **[V]** The Twilight social preview (`site/vrchat-for-mac-og-twilight.png`, ADR-0040) uses
+- **[V]** The Twilight social preview (`site/vrchat-for-mac-og-twilight.png`, ADR-0040) and the
+  install guide's version with another tagline (`site/vrchat-for-mac-og-guide.png`) use
   [Solo's pink avatar](https://knowbody.online/image/WCiM9),
   [HeliusRift's festival atrium](https://knowbody.online/image/7KA6K) and
   [HeliusRift's blue stage](https://knowbody.online/image/7KaFN). All three uploads follow the
-  April 28, 2025 license change. The photographs and adapted preview are under
+  April 28, 2025 license change. The photographs and adapted previews are under
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). [Knowbody Online License](https://knowbody.online/page/terms)
 - **[V]** The photos were resized proportionally, encoded as JPEG for embedding, cropped into
   window frames and rotated in the composition. The avatar crop excludes letterboxing. The landing
@@ -196,6 +197,10 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
   copies of the downloads. The editable SVG embeds Inter. Editors can also load the included
   [Inter.ttf](social-preview/Inter.ttf), which is distributed under the
   [SIL Open Font License 1.1](social-preview/OFL.txt).
+- **[V]** The guide's version has its own [editable](social-preview/A-Twilight-guide.editable.svg) and
+  [outlined](social-preview/A-Twilight-guide.svg) SVGs. Only the tagline and its gradient's width
+  differ. Both PNGs are the outlined SVG rendered at 2400 × 1260 with `rsvg-convert` and reduced to
+  1200 × 630 with a Lanczos filter; this reproduces the landing page's PNG pixel for pixel.
 
 ## 8. Screenshots in the install guide
 
