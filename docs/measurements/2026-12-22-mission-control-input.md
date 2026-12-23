@@ -247,8 +247,11 @@ made a cancelled swipe. Nothing made the game frontmost after the swipe.
 focus and then that it resumed mouse-look. Stage Manager was on
 (`com.apple.WindowManager GloballyEnabled = 1`).
 
-**[I]** WindowManager, the Stage Manager process, may take focus only
-while Stage Manager is on. These runs did not test with it off.
+**[V]** With Stage Manager turned off, three more windowed trials in a
+world left the game frontmost throughout. WindowManager never became
+frontmost, the executor had nothing to take back, and mouse-look resumed
+without a click each time. Losing focus after a cancelled swipe followed
+Stage Manager in these runs, and the fallback handles both cases.
 
 **[I]** `activateIgnoringOtherApps:` has been deprecated since macOS 14.
 A later release may ignore it like `activate`.
