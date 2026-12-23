@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>How to install VRChat for Mac</title>
-  <meta name="description" content="Install VRChat for Mac with one command, sign in to Steam, and start the Windows version of VRChat on an Apple silicon Mac.">
+  <meta name="description" content="Download and install VRChat for Mac, sign in to Steam, and start the Windows version of VRChat on an Apple silicon Mac.">
   <meta name="theme-color" content="#000000">
   <meta property="og:title" content="How to install VRChat for Mac">
   <meta property="og:description" content="Install VRChat for Mac, sign in to Steam, and start VRChat on an Apple silicon Mac.">
@@ -39,11 +39,12 @@
 
   <main id="main" class="article">
     <h1>How to install VRChat for Mac</h1>
-    <p class="subheader">VRChat for Mac runs the Windows version of VRChat in a small Linux virtual machine on your Mac. Install the app with one command, sign in to Steam, and VRChat downloads and opens in its own window.</p>
+    <p class="subheader">VRChat for Mac runs the Windows version of VRChat in a small Linux virtual machine on your Mac. Install the app, sign in to Steam, and VRChat downloads and opens in its own window.</p>
 
     <ul class="jump-links" role="list">
       <li><a href="#check">Check your Mac</a></li>
       <li><a href="#install">Install the app</a></li>
+      <li><a href="#terminal">Install from Terminal instead</a></li>
       <li><a href="#first-launch">Start VRChat for the first time</a></li>
       <li><a href="#accessibility">Allow Accessibility access</a></li>
       <li><a href="#sign-in">Sign in to Steam</a></li>
@@ -63,6 +64,36 @@
     <p class="note">If <a href="https://developer.apple.com/xcode/">Xcode</a>&nbsp;26 or later is installed and has been opened once, the installer gives the app a Liquid&nbsp;Glass icon. Without Xcode, the app gets a plain icon.</p>
 
     <h2 id="install">Install the app</h2>
+    <p>macOS blocks this installer the first time you open it, because it isn’t notarized by Apple. These steps show how to allow it. If you’d rather use a command, <a href="#terminal">install from Terminal instead</a>.</p>
+    <ol>
+      <li><a href="https://github.com/yuitof/vrchat-for-mac/releases/latest/download/VRChat-for-Mac.pkg">Download the installer</a>. It’s about 300&nbsp;MB and contains the app and the Linux system for the virtual machine.</li>
+      <li id="open-anyway">
+        <p>Open VRChat-for-Mac.pkg in your Downloads folder. When macOS says “Not Opened,” click Done.</p>
+        <img class="window-shot alert-shot" src="guide/installer-blocked.webp" width="260" height="300" alt="macOS alert: “VRChat-for-Mac.pkg” Not Opened. Apple could not verify “VRChat-for-Mac.pkg” is free of malware that may harm your Mac or compromise your privacy. The buttons are Move to Trash and Done.">
+        <p class="note">If you clicked Move to Trash, download the installer again.</p>
+      </li>
+      <li>
+        <p>Choose Apple menu &gt; System Settings, click Privacy &amp; Security in the sidebar, then scroll down to Security. Next to the message that “VRChat-for-Mac.pkg” was blocked, click Open Anyway.</p>
+        <img class="window-shot" src="guide/open-anyway.webp" width="723" height="665" alt="Privacy &amp; Security in System Settings, scrolled to Security. A message says that “VRChat-for-Mac.pkg” was blocked to protect your Mac, next to the Open Anyway button.">
+        <p class="note">Only do this for an installer that you downloaded from this website or the project’s GitHub releases. The button is available for about an hour after you try to open the installer. If you don’t see it, open the installer again.</p>
+      </li>
+      <li>When macOS asks, confirm that you want to open the installer, then enter your Mac password or use Touch&nbsp;ID.</li>
+      <li>
+        <p>When the installer opens, click Continue, then click Install.</p>
+        <img class="window-shot" src="guide/installer.webp" width="620" height="448" alt="The VRChat for Mac installer at its introduction, with what to check before continuing and the Continue button.">
+        <ul>
+          <li>Installing takes about a minute. The installer checks your Mac, puts VRChat in the Applications folder, creates the virtual disk, and downloads the VRChat artwork for the app’s icon and splash.</li>
+          <li>If a message says that VRChat for Mac wasn’t installed, it lists what to change, such as storage space or a copy of VRChat that’s still open. Fix that, then open the installer again.</li>
+        </ul>
+      </li>
+      <li>
+        <p>When the installation is complete, click Close. You can then move the installer to the Trash.</p>
+        <img class="window-shot" src="guide/installer-done.webp" width="620" height="448" alt="The installer’s summary: The installation was completed successfully. VRChat is in your Applications folder. The Close button is highlighted.">
+      </li>
+    </ol>
+
+    <h2 id="terminal">Install from Terminal instead</h2>
+    <p>If you already used the installer, skip this section.</p>
     <ol>
       <li>Open Terminal, which is in the Utilities folder of the Applications folder. Or use Spotlight to find and open Terminal.</li>
       <li>
@@ -153,7 +184,7 @@
     <h2 id="remove">Remove VRChat for Mac</h2>
     <ul>
       <li><em>If you installed with Homebrew:</em> Enter <code>brew uninstall --cask vrchat-for-mac</code> in Terminal. Your Steam sign-in and VRChat stay on the virtual disk. To remove them too, add <code>--zap</code> to the command.</li>
-      <li><em>If you installed with the other command:</em> Use the uninstall command in the <a href="https://github.com/yuitof/vrchat-for-mac#removing">README</a>. It asks before it deletes the virtual disk.</li>
+      <li><em>If you used the installer or the other command:</em> Use the uninstall command in the <a href="https://github.com/yuitof/vrchat-for-mac#removing">README</a>. It asks before it deletes the virtual disk.</li>
     </ul>
 
     <h2>Learn more</h2>
@@ -173,7 +204,7 @@
 
   <footer class="footer">
     <div class="container">
-      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. The images show VRChat for Mac’s own windows with sample data and without VRChat artwork, and two macOS windows.</p>
+      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. The images show VRChat for Mac’s own windows with sample data and without VRChat artwork, its installer, and macOS windows.</p>
       <div class="footer-row">
         <p>Original code is available under the <a href="https://github.com/yuitof/vrchat-for-mac/blob/main/LICENSE">MIT License</a>. Third-party components keep their own licenses. <a href="index.html#social-preview-credits">Social preview photo credits</a>.</p>
         <ul class="footer-links">
