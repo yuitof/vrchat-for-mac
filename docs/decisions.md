@@ -912,7 +912,7 @@ uses photographs by Solo and HeliusRift from Knowbody Online.
 **Decision.** Serve the approved 1200 × 630 PNG from GitHub Pages. The landing page and install
 guide each use their own Open Graph URL and image. Both images share the Twilight composition;
 the landing page's says "From your Mac to anywhere." and the guide's says "Get started with
-one command." (changed 2026-12-23; they shared one image before). The previews and their source
+VRChat for Mac." (changed 2026-12-23; they shared one image before). The previews and their source
 photographs are licensed CC BY-SA 4.0. See [photo credits and modifications](licensing.md#social-preview).
 
 **Consequences.** The PNGs ship with the Pages artifact. The landing page credits the
