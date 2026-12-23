@@ -265,3 +265,25 @@ WindowManager frontmost, the game stays unfocused. Its pointer stays
 visible and free until the user returns to the game. Pointer hiding and
 the lock both require the game window to be key in the active app.
 
+
+## Other system panels
+
+**[V]** In a world, fullscreen, with Accessibility denied, a probe clicked
+the game image and held W. It then opened Notification Center (Globe-N),
+Control Center (Globe-C) or Apps (a synthetic trackpad pinch). It released
+W 1.2 s later and closed the panel again.
+
+| Panel | Game frontmost | X11 released W after the panel opened | Pointer while open | Pointer after close |
+| --- | --- | ---: | --- | --- |
+| Notification Center | yes | 55–65 ms | locked | locked |
+| Control Center | yes | 481 ms | locked | locked |
+| Apps (Spotlight) | yes | 25–28 ms | locked | locked |
+| Control: no panel | yes | not before W-up | locked | locked |
+| Control: Fn tap only | yes | not before W-up | locked | locked |
+
+**[V]** The Mac's HID key state still reported W down while each panel
+was open, so the executor's physical-key check did not release it.
+**[I]** The game window received a W key-up when the panel took keyboard
+focus. None of the Mission Control detectors sees these panels. Because the
+game stays active and key, the pointer remains captured while a panel is
+open. The user cannot move the cursor onto it.
