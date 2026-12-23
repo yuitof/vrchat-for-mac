@@ -14,7 +14,7 @@
   const taglines = Array.from(document.querySelectorAll(".taglines > span"));
   const taglinePeriod = 5000;
   const letterDuration = 340;
-  const letterStagger = 22;
+  const letterStagger = 28;
   let current = Math.floor(Math.random() * taglines.length);
   let upcoming = [];
 
