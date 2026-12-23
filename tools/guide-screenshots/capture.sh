@@ -48,7 +48,7 @@ truncate -s 64G "$instance/system.img"
 HOME="$work/home" CFFIXED_USER_HOME="$work/home" GUIDE_OUTPUT="$work/png" "$app/Contents/MacOS/GuideScreenshots"
 
 mkdir -p "$output"
-# accessibility-prompt.webp and privacy-security.webp show macOS windows and are made by hand (ADR-0037).
+# The other pictures show macOS and Installer windows and are made by hand (ADR-0037, ADR-0047).
 count=0
 for png in "$work/png"/*.png; do
     [ -f "$png" ] || continue
