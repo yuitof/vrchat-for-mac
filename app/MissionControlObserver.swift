@@ -42,7 +42,6 @@ final class MissionControlObserver: NSObject {
 
     private static var askedThisLaunch = false
     private var hadAccess = false
-    private var accessTimer: Timer?
     private var accessChecks: [Task<Void, Never>] = []
     // System Settings posts this when any app's Accessibility switch changes.
     private static let accessChanged = Notification.Name("com.apple.accessibility.api")
@@ -100,15 +99,13 @@ final class MissionControlObserver: NSObject {
         UserDefaults.standard.set(buildHash, forKey: grantedBuildKey)
     }
 
+    // Checked once at launch, while the splash is up, then only when the system says
+    // an Accessibility switch changed. No polling.
     private func watchAccess() {
         hadAccess = Self.hasAccess
         if hadAccess { Self.recordGrant() } else { Self.askIfAppropriate() }
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(accessChanged(_:)), name: Self.accessChanged, object: nil)
-        // A safety net in case the notification is missed or renamed.
-        accessTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkAccess() }
-        }
     }
 
     // The trust state can lag the notification, so check twice.
@@ -160,8 +157,6 @@ final class MissionControlObserver: NSObject {
     }
 
     func stop() {
-        accessTimer?.invalidate()
-        accessTimer = nil
         accessChecks.forEach { $0.cancel() }
         DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
