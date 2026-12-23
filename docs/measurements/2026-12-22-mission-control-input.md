@@ -313,4 +313,3 @@ Ctrl-Up opened the system UI. Escape or the same shortcut closed it.
 
 **[I]** The game tests for this design are pending: whether held keys
 and the pointer are released and mouse-look returns on close, in a world.
-
