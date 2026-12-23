@@ -482,7 +482,10 @@ Command+Shift+Z send the corresponding Control shortcuts in the guest. The launc
 window expose the same VRChat, Edit and Help menus. The game routes Edit commands through the
 same input path as their shortcuts. Launcher text fields use native editing, including the
 Settings window when the launcher is an accessory app. Older agents still handle the previous
-input protocol. See
+input protocol. Other Command shortcuts in the game window are dropped silently, without the
+alert sound, and never reach the guest. A game key released while Command is held still
+releases in the guest: an app-level monitor catches the key-up that AppKit would otherwise
+withhold. See
 [clipboard verification](measurements/2026-12-16-clipboard.md).
 
 ## ADR-0027: Publish a static project website from site/ with GitHub Actions (accepted)

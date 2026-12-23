@@ -1164,7 +1164,9 @@ static CGPoint cursor_location(void) {
 
 - (void)keyDown:(NSEvent *)e {
     if (![self acceptsGameInput]) return;
-    if (e.modifierFlags & NSEventModifierFlagCommand) { [super keyDown:e]; return; }   // keep macOS shortcuts
+    // Menu and system shortcuts are handled before keyDown. Drop the rest silently
+    // instead of letting AppKit play the alert sound; they never reach the game.
+    if (e.modifierFlags & NSEventModifierFlagCommand) return;
     if (e.isARepeat) return;                                                        // the guest repeats keys itself
     // AppKit may consume the key-up for a key equivalent.
     if (e.keyCode == kVK_Escape) self.releaseShortcutHeld = NO;
@@ -1799,5 +1801,14 @@ void vfmx_app_run(void) {
     delegate = [VfmWindowDelegate new];
     NSApp.delegate = delegate;
     if (packaged) install_game_menu(delegate);
+    // AppKit does not deliver key-ups to the window while Command is held. Without this,
+    // releasing W with Command down would leave the avatar walking.
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyUp handler:^NSEvent *(NSEvent *e) {
+        if (!(e.modifierFlags & NSEventModifierFlagCommand)) return e;
+        NSView *view = e.window.contentView;
+        if (![view isKindOfClass:[VfmView class]]) return e;
+        [(VfmView *)view keyUp:e];
+        return nil;
+    }];
     [NSApp run];
 }
