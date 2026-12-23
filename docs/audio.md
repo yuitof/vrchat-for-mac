@@ -71,7 +71,7 @@ up; buffer now T ms`). vfm-audio reports cycles still running when the next was 
 [2026-12-19](measurements/2026-12-19-audio-dropouts.md) and
 [2026-12-20](measurements/2026-12-20-mac-paced-audio.md) measurements.
 
-## Echo cancellation (experimental, ADR-0046)
+## Echo cancellation (ADR-0046)
 
 WebRTC's AEC3 removes the game's sound from the microphone on the host. The first Mac
 output queue that opens is the reference: each period it plays, after muting, is passed to
@@ -84,9 +84,12 @@ gain, and other apps' audio is untouched. The launcher log names the queues it u
 it off.
 
 `audio/build.rs` runs `scripts/build-webrtc-apm.sh`, which builds the pinned library and
-Abseil with Meson into `build/webrtc-apm/libvfm_aec3.a`. The test
+Abseil with Meson for macOS 15.0 into `build/webrtc-apm/libvfm_aec3.a`. The test
 `echo::tests::the_canceller_removes_a_delayed_echo_of_the_reference` checks a synthetic
-60 ms echo at half level: after 8 s it is 22.4 dB quieter **[V]**.
+60 ms echo at half level: after 8 s it is 22.4 dB quieter **[V]**. The ignored test
+`tests::the_microphone_queue_hears_less_of_the_speaker` plays noise through the Mac's default
+output and compares a cancelled and a raw queue on the default input. Results, including a
+run through the VM and VRChat, are in the [2026-12-23 measurement](measurements/2026-12-23-aec3.md).
 
 ## Development and verification
 

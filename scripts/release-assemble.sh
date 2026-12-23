@@ -24,10 +24,10 @@ cp "$artifacts/system-image/guest-packages.tsv" "$artifacts/system-image/fex-mes
 git -C "$root" archive --format=tar.gz --prefix="vrchat-for-mac-$version/" HEAD > "$dist/vrchat-for-mac-$version-source.tar.gz"
 
 # Upstream sources at the pinned versions of the shipped binaries.
-"$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx libkrun libkrunfw v4l2loopback linux wine wine-release
+"$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx libkrun libkrunfw v4l2loopback linux wine wine-release webrtc-apm
 up="$work/upstream-sources"
 mkdir -p "$up"
-for name in dxmt libkrun libkrunfw v4l2loopback; do
+for name in dxmt libkrun libkrunfw v4l2loopback webrtc-apm; do
   git -C "$root/external/$name" archive --format=tar.gz --prefix="$name/" HEAD > "$up/$name.tar.gz"
 done
 git -C "$root/external/dxmt/include/native/directx" archive --format=tar.gz --prefix=mingw-directx-headers/ HEAD \
@@ -35,6 +35,14 @@ git -C "$root/external/dxmt/include/native/directx" archive --format=tar.gz --pr
 awk '$2 == "file" && ($1 == "wine" || $1 == "wine-release") { print $3 }' "$root/deps/sources.lock" |
   while read -r url; do cp "$root/external/archives/$(basename "$url")" "$up/"; done
 cp "$root/external/archives/linux-$(awk '$1 == "linux" { print $4 }' "$root/deps/sources.lock").tar.gz" "$up/"
+# Abseil, linked into vfm-audio with WebRTC: the archive that WebRTC's Meson wrap pins.
+wrap="$root/external/webrtc-apm/subprojects/abseil-cpp.wrap"
+absl_url=$(sed -n 's/^source_url = //p' "$wrap")
+absl_dir=$(sed -n 's/^directory = //p' "$wrap")
+absl="$up/$(basename "$absl_url")"
+curl -fsSL "$absl_url" -o "$absl"
+echo "$(sed -n 's/^source_hash = //p' "$wrap")  $absl" | shasum -a 256 -c - >/dev/null
+tar -xzf "$absl" -O "$absl_dir/LICENSE" > "$work/abseil-LICENSE"
 # FEX as built by scripts/build-fex-eac.sh.
 fex_url=$(sed -n 's/^url=//p' "$root/scripts/build-fex-eac.sh")
 fex_rev=$(sed -n 's/^rev=\([0-9a-f]*\).*/\1/p' "$root/scripts/build-fex-eac.sh")
@@ -116,6 +124,7 @@ install time and is not part of this release (\`docs/licensing.md\` §5–6).
 | Linux kernel (libkrun's tree) | \`VRChat.app\` (\`Contents/Resources/Runtime/build/guest/Image\`) | GPL-2.0-only WITH Linux-syscall-note | \`upstream-sources.tar\` (linux archive, libkrunfw base config), project source (\`guest/kernel\`) |
 | v4l2loopback | built for the guest kernel | GPL-2.0-or-later | \`upstream-sources.tar\` |
 | libkrun | \`VRChat.app\` | Apache-2.0 | \`upstream-sources.tar\`, project source (\`patches/libkrun\`) |
+| WebRTC audio processing (freedesktop.org fork) with Abseil | \`VRChat.app\` (\`vfm-vmm\`, static: echo cancellation) | BSD-3-Clause with WebRTC's patent grant; Abseil Apache-2.0 | \`upstream-sources.tar\` (webrtc-apm, abseil-cpp archive) |
 | FEX | \`system.img\` | MIT | \`upstream-sources.tar\` |
 | Fedora 45 packages | \`system.img\` | see \`guest-packages.tsv\` and \`fex-mesa-packages.tsv\` | \`fedora-sources.tar.part*\` (join with \`cat fedora-sources.tar.part* > fedora-sources.tar\`) |
 | Homebrew libraries (libslirp, GLib, gettext's libintl, PCRE2) | \`VRChat.app/Contents/Frameworks\` | see \`homebrew-libraries.tsv\` in \`homebrew-sources.tar\` | \`homebrew-sources.tar\` |
@@ -126,7 +135,9 @@ replaced; re-sign the app ad hoc afterwards (\`codesign --force --sign - VRChat.
 
 EOF
   for file in "$root/LICENSE:VRChat for Mac" "$root/external/libkrun/LICENSE:libkrun" \
-      "$root/external/dxmt/LICENSE:DXMT" "$root/external/v4l2loopback/COPYING:v4l2loopback"; do
+      "$root/external/dxmt/LICENSE:DXMT" "$root/external/v4l2loopback/COPYING:v4l2loopback" \
+      "$root/external/webrtc-apm/COPYING:WebRTC audio processing" \
+      "$root/external/webrtc-apm/webrtc/PATENTS:WebRTC patent grant" "$work/abseil-LICENSE:Abseil"; do
     path=${file%%:*}
     [ -f "$path" ] || continue
     printf '\n## %s license\n\n```\n' "${file#*:}"

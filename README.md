@@ -14,7 +14,8 @@ VRChat's Windows build starts from Steam inside the VM with genuine Easy Anti-Ch
 on the Mac's GPU in a native window (Direct3D 11 through DXMT and our own remoting protocol).
 VRChat's sound plays on the Mac. The development app starts the VM and VRChat and opens a
 native Steam sign-in window when needed. The microphone needs macOS permission for the app that starts the VM (System Settings →
-Privacy & Security → Microphone).
+Privacy & Security → Microphone). The game's sound from the Mac's speakers is cancelled from the
+microphone, so other players do not hear it back; other apps' audio is left as it is.
 Start with the [documentation index](docs/README.md).
 
 ## Installing

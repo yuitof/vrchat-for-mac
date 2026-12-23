@@ -924,22 +924,28 @@ during shutdown, and replaced a pending native quit. The splash kept its window 
 startup. The Quit menu, native quit, and splash close each cancelled the request. Another reopen
 restored it, and a nonzero VM exit showed the shutdown error.
 
-
-## ADR-0046 — Try WebRTC's AEC3 to cancel the game's echo from the microphone
+## ADR-0046 — Cancel the game's echo from the microphone with WebRTC's AEC3 (requested by the project owner, 2026-12-23)
 
 **[I]** The microphone picks up the game's sound from the Mac's speakers and sends it back
 to other players. Echo cancellation needs the signal sent to the speaker as a reference.
 Taking it on the host avoids the guest's late wake-ups and the varying 10–100 ms host
-playback buffer (ADR-0039) that a guest-side canceller would have to follow. Unlike
-Apple's voice processing (ADR-0045 on `experiment/vpio`, which measured 16 dB of ducking at its minimum level), a software canceller works with
-any device pair and leaves other apps' audio undimmed.
+playback buffer (ADR-0039) that a guest-side canceller would have to follow. Apple's voice
+processing was tried on `experiment/vpio`: at its minimum level it still made other apps
+16 dB quieter on its output device, and the project owner wants other apps left alone. A
+software canceller works with any device pair and changes nothing outside the microphone
+stream.
 
-**[V]** On `experiment/aec3`, `vfm-audio` links the freedesktop.org fork of WebRTC audio
-processing, v2.1, pinned in `deps/sources.lock` and built statically with Meson by
-`scripts/build-webrtc-apm.sh`. Abseil comes from the upstream's Meson wrap, which pins its
-archive by SHA-256. The library's API is C++, so a small C++ shim (`audio/src/aec3.cc`)
-gives Rust a C ABI; this is glue in the sense of ADR-0008. The first output queue's played
-periods are the reference and the first input queue's captured periods are cancelled, on
-Core Audio's queue threads. Only AEC3 and its high-pass filter are enabled.
-`VFM_ECHO_CANCELLATION=0` disables it. The source and release builds already install Meson and Ninja.
+**[V]** `vfm-audio` links the freedesktop.org fork of WebRTC audio processing, v2.1, pinned
+in `deps/sources.lock` and built statically for macOS 15.0 with Meson by
+`scripts/build-webrtc-apm.sh`, which `audio/build.rs` runs. Abseil comes from the
+upstream's Meson wrap, which pins its archive by SHA-256. The library's API is C++, so a
+small C++ shim (`audio/src/aec3.cc`) gives Rust a C ABI; this is glue in the sense of
+ADR-0008. The first output queue's played periods are the reference and the first input
+queue's captured periods are cancelled, on Core Audio's queue threads. Only AEC3 and its
+high-pass filter are enabled. `VFM_ECHO_CANCELLATION=0` disables it. The source and
+release builds already install Meson and Ninja.
 
+**[V]** Through the VM, the cancelled microphone was 21.3 dB quieter than the raw one while
+the speaker played, at its room-noise floor. A near-end sound passed with 1.1 dB loss
+alone and 8.5 dB while the game played, and VRChat ran without underruns
+([measurement](measurements/2026-12-23-aec3.md)).

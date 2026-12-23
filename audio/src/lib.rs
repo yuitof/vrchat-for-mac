@@ -515,4 +515,88 @@ mod tests {
             "{elapsed:?}"
         );
     }
+
+    #[test]
+    #[ignore = "plays noise on the Mac's default output and records the default input"]
+    fn the_microphone_queue_hears_less_of_the_speaker() {
+        use std::sync::Arc;
+        use std::thread;
+        // The queue's state is shared with Core Audio's threads already; its rings lock.
+        struct Shared(Queue);
+        unsafe impl Send for Shared {}
+        unsafe impl Sync for Shared {}
+        let devices = devices::inventory().expect("read Core Audio devices");
+        let default = |direction| {
+            devices
+                .iter()
+                .find(|d| d.id == 0 && d.direction == direction)
+                .expect("default device")
+                .uid
+                .clone()
+        };
+        // The first input queue is cancelled; the second hears the raw microphone.
+        let input = || {
+            Arc::new(Shared(
+                Queue::open(false, &default(devices::Direction::Input)).unwrap(),
+            ))
+        };
+        let (cancelled, raw) = (input(), input());
+        assert!(cancelled.0.cancels_echo() && !raw.0.cancels_echo());
+        let speaker = Queue::open(true, &default(devices::Direction::Output)).unwrap();
+        assert!(speaker.cancels_echo());
+
+        const QUIET: usize = 200; // periods of silence, for each queue's noise floor
+        const PERIODS: usize = QUIET + 1500;
+        let record = |queue: Arc<Shared>| {
+            thread::spawn(move || {
+                let mut energy = Vec::with_capacity(PERIODS);
+                let mut period = [0u8; PERIOD_FRAMES * 2];
+                for _ in 0..PERIODS {
+                    queue.0.capture(&mut period);
+                    energy.push(
+                        period
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|b| f64::from(i16::from_le_bytes(*b)).powi(2))
+                            .sum::<f64>(),
+                    );
+                }
+                energy
+            })
+        };
+        let (a, b) = (record(cancelled.clone()), record(raw.clone()));
+        // Bursts of noise, like a game's sound: 300 ms on, 200 ms off.
+        let mut seed = 1u32;
+        for n in 0..PERIODS + 20 {
+            let on = n >= QUIET && (n - QUIET) % 50 < 30;
+            let mut samples = [0u8; PERIOD_FRAMES * 4];
+            for stereo in samples.as_chunks_mut::<4>().0 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let v = if on { ((seed >> 16) as i16) / 3 } else { 0 };
+                stereo[..2].copy_from_slice(&v.to_le_bytes());
+                stereo[2..].copy_from_slice(&v.to_le_bytes());
+            }
+            assert!(speaker.play(&samples));
+        }
+        let (a, b) = (a.join().unwrap(), b.join().unwrap());
+        let mean = |e: &[f64]| e.iter().sum::<f64>() / e.len() as f64;
+        let db = |x: f64| 10.0 * x.max(1e-9).log10() - 10.0 * (PERIOD_FRAMES as f64).log10();
+        // Floor from the quiet start (minus start-up), echo from the last 5 s.
+        let (fa, fb) = (mean(&a[50..QUIET]), mean(&b[50..QUIET]));
+        let (ea, eb) = (mean(&a[PERIODS - 500..]), mean(&b[PERIODS - 500..]));
+        // While the speaker plays, how much quieter the cancelled microphone is. The room's
+        // own noise remains in both, so this understates the echo's reduction.
+        let reduction = 10.0 * (eb / ea).log10();
+        eprintln!(
+            "raw: floor {:.1} dBFS, with speaker {:.1} dBFS; cancelled: floor {:.1} dBFS, \
+             with speaker {:.1} dBFS; {reduction:.1} dB quieter",
+            db(fb) - 90.3,
+            db(eb) - 90.3,
+            db(fa) - 90.3,
+            db(ea) - 90.3
+        );
+        assert!(eb > 4.0 * fb, "the raw microphone barely heard the speaker");
+        assert!(reduction > 10.0, "only {reduction:.1} dB quieter");
+    }
 }
