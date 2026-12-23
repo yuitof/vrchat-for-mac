@@ -910,10 +910,13 @@ reliably within a few milliseconds. The microphone still follows whichever drive
 uses photographs by Solo and HeliusRift from Knowbody Online.
 
 **Decision.** Serve the approved 1200 × 630 PNG from GitHub Pages. The landing page and install
-guide each use their own Open Graph URL and share the same image. The preview and its source
-photographs are licensed CC BY-SA 4.0. See [photo credits and modifications](licensing.md#social-preview).
+guide each use their own Open Graph URL and image. Both images share the Twilight composition;
+the landing page's says "Your world. Your Mac." and the guide's says "Setup guide"
+(changed 2026-12-23; they shared one image before, which said "From your Mac to anywhere."
+and had a rule above the subtitle). The previews and their source photographs are licensed
+CC BY-SA 4.0. See [photo credits and modifications](licensing.md#social-preview).
 
-**Consequences.** The PNG ships with the Pages artifact. The landing page credits the
+**Consequences.** The PNGs ship with the Pages artifact. The landing page credits the
 photographers and links to the originals. The install guide links to those credits.
 
 ## ADR-0041: Queue a reopen during VM shutdown
