@@ -195,6 +195,21 @@ private final class PanelTone: ObservableObject {
         return Color(.sRGB, red: tone.x, green: tone.y, blue: tone.z)
     }
 
+    /// Of the round buttons: more of the game's color than the sidebar has, and light enough to stand
+    /// out from it, but still dark enough for a white icon.
+    var button: Color {
+        let gray = 0.2126 * game.x + 0.7152 * game.y + 0.0722 * game.z
+        let vivid = SIMD3<Double>(repeating: gray) + (game - SIMD3(repeating: gray)) * 2
+        let tone = SIMD3<Double>(repeating: 0.24) + vivid * 0.36
+        return Color(.sRGB, red: min(max(tone.x, 0), 1), green: min(max(tone.y, 0), 1), blue: min(max(tone.z, 0), 1))
+    }
+
+    /// White, with a little of the game's color.
+    var icon: Color {
+        let tint = SIMD3<Double>(repeating: 0.86) + game * 0.14
+        return Color(.sRGB, red: tint.x, green: tint.y, blue: tint.z)
+    }
+
     /// In steps, because the text is laid out again when it changes.
     var brightness: Double { ((0.2126 * game.x + 0.7152 * game.y + 0.0722 * game.z) * 8).rounded() / 8 }
 
@@ -690,9 +705,9 @@ private struct GlassSettings: View {
                 .textSelection(.enabled)
             }
             HStack(alignment: .top) {
-                HeaderTools(model: model, draft: draft)
+                HeaderTools(model: model, draft: draft, tone: model.tone)
                 Spacer()
-                CloseButton(model: model)
+                CloseButton(model: model, tone: model.tone)
             }
         }
         .padding([.top, .horizontal], SidebarLayout.buttonMargin)
@@ -1660,6 +1675,7 @@ private struct GlassIconStyle: LabelStyle {
 private struct HeaderTools: View {
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
+    @ObservedObject var tone: PanelTone
     @State private var resetPress = LiquidPress()
     @State private var websitePress = LiquidPress()
     @State private var resets = 0
@@ -1693,7 +1709,7 @@ private struct HeaderTools: View {
             .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $resetPress))
             // The arrow turns once, because the changes can be out of sight.
             .symbolEffect(.rotate.counterClockwise, options: .speed(2.5), value: resets)
-            .foregroundStyle(.white.opacity(draft.showsDefaults ? 0.35 : 1))
+            .foregroundStyle(tone.icon.opacity(draft.showsDefaults ? 0.4 : 1))
             .disabled(draft.showsDefaults)
             .help("Reset to this Mac’s recommended settings.")
             Rectangle()
@@ -1702,7 +1718,7 @@ private struct HeaderTools: View {
                 .accessibilityHidden(true)
             Button("Website", systemImage: "info", action: model.openWebsite)
                 .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $websitePress))
-                .foregroundStyle(.white)
+                .foregroundStyle(tone.icon)
                 .help("Open the website of VRChat for Mac")
         }
         .labelStyle(GlassIconStyle())
@@ -1714,7 +1730,7 @@ private struct HeaderTools: View {
             // Reset has nothing to do.
             !isReset || $0.x > SidebarLayout.buttonSize
         })
-        .modifier(PanelGlass(shape: Capsule(), shadow: 6, hasEdge: false))
+        .modifier(PanelGlass(shape: Capsule(), shadow: 6, hasEdge: false, tint: tone.button))
         .modifier(PressStretch(press: press))
     }
 }
@@ -1723,16 +1739,17 @@ private struct HeaderTools: View {
 @available(macOS 26.0, *)
 private struct CloseButton: View {
     @ObservedObject var model: SidebarModel
+    @ObservedObject var tone: PanelTone
     @State private var press = LiquidPress()
 
     var body: some View {
         // The shortcut works when no view has the keyboard. In the text field, Escape leaves that instead.
         Button("Close", systemImage: "xmark", action: model.saveAndClose)
-            .foregroundStyle(.white)
+            .foregroundStyle(tone.icon)
             .labelStyle(GlassIconStyle())
             .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
             .modifier(PointerLight(shape: Circle()))
-            .modifier(ButtonGlass(press: press))
+            .modifier(ButtonGlass(press: press, tint: tone.button))
             .keyboardShortcut(model.typedCapacity == nil ? .cancelAction : nil)
             .help("Close")
     }
@@ -1747,9 +1764,11 @@ private struct PanelGlass<Outline: InsettableShape>: ViewModifier {
     /// Of the glass. A list in its field has only the field's own fill.
     var opacity: CGFloat = 1
     var hasEdge = true
+    var tint: Color?
 
     func body(content: Content) -> some View {
         content
+            .background { if let tint { shape.fill(tint.opacity(0.7 * opacity)) } }
             .background { shape.fill(.ultraThinMaterial).opacity(opacity) }
             .background { shape.fill(.white.opacity(0.1 * opacity)) }
             .overlay { if hasEdge { GlassEdge(shape: shape).opacity(opacity) } }
@@ -1760,11 +1779,12 @@ private struct PanelGlass<Outline: InsettableShape>: ViewModifier {
 /// A round button on the sidebar.
 private struct ButtonGlass: ViewModifier {
     let press: LiquidPress
+    let tint: Color
 
     func body(content: Content) -> some View {
         content
             .modifier(PressLight(press: press, shape: Capsule()))
-            .modifier(PanelGlass(shape: Capsule(), shadow: 6))
+            .modifier(PanelGlass(shape: Capsule(), shadow: 6, tint: tint))
             .modifier(PressStretch(press: press))
     }
 }

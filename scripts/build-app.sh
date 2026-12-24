@@ -38,7 +38,7 @@ fi
 # install.sh itself is for the Homebrew cask, which runs it with --in-place after installing the app.
 kernel="$root/build/guest/Image"
 runtime_scripts="guest-disk.sh guest-ssh.sh guest-poweroff.sh guest-launch-vrchat.sh guest-quit-vrchat.sh
-    guest-steam-sign-out.sh guest-mount-screenshots.sh guest-export-screenshots.py guest-set-capacity.sh install-artwork.sh
+    guest-steam-sign-out.sh guest-mount-screenshots.sh guest-export-screenshots.py guest-set-capacity.sh guest-free-space.sh install-artwork.sh
     find-xcode.sh"
 if [ ! -f "$kernel" ]; then
     printf 'Guest kernel not found: %s. Run scripts/build-kernel.sh.\n' "$kernel" >&2

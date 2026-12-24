@@ -95,7 +95,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             case .bootingVM: "Waiting for the Linux guest…"
             case .expandingDisk: "Applying the virtual disk capacity…"
             case .mountingScreenshots: "Preparing the screenshots folder…"
-            case .clearingCache: "Quitting VRChat and clearing its cache…"
+            case .clearingCache: "Clearing VRChat’s cache…"
             case .checkingInternet: "Checking the VM’s connection to Steam…"
             case .installingSteam: "Installing Steam…"
             case .waitingForSteam: "Starting Steam and checking for client updates…"
@@ -238,6 +238,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private static let defaultVcpuQoSEnabled = true
     private static let bytesPerGiB: Int64 = 1 << 30
     private static let lowStorageGiB: Int64 = 20
+    /// Steam needed up to 3.4 GiB to update VRChat, Proton and its runtime together.
+    private static let lowGuestStorageMiB = 3 << 10
     /// The low-storage warning is shown once per launcher session.
     private var warnedAboutStorage = false
 
@@ -320,11 +322,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return Int((Int64(bytes) + Self.bytesPerGiB - 1) / Self.bytesPerGiB)
     }
 
-    /// Capacities a disk can be given: no smaller than its files need, or than Steam and VRChat need
-    /// (install.sh asks for as much), and no larger than the volume that holds it. The disk is sparse
-    /// and grows as data is written, so space freed on the Mac later stays usable.
+    /// Capacities a disk can be given: no smaller than its files need, with 4 GiB for updates and new
+    /// worlds, and no larger than the volume that holds it. Linux, Steam and VRChat take 10 GiB without
+    /// VRChat's cache. A saved capacity stays possible when the files grow. The disk is sparse and grows
+    /// as data is written, so space freed on the Mac later stays usable.
     func diskCapacityRange(_ name: String) -> ClosedRange<Int> {
-        let minimum = max(20, diskUsageGiB(name) + 4)
+        let needed = max(14, diskUsageGiB(name) + 4)
+        let saved = name == savedConfiguration.instance ? savedConfiguration.diskCapacityGiB : 0
+        let minimum = saved > 0 ? min(needed, saved) : needed
         let total = [diskURL(name), instances, FileManager.default.homeDirectoryForCurrentUser].lazy
             .compactMap { try? $0.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity }
             .first
@@ -923,15 +928,66 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                         self.screenshotsUnavailable = await self.guestCommand("scripts/guest-mount-screenshots.sh", []) != 0
                         guard !Task.isCancelled, self.vm === process else { return }
                     }
+                    let free = await self.guestFreeMiB()
+                    guard !Task.isCancelled, self.vm === process else { return }
                     self.running = true
                     self.busy = false
-                    self.launchGame()
+                    if let free, free < Self.lowGuestStorageMiB {
+                        self.warnAboutGuestStorage(freeMiB: free, process)
+                    } else {
+                        self.launchGame()
+                    }
                     return
                 }
                 try? await Task.sleep(for: .seconds(1))
             }
             guard !Task.isCancelled, self.vm === process else { return }
             self.failStartup("The virtual machine did not become ready.")
+        }
+    }
+
+    /// What the files in the guest can still take. Nil if the guest does not say.
+    private func guestFreeMiB() async -> Int? {
+        await withCheckedContinuation { continuation in
+            do {
+                let process = try command("scripts/guest-free-space.sh", [])
+                let output = Pipe()
+                process.standardOutput = output
+                process.terminationHandler = { process in
+                    let text = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+                    let free = Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                    continuation.resume(returning: process.terminationStatus == 0 ? free : nil)
+                }
+                try process.run()
+            } catch { continuation.resume(returning: nil) }
+        }
+    }
+
+    /// Before Steam starts, because its updates and VRChat's downloads fail on a full disk.
+    private func warnAboutGuestStorage(freeMiB: Int, _ process: Process) {
+        // In the unit of the capacity in Settings.
+        let free = String(format: "%.1f GiB", locale: .current, Double(max(0, freeMiB)) / 1024)
+        let capacity = launchConfiguration.diskCapacityGiB
+        // Give the splash time to appear before entering the modal event loop.
+        DispatchQueue.main.async {
+            guard self.vm === process, self.startup == .inProgress, !self.stopping else { return }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "The VRChat disk is almost full."
+            alert.informativeText = "Only \(free) is left\(capacity > 0 ? " of \(capacity) GiB" : ""). "
+                + "Updates and new worlds may not fit. Clear VRChat’s cache, or raise the maximum data capacity "
+                + "in Settings for the next launch."
+            alert.addButton(withTitle: "Continue")
+            alert.addButton(withTitle: "Clear Cache")
+            alert.addButton(withTitle: "Quit").keyEquivalent = "\u{1b}"
+            NSApp.activate()
+            let response = alert.runModal()
+            guard self.vm === process, self.startup == .inProgress, !self.stopping else { return }
+            switch response {
+            case .alertFirstButtonReturn: self.launchGame()
+            case .alertSecondButtonReturn: self.clearCacheAndLaunch(process)
+            default: self.closeSession()
+            }
         }
     }
 
@@ -1371,10 +1427,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         guard startup == .ready, running, !stopping, let process = vm else { return }
         cancelGameLaunch()
         startup = .inProgress
-        setMilestone(.clearingCache)
         if let target = screen ?? splashScreen { centerSplash(on: target) }
         splashWindow?.orderFront(nil)
         NSApp.activate()
+        clearCacheAndLaunch(process)
+    }
+
+    private func clearCacheAndLaunch(_ process: Process) {
+        setMilestone(.clearingCache)
         Task { [weak self] in
             guard let self else { return }
             let result = await self.guestCommand("scripts/guest-quit-vrchat.sh", ["--clear-cache"])

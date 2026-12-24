@@ -1141,7 +1141,8 @@ with 12% white, without which it is almost black over a dark game, and the game 
 shaded (both requested by the project owner). On it is 35% of a color that follows the average of the
 game behind the panel between a darkest and a lightest one, so that the panel suits the game and its text
 stays white (requested by the project owner). Over black, gray and white the panel is 36, 82 and 122 of
-255 and a card on it 57, 99 and 135, on which white text has a contrast of at least 3.5 to 1. **[V]** It
+255 and a card on it 57, 99 and 135, on which white text has a contrast of at least 3.5 to 1. **[V]**
+The round buttons on it have more of that color (73, 108 and 140), under white icons. It
 is AppKit's `NSGlassEffectView`, always dark:
 SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned
 light over a white game, under white text. **[V]** The panel does not fade in or out: the button grows
@@ -1226,12 +1227,25 @@ of deleted files goes back to the Mac.
 - No data moves and nothing is truncated, unlike with `resize2fs` to a smaller size, which also needs
   the disk unmounted. Raising the limit removes the file or cuts it.
 - Steam and VRChat see the free space that is left. `df` counts the reserve as used.
-- The least is what the image takes on the Mac plus 4 GiB, and at least 20 GiB, which `install.sh` asks
-  for too. **Clear Cache** can lower it.
+- The least is what the image takes on the Mac plus 4 GiB, and at least 14 GiB: Linux, Steam, Proton
+  and VRChat take 10 GiB without VRChat's cache, and Steam's last updates of VRChat, Proton and its
+  runtime needed 3.4 GiB together (`BytesToDownload` and `BytesToStage` in its app manifests). A saved
+  limit stays possible when the files grow past that.
+- **Clear Cache** lowers the least. It trims the file system at once, because the image on the Mac does
+  not shrink before that and Linux trims it only once a week. Each launch trims it in the background too.
+- VRChat limits its cache to 30 GB and accepts no lower limit **[R]**
+  (https://docs.vrchat.com/docs/configuration-file), so with a limit below about 44 GiB the cache can
+  fill the disk. When less than 3 GiB is free at launch, the launcher says so before Steam starts, and
+  offers to clear the cache.
 - The default, which **Reset** fills in, is 64 GiB, doubled until the files have 8 GiB to grow.
 - A version of the app without this script keeps the last limit, and can only raise the disk's size.
 
 **[V]** In a VM on a copy of the prebuilt image (64 GiB, 1.1 GiB used), a limit of 20 GiB left 18.9 GiB
 free in 82 ms, the image on the Mac stayed at 1.1 GiB after 3 GB were written and deleted, a limit below
-the files' size left 2 GiB, 64 GiB gave everything back, and `e2fsck` found nothing. **[I]** Not yet run on
-a disk with VRChat.
+the files' size left 2 GiB, 64 GiB gave everything back, and `e2fsck` found nothing.
+
+**[V]** On a disk with VRChat (64 GiB), the files took 39.7 GiB and the image 45.1 GiB. A trim brought the
+image to 40.2 GiB in 2 s. Clear Cache brought the files to 9.5 GiB and, after a trim, the image to
+10.0 GiB. With a limit of 12 GiB the launcher warned about 2.4 GiB of free space, and VRChat started
+after **Clear Cache** in the warning. **[I]** What VRChat does when its cache fills the disk during play is
+not known.

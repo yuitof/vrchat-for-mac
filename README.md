@@ -227,8 +227,8 @@ adds the number of commits since the last release and the commit.
 The launcher's windows open on the desktop you are viewing.
 **Clear Cache…** in the same menu asks for confirmation, then quits VRChat, deletes its caches of
 downloaded worlds, avatars and images (the `*Cache-WindowsPlayer` folders, and
-`Cache-WindowsPlayer` under `cache_directory` when `config.json` names one) and starts VRChat
-again. The VM and Steam keep running, so Steam stays signed in. The splash shows the restart on
+`Cache-WindowsPlayer` under `cache_directory` when `config.json` names one), gives their space back
+to the Mac and starts VRChat again. The VM and Steam keep running, so Steam stays signed in. The splash shows the restart on
 the game window's display (`scripts/guest-quit-vrchat.sh --clear-cache`).
 Sound from the VM stays muted on the Mac until the game window appears, so Steam's sounds
 during startup are silent.
@@ -258,8 +258,10 @@ draft, and **Cancel** closes Settings and discards unapplied edits. For a camera
 alone, **Apply** is enough.
 **Maximum data capacity** is how much Steam, VRChat and its cache can take on the virtual disk. It
 applies at startup. The disk only takes space on the Mac as data is written. The capacity can be from
-what the files on the disk need (at least 20 GiB) to the size of the Mac volume that holds it. It is
+what the files on the disk need (at least 14 GiB) to the size of the Mac volume that holds it. It is
 64 GiB by default. Lowering it deletes nothing, and **Clear Cache…** can make room for a lower one.
+VRChat's cache takes up to 30 GB, so it can fill a small disk. If less than 3 GiB is free at launch, a
+warning offers to clear the cache.
 
 VRChat camera photos and keyboard screenshots appear in `~/Pictures/VRChat/` on the Mac
 within a few seconds. Choose a different folder under **Settings → Screenshots → Save to**. The new
