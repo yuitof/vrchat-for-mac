@@ -1117,8 +1117,8 @@ ADR-0044. **[V]**
 confirmation: the panel sends the draft 0.3 seconds after the last change, and when it closes.
 "Applies next launch" marks what the running session does not use yet. It is in the line of the
 section's title, so that nothing moves when it comes. The disk's capacity (ADR-0051) is a
-slider on which each doubling takes the same length, with marks at the powers of two, and a number that
-a click turns into a text field. It is saved when the slider is let go or the field is left. A dragged
+slider with its marks at equal distances (requested by the project owner; at first each doubling took the
+same length), between which it changes evenly, and a number that a click turns into a text field. It is saved when the slider is let go or the field is left. A dragged
 choice is saved in the same way, not for each choice it passes. The Settings window keeps Apply and a
 field for the capacity. **[V]**
 
@@ -1141,10 +1141,10 @@ shaded (both requested by the project owner). On it is 35% of a color that follo
 game behind the panel between a darkest and a lightest one, so that the panel suits the game and its text
 stays white (requested by the project owner). Over black, gray and white the panel is 36, 82 and 122 of
 255 and a card on it 57, 99 and 135, on which white text has a contrast of at least 3.5 to 1. **[V]**
-Its round buttons do as the one that opens it: over a bright game they are light with a dark icon. The
-lists stay a step lighter than the panel in its own color, under white text (140 of 255 over a white
-game). The panel's glass
-is AppKit's `NSGlassEffectView`, always dark:
+Its round buttons and its lists are one step lighter than the panel in its own color, at most 140 of 255
+over a white game, so their icons and text stay white too. For a short time the round buttons turned light
+with a dark icon over a bright game, as the button that opens the panel still does. The project owner did
+not want that switch in an open panel. The panel's glass is AppKit's `NSGlassEffectView`, always dark:
 SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned
 light over a white game, under white text. **[V]** The panel does not fade in or out: the button grows
 into it, and it uncovers the settings. It is as high as its settings, and they scroll in a lower

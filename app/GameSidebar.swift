@@ -195,9 +195,6 @@ private final class PanelTone: ObservableObject {
         return Color(.sRGB, red: tone.x, green: tone.y, blue: tone.z)
     }
 
-    /// Whether the round buttons are light with a dark icon, as the button that opens the sidebar.
-    @Published private(set) var isBright = false
-
     private static func color(_ value: SIMD3<Double>) -> Color {
         let value = value.clamped(lowerBound: SIMD3(repeating: 0), upperBound: SIMD3(repeating: 1))
         return Color(.sRGB, red: value.x, green: value.y, blue: value.z)
@@ -208,24 +205,22 @@ private final class PanelTone: ObservableObject {
         return gray + (game - gray) * factor
     }
 
-    /// Of the round buttons: more of the game's color than the sidebar has, and lighter.
-    var button: Color {
-        isBright ? Self.color(vivid(1.2) * 0.85 + 0.2) : Self.color(vivid(2) * 0.36 + 0.24)
-    }
+    /// Of a button or a list on the sidebar: one step lighter, with more of the game's color. Over a white
+    /// game it is light enough to stand out and dark enough for a white icon.
+    var raised: Color { Self.color(vivid(2) * 0.34 + 0.18) }
 
-    var icon: Color { isBright ? Self.color(game * 0.22) : Self.color(game * 0.14 + 0.86) }
+    var icon: Color { Self.color(game * 0.14 + 0.86) }
 
-    /// Of a list, whose text stays white: one step lighter than the sidebar.
-    var list: Color { Self.color(vivid(2) * 0.3 + (isBright ? 0.22 : 0.27)) }
+    /// How strong the light under the pointer is. A white icon needs it weaker on lighter glass.
+    var light: CGFloat { 1 - 0.6 * luminance }
 
     /// In steps, because the text is laid out again when it changes.
     var brightness: Double { (luminance * 8).rounded() / 8 }
 
-    private var luminance: Double { 0.2126 * game.x + 0.7152 * game.y + 0.0722 * game.z }
+    var luminance: Double { 0.2126 * game.x + 0.7152 * game.y + 0.0722 * game.z }
 
     func start(with backdrop: Backdrop) {
         game = SIMD3(backdrop.red, backdrop.green, backdrop.blue)
-        isBright = backdrop.isBright
     }
 
     func follow(red: Double, green: Double, blue: Double) {
@@ -233,8 +228,6 @@ private final class PanelTone: ObservableObject {
         guard max(abs(step.x), abs(step.y), abs(step.z)) > 0.01 else { return }
         withAnimation(.easeInOut(duration: 0.5)) {
             game += step
-            // Between bright and dark, they stay as they are.
-            isBright = luminance > (isBright ? 0.5 : 0.6)
         }
     }
 }
@@ -532,7 +525,7 @@ private struct SidebarView: View {
                 .labelStyle(GlassIconStyle(offset: CGSize(width: -0.5, height: -1)))
                 .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
                 .foregroundStyle(model.backdrop.label)
-                .modifier(PointerLight(shape: Circle(), isBright: model.backdrop.isBright))
+                .modifier(PointerLight(shape: Circle(), isShade: model.backdrop.isBright))
                 .help("Settings (⌘,)")
                 .blur(radius: expanded ? 8 : 0)
                 .animation(expanded ? .easeOut(duration: 0.08)
@@ -1182,7 +1175,7 @@ private struct CapacityRow: View {
             }
             if let disk = draft.resizableDisk {
                 GlassSlider(title: "Maximum data capacity", value: Binding { value } set: { draft.capacityText = String($0) },
-                            scale: DoublingScale(marks: disk.marks)) {
+                            scale: MarkedScale(marks: disk.marks)) {
                     model.chooseCapacity()
                 }
             }
@@ -1260,39 +1253,37 @@ private struct CapacityNumber: View {
     }
 }
 
-/// Capacities on a track where each doubling takes the same length, so that small ones are easy to hit.
-private struct DoublingScale {
-    private let range: ClosedRange<Int>
-    private(set) var marks: [Int]
+/// Capacities on a track with its marks at equal distances. Between two marks they change evenly.
+private struct MarkedScale {
+    /// Ascending, at least two.
+    let marks: [Int]
 
-    /// From the first mark to the last one. A mark that would touch that one is left out.
-    init(marks: [Int]) {
-        range = marks[0]...marks[marks.count - 1]
-        self.marks = marks
-        self.marks = marks.dropLast().filter { part(of: $0) < 0.96 } + [range.upperBound]
-    }
+    private func clamp(_ value: Int) -> Int { min(max(value, marks[0]), marks[marks.count - 1]) }
 
-    /// 0 at the smallest capacity, 1 at the largest.
+    /// 0 at the first mark, 1 at the last one.
     func part(of value: Int) -> CGFloat {
-        log(CGFloat(range.clamp(value)) / CGFloat(range.lowerBound))
-            / log(CGFloat(range.upperBound) / CGFloat(range.lowerBound))
+        let value = clamp(value)
+        let next = max(marks.firstIndex { $0 >= value } ?? 1, 1)
+        let (from, to) = (marks[next - 1], marks[next])
+        return (CGFloat(next - 1) + CGFloat(value - from) / CGFloat(to - from)) / CGFloat(marks.count - 1)
     }
 
-    /// Sixteen steps for each doubling: 4 GiB from 64 GiB, 32 GiB from 512 GiB.
+    /// 1 GiB up to 32 GiB, 4 GiB from 64 GiB, 16 GiB from 256 GiB.
     func step(at value: Int) -> Int { max(1, 1 << (Int(log2(Double(max(value, 1)))) - 4)) }
 
     func value(at part: CGFloat) -> Int {
-        if part <= 0 { return range.lowerBound }
-        if part >= 1 { return range.upperBound }
-        let exact = CGFloat(range.lowerBound) * pow(CGFloat(range.upperBound) / CGFloat(range.lowerBound), part)
+        let place = min(max(part, 0), 1) * CGFloat(marks.count - 1)
+        let index = min(Int(place), marks.count - 2)
+        let (from, to) = (marks[index], marks[index + 1])
+        let exact = CGFloat(from) + (place - CGFloat(index)) * CGFloat(to - from)
         let step = step(at: Int(exact))
-        return range.clamp(Int((exact / CGFloat(step)).rounded()) * step)
+        return min(max(Int((exact / CGFloat(step)).rounded()) * step, from), to)
     }
 
     /// The next step from VALUE, up or down.
     func next(from value: Int, up: Bool) -> Int {
         let step = step(at: up ? value : value - 1)
-        return range.clamp(up ? (value / step + 1) * step : (value - 1) / step * step)
+        return clamp(up ? (value / step + 1) * step : (value - 1) / step * step)
     }
 }
 
@@ -1301,7 +1292,7 @@ private struct DoublingScale {
 private struct GlassSlider: View {
     let title: LocalizedStringKey
     @Binding var value: Int
-    let scale: DoublingScale
+    let scale: MarkedScale
     let commit: () -> Void
     @State private var width: CGFloat = 0
     /// The center of the thumb while it is held.
@@ -1609,7 +1600,7 @@ private struct FieldList: View {
             .frame(width: shown.width, height: shown.height, alignment: .topLeading)
             .clipShape(shape)
             .modifier(PanelGlass(tone: model.tone, shape: shape, shadow: 14, shadowOpacity: isGrown ? 0.45 : 0,
-                                 opacity: isGlass ? 1 : 0, isList: true))
+                                 opacity: isGlass ? 1 : 0))
             .offset(x: shown.minX, y: shown.minY)
     }
 
@@ -1761,7 +1752,7 @@ private struct HeaderTools: View {
         .overlay { GlassEdge(shape: Capsule()) }
         .modifier(PressDrop(x: drop, lift: isLifted ? 1 : 0))
         .onChange(of: press) { follow() }
-        .modifier(PointerLight(shape: Capsule(), isBright: tone.isBright, isOn: !press.isPressed) { [isReset = draft.showsDefaults] in
+        .modifier(PointerLight(shape: Capsule(), strength: tone.light, isOn: !press.isPressed) { [isReset = draft.showsDefaults] in
             // Reset has nothing to do.
             !isReset || $0.x > SidebarLayout.buttonSize
         })
@@ -1783,7 +1774,7 @@ private struct CloseButton: View {
             .foregroundStyle(tone.icon)
             .labelStyle(GlassIconStyle())
             .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-            .modifier(PointerLight(shape: Circle(), isBright: tone.isBright))
+            .modifier(PointerLight(shape: Circle(), strength: tone.light))
             .modifier(ButtonGlass(tone: tone, press: press))
             .keyboardShortcut(model.typedCapacity == nil ? .cancelAction : nil)
             .help("Close")
@@ -1799,19 +1790,18 @@ private struct PanelGlass<Outline: InsettableShape>: ViewModifier {
     var shadowOpacity: CGFloat = 0.35
     /// Of the glass. A list in its field has only the field's own fill.
     var opacity: CGFloat = 1
-    var isList = false
     var hasEdge = true
 
     func body(content: Content) -> some View {
         content
-            .background { shape.fill((isList ? tone.list : tone.button).opacity(0.8)).opacity(opacity) }
+            .background { shape.fill(tone.raised.opacity(0.8)).opacity(opacity) }
             .background {
                 // It blurs what it covers. A dark one would make the color dull over a bright game.
-                shape.fill(.ultraThinMaterial).environment(\.colorScheme, tone.isBright ? .light : .dark).opacity(opacity)
+                shape.fill(.ultraThinMaterial).environment(\.colorScheme, .light).opacity(opacity)
             }
             .overlay { if hasEdge { GlassEdge(shape: shape).opacity(opacity) } }
             .background {
-                GlassShadow(shape: shape, radius: shadow, opacity: shadowOpacity * (tone.isBright ? 0.5 : 1))
+                GlassShadow(shape: shape, radius: shadow, opacity: shadowOpacity * (1 - 0.5 * tone.luminance))
             }
     }
 }
@@ -1832,8 +1822,9 @@ private struct ButtonGlass: ViewModifier {
 /// Light in the glass of a button. It is brightest under the pointer and moves with it.
 private struct PointerLight<Outline: Shape>: ViewModifier {
     let shape: Outline
-    /// On light glass, nothing can be brighter: there it is a soft shade.
-    let isBright: Bool
+    /// Whether it is a soft shade, because nothing can be brighter than the light glass under it.
+    var isShade = false
+    var strength: CGFloat = 1
     var isOn = true
     /// Whether what is under the pointer reacts to it.
     var reacts: (CGPoint) -> Bool = { _ in true }
@@ -1845,7 +1836,7 @@ private struct PointerLight<Outline: Shape>: ViewModifier {
         let isLit = isOn && pointer.map(reacts) == true
         content
             .background {
-                let color = isBright ? Color.black : .white, strength = isBright ? 0.4 : 1
+                let color = isShade ? Color.black : .white, strength = isShade ? 0.4 : strength
                 RadialGradient(stops: [.init(color: color.opacity(0.5 * strength), location: 0),
                                        .init(color: color.opacity(0.22 * strength), location: 0.42),
                                        .init(color: color.opacity(0.06 * strength), location: 0.78),

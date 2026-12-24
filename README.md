@@ -219,7 +219,8 @@ It is saved when you let go. For an exact capacity, click the number, type and p
 does not have the space, a warning says how much fits, and the largest mark that fits is used. The
 arrow in the top left corner (**Reset**) returns to this
 Mac's recommended settings at once, and **i** opens the website. The game gets no keyboard or mouse
-input while the panel is open. The button is light or dark to suit the game behind it, and the panel takes on some of the game's color. It hides
+input while the panel is open, and the panel takes on some of the game's color. The button that opens it
+is light or dark to suit the game behind it. It hides
 during mouse-look. In VRChat's menus it shows while you move the pointer and goes away two seconds
 after you stop.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
