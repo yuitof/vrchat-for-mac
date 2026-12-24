@@ -5,18 +5,8 @@ import Darwin
 import Metal
 import SwiftUI
 
-struct VMConfiguration: Equatable {
-    /// A folder in Application Support/VRChat for Mac/Instances with system.img and ssh/.
-    var instance: String
-    var cpus: Int
-    var vcpuQoSEnabled: Bool
-    var memoryGiB: Int
-    var screenshotsFolder: String
-    var diskCapacityGiB: Int
-}
-
 @MainActor
-final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
+final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActions {
     enum Startup {
         case inProgress, ready, failed
     }
@@ -105,7 +95,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             case .bootingVM: "Waiting for the Linux guest…"
             case .expandingDisk: "Applying the virtual disk capacity…"
             case .mountingScreenshots: "Preparing the screenshots folder…"
-            case .clearingCache: "Quitting VRChat and clearing its cache…"
+            case .clearingCache: "Clearing VRChat’s cache…"
             case .checkingInternet: "Checking the VM’s connection to Steam…"
             case .installingSteam: "Installing Steam…"
             case .waitingForSteam: "Starting Steam and checking for client updates…"
@@ -147,11 +137,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     /// Each launch compares the guest disk's system with this app once (ADR-0049).
     private var diskSystemCheckDone = false
     private var updater: Process?
-    let guestDisks = GuestDisks(log: Runtime.logs.appending(path: "app-add-disk.log"))
+    private let guestDisks = GuestDisks(log: Runtime.logs.appending(path: "app-add-disk.log"))
+    private let guestDiskDialog = AddGuestDiskDialog()
 
     @Published private(set) var savedConfiguration: VMConfiguration
     static let defaultCameraQuality = "balanced"
+    private static let cameraQualities: Set = ["low", "balanced", "high"]
     @Published private(set) var savedCameraQuality: String
+    @Published private(set) var savedAudio: AudioSettings
     // Each launch uses the saved configuration at the time it starts.
     private var launchConfiguration: VMConfiguration
     /// Settings is open before the first launch and the VM has not started.
@@ -170,6 +163,23 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     private var vm: Process?
     private var cameraPermission: CameraPermission?
+    private var audioFile: AudioSettingsFile?
+    /// Answers the game window's sidebar while the virtual machine runs.
+    private var settingsServer: SettingsServer?
+    private static let maximumScreenshotsFolders = 8
+    /// The default folder, the saved one and those the user chose in this launcher's panel, if they
+    /// still exist. The sidebar lists them and can save no others.
+    private var screenshotsFolders: [String] {
+        let saved = savedConfiguration.screenshotsFolder
+        let chosen = UserDefaults.standard.stringArray(forKey: "screenshotsFolders") ?? []
+        let others = chosen.filter { folder in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory) && isDirectory.boolValue
+        }
+        return ([Self.defaultScreenshotsFolder] + (others.contains(saved) ? [] : [saved]) + others)
+            .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+    private weak var folderPanel: NSOpenPanel?
     private var missionControl: MissionControlObserver?
     private var readiness: Task<Void, Never>?
     private var gameLaunch: Process?
@@ -226,11 +236,16 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private var forceStartupShutdown = false
     private var signingOutOfSteam = false
 
+    /// Set by scripts/build-app.sh: a release's version, or the last release and the commit.
+    private static let buildVersion = Bundle.main.object(forInfoDictionaryKey: "VFMBuildVersion") as? String
+        ?? ReleaseCheck.appVersion
     let hardware = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
     let host = HostResources.current
     private static let defaultVcpuQoSEnabled = true
     private static let bytesPerGiB: Int64 = 1 << 30
     private static let lowStorageGiB: Int64 = 20
+    /// Steam needed up to 3.4 GiB to update VRChat, Proton and its runtime together.
+    private static let lowGuestStorageMiB = 3 << 10
     /// The low-storage warning is shown once per launcher session.
     private var warnedAboutStorage = false
 
@@ -260,18 +275,20 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             "memoryGiB": host.defaultMemoryGiB,
             "vcpuQoSEnabled": Self.defaultVcpuQoSEnabled,
         ])
+        let capacity = preferences.integer(forKey: "diskCapacityGiB")
         // A value saved on another Mac may exceed this one: use the nearest value this Mac allows.
         let configuration = VMConfiguration(
             instance: preferences.string(forKey: "instance") ?? Self.defaultInstance,
             cpus: host.cpuRange.clamp(preferences.integer(forKey: "cpus")),
             vcpuQoSEnabled: preferences.bool(forKey: "vcpuQoSEnabled"),
-            memoryGiB: host.memoryRange.clamp(preferences.integer(forKey: "memoryGiB")),
+            memoryGiB: host.allowedMemory(preferences.integer(forKey: "memoryGiB")),
             screenshotsFolder: preferences.string(forKey: "screenshotsFolder") ?? Self.defaultScreenshotsFolder,
-            diskCapacityGiB: preferences.integer(forKey: "diskCapacityGiB")
+            diskCapacityGiB: capacity > 0 ? max(capacity, SettingsSnapshot.GuestDisk.minimumCapacityGiB) : 0
         )
         launchConfiguration = configuration
         savedConfiguration = configuration
         savedCameraQuality = preferences.string(forKey: "cameraQuality") ?? Self.defaultCameraQuality
+        savedAudio = .load(from: preferences)
         super.init()
     }
 
@@ -305,20 +322,73 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         return Int(bytes / Self.bytesPerGiB + (bytes % Self.bytesPerGiB == 0 ? 0 : 1))
     }
 
-    /// Capacities a disk can be given: no smaller than it is (the file system only grows) and no
-    /// larger than the volume that holds it. The disk is sparse and grows as data is written, so
-    /// space freed on the Mac later stays usable.
-    func diskCapacityRange(_ name: String) -> ClosedRange<Int> {
-        let minimum = max(1, diskCapacityGiB(name))
+    /// What the disk's files take on this Mac.
+    private func diskUsage(_ name: String) -> Int64 {
+        Int64((try? diskURL(name).resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
+    }
+
+    /// The free space of the volume that holds the disk, with what macOS can clear for it.
+    private func freeSpace(_ name: String) -> Int64? {
+        let values = try? diskURL(name).resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+        ])
+        // Some volumes do not have the first one.
+        if let free = values?.volumeAvailableCapacityForImportantUsage, free > 0 { return free }
+        return values?.volumeAvailableCapacity.map(Int64.init)
+    }
+
+    /// The limits of a disk. Linux, Steam and VRChat take 10 GiB without VRChat's cache, and the files
+    /// need 4 GiB more for updates and new worlds. The disk is sparse and grows as data is written.
+    private func guestDisk(_ name: String) -> SettingsSnapshot.GuestDisk {
+        typealias Disk = SettingsSnapshot.GuestDisk
+        let usage = diskUsage(name)
+        let needed = max(Disk.minimumCapacityGiB, Int((usage + Self.bytesPerGiB - 1) / Self.bytesPerGiB) + 4)
         let total = [diskURL(name), instances, FileManager.default.homeDirectoryForCurrentUser].lazy
             .compactMap { try? $0.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity }
             .first
-        guard let total else { return minimum...minimum }
-        return minimum...max(minimum, total / Int(Self.bytesPerGiB))
+        let maximum = max(needed, total.map { Int(Int64($0) / Self.bytesPerGiB) } ?? 0)
+        let available = freeSpace(name).map { min(maximum, Int((usage + $0) / Self.bytesPerGiB)) } ?? maximum
+        // The disk's own size, unless the Mac has no space for it.
+        let size = diskCapacityGiB(name)
+        let unsaved = size > available ? min(size, Self.defaultCapacityGiB(needed: needed, available: available)) : size
+        return Disk(name: name, capacityGiB: unsaved, neededCapacityGiB: needed, availableCapacityGiB: available,
+                    maximumCapacityGiB: maximum)
     }
 
-    var displayedDiskCapacityGiB: Int {
-        max(diskCapacityGiB(savedConfiguration.instance), savedConfiguration.diskCapacityGiB)
+    /// 64 GiB, doubled until the files have room, then less in steps of 16 GiB until it fits on the Mac.
+    private static func defaultCapacityGiB(needed: Int, available: Int) -> Int {
+        var capacity = SettingsSnapshot.GuestDisk.defaultCapacityGiB
+        while capacity < needed + 4 { capacity *= 2 }
+        while capacity > available, capacity > 16 { capacity -= 16 }
+        return max(capacity, needed)
+    }
+
+    /// What the files can take in this session.
+    private var launchCapacityGiB: Int {
+        launchConfiguration.diskCapacityGiB > 0
+            ? launchConfiguration.diskCapacityGiB : guestDisk(launchConfiguration.instance).capacityGiB
+    }
+
+    var settingsSnapshot: SettingsSnapshot {
+        let available = availableInstances
+        let saved = savedConfiguration
+        let disks = available.contains(saved.instance) ? available : [saved.instance] + available
+        return SettingsSnapshot(
+            buildVersion: Self.buildVersion,
+            hardware: hardware,
+            host: host,
+            disks: disks.map(guestDisk),
+            diskAddition: guestDisks.addition,
+            saved: saved,
+            cameraQuality: savedCameraQuality,
+            audio: savedAudio,
+            defaults: defaultConfiguration,
+            defaultCameraQuality: Self.defaultCameraQuality,
+            active: activeConfiguration,
+            diskExpansionFailed: diskExpansionFailed,
+            screenshotsFolders: screenshotsFolders,
+            screenshotsUnavailable: screenshotsUnavailable
+        )
     }
 
     func settingsError(_ configuration: VMConfiguration) -> String? {
@@ -327,29 +397,32 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             return "Choose a guest disk in Application Support."
         }
         if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
-            let range = diskCapacityRange(configuration.instance)
-            guard range.contains(configuration.diskCapacityGiB) else {
-                return "Enter a maximum data capacity between \(range.lowerBound) and \(range.upperBound) GiB, the size of the volume that holds the disk."
+            if let warning = guestDisk(configuration.instance).fitting(configuration.diskCapacityGiB).warning {
+                return "\(warning). Choose another maximum data capacity."
             }
         }
         return nil
     }
 
-    /// The settings a new installation has on this Mac. The disk capacity stays: a disk cannot shrink.
-    /// The default guest disk is chosen only when it exists.
-    func defaultConfiguration(from configuration: VMConfiguration) -> VMConfiguration {
-        VMConfiguration(
-            instance: isDisk(diskURL(Self.defaultInstance)) ? Self.defaultInstance : configuration.instance,
+    /// The settings a new installation has on this Mac. The default guest disk is chosen only
+    /// when it exists.
+    private var defaultConfiguration: VMConfiguration {
+        let instance = isDisk(diskURL(Self.defaultInstance)) ? Self.defaultInstance : savedConfiguration.instance
+        let disk = guestDisk(instance)
+        return VMConfiguration(
+            instance: instance,
             cpus: host.defaultCPUs,
             vcpuQoSEnabled: Self.defaultVcpuQoSEnabled,
             memoryGiB: host.defaultMemoryGiB,
             screenshotsFolder: Self.defaultScreenshotsFolder,
-            diskCapacityGiB: configuration.diskCapacityGiB
+            diskCapacityGiB: Self.defaultCapacityGiB(needed: disk.neededCapacityGiB, available: disk.availableCapacityGiB)
         )
     }
 
-    func apply(_ configuration: VMConfiguration, cameraQuality: String) -> String? {
+    func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) -> String? {
         if let message = settingsError(configuration) { return message }
+        guard Self.cameraQualities.contains(cameraQuality) else { return "Choose a camera quality." }
+        guard audio.isValid else { return "Choose a sound level in its range." }
         let preferences = UserDefaults.standard
         // A default value is stored as no value, so a later default (another Mac, a new release) applies.
         func store<Value: Equatable>(_ key: String, _ value: Value, default defaultValue: Value) {
@@ -368,6 +441,15 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             }
             store("cameraQuality", cameraQuality, default: Self.defaultCameraQuality)
             savedCameraQuality = cameraQuality
+        }
+        if audio != savedAudio {
+            do {
+                try audioFile?.write(audio)
+            } catch {
+                return "Could not change the audio settings. \(error.localizedDescription)"
+            }
+            audio.save(to: preferences)
+            savedAudio = audio
         }
         if configuration.instance != savedConfiguration.instance {
             if configuration.instance == Self.defaultInstance {
@@ -392,6 +474,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             preferences.set(configuration.diskCapacityGiB, forKey: "diskCapacityGiB")
         }
         savedConfiguration = configuration
+        guestDisks.chose(configuration.instance)
         return nil
     }
 
@@ -403,7 +486,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         if let settingsWindow {
             window = settingsWindow
             if !window.isVisible {
-                window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self))
+                window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self, guestDisks: guestDisks))
             }
         } else {
             window = LauncherSettingsWindow(
@@ -416,7 +499,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             window.isReleasedWhenClosed = false
             window.contentMinSize = NSSize(width: RuntimeSettings.width, height: 400)
             window.contentMaxSize = NSSize(width: RuntimeSettings.width, height: .greatestFiniteMagnitude)
-            window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self))
+            window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self, guestDisks: guestDisks))
             window.delegate = self
             // Open on the desktop in view, or over the game in its fullscreen space.
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -452,15 +535,99 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         settingsWindow?.close()
     }
 
-    func confirmSettingsApply(onPermit: @escaping @MainActor () -> Void) {
-        guard let window = settingsWindow else { return }
+    func confirmSettingsApply() async -> Bool {
+        guard let settingsWindow else { return false }
         let alert = NSAlert()
-        alert.messageText = "Changes to the virtual machine or screenshot folder take effect the next time you open VRChat."
-        alert.addButton(withTitle: "Permit")
-        alert.addButton(withTitle: "Keep Editing").keyEquivalent = "\u{1b}"
-        alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn { onPermit() }
+        alert.messageText = SettingsConfirmation.message
+        alert.addButton(withTitle: SettingsConfirmation.permit)
+        alert.addButton(withTitle: SettingsConfirmation.keepEditing).keyEquivalent = "\u{1b}"
+        return await alert.beginSheetModal(for: settingsWindow) == .alertFirstButtonReturn
+    }
+
+    func chooseScreenshotsFolder(from current: String) async -> String? {
+        if let folderPanel {
+            folderPanel.makeKeyAndOrderFront(nil)
+            return nil
         }
+        let panel = NSOpenPanel()
+        folderPanel = panel
+        defer { folderPanel = nil }
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.directoryURL = URL(fileURLWithPath: current, isDirectory: true)
+        panel.message = "Choose where VRChat screenshots appear on this Mac."
+        let response: NSApplication.ModalResponse
+        if let settingsWindow, settingsWindow.isVisible {
+            response = await panel.beginSheetModal(for: settingsWindow)
+        } else {
+            // The game window asked. Open over it, also in its fullscreen space.
+            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            NSApp.activate()
+            response = await panel.begin()
+        }
+        guard response == .OK, let folder = panel.url?.path else { return nil }
+        if !screenshotsFolders.contains(folder) {
+            // The default folder is always listed.
+            let others = screenshotsFolders.dropFirst() + [folder]
+            UserDefaults.standard.set(Array(others.suffix(Self.maximumScreenshotsFolders - 1)),
+                                      forKey: "screenshotsFolders")
+        }
+        return folder
+    }
+
+    /// The disk starts to be added when the dialog closes, and VRChat keeps running.
+    func addGuestDisk() async {
+        guard !guestDisks.isAdding else { return }
+        let parent = settingsWindow?.isVisible == true ? settingsWindow : nil
+        if let disk = await guestDiskDialog.run(over: parent, existing: availableInstances) {
+            guestDisks.add(disk.name, system: disk.system)
+        }
+    }
+
+    func cancelGuestDisk() async { guestDisks.cancel() }
+
+    func showGuestDiskLog() async { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
+
+    /// Answers the game window's sidebar. The executor that sends the request handles guest data,
+    /// so its configuration passes the same checks as the form's, and a screenshots folder counts
+    /// only if this launcher named it.
+    /// The only page that the game window can open.
+    private static let website = URL(string: "https://yuitof.github.io/vrchat-for-mac/")!
+
+    private func answer(_ request: SettingsRequest) async -> SettingsReply {
+        var error: String?
+        var folder: String?
+        switch request.action {
+        case .load:
+            break
+        case .check, .apply:
+            guard let configuration = request.configuration else {
+                error = "The settings are incomplete."
+                break
+            }
+            if !screenshotsFolders.contains(configuration.screenshotsFolder) {
+                error = "Choose the screenshots folder again."
+            } else if request.action == .check {
+                error = settingsError(configuration)
+            } else {
+                error = apply(configuration, cameraQuality: request.cameraQuality ?? savedCameraQuality,
+                              audio: request.audio ?? savedAudio)
+            }
+        case .chooseScreenshotsFolder:
+            folder = await chooseScreenshotsFolder(from: savedConfiguration.screenshotsFolder)
+            _ = focusGameWindow()
+        case .addGuestDisk:
+            // The user names the disk in the launcher's own dialog.
+            await addGuestDisk()
+            if !guestDiskDialog.isOpen { _ = focusGameWindow() }
+        case .cancelGuestDisk:
+            await cancelGuestDisk()
+        case .showGuestDiskLog:
+            await showGuestDiskLog()
+        case .openWebsite:
+            NSWorkspace.shared.open(Self.website)
+        }
+        return SettingsReply(snapshot: settingsSnapshot, error: error, screenshotsFolder: folder)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -483,9 +650,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// Save the first-run settings and start VRChat with them.
-    func completeFirstRunSetup(_ configuration: VMConfiguration, cameraQuality: String) -> String? {
+    func completeFirstRunSetup(_ configuration: VMConfiguration, cameraQuality: String,
+                               audio: AudioSettings) -> String? {
         guard firstRunSetup else { return nil }
-        if let message = apply(configuration, cameraQuality: cameraQuality) { return message }
+        if let message = apply(configuration, cameraQuality: cameraQuality, audio: audio) { return message }
         UserDefaults.standard.set(true, forKey: Self.completedFirstRunSetupKey)
         launchConfiguration = savedConfiguration
         firstRunSetup = false
@@ -499,7 +667,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             updateCheckDone = true
             if let repository = ReleaseCheck.repository,
                UserDefaults.standard.object(forKey: Self.checkForUpdatesKey) as? Bool ?? true,
-               appFolderWritable, guestDisks.adding == nil {
+               appFolderWritable, !guestDisks.isAdding {
                 busy = true
                 setMilestone(.checkingForUpdates)
                 Task {
@@ -598,11 +766,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     /// disk can still grow (it is sparse) and below 20 GiB. If the volume fills, guest writes fail and
     /// Linux can stop writing to the disk.
     private func lowStorageWarning() -> String? {
-        guard let values = try? disk.resourceValues(forKeys: [
-            .fileSizeKey, .totalFileAllocatedSizeKey, .volumeAvailableCapacityForImportantUsageKey,
-        ]), let free = values.volumeAvailableCapacityForImportantUsage else { return nil }
-        let capacity = max(Int64(values.fileSize ?? 0), Int64(launchConfiguration.diskCapacityGiB) * Self.bytesPerGiB)
-        let growth = max(0, capacity - Int64(values.totalFileAllocatedSize ?? 0))
+        let name = launchConfiguration.instance
+        guard let free = freeSpace(name) else { return nil }
+        let growth = max(0, Int64(launchCapacityGiB) * Self.bytesPerGiB - diskUsage(name))
         guard free < min(growth, Self.lowStorageGiB * Self.bytesPerGiB) else { return nil }
         let format = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
         return "Only \(format(free)) is free. The VRChat disk can grow by up to \(format(growth)) as Steam updates "
@@ -621,7 +787,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
             return "The app is missing \(missing). Rebuild VRChat.app."
         }
-        guard host.cpuRange.contains(configuration.cpus), host.memoryRange.contains(configuration.memoryGiB) else {
+        guard host.cpuRange.contains(configuration.cpus), host.allowedMemory(configuration.memoryGiB) == configuration.memoryGiB else {
             return "Choose a CPU count and memory size supported by this Mac."
         }
         return nil
@@ -681,6 +847,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     arguments += ["--camera-device", "uid:\(camera.uniqueID)", camera.localizedName]
                 }
             }
+            let audioFile = try AudioSettingsFile(savedAudio)
+            arguments += ["--audio-settings", audioFile.path]
             let process = try command(vmExecutable, arguments, log: log)
             // The executor inherits these per-VM event names. They stay on the host.
             let session = "org.vfm.launcher.\(UUID().uuidString)"
@@ -786,6 +954,17 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             environment["VFM_WINDOW_READY_EVENT"] = windowReadyEvent
             // The game window yields activation to this process when it opens Settings.
             environment["VFM_LAUNCHER_PID"] = String(getpid())
+            // Without this socket the game window has no sidebar and opens the Settings window.
+            do {
+                let server = try SettingsServer { [weak self] request in
+                    guard let self else { throw CancellationError() }
+                    return await self.answer(request)
+                }
+                environment["VFM_SETTINGS_SOCKET"] = server.socketPath
+                settingsServer = server
+            } catch {
+                NSLog("Could not listen for the game window's settings. %@", error.localizedDescription)
+            }
             process.environment = environment
             process.terminationHandler = { [weak self] process in
                 let result = process.terminationStatus
@@ -793,6 +972,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             }
             try process.run()
             self.cameraPermission = cameraPermission
+            self.audioFile = audioFile
             vm = process
             ProcessInfo.processInfo.disableAutomaticTermination("The virtual machine is running.")
             waitForGuest(process)
@@ -811,9 +991,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 guard !Task.isCancelled, self.vm === process else { return }
                 if await self.guestCommand("scripts/guest-ssh.sh", ["true"]) == 0 {
                     guard !Task.isCancelled, self.vm === process else { return }
-                    if self.launchConfiguration.diskCapacityGiB > 0 {
+                    let capacity = self.launchCapacityGiB
+                    if capacity > 0 {
                         self.setMilestone(.expandingDisk)
-                        let result = await self.guestCommand("scripts/guest-ssh.sh", ["sudo -n /usr/sbin/resize2fs /dev/vda"])
+                        let result = await self.guestCommand("scripts/guest-set-capacity.sh", [String(capacity)])
                         guard !Task.isCancelled, self.vm === process else { return }
                         self.diskExpansionFailed = result != 0
                     }
@@ -822,15 +1003,66 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                         self.screenshotsUnavailable = await self.guestCommand("scripts/guest-mount-screenshots.sh", []) != 0
                         guard !Task.isCancelled, self.vm === process else { return }
                     }
+                    let free = await self.guestFreeMiB()
+                    guard !Task.isCancelled, self.vm === process else { return }
                     self.running = true
                     self.busy = false
-                    self.launchGame()
+                    if let free, free < Self.lowGuestStorageMiB {
+                        self.warnAboutGuestStorage(freeMiB: free, process)
+                    } else {
+                        self.launchGame()
+                    }
                     return
                 }
                 try? await Task.sleep(for: .seconds(1))
             }
             guard !Task.isCancelled, self.vm === process else { return }
             self.failStartup("The virtual machine did not become ready.")
+        }
+    }
+
+    /// What the files in the guest can still take. Nil if the guest does not say.
+    private func guestFreeMiB() async -> Int? {
+        await withCheckedContinuation { continuation in
+            do {
+                let process = try command("scripts/guest-free-space.sh", [])
+                let output = Pipe()
+                process.standardOutput = output
+                process.terminationHandler = { process in
+                    let text = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+                    let free = Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                    continuation.resume(returning: process.terminationStatus == 0 ? free : nil)
+                }
+                try process.run()
+            } catch { continuation.resume(returning: nil) }
+        }
+    }
+
+    /// Before Steam starts, because its updates and VRChat's downloads fail on a full disk.
+    private func warnAboutGuestStorage(freeMiB: Int, _ process: Process) {
+        // In the unit of the capacity in Settings.
+        let free = String(format: "%.1f GiB", locale: .current, Double(max(0, freeMiB)) / 1024)
+        let capacity = launchCapacityGiB
+        // Give the splash time to appear before entering the modal event loop.
+        DispatchQueue.main.async {
+            guard self.vm === process, self.startup == .inProgress, !self.stopping else { return }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "The VRChat disk is almost full."
+            alert.informativeText = "Only \(free) is left\(capacity > 0 ? " of \(capacity) GiB" : ""). "
+                + "Updates and new worlds may not fit. Clear VRChat’s cache, or raise the maximum data capacity "
+                + "in Settings for the next launch."
+            alert.addButton(withTitle: "Continue")
+            alert.addButton(withTitle: "Clear Cache")
+            alert.addButton(withTitle: "Quit").keyEquivalent = "\u{1b}"
+            NSApp.activate()
+            let response = alert.runModal()
+            guard self.vm === process, self.startup == .inProgress, !self.stopping else { return }
+            switch response {
+            case .alertFirstButtonReturn: self.launchGame()
+            case .alertSecondButtonReturn: self.clearCacheAndLaunch(process)
+            default: self.closeSession()
+            }
         }
     }
 
@@ -1140,6 +1372,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         signingOutOfSteam = false
         vm = nil
         cameraPermission = nil
+        audioFile = nil
         ProcessInfo.processInfo.enableAutomaticTermination("The virtual machine is running.")
         running = false
         busy = false
@@ -1248,6 +1481,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private func cancelWindowEvents() {
+        settingsServer = nil
         missionControl?.stop()
         missionControl = nil
         if let closeToken { notify_cancel(closeToken) }
@@ -1276,10 +1510,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         guard startup == .ready, running, !stopping, let process = vm else { return }
         cancelGameLaunch()
         startup = .inProgress
-        setMilestone(.clearingCache)
         if let target = screen ?? splashScreen { centerSplash(on: target) }
         splashWindow?.orderFront(nil)
         NSApp.activate()
+        clearCacheAndLaunch(process)
+    }
+
+    private func clearCacheAndLaunch(_ process: Process) {
+        setMilestone(.clearingCache)
         Task { [weak self] in
             guard let self else { return }
             let result = await self.guestCommand("scripts/guest-quit-vrchat.sh", ["--clear-cache"])
@@ -1867,302 +2105,23 @@ struct StartupSplash: View {
     }
 }
 
+/// The launcher's Settings window. The game window shows the same form in its sidebar.
 struct RuntimeSettings: View {
     static let width: CGFloat = 530
 
     @ObservedObject var runtime: Runtime
-    @ObservedObject private var guestDisks: GuestDisks
-    @State private var addingGuestDisk = false
-    @State private var draft: VMConfiguration
-    @State private var capacityText: String
-    @State private var applyError: String?
-    @State private var cameraQuality: String
-    @State private var instances: [String]
-
-    init(runtime: Runtime) {
-        self.runtime = runtime
-        guestDisks = runtime.guestDisks
-        _draft = State(initialValue: runtime.savedConfiguration)
-        _cameraQuality = State(initialValue: runtime.savedCameraQuality)
-        let saved = runtime.savedConfiguration.instance
-        let available = runtime.availableInstances
-        _instances = State(initialValue: available.contains(saved) ? available : [saved] + available)
-        let capacity = runtime.displayedDiskCapacityGiB
-        _capacityText = State(initialValue: capacity == 0 ? "" : String(capacity))
-    }
-
-    private var savedCapacityText: String {
-        let capacity = runtime.displayedDiskCapacityGiB
-        return capacity == 0 ? "" : String(capacity)
-    }
-
-    private var capacityEdited: Bool { capacityText != savedCapacityText }
-
-    private var hasChanges: Bool {
-        draft != runtime.savedConfiguration || capacityEdited || cameraQuality != runtime.savedCameraQuality
-    }
-
-    private var showsDefaults: Bool {
-        draft == runtime.defaultConfiguration(from: draft) && !capacityEdited
-            && cameraQuality == Runtime.defaultCameraQuality
-    }
-
-    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
-    private func restoreDefaults() {
-        draft = runtime.defaultConfiguration(from: draft)
-        capacityText = savedCapacityText
-        cameraQuality = Runtime.defaultCameraQuality
-    }
-
-    private var capacityHelp: String {
-        let range = runtime.diskCapacityRange(draft.instance)
-        return "The disk uses space only as data is written. It can be expanded up to \(range.upperBound) GiB, the size of the volume that holds it."
-    }
-
-    private var cpuHelp: String {
-        let host = runtime.host
-        let efficiency = host.logicalCores - host.performanceCores
-        let cores = efficiency > 0
-            ? "This Mac has \(host.performanceCores) performance and \(efficiency) efficiency cores."
-            : "This Mac has \(host.logicalCores) cores."
-        return "\(cores) Recommended: \(host.defaultCPUs), leaving performance cores for macOS and graphics."
-    }
+    /// Its progress is in the snapshot.
+    @ObservedObject var guestDisks: GuestDisks
 
     var body: some View {
-        VStack(spacing: 0) {
-            settingsForm
-            Divider()
-            footer
-        }
-        .frame(width: Self.width)
-        .frame(minHeight: 400)
-        .onChange(of: draft) { _, _ in applyError = nil }
-        .onChange(of: cameraQuality) { _, _ in applyError = nil }
-        .onChange(of: capacityText) { _, _ in applyError = nil }
-        .onChange(of: guestDisks.added) { _, added in
-            guard let added else { return }
-            // Only select it here. Apply saves the choice.
-            instances = runtime.availableInstances
-            draft.instance = added
-        }
-        .sheet(isPresented: $addingGuestDisk) {
-            AddGuestDiskSheet(existing: runtime.availableInstances, add: guestDisks.add)
-        }
+        SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime, close: runtime.closeSettings, launch: launch)
+            .frame(width: Self.width)
+            .frame(minHeight: 400)
     }
 
-    private var settingsForm: some View {
-        Form {
-            if runtime.firstRunSetup {
-                Section {
-                    Text("Review these settings before VRChat starts for the first time. You can change them later in Settings.")
-                }
-            }
-            Section {
-                LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.host.memoryGiB) GB")
-                LabeledContent {
-                    HStack {
-                        Picker("Guest disk", selection: $draft.instance) {
-                            ForEach(instances, id: \.self) { Text($0).tag($0) }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                        Button("Add…") { addingGuestDisk = true }
-                            .disabled(guestDisks.adding != nil)
-                            .help("Add a disk with its own Steam sign-in and VRChat installation.")
-                    }
-                } label: {
-                    Text("Guest disk")
-                        .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
-                }
-                guestDiskStatus
-                Stepper(value: $draft.cpus, in: runtime.host.cpuRange) {
-                    Text("CPU cores: \(draft.cpus) of \(runtime.host.logicalCores)")
-                        .help(cpuHelp)
-                }
-                Toggle("vCPU QoS", isOn: $draft.vcpuQoSEnabled)
-                    .help("Prefer performance cores for the virtual machine’s CPU threads.")
-                Stepper(value: $draft.memoryGiB, in: runtime.host.memoryRange) {
-                    Text("Guest memory: \(draft.memoryGiB) of \(runtime.host.memoryGiB) GB")
-                        .help("Up to \(runtime.host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(runtime.host.defaultMemoryGiB) GB.")
-                }
-                LabeledContent {
-                    HStack {
-                        TextField("Maximum data capacity in GiB", text: $capacityText)
-                            .labelsHidden()
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 72)
-                        Text("GiB")
-                    }
-                } label: {
-                    Text("Maximum data capacity")
-                        .help(capacityHelp)
-                }
-                if runtime.diskExpansionFailed {
-                    Text("Linux could not expand the file system. VRChat will retry at the next launch.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Virtual machine")
-            } footer: {
-                nextLaunchNote(visible: pending(\.instance) || pending(\.cpus) || pending(\.vcpuQoSEnabled)
-                    || pending(\.memoryGiB) || (!capacityEdited && pending(\.diskCapacityGiB)))
-            }
-            Section {
-                LabeledContent("Save to") {
-                    HStack {
-                        Text((draft.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(draft.screenshotsFolder)
-                        Button("Choose…", action: chooseScreenshotsFolder)
-                    }
-                }
-                if runtime.screenshotsUnavailable {
-                    Text("Screenshots will be saved inside the VM.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Screenshots")
-            } footer: {
-                nextLaunchNote(visible: pending(\.screenshotsFolder))
-            }
-            Section("Webcam") {
-                Picker("Camera quality", selection: $cameraQuality) {
-                    Text("Low (240 × 180, 10 fps)").tag("low")
-                    Text("Balanced (320 × 240, 15 fps)").tag("balanced")
-                    Text("High (400 × 300, 15 fps)").tag("high")
-                }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    @ViewBuilder
-    private var guestDiskStatus: some View {
-        if let name = guestDisks.adding {
-            HStack {
-                ProgressView().controlSize(.small)
-                Text("Adding “\(name)”: \(guestDisks.step)…")
-                    .accessibilityAddTraits(.updatesFrequently)
-                Spacer()
-                Button("Cancel", action: guestDisks.cancel)
-            }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-        } else if let failure = guestDisks.failure {
-            HStack(alignment: .top) {
-                Text("Could not add the guest disk. \(failure)")
-                    .foregroundStyle(.red)
-                Spacer()
-                Button("Show Log") { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
-            }
-            .font(.footnote)
-        } else if let added = guestDisks.added, added == draft.instance, added != runtime.savedConfiguration.instance {
-            Text("“\(added)” was added and is selected.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let applyError {
-                Text(applyError)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
-            HStack {
-                Button("Restore Defaults", action: restoreDefaults)
-                    .disabled(showsDefaults)
-                    .help("Use this Mac’s recommended settings. The disk keeps its capacity. Apply saves them.")
-                Spacer()
-                if runtime.firstRunSetup {
-                    Button("Quit", action: runtime.closeSettings)
-                    Button("Launch VRChat", action: launch)
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Button("Cancel", action: runtime.closeSettings)
-                    Button("Apply", action: confirmApply)
-                        .disabled(!hasChanges)
-                }
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-    }
-
-    private func pending<Value: Equatable>(_ keyPath: KeyPath<VMConfiguration, Value>) -> Bool {
-        guard let active = runtime.activeConfiguration else { return false }
-        let saved = runtime.savedConfiguration[keyPath: keyPath]
-        return active[keyPath: keyPath] != saved && draft[keyPath: keyPath] == saved
-    }
-
-    @ViewBuilder
-    private func nextLaunchNote(visible: Bool) -> some View {
-        if !runtime.firstRunSetup {
-            Text("Applies next launch")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .opacity(visible ? 1 : 0)
-                .accessibilityHidden(!visible)
-        }
-    }
-
-    private func editedConfiguration() -> VMConfiguration? {
-        var configuration = draft
-        if capacityEdited {
-            guard let capacity = Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-                applyError = "Enter the maximum data capacity as a whole number in GiB."
-                return nil
-            }
-            configuration.diskCapacityGiB = capacity
-        }
-        applyError = runtime.settingsError(configuration)
-        return applyError == nil ? configuration : nil
-    }
-
-    private func confirmApply() {
-        guard let configuration = editedConfiguration() else { return }
-        if configuration == runtime.savedConfiguration {
-            save(configuration)
-            return
-        }
-        runtime.confirmSettingsApply {
-            save(configuration)
-        }
-    }
-
-    /// Nothing is running before the first launch, so the settings apply without confirmation.
-    private func launch() {
-        guard let configuration = editedConfiguration() else { return }
-        applyError = runtime.completeFirstRunSetup(configuration, cameraQuality: cameraQuality)
-    }
-
-    private func save(_ configuration: VMConfiguration) {
-        applyError = runtime.apply(configuration, cameraQuality: cameraQuality)
-        guard applyError == nil else { return }
-        draft = configuration
-        capacityText = savedCapacityText
-    }
-
-    private func chooseScreenshotsFolder() {
-        if let url = chooseFolder(at: URL(fileURLWithPath: draft.screenshotsFolder, isDirectory: true),
-                                  message: "Choose where VRChat screenshots appear on this Mac.") {
-            draft.screenshotsFolder = url.path
-        }
-    }
-
-    private func chooseFolder(at currentFolder: URL?, message: String) -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.directoryURL = currentFolder
-        panel.message = message
-        return panel.runModal() == .OK ? panel.url : nil
+    private var launch: SettingsForm.Launch? {
+        guard runtime.firstRunSetup else { return nil }
+        return { runtime.completeFirstRunSetup($0, cameraQuality: $1, audio: $2) }
     }
 }
 

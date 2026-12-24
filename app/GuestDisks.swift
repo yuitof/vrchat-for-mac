@@ -15,12 +15,9 @@ final class GuestDisks: ObservableObject {
         case image(URL)
     }
 
-    /// The disk being added, and the installer's current step.
-    @Published private(set) var adding: String?
-    @Published private(set) var step = ""
-    /// How the last addition ended. A cancelled one leaves both empty.
-    @Published private(set) var added: String?
-    @Published private(set) var failure: String?
+    /// Nil also after a cancelled addition, and once the new disk is chosen.
+    @Published private(set) var addition: SettingsSnapshot.DiskAddition?
+    var isAdding: Bool { addition?.isRunning == true }
 
     let log: URL
     private var installer: Process?
@@ -30,9 +27,7 @@ final class GuestDisks: ObservableObject {
 
     /// The installer writes to the log itself, so it finishes the disk even if the launcher quits.
     func add(_ name: String, system: System) {
-        guard adding == nil else { return }
-        added = nil
-        failure = nil
+        guard !isAdding else { return }
         cancelled = false
         let process = switch system {
         case .release(let repository):
@@ -49,11 +44,11 @@ final class GuestDisks: ObservableObject {
             try process.run()
             try? writer.close()
             installer = process
-            adding = name
-            step = "Preparing"
-            Task { await follow(process, reader) }
+            addition = .init(name: name, state: .running(step: "Preparing"))
+            Task { await follow(process, reader, adding: name) }
         } catch {
-            failure = "Could not start the installer. \(error.localizedDescription)"
+            addition = .init(name: name, state: .failed(
+                reason: "The installer did not start. \(error.localizedDescription)"))
         }
     }
 
@@ -63,31 +58,113 @@ final class GuestDisks: ObservableObject {
         installer.terminate()
     }
 
-    private func follow(_ process: Process, _ reader: FileHandle) async {
+    /// The settings with the disk NAME are saved, so there is nothing more to say about adding it.
+    func chose(_ name: String) {
+        if addition == .init(name: name, state: .added) { addition = nil }
+    }
+
+    private func follow(_ process: Process, _ reader: FileHandle, adding name: String) async {
         let output = InstallerOutput()
         while process.isRunning {
-            if let next = output.append((try? reader.readToEnd()) ?? Data()) { step = next }
+            if let step = output.append((try? reader.readToEnd()) ?? Data()) {
+                addition = .init(name: name, state: .running(step: step))
+            }
             try? await Task.sleep(for: .milliseconds(300))
         }
         _ = output.append((try? reader.readToEnd()) ?? Data())
         try? reader.close()
         let reason = output.finish()
         if process.terminationReason == .exit, process.terminationStatus == 0 {
-            added = adding
-        } else if !cancelled {
-            failure = reason.isEmpty ? "The installer stopped." : reason
+            addition = .init(name: name, state: .added)
+        } else if cancelled {
+            addition = nil
+        } else {
+            addition = .init(name: name, state: .failed(reason: reason.isEmpty ? "The installer stopped." : reason))
         }
         installer = nil
-        adding = nil
     }
 }
 
-/// Asks for a new disk's name and the Linux system it starts with.
-struct AddGuestDiskSheet: View {
-    let existing: [String]
-    let add: (String, GuestDisks.System) -> Void
+/// Asks for a new disk: in a sheet of the Settings window, or in a window over the game, whose own
+/// Settings panel is in another process.
+@MainActor
+final class AddGuestDiskDialog: NSObject, NSWindowDelegate {
+    typealias Disk = (name: String, system: GuestDisks.System)
 
-    @Environment(\.dismiss) private var dismiss
+    private static let title = "Add Guest Disk"
+    private var window: NSWindow?
+    private var continuation: CheckedContinuation<Disk?, Never>?
+
+    var isOpen: Bool { window != nil }
+
+    /// Returns nil if the user cancels, or at once if the dialog is already open, which then comes forward.
+    func run(over parent: NSWindow?, existing: [String]) async -> Disk? {
+        if let window {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+            return nil
+        }
+        // A sheet has no title bar.
+        let form = AddGuestDiskForm(existing: existing, title: parent == nil ? nil : Self.title,
+                                    chooseImage: { [weak self] in await self?.chooseImage() },
+                                    finish: { [weak self] in self?.finish($0) })
+        let content = NSHostingController(rootView: form)
+        let window = NSWindow(contentViewController: content)
+        window.title = Self.title
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        // AppKit ignores Quit while a sheet is open. The launcher must still quit when the game closes.
+        window.preventsApplicationTerminationWhenModal = false
+        self.window = window
+        return await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            if let parent {
+                parent.beginSheet(window)
+            } else {
+                // Also over the game in its fullscreen space, on the display with the pointer.
+                window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+                let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+                window.setContentSize(content.view.fittingSize)
+                if let visible = screen?.visibleFrame {
+                    window.setFrameOrigin(CGPoint(x: visible.midX - window.frame.width / 2,
+                                                  y: visible.midY - window.frame.height / 2))
+                }
+                NSApp.activate()
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
+    private func finish(_ disk: Disk?) {
+        guard let window, let continuation else { return }
+        self.window = nil
+        self.continuation = nil
+        window.delegate = nil
+        if let parent = window.sheetParent { parent.endSheet(window) }
+        window.close()
+        continuation.resume(returning: disk)
+    }
+
+    func windowWillClose(_ notification: Notification) { finish(nil) }
+
+    private func chooseImage() async -> URL? {
+        guard let window else { return nil }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.message = "Choose a system.img. The original stays unchanged."
+        panel.preventsApplicationTerminationWhenModal = false
+        return await panel.beginSheetModal(for: window) == .OK ? panel.url : nil
+    }
+}
+
+/// A new disk's name and the Linux system it starts with.
+private struct AddGuestDiskForm: View {
+    let existing: [String]
+    let title: String?
+    let chooseImage: () async -> URL?
+    let finish: (AddGuestDiskDialog.Disk?) -> Void
+
     @State private var name = ""
     @State private var usesImage = ReleaseCheck.repository == nil
     @State private var image: URL?
@@ -133,12 +210,12 @@ struct AddGuestDiskSheet: View {
                                         .truncationMode(.middle)
                                         .help(image.path)
                                 }
-                                Button("Choose…", action: chooseImage)
+                                Button("Choose…") { Task { if let chosen = await chooseImage() { image = chosen } } }
                             }
                         }
                     }
                 } header: {
-                    Text("Add guest disk")
+                    if let title { Text(title) }
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         if let nameError { Text(nameError).foregroundStyle(.red) }
@@ -153,12 +230,10 @@ struct AddGuestDiskSheet: View {
             .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button("Cancel") { finish(nil) }
                     .keyboardShortcut(.cancelAction)
                 Button("Add Disk") {
-                    guard let system else { return }
-                    add(name, system)
-                    dismiss()
+                    if let system { finish((name, system)) }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(name.isEmpty || nameError != nil || system == nil)
@@ -166,26 +241,5 @@ struct AddGuestDiskSheet: View {
             .padding([.horizontal, .bottom], 20)
         }
         .frame(width: 440)
-        .background(QuittableSheet())
     }
-
-    private func chooseImage() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
-        panel.message = "Choose a system.img. The original stays unchanged."
-        if panel.runModal() == .OK { image = panel.url }
-    }
-}
-
-/// AppKit ignores Quit while a sheet is open. The launcher must still quit when the game closes.
-private struct QuittableSheet: NSViewRepresentable {
-    final class SheetView: NSView {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            window?.preventsApplicationTerminationWhenModal = false
-        }
-    }
-
-    func makeNSView(context: Context) -> SheetView { SheetView() }
-    func updateNSView(_ view: SheetView, context: Context) {}
 }

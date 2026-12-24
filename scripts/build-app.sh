@@ -38,7 +38,7 @@ fi
 # install.sh itself is for the Homebrew cask, which runs it with --in-place after installing the app.
 kernel="$root/build/guest/Image"
 runtime_scripts="guest-disk.sh guest-ssh.sh guest-poweroff.sh guest-launch-vrchat.sh guest-quit-vrchat.sh
-    guest-steam-sign-out.sh guest-mount-screenshots.sh guest-export-screenshots.py install-artwork.sh
+    guest-steam-sign-out.sh guest-mount-screenshots.sh guest-export-screenshots.py guest-set-capacity.sh guest-free-space.sh install-artwork.sh
     find-xcode.sh"
 if [ ! -f "$kernel" ]; then
     printf 'Guest kernel not found: %s. Run scripts/build-kernel.sh.\n' "$kernel" >&2
@@ -119,16 +119,39 @@ swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \
     "$root/app/VRChatForMac.swift" "$root/app/Updater.swift" "$root/app/HostResources.swift" \
     "$root/app/Installer.swift" "$root/app/GuestDisks.swift" \
-    "$root/app/CameraPermission.swift" "$root/app/MissionControlObserver.swift" \
+    "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" "$root/app/SettingsServer.swift" \
+    "$root/app/CameraPermission.swift" "$root/app/AudioSettings.swift" "$root/app/MissionControlObserver.swift" \
     "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
     -o "$macos/VRChatForMac"
 swiftc -O -target arm64-apple-macos15.0 "$root/app/IconTool.swift" -o "$macos/vfm-icon"
+# The game window's Settings sidebar (ADR-0048), which the executor loads on macOS 26 and later.
+swiftc -O -target arm64-apple-macos15.0 -parse-as-library -emit-library -module-name VfmSidebar \
+    -import-objc-header "$root/app/GameSidebar.h" \
+    "$root/app/GameSidebar.swift" "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" \
+    "$root/app/AudioSettings.swift" "$root/app/HostResources.swift" \
+    -Xlinker -install_name -Xlinker @rpath/libvfm_sidebar.dylib \
+    -o "$frameworks/libvfm_sidebar.dylib"
 plist="$app/Contents/Info.plist"
 cp "$root/app/Info.plist" "$plist"
 # Release builds carry the release's version (VFM_VERSION, e.g. 0.2.0).
 if [ -n "${VFM_VERSION:-}" ]; then
     plutil -replace CFBundleShortVersionString -string "$VFM_VERSION" "$plist"
+fi
+# Settings shows which build this is: a release's version and commit, or for a build from a
+# checkout the last release, the commits since then and the commit.
+build_version=${VFM_VERSION:-}
+if [ -e "$root/.git" ] && commit=$(git -C "$root" rev-parse --short HEAD 2>/dev/null); then
+    if [ -n "$build_version" ]; then
+        build_version="$build_version ($commit)"
+    elif description=$(git -C "$root" describe --tags --match 'v*' --dirty 2>/dev/null); then
+        build_version=${description#v}
+    else
+        build_version="$(plutil -extract CFBundleShortVersionString raw -o - "$plist") ($commit)"
+    fi
+fi
+if [ -n "$build_version" ]; then
+    plutil -insert VFMBuildVersion -string "$build_version" "$plist"
 fi
 # Release builds also name the repository whose releases update them at launch
 # (VFM_UPDATE_REPOSITORY, owner/name; ADR-0033). Builds without it never update themselves.
@@ -142,6 +165,19 @@ for script in $runtime_scripts; do
     cp "$root/scripts/$script" "$resources/Runtime/scripts/$script"
 done
 cp "$root/install.sh" "$resources/Runtime/install.sh"
+# The lens of the sidebar's controls. Without Metal's compiler they work, but bend nothing.
+# The compiler records the path of its source, so it gets a copy in a neutral folder.
+if metal_developer=$("$root/scripts/find-xcode.sh" --metal); then
+    lens=$(mktemp -d /tmp/vfm-metal.XXXXXX)
+    cp "$root/app/GlassLens.metal" "$lens/"
+    (cd "$lens" && export DEVELOPER_DIR="$metal_developer" &&
+        xcrun -sdk macosx metal -mmacosx-version-min=15.0 -c GlassLens.metal -o GlassLens.air &&
+        xcrun -sdk macosx metallib GlassLens.air -o GlassLens.metallib)
+    cp "$lens/GlassLens.metallib" "$resources/"
+    rm -rf -- "$lens"
+else
+    printf 'No Metal compiler found: the sidebar is built without its lens.\n' >&2
+fi
 # Install Info.plist before signing so codesign identifies the main executable.
 # Sign before anything runs from the bundle. macOS held direct execution of the bundled scripts
 # in an unsigned .app, and kept holding it for that bundle after signing.

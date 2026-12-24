@@ -31,6 +31,7 @@ struct Args {
     net: bool,
     gpu: bool,
     snd: bool,
+    audio_settings: Option<String>,
     discord: bool,
     camera: Option<String>,
     camera_devices: Vec<camera::Device>,
@@ -70,6 +71,8 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
   --no-snd  disable Mac audio forwarding
+  --audio-settings FILE  read live changes to the game's volume and the microphone's processing
+                         from the macOS launcher (audio/src/settings.rs)
   --no-discord  disable the game's Discord Rich Presence on the Mac";
 
 /// VNC port on the Mac for the development desktop (guest 5900).
@@ -92,6 +95,7 @@ fn parse_args() -> Args {
         net: true,
         gpu: true,
         snd: true,
+        audio_settings: None,
         discord: true,
         camera: None,
         camera_devices: Vec::new(),
@@ -135,6 +139,7 @@ fn parse_args() -> Args {
             "--no-net" => a.net = false,
             "--no-gpu" => a.gpu = false,
             "--no-snd" => a.snd = false,
+            "--audio-settings" => a.audio_settings = Some(value("--audio-settings")),
             "--no-discord" => a.discord = false,
             "--camera" => a.camera = Some(camera_source(value("--camera"), "--camera")),
             "--camera-device" => {
@@ -171,6 +176,9 @@ fn parse_args() -> Args {
     if a.kernel.is_empty() || a.disk.is_empty() {
         eprintln!("{USAGE}");
         exit(2)
+    }
+    if a.audio_settings.is_some() && !a.snd {
+        bad("--audio-settings");
     }
     if a.camera.is_some() && !a.camera_devices.is_empty() {
         bad("--camera-device");
@@ -327,9 +335,9 @@ impl Host {
         1..=self.logical.min(u8::MAX as u64)
     }
 
-    /// Development runs may use tiny guests; the app's minimum is 2 GiB.
+    /// Development runs may use tiny guests. The app's minimum is 8 GiB, also on a Mac with 8 GB.
     fn ram_mib(&self) -> std::ops::RangeInclusive<u64> {
-        128..=self.memory_mib.saturating_sub(HOST_RESERVE_MIB).max(2048)
+        128..=self.memory_mib.saturating_sub(HOST_RESERVE_MIB).max(8192)
     }
 
     /// Two performance cores left to macOS and the GPU executor, between 6 and 8 vCPUs
@@ -338,10 +346,10 @@ impl Host {
         clamp(self.performance.saturating_sub(2).clamp(6, 8), self.cpus()) as u8
     }
 
-    /// Everything but 8 GiB for macOS and Metal, between 8 and 24 GiB.
+    /// Everything but 8 GiB for macOS and Metal, between 8 and 24 GiB, in steps of 4 GiB.
     fn default_ram_mib(&self) -> u32 {
         // VRChat in a busy instance uses 12 GB and more (the guest's OOM killer ended it at 16).
-        clamp(self.memory_mib.saturating_sub(8192).clamp(8192, 24576), self.ram_mib()) as u32
+        clamp(self.memory_mib.saturating_sub(8192).clamp(8192, 24576) / 4096 * 4096, self.ram_mib()) as u32
     }
 }
 
@@ -584,7 +592,8 @@ fn main() {
     }
 
     let audio_bridge = args.snd.then(|| {
-        vfm_audio::Bridge::start().unwrap_or_else(|e| fail("start audio service", e))
+        vfm_audio::Bridge::start(args.audio_settings.map(Into::into))
+            .unwrap_or_else(|e| fail("start audio service", e))
     });
     if audio_bridge.is_some() {
         // The launcher hands the screen to the game window with "<event>.show". Until then,

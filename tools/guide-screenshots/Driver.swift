@@ -32,6 +32,9 @@ final class Driver: NSObject, NSApplicationDelegate {
     /// Captures one window without its shadow, at the display's pixel density. Titled windows
     /// are captured as the key window, so their buttons show in colour.
     private func capture(_ window: NSWindow, _ name: String) async {
+        // Also over an app in full screen: a window on another desktop has no image.
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.orderFrontRegardless()
         if window.styleMask.contains(.titled) {
             for _ in 0..<20 where !(NSApp.isActive && window.isKeyWindow) {
                 NSApp.activate(ignoringOtherApps: true)

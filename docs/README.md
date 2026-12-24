@@ -24,9 +24,11 @@
 | [research/steamac-study.md](research/steamac-study.md) | What we learned from SteamAC / SteamAC Lite and where we differ |
 | [measurements/2026-12-13-m11-m18.md](measurements/2026-12-13-m11-m18.md) | D3D11 and VRChat baselines, storage tests, launcher checks, hardware coverage and profiling |
 | [measurements/2026-12-19-vm-resources.md](measurements/2026-12-19-vm-resources.md) | VM vCPU and memory sizes for VRChat: frame pacing, CPU and memory per setting (ADR-0038) |
+| [measurements/2026-12-24-guest-memory.md](measurements/2026-12-24-guest-memory.md) | VRChat with 4 and 8 GiB of guest memory: the least that works (ADR-0038) |
 | [measurements/2026-12-19-audio-dropouts.md](measurements/2026-12-19-audio-dropouts.md) | Audio dropouts: guest scheduling priorities, Mac CPU contention and the graph quantum |
 | [measurements/2026-12-20-mac-paced-audio.md](measurements/2026-12-20-mac-paced-audio.md) | Audio paced by the Mac with an adaptive playback buffer; why the 256-frame quantum stays out (ADR-0039) |
 | [measurements/2026-12-21-heavy-world-render-stalls.md](measurements/2026-12-21-heavy-world-render-stalls.md) | Heavy-world presentation gaps and Mac executor stalls during Metal pipeline compilation |
+| [measurements/2026-12-24-voice-isolation.md](measurements/2026-12-24-voice-isolation.md) | Voice isolation, noise gate and gain on synthetic scenes, compared with RNNoise (ADR-0050) |
 
 Conventions: **[V]** verified against pinned source, SDK headers or our own measurement;
 **[R]** reported by a third party, not reproduced; **[I]** inference. Source citations use
