@@ -5,6 +5,7 @@
 mod bridge;
 mod devices;
 mod echo;
+mod voice;
 
 pub use bridge::{Bridge, PORT};
 
@@ -139,6 +140,8 @@ struct QueueState {
     underruns: AtomicU32,
     /// This queue's playback is the echo canceller's reference, or its capture is cancelled.
     echo: Option<echo::Claim>,
+    /// Voice isolation, noise gate and gain, for capture.
+    voice: Option<voice::Voice>,
 }
 
 struct Ring {
@@ -251,6 +254,9 @@ extern "C" fn input_callback(
     if let Some(claim) = &s.echo {
         echo::capture(claim, data);
     }
+    if let Some(voice) = &s.voice {
+        voice.process(data);
+    }
     let data = &*data;
     let mut ring = s.ring.lock().unwrap();
     let data = &data[data.len().saturating_sub(ring.target)..];
@@ -291,7 +297,9 @@ impl Queue {
             changed: Condvar::new(),
             underruns: AtomicU32::new(0),
             echo: None,
+            voice: (!output).then(voice::Voice::default),
         }));
+        queue.prepare_voice();
         let user = (&mut *queue.0 as *mut QueueState).cast();
         queue.0.echo = echo::Claim::new(output, user as usize);
         let mut aq = ptr::null_mut();
@@ -359,6 +367,14 @@ impl Queue {
         }
         ring.samples.extend(data);
         true
+    }
+
+    /// Loads what the current microphone settings need, for a microphone. Call it from the
+    /// thread that owns the queue, also while the queue runs.
+    fn prepare_voice(&self) {
+        if let Some(voice) = &self.0.voice {
+            voice.prepare();
+        }
     }
 
     /// Whether the echo canceller uses this queue.
