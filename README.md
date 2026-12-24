@@ -205,8 +205,18 @@ starting, and Settings appears again at the next launch. The app records the com
 Click the game in the Dock to bring its window forward.
 The first game window opens at 16:9, about 80% of the display, centered on the splash's display.
 After that, the game window remembers its size, position, and fullscreen mode between launches.
-**Settings…** in the game's app menu (Command-comma) opens Settings in front of the game, centered
-on the game window's display. The launcher's windows open on the desktop you are viewing.
+On macOS 26 and later, Settings opens inside the game window. Click the glass button in the
+window's top right corner, or choose **Settings…** in the game's app menu (Command-comma). The
+button grows into a Liquid Glass panel over the right side of the dimmed game. The check mark
+applies your changes and closes the panel. The close button and Escape discard them. A click
+beside the panel closes it and keeps them for the next time you open it. The game gets no keyboard
+or mouse input while the panel is open. The button hides during mouse-look. In VRChat's menus it
+shows while you move the pointer and fades two seconds after you stop.
+On earlier systems, **Settings…** opens a window in front of the game, centered on the game
+window's display. Settings is also a window before the first launch and after a startup error.
+The top of Settings shows the app's version. A build from a checkout adds the number of commits
+since the last release and the commit.
+The launcher's windows open on the desktop you are viewing.
 **Clear Cache…** in the same menu asks for confirmation, then quits VRChat, deletes its caches of
 downloaded worlds, avatars and images (the `*Cache-WindowsPlayer` folders, and
 `Cache-WindowsPlayer` under `cache_directory` when `config.json` names one) and starts VRChat
@@ -234,10 +244,9 @@ the previous VM. Choose **Open Settings** to review your configuration. Closing 
 the alert back. **Quit** closes the app.
 
 Edit **Virtual machine** settings during a session. Click **Apply**, then **Permit** to save
-them for the next launch. **Keep Editing** returns to the draft, and **Cancel** at the bottom
-of Settings closes the window and discards unapplied edits.
-Once **Permit** saves the changes, **Applies next launch** appears at the bottom right of
-each affected section.
+them for the next launch. **Keep Editing** returns to the draft, and **Cancel** closes Settings
+and discards unapplied edits.
+Once **Permit** saves the changes, **Applies next launch** appears below each affected section.
 For a camera quality change alone, **Apply** updates the current session immediately.
 **Maximum data capacity** expands the existing virtual disk and its Linux file
 system at startup. The sparse image allocates space on the Mac as the guest writes data.

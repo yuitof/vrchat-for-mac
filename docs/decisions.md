@@ -1088,3 +1088,37 @@ release builds already install Meson and Ninja.
 the speaker played, at its room-noise floor. A near-end sound passed with 1.1 dB loss
 alone and 8.5 dB while the game played, and VRChat ran without underruns
 ([measurement](measurements/2026-12-23-aec3.md)).
+
+## ADR-0048 — Show Settings as Liquid Glass inside the game window (requested by the project owner, 2026-12-23)
+
+On macOS 26 and later, Settings no longer opens a window in front of the game. A glass button in
+the top right corner of the game window grows into a panel over the right side of the dimmed
+game, laid out like a Liquid Glass sheet in iOS, and shrinks back into the button. The Settings
+window stays for the first launch, for startup errors, for macOS 15 and for builds with an SDK
+older than macOS 26. Both show the build version at the top.
+
+**The executor draws the panel, and the launcher decides.** The game window belongs to the
+sandboxed executor. Glass has to be in that window to blur the game, and a window of the launcher
+over it would have to follow it through moves, Spaces and fullscreen. `app/GameSidebar.swift` is
+therefore a library, `libvfm_sidebar.dylib`, that the executor loads from the app's `Frameworks`
+folder. The panel only edits a draft. It sends the draft to the launcher over a Unix socket in a
+new private folder (`VFM_SETTINGS_SOCKET`), one JSON request of at most 8 KiB per connection. The
+launcher validates and saves as it does for its own window. The executor processes guest data, so
+the launcher does not trust its requests: a screenshots folder counts only if it is the saved
+one, the default, or one that the user chose in the launcher's own panel. **[V]** The socket
+rejected unknown disks, paths as disk names, out-of-range resources, unknown camera qualities,
+unknown folders, malformed JSON and oversized requests.
+
+**Input.** The game gets no keyboard or mouse input while the panel is open. The click or the
+Escape key that closes it does not reach the game either, and mouse-look then resumes as in
+ADR-0044. **[V]**
+
+**The button stays out of the way of play.** It hides while the Mac's pointer is locked for
+mouse-look. While VRChat draws its own pointer, in its menus, the button shows as that pointer
+moves and fades after two seconds. Otherwise it shows. Fullscreen hides the title bar, so the
+button moves to the corner of the game, in the strip that the game leaves to the Mac's pointer.
+
+**[V]** marks checks with the real `window.m`, launcher and sandbox profile on macOS 26.6, with
+a moving Metal picture and a scripted guest in place of VRChat. Fullscreen was checked by sending
+the window its notifications. **[I]** The look and the frame pacing over VRChat itself, and the
+button in real fullscreen, are unmeasured.
