@@ -160,8 +160,19 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var cameraPermission: CameraPermission?
     /// Answers the game window's sidebar while the virtual machine runs.
     private var settingsServer: SettingsServer?
-    /// Folders the user chose in this launcher's panel. The sidebar can save no others.
-    private var chosenScreenshotsFolders: Set<String> = []
+    private static let maximumScreenshotsFolders = 8
+    /// The default folder, the saved one and those the user chose in this launcher's panel, if they
+    /// still exist. The sidebar lists them and can save no others.
+    private var screenshotsFolders: [String] {
+        let saved = savedConfiguration.screenshotsFolder
+        let chosen = UserDefaults.standard.stringArray(forKey: "screenshotsFolders") ?? []
+        let others = chosen.filter { folder in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory) && isDirectory.boolValue
+        }
+        return ([Self.defaultScreenshotsFolder] + (others.contains(saved) ? [] : [saved]) + others)
+            .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
     private weak var folderPanel: NSOpenPanel?
     private var missionControl: MissionControlObserver?
     private var readiness: Task<Void, Never>?
@@ -333,6 +344,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             defaultCameraQuality: Self.defaultCameraQuality,
             active: activeConfiguration,
             diskExpansionFailed: diskExpansionFailed,
+            screenshotsFolders: screenshotsFolders,
             screenshotsUnavailable: screenshotsUnavailable
         )
     }
@@ -500,7 +512,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             response = await panel.begin()
         }
         guard response == .OK, let folder = panel.url?.path else { return nil }
-        chosenScreenshotsFolders.insert(folder)
+        if !screenshotsFolders.contains(folder) {
+            // The default folder is always listed.
+            let others = screenshotsFolders.dropFirst() + [folder]
+            UserDefaults.standard.set(Array(others.suffix(Self.maximumScreenshotsFolders - 1)),
+                                      forKey: "screenshotsFolders")
+        }
         return folder
     }
 
@@ -518,9 +535,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                 error = "The settings are incomplete."
                 break
             }
-            let folders = chosenScreenshotsFolders
-                .union([savedConfiguration.screenshotsFolder, Self.defaultScreenshotsFolder])
-            if !folders.contains(configuration.screenshotsFolder) {
+            if !screenshotsFolders.contains(configuration.screenshotsFolder) {
                 error = "Choose the screenshots folder again."
             } else if request.action == .check {
                 error = settingsError(configuration)

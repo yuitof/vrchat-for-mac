@@ -1095,7 +1095,7 @@ On macOS 26 and later, Settings no longer opens a window in front of the game. A
 top right corner of the game window grows into a panel over the right side of the game, laid out
 like a Liquid Glass sheet in iOS, and shrinks back into the button. The Settings window stays for
 the first launch, for startup errors, for macOS 15 and for builds with an SDK older than macOS 26.
-Both show the build version at the top.
+Both show the build version and the Mac at the top.
 
 **The executor draws the panel, and the launcher decides.** The game window belongs to the
 sandboxed executor. Glass has to be in that window to blur the game, and a window of the launcher
@@ -1104,8 +1104,9 @@ therefore a library, `libvfm_sidebar.dylib`, that the executor loads from the ap
 folder. The panel only edits a draft. It sends the draft to the launcher over a Unix socket in a
 new private folder (`VFM_SETTINGS_SOCKET`), one JSON request of at most 8 KiB per connection. The
 launcher validates and saves as it does for its own window. The executor processes guest data, so
-the launcher does not trust its requests: a screenshots folder counts only if it is the saved
-one, the default, or one that the user chose in the launcher's own panel. **[V]** The socket
+the launcher does not trust its requests: a screenshots folder counts only if it is the default or
+one that the user chose in the launcher's own panel. The launcher remembers up to eight of them
+(`screenshotsFolders`) and names them to the panel, which offers them again. **[V]** The socket
 rejected unknown disks, paths as disk names, out-of-range resources, unknown camera qualities,
 unknown folders, malformed JSON and oversized requests.
 
@@ -1113,25 +1114,43 @@ unknown folders, malformed JSON and oversized requests.
 Escape key that closes it does not reach the game either, and mouse-look then resumes as in
 ADR-0044. **[V]**
 
-**One center for each corner.** The window's corner, the panel's corner and the round button in it
-are circles around the same point, 6 pt apart (radius 26, 20 and 14). The Cancel button takes the
-button's place, and the rounded ends of Reset and Apply do the same in the lower corners. A window
-has the 26 pt corner of macOS 26 only with a toolbar, so the panel's library gives the game window
-an empty one. The red close button is then at that point of its own corner. **[V]** The cost is a
-title bar of 52 pt instead of 32 pt. The game's picture still fills the window, but a click in that
-strip belongs to the window. The title bar passes clicks on the glass to the panel.
+**Changes save themselves** (requested by the project owner). There is no Apply button and no
+confirmation: the panel sends the draft 0.3 seconds after the last change, and when it closes.
+"Applies next launch" marks what the running session does not use yet. A disk cannot shrink, so its
+capacity is saved only when it is complete, with Return or by closing the panel. A capacity that
+this Mac cannot have keeps the panel open once to say so. A dragged choice is saved when it is let
+go, not for each choice it passes. The Settings window keeps Apply. **[V]**
 
-**Clear glass needs dimming.** Clear Liquid Glass shows the game through, and does not adapt to it.
-A black layer of 35% under the glass keeps white text legible, in addition to a 40% shade, and the
-panel is dark in light mode too. The shade fades out around the panel, so that the rest of the game
-keeps its brightness (requested by the project owner). The panel is as high as its settings, and
-they scroll in a lower window. The title, the version and the lower buttons then stay in place. The
-system's scroll edge effect did not blur rows inside clear glass, so each row blurs and fades by how
-far it is under them.
+**One center for each corner.** The window's corner, the panel's corner and the round button in it
+are circles around the same point (radius 26, 23 and 16). The Close button takes the button's place,
+and the bin is in the same way in the lower left corner. A window has the 26 pt corner of macOS 26
+only with a toolbar, so the panel's library gives the game window an empty one. The red close button
+is then at that point of its own corner. **[V]** The cost is a title bar of 52 pt instead of 32 pt.
+The game's picture still fills the window, but a click in that strip belongs to the window. The
+title bar passes clicks on the glass to the panel.
+
+**One layer of glass.** Only the button and the panel that it becomes are glass. Glass cannot show
+what is under other glass, so it was dark there. **[R]** (Apple, WWDC25 session 323: “glass can not
+sample other glass”.) The controls on the panel are flat fills, and the list of locations is opaque.
+The glass is clear, over a system material at 70% that blurs the game a little and keeps white text
+legible, and the panel is dark in light mode too. A shade of 40% fades out around the panel, so that
+the rest of the game keeps its brightness (requested by the project owner). The glass does not fade
+in or out: the button grows from a drop and shrinks into one, and the growing panel uncovers the
+settings. The panel is as high as its settings, and they scroll in a lower window. The title, the
+version and the bin then stay in place. The system's scroll edge effect did not blur rows inside
+clear glass, so each row blurs and fades by how far it is under them.
+
+**The button suits the game behind it.** Clear glass does not adapt, so the executor reads the
+color. Four times a second, also while the button is hidden, it copies the pixels at the button's
+place from a frame that is on the display and gives their average to the panel. The icon turns dark
+and the button light above 60% brightness, and back below 50%. The guest chooses the size and format
+of its frames: the copy is clipped to the frame, at most 128 by 128 pixels, and other than 32-bit
+formats are not read, which leaves the light icon. No pixels leave the executor. **[V]** On a 120 Hz
+display the stand-in picture kept 8.33 ms between frames at the 99th percentile.
 
 **The button stays out of the way of play.** It hides while the Mac's pointer is locked for
-mouse-look. While VRChat draws its own pointer, in its menus, the button shows as that pointer
-moves and fades after two seconds. Otherwise it shows. It is part of the game view, so it keeps its
+mouse-look. While VRChat draws its own pointer, in its menus, the button shows as that pointer moves
+and goes away after two seconds. Otherwise it shows. It is part of the game view, so it keeps its
 place in fullscreen, which hides the title bar and the toolbar.
 
 **[V]** marks checks with the real `window.m`, launcher and sandbox profile on macOS 26.6, with a

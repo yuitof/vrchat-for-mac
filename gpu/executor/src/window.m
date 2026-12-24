@@ -528,6 +528,9 @@ static const struct {
 @property(nonatomic, strong) id<VfmGameSidebar> sidebar; // nil without Liquid Glass
 @property(nonatomic) NSTimeInterval gamePointerTime; // last motion of the pointer that the game draws
 @property(nonatomic, strong) NSTimer *sidebarButtonTimer;
+@property(atomic) BOOL samplesBackdrop;   // set once, with the sidebar
+@property(atomic) CGRect backdropPlace;   // in the frame, 0 to 1 from its top left; empty until asked for
+@property(nonatomic) double lastBackdrop; // executor thread only
 - (void)updateDisplayPacing;
 - (void)layoutDrawable;
 - (void)updateWindowLimit;
@@ -556,6 +559,91 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     return event;
 }
 
+// ---- The color of the game under the sidebar's button ----------------------------------------
+// The guest chooses the size and format of the frames. Only their average color leaves here.
+
+enum { kBackdropPixels = 128 }; // on each side, at most
+
+// The average of 32-bit pixels, or NO for another format.
+static BOOL average_color(const uint32_t *pixels, size_t count, MTLPixelFormat format, CGFloat color[3]) {
+    unsigned shift[3], bits = 8;
+    switch (format) {
+        case MTLPixelFormatBGRA8Unorm:
+        case MTLPixelFormatBGRA8Unorm_sRGB: shift[0] = 16; shift[1] = 8; shift[2] = 0; break;
+        case MTLPixelFormatRGBA8Unorm:
+        case MTLPixelFormatRGBA8Unorm_sRGB: shift[0] = 0; shift[1] = 8; shift[2] = 16; break;
+        case MTLPixelFormatBGR10A2Unorm: shift[0] = 20; shift[1] = 10; shift[2] = 0; bits = 10; break;
+        case MTLPixelFormatRGB10A2Unorm: shift[0] = 0; shift[1] = 10; shift[2] = 20; bits = 10; break;
+        default: return NO;
+    }
+    if (!pixels || !count) return NO;
+    uint32_t mask = (1u << bits) - 1;
+    for (int c = 0; c < 3; ++c) {
+        uint64_t sum = 0;
+        for (size_t i = 0; i < count; ++i) sum += pixels[i] >> shift[c] & mask;
+        color[c] = (CGFloat)sum / ((CGFloat)count * mask);
+    }
+    return YES;
+}
+
+// Copies the place from a frame that is on the display, and gives its color to the sidebar.
+static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place) {
+    static id<MTLCommandQueue> queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = [frame.device newCommandQueue]; });
+    CGFloat unused[3];
+    BOOL readable = average_color(&(uint32_t){0}, 1, frame.pixelFormat, unused);
+    if (!readable || frame.isFramebufferOnly || frame.textureType != MTLTextureType2D) return;
+    CGRect pixels = CGRectIntegral(CGRectMake(place.origin.x * frame.width, place.origin.y * frame.height,
+                                              place.size.width * frame.width, place.size.height * frame.height));
+    pixels = CGRectIntersection(pixels, CGRectMake(0, 0, frame.width, frame.height));
+    if (CGRectIsEmpty(pixels)) return;
+    NSUInteger width = MIN((NSUInteger)pixels.size.width, kBackdropPixels);
+    NSUInteger height = MIN((NSUInteger)pixels.size.height, kBackdropPixels);
+    id<MTLBuffer> buffer = [frame.device newBufferWithLength:width * height * 4 options:MTLResourceStorageModeShared];
+    id<MTLCommandBuffer> commands = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+    if (!buffer || !blit) return;
+    [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0
+             sourceOrigin:MTLOriginMake((NSUInteger)pixels.origin.x, (NSUInteger)pixels.origin.y, 0)
+               sourceSize:MTLSizeMake(width, height, 1)
+                 toBuffer:buffer destinationOffset:0 destinationBytesPerRow:width * 4
+   destinationBytesPerImage:width * height * 4];
+    [blit endEncoding];
+    MTLPixelFormat format = frame.pixelFormat;
+    [commands addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        CGFloat color[3];
+        if (done.status != MTLCommandBufferStatusCompleted ||
+            !average_color(buffer.contents, width * height, format, color)) return;
+        CGFloat red = color[0], green = color[1], blue = color[2];
+        dispatch_async(dispatch_get_main_queue(), ^{ [view.sidebar updateBackdropWithRed:red green:green blue:blue]; });
+    }];
+    [commands commit];
+}
+
+// Four times a second: asks the main thread for the place, then reads it in the next frame.
+static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
+    CGRect place = view.backdropPlace;
+    if (!CGRectIsEmpty(place)) {
+        view.backdropPlace = CGRectZero;
+        [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+            if (shown.presentedTime > 0) read_backdrop(view, ((id<CAMetalDrawable>)shown).texture, place);
+        }];
+        return;
+    }
+    double now = CACurrentMediaTime();
+    if (now - view.lastBackdrop < 0.25) return;
+    view.lastBackdrop = now;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSRect frame = view.gameLayer.frame;
+        NSRect wanted = [view convertRect:view.sidebar.backdropFrame fromView:nil];
+        if (NSIsEmptyRect(view.sidebar.backdropFrame) || NSIsEmptyRect(frame)) return;
+        view.backdropPlace = CGRectMake((NSMinX(wanted) - NSMinX(frame)) / NSWidth(frame),
+                                        (NSMaxY(frame) - NSMaxY(wanted)) / NSHeight(frame),
+                                        NSWidth(wanted) / NSWidth(frame), NSHeight(wanted) / NSHeight(frame));
+    });
+}
+
 @interface VfmMetalLayer : CAMetalLayer
 @end
 
@@ -564,6 +652,13 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     [super setDrawableSize:size];
     VfmView *view = (VfmView *)self.delegate;
     [view layoutDrawable]; // winemetal sets drawableSize on the main thread
+}
+
+- (id<CAMetalDrawable>)nextDrawable {
+    id<CAMetalDrawable> drawable = [super nextDrawable];
+    VfmView *view = (VfmView *)self.delegate;
+    if (drawable && view.samplesBackdrop) sample_backdrop(view, drawable);
+    return drawable;
 }
 @end
 
@@ -1352,6 +1447,7 @@ static void add_sidebar(NSWindow *window, VfmView *view) {
             }
         }
         activateLauncher:^{ activate_launcher(); }];
+    view.samplesBackdrop = view.sidebar != nil;
 }
 
 @interface VfmWindowDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate, NSMenuItemValidation>

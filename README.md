@@ -205,18 +205,20 @@ starting, and Settings appears again at the next launch. The app records the com
 Click the game in the Dock to bring its window forward.
 The first game window opens at 16:9, about 80% of the display, centered on the splash's display.
 After that, the game window remembers its size, position, and fullscreen mode between launches.
-On macOS 26 and later, Settings opens inside the game window. Click the glass button in the window's top
-right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows into a
-Liquid Glass panel over the right side of the game. **Apply** saves your changes and closes
-the panel. The close button, in the same place, and Escape discard them. A click beside the panel
-closes it and keeps them for the next time you open it. The bin (**Reset**) fills in this Mac's
-recommended settings. The game gets no keyboard or mouse input while the panel is open. The button hides during
-mouse-look. In VRChat's menus it shows while you move the pointer and fades two seconds after you
-stop.
+On macOS 26 and later, Settings opens inside the game window. Click the glass button in the window's
+top right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows
+into a Liquid Glass panel over the right side of the game. Changes are saved as you make them. A new
+disk capacity is saved when you press Return or close the panel. To close it, click the close
+button, which is in the same place, press Escape or click beside the panel. Drag the guest disk and
+the camera quality to another choice, or click one. Press the screenshots location to choose another
+one that you have used, or **Add Location…**. The bin (**Reset**) returns to this Mac's recommended
+settings at once. The game gets no keyboard or mouse input while the panel is open. The button is
+light or dark to suit the game behind it. It hides during mouse-look. In VRChat's menus it shows
+while you move the pointer and goes away two seconds after you stop.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
 window's display. Settings is also a window before the first launch and after a startup error.
-The top of Settings shows the app's version. A build from a checkout adds the number of commits
-since the last release and the commit.
+The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout
+adds the number of commits since the last release and the commit.
 The launcher's windows open on the desktop you are viewing.
 **Clear Cache…** in the same menu asks for confirmation, then quits VRChat, deletes its caches of
 downloaded worlds, avatars and images (the `*Cache-WindowsPlayer` folders, and

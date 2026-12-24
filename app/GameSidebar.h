@@ -25,6 +25,10 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic) BOOL showsButton;
 // The button's place in the window, or empty while there is no button to click.
 @property(nonatomic, readonly) NSRect buttonFrame;
+// The place of the button in the window, also while it is hidden. The button suits the game's color there.
+@property(nonatomic, readonly) NSRect backdropFrame;
+// The average color of the game there, in sRGB.
+- (void)updateBackdropWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue;
 @end
 
 NS_ASSUME_NONNULL_END

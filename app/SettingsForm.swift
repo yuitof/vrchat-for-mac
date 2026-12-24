@@ -37,7 +37,12 @@ struct SettingsSnapshot: Codable, Equatable {
     /// The settings the running virtual machine started with.
     var active: VMConfiguration?
     var diskExpansionFailed: Bool
+    /// The folders that the sidebar offers for screenshots.
+    var screenshotsFolders: [String]
     var screenshotsUnavailable: Bool
+
+    /// The Mac's chip and memory.
+    var mac: String { "\(hardware) · \(host.memoryGiB) GB" }
 
     private func disk(_ name: String) -> GuestDisk? { disks.first { $0.name == name } }
 
@@ -97,7 +102,7 @@ final class SettingsDraft: ObservableObject {
 
     private var savedCapacityText: String { snapshot.capacityText(for: snapshot.saved) }
 
-    private var capacityEdited: Bool { capacityText != savedCapacityText }
+    var capacityEdited: Bool { capacityText != savedCapacityText }
 
     var hasChanges: Bool {
         configuration != snapshot.saved || capacityEdited || cameraQuality != snapshot.cameraQuality
@@ -131,12 +136,16 @@ final class SettingsDraft: ObservableObject {
         if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
     }
 
+    private static let capacityError = "Enter the maximum data capacity as a whole number in GiB."
+
+    private var capacity: Int? { Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
     /// The configuration with the edited capacity, if the launcher accepts it.
     private func checkedConfiguration() async -> VMConfiguration? {
         var checked = configuration
         if capacityEdited {
-            guard let capacity = Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-                error = "Enter the maximum data capacity as a whole number in GiB."
+            guard let capacity else {
+                error = Self.capacityError
                 return nil
             }
             checked.diskCapacityGiB = capacity
@@ -159,6 +168,35 @@ final class SettingsDraft: ObservableObject {
         }
         configuration = checked
         capacityText = snapshot.capacityText(for: checked)
+        return true
+    }
+
+    /// Saves the changes without asking, as the sidebar does while they are made. A disk cannot
+    /// shrink, so its capacity is saved only when it is typed in full. Returns whether all is saved.
+    func save(withCapacity: Bool) async -> Bool {
+        let savesCapacity = withCapacity && capacityEdited
+        let typed = capacityText, quality = cameraQuality
+        var edited = configuration
+        var message: String?
+        if savesCapacity {
+            if let capacity { edited.diskCapacityGiB = capacity } else { message = Self.capacityError }
+        }
+        if message == nil {
+            guard edited != snapshot.saved || quality != snapshot.cameraQuality else { return true }
+            message = await actions.apply(edited, cameraQuality: quality)
+        }
+        if let message {
+            if savesCapacity {
+                // The rest can still be saved.
+                if capacityText == typed { capacityText = savedCapacityText }
+                _ = await save(withCapacity: false)
+            }
+            error = message
+            return false
+        }
+        // What was edited during the save stays, and is saved next.
+        configuration.diskCapacityGiB = snapshot.saved.diskCapacityGiB
+        if savesCapacity, capacityText == typed { capacityText = savedCapacityText }
         return true
     }
 
@@ -210,12 +248,9 @@ struct VirtualMachineRows: View {
     }
 
     var body: some View {
-        LabeledContent("Mac", value: "\(draft.snapshot.hardware) · \(host.memoryGiB) GB")
         LabeledContent {
-            Picker("Guest disk", selection: $draft.configuration.instance) {
-                ForEach(draft.snapshot.disks, id: \.name) { Text($0.name).tag($0.name) }
-            }
-            .labelsHidden()
+            ChoicePicker(title: "Guest disk", choices: draft.snapshot.disks.map { .init(id: $0.name, name: $0.name) },
+                         axis: .vertical, selection: $draft.configuration.instance)
         } label: {
             Text("Guest disk")
                 .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
@@ -263,15 +298,20 @@ struct VirtualMachineRows: View {
 
 struct ScreenshotRows: View {
     @ObservedObject var draft: SettingsDraft
+    @Environment(\.locationControl) private var locationControl
 
     var body: some View {
         LabeledContent("Save to") {
-            HStack {
-                Text((draft.configuration.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(draft.configuration.screenshotsFolder)
-                Button("Choose…") { Task { await draft.chooseScreenshotsFolder() } }
+            if let locationControl {
+                locationControl
+            } else {
+                HStack {
+                    Text((draft.configuration.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(draft.configuration.screenshotsFolder)
+                    Button("Choose…") { Task { await draft.chooseScreenshotsFolder() } }
+                }
             }
         }
         if draft.snapshot.screenshotsUnavailable {
@@ -283,17 +323,54 @@ struct ScreenshotRows: View {
 }
 
 struct WebcamRows: View {
+    private static let qualities: [ChoicePicker.Choice] = [
+        .init(id: "low", name: "Low", detail: "240 × 180, 10 fps"),
+        .init(id: "balanced", name: "Balanced", detail: "320 × 240, 15 fps"),
+        .init(id: "high", name: "High", detail: "400 × 300, 15 fps"),
+    ]
+
     @ObservedObject var draft: SettingsDraft
+    @Environment(\.usesGlassControls) private var usesGlassControls
 
     var body: some View {
-        LabeledContent("Camera quality") {
-            Picker("Camera quality", selection: $draft.cameraQuality) {
-                Text("Low (240 × 180, 10 fps)").tag("low")
-                Text("Balanced (320 × 240, 15 fps)").tag("balanced")
-                Text("High (400 × 300, 15 fps)").tag("high")
+        LabeledContent {
+            ChoicePicker(title: "Camera quality", choices: Self.qualities, selection: $draft.cameraQuality)
+        } label: {
+            Text("Camera quality")
+            // The sidebar's control has room only for the names.
+            if usesGlassControls, let detail = Self.qualities.first(where: { $0.id == draft.cameraQuality })?.detail {
+                Text(detail)
             }
-            .labelsHidden()
         }
+    }
+}
+
+/// One of a few named choices. The Settings window has a menu for it, and the sidebar draws it.
+struct ChoicePicker: View {
+    struct Choice: Identifiable, Equatable {
+        let id: String
+        let name: String
+        var detail: String?
+    }
+
+    let title: String
+    let choices: [Choice]
+    /// How the sidebar lists the choices.
+    var axis = Axis.horizontal
+    @Binding var selection: String
+    @Environment(\.choiceControl) private var choiceControl
+
+    var body: some View {
+        if let choiceControl { choiceControl(self) } else { menu }
+    }
+
+    var menu: some View {
+        Picker(title, selection: $selection) {
+            ForEach(choices) { choice in
+                Text(choice.detail.map { "\(choice.name) (\($0))" } ?? choice.name).tag(choice.id)
+            }
+        }
+        .labelsHidden()
     }
 }
 
@@ -341,11 +418,31 @@ private struct UsesGlassControlsKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct ChoiceControlKey: EnvironmentKey {
+    static let defaultValue: ((ChoicePicker) -> AnyView)? = nil
+}
+
+private struct LocationControlKey: EnvironmentKey {
+    static let defaultValue: AnyView? = nil
+}
+
 extension EnvironmentValues {
+    /// Shows and changes the folder for screenshots, in place of its path and a button.
+    var locationControl: AnyView? {
+        get { self[LocationControlKey.self] }
+        set { self[LocationControlKey.self] = newValue }
+    }
+
     /// Set in the game window's sidebar.
     var usesGlassControls: Bool {
         get { self[UsesGlassControlsKey.self] }
         set { self[UsesGlassControlsKey.self] = newValue }
+    }
+
+    /// Draws a ChoicePicker in place of its menu.
+    var choiceControl: ((ChoicePicker) -> AnyView)? {
+        get { self[ChoiceControlKey.self] }
+        set { self[ChoiceControlKey.self] = newValue }
     }
 }
 
@@ -382,10 +479,13 @@ struct SettingsForm: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             // Selectable, so it can be pasted into a bug report.
-            Text("Version \(snapshot.buildVersion)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
+            Group {
+                Text("Version \(snapshot.buildVersion)")
+                Text(snapshot.mac)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
