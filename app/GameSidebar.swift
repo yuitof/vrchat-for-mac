@@ -284,8 +284,8 @@ private struct SidebarView: View {
                     .opacity(expanded ? 1 : 0)
                     .offset(x: expanded ? 0 : shift, y: expanded ? 0 : -shift)
             }
-            Button("Settings", systemImage: "note.text", action: model.open)
-                .labelStyle(GlassIconStyle())
+            Button("Settings", systemImage: "square.and.pencil", action: model.open)
+                .labelStyle(GlassIconStyle(offset: CGSize(width: -0.5, height: -1)))
                 .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
                 .help("Settings (⌘,)")
                 .blur(radius: expanded ? 8 : 0)
@@ -548,9 +548,13 @@ private struct GlassRowStyle: LabeledContentStyle {
 
 @available(macOS 26.0, *)
 private struct GlassIconStyle: LabelStyle {
+    /// Centers a symbol that is heavier on one side.
+    var offset = CGSize.zero
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.icon
             .font(.system(size: 13.5, weight: .semibold))
+            .offset(offset)
             .frame(width: SidebarLayout.buttonSize, height: SidebarLayout.buttonSize)
             .contentShape(Circle())
             .accessibilityLabel { _ in configuration.title }
