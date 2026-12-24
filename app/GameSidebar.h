@@ -21,7 +21,8 @@ NS_SWIFT_UI_ACTOR
                    openChanged:(void (^)(void))openChanged
               activateLauncher:(void (^)(void))activateLauncher;
 @property(nonatomic, getter=isOpen) BOOL open;
-// Fades the button in or out. The menu's Settings command works either way.
+// Grows the button from a point, with a ripple in the game around it, or shrinks it to one. The menu's
+// Settings command works either way.
 @property(nonatomic) BOOL showsButton;
 // The button's place in the window, or empty while there is no button to click.
 @property(nonatomic, readonly) NSRect buttonFrame;
@@ -29,6 +30,10 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, readonly) NSRect backdropFrame;
 // The average color of the game there, in sRGB.
 - (void)updateBackdropWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue;
+// The place in the window that the ripple bends, or empty while there is none. Until then it needs the
+// game's picture there in every frame. `frame` is what `image` really covers.
+@property(nonatomic, readonly) NSRect rippleFrame;
+- (void)updateRippleWithImage:(CGImageRef)image frame:(NSRect)frame;
 @end
 
 NS_ASSUME_NONNULL_END

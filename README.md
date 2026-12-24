@@ -207,12 +207,14 @@ The first game window opens at 16:9, about 80% of the display, centered on the s
 After that, the game window remembers its size, position, and fullscreen mode between launches.
 On macOS 26 and later, Settings opens inside the game window. Click the glass button in the window's
 top right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows
-into a Liquid Glass panel over the right side of the game. Changes are saved as you make them. A new
-disk capacity is saved when you press Return or close the panel. To close it, click the close
-button, which is in the same place, press Escape or click beside the panel. Click a camera quality
-or drag the glass to it. Press the guest disk or the screenshots location for a list of the others,
-and drag to one or click it. **Add Location…** is at the end of the locations. Hold **−** or **+**
-to change a number faster and faster. The arrow in the top left corner (**Reset**) returns to this
+into a Liquid Glass panel over the right side of the game. Changes are saved as you make them.
+**Applies next launch** beside a section's title marks what the running session does not use yet. To
+close the panel, click the close button, which is in the same place, press Escape or click beside the
+panel. Click a camera quality or drag to it. Press the guest disk or the screenshots location for a
+list of the others, and drag to one or click it. **Add Location…** is at the end of the locations.
+Hold **−** or **+** to change a number faster and faster. Drag the slider to change the disk's
+maximum capacity, from its size now to the size of the Mac's volume. It is saved when you let go. The
+arrow in the top left corner (**Reset**) returns to this
 Mac's recommended settings at once, and **i** opens the website. The game gets no keyboard or mouse
 input while the panel is open. The button is light or dark to suit the game behind it. It hides
 during mouse-look. In VRChat's menus it shows while you move the pointer and goes away two seconds

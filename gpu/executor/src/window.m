@@ -531,6 +531,7 @@ static const struct {
 @property(atomic) BOOL samplesBackdrop;   // set once, with the sidebar
 @property(atomic) CGRect backdropPlace;   // in the frame, 0 to 1 from its top left; empty until asked for
 @property(nonatomic) double lastBackdrop; // executor thread only
+@property(atomic) CGRect ripplePlace;     // as backdropPlace; empty without a ripple
 - (void)updateDisplayPacing;
 - (void)layoutDrawable;
 - (void)updateWindowLimit;
@@ -560,9 +561,10 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 }
 
 // ---- The color of the game under the sidebar's button ----------------------------------------
-// The guest chooses the size and format of the frames. Only their average color leaves here.
+// The guest chooses the size and format of the frames. Only their average color leaves here, and for a
+// moment, while the button appears, the picture around it.
 
-enum { kBackdropPixels = 128 }; // on each side, at most
+enum { kBackdropPixels = 128, kRipplePixels = 512 }; // on each side, at most
 
 // The average of 32-bit pixels, or NO for another format.
 static BOOL average_color(const uint32_t *pixels, size_t count, MTLPixelFormat format, CGFloat color[3]) {
@@ -586,8 +588,53 @@ static BOOL average_color(const uint32_t *pixels, size_t count, MTLPixelFormat f
     return YES;
 }
 
-// Copies the place from a frame that is on the display, and gives its color to the sidebar.
-static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place) {
+// An image of 32-bit pixels, or NULL for another format.
+static CGImageRef create_image(const void *pixels, size_t width, size_t height, MTLPixelFormat format,
+                               CGColorSpaceRef space) {
+    size_t bits = 8;
+    CGBitmapInfo info;
+    switch (format) {
+        case MTLPixelFormatBGRA8Unorm:
+        case MTLPixelFormatBGRA8Unorm_sRGB:
+            info = (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little; break;
+        case MTLPixelFormatRGBA8Unorm:
+        case MTLPixelFormatRGBA8Unorm_sRGB:
+            info = (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big; break;
+        case MTLPixelFormatBGR10A2Unorm:
+            info = (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little |
+                   (CGBitmapInfo)kCGImagePixelFormatRGB101010;
+            bits = 10; break;
+        default: return NULL;
+    }
+    if (!pixels || !space) return NULL;
+    NSData *copy = [NSData dataWithBytes:pixels length:width * height * 4];
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)copy);
+    CGImageRef image = CGImageCreate(width, height, bits, 32, width * 4, space, info, provider, NULL, true,
+                                     kCGRenderingIntentDefault);
+    CGDataProviderRelease(provider);
+    return image;
+}
+
+// Where a rectangle in the window is in the frame, 0 to 1 from its top left.
+static CGRect place_in_frame(VfmView *view, NSRect wanted) {
+    NSRect frame = view.gameLayer.frame;
+    if (NSIsEmptyRect(wanted) || NSIsEmptyRect(frame)) return CGRectZero;
+    wanted = [view convertRect:wanted fromView:nil];
+    return CGRectMake((NSMinX(wanted) - NSMinX(frame)) / NSWidth(frame),
+                      (NSMaxY(frame) - NSMaxY(wanted)) / NSHeight(frame),
+                      NSWidth(wanted) / NSWidth(frame), NSHeight(wanted) / NSHeight(frame));
+}
+
+static NSRect window_rect(VfmView *view, CGRect place) {
+    NSRect frame = view.gameLayer.frame;
+    return [view convertRect:NSMakeRect(NSMinX(frame) + place.origin.x * NSWidth(frame),
+                                        NSMaxY(frame) - CGRectGetMaxY(place) * NSHeight(frame),
+                                        place.size.width * NSWidth(frame), place.size.height * NSHeight(frame))
+                      toView:nil];
+}
+
+// Copies the place from a frame that is on the display, and gives its color to the sidebar, or the picture.
+static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place, BOOL ripple) {
     static id<MTLCommandQueue> queue;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ queue = [frame.device newCommandQueue]; });
@@ -598,8 +645,9 @@ static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place) {
                                               place.size.width * frame.width, place.size.height * frame.height));
     pixels = CGRectIntersection(pixels, CGRectMake(0, 0, frame.width, frame.height));
     if (CGRectIsEmpty(pixels)) return;
-    NSUInteger width = MIN((NSUInteger)pixels.size.width, kBackdropPixels);
-    NSUInteger height = MIN((NSUInteger)pixels.size.height, kBackdropPixels);
+    if (ripple && (pixels.size.width > kRipplePixels || pixels.size.height > kRipplePixels)) return;
+    NSUInteger width = MIN((NSUInteger)pixels.size.width, ripple ? kRipplePixels : kBackdropPixels);
+    NSUInteger height = MIN((NSUInteger)pixels.size.height, ripple ? kRipplePixels : kBackdropPixels);
     id<MTLBuffer> buffer = [frame.device newBufferWithLength:width * height * 4 options:MTLResourceStorageModeShared];
     id<MTLCommandBuffer> commands = [queue commandBuffer];
     id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
@@ -611,7 +659,20 @@ static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place) {
    destinationBytesPerImage:width * height * 4];
     [blit endEncoding];
     MTLPixelFormat format = frame.pixelFormat;
+    CGRect copied = CGRectMake(pixels.origin.x / frame.width, pixels.origin.y / frame.height,
+                               (CGFloat)width / frame.width, (CGFloat)height / frame.height);
     [commands addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        if (ripple) {
+            if (done.status != MTLCommandBufferStatusCompleted) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                // Without a color space, the layer's colors are the display's own.
+                CGColorSpaceRef space = view.gameLayer.colorspace ?: view.window.screen.colorSpace.CGColorSpace;
+                CGImageRef image = create_image(buffer.contents, width, height, format, space);
+                if (image) [view.sidebar updateRippleWithImage:image frame:window_rect(view, copied)];
+                CGImageRelease(image);
+            });
+            return;
+        }
         CGFloat color[3];
         if (done.status != MTLCommandBufferStatusCompleted ||
             !average_color(buffer.contents, width * height, format, color)) return;
@@ -623,11 +684,17 @@ static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place) {
 
 // Four times a second: asks the main thread for the place, then reads it in the next frame.
 static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
+    CGRect ripple = view.ripplePlace;
+    if (!CGRectIsEmpty(ripple)) {
+        [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+            if (shown.presentedTime > 0) read_backdrop(view, ((id<CAMetalDrawable>)shown).texture, ripple, YES);
+        }];
+    }
     CGRect place = view.backdropPlace;
     if (!CGRectIsEmpty(place)) {
         view.backdropPlace = CGRectZero;
         [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
-            if (shown.presentedTime > 0) read_backdrop(view, ((id<CAMetalDrawable>)shown).texture, place);
+            if (shown.presentedTime > 0) read_backdrop(view, ((id<CAMetalDrawable>)shown).texture, place, NO);
         }];
         return;
     }
@@ -635,12 +702,9 @@ static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
     if (now - view.lastBackdrop < 0.25) return;
     view.lastBackdrop = now;
     dispatch_async(dispatch_get_main_queue(), ^{
-        NSRect frame = view.gameLayer.frame;
-        NSRect wanted = [view convertRect:view.sidebar.backdropFrame fromView:nil];
-        if (NSIsEmptyRect(view.sidebar.backdropFrame) || NSIsEmptyRect(frame)) return;
-        view.backdropPlace = CGRectMake((NSMinX(wanted) - NSMinX(frame)) / NSWidth(frame),
-                                        (NSMaxY(frame) - NSMaxY(wanted)) / NSHeight(frame),
-                                        NSWidth(wanted) / NSWidth(frame), NSHeight(wanted) / NSHeight(frame));
+        view.backdropPlace = place_in_frame(view, view.sidebar.backdropFrame);
+        // The ripple is over, or the window has another size.
+        if (!CGRectIsEmpty(view.ripplePlace)) view.ripplePlace = place_in_frame(view, view.sidebar.rippleFrame);
     });
 }
 
@@ -930,6 +994,7 @@ static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
     }
     if (show == self.sidebar.showsButton) return;
     self.sidebar.showsButton = show;
+    if (self.samplesBackdrop) self.ripplePlace = place_in_frame(self, self.sidebar.rippleFrame);
     [self.window invalidateCursorRectsForView:self];
 }
 

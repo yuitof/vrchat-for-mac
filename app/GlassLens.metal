@@ -1,5 +1,6 @@
-// The lens that the sidebar's segmented control lifts its thumb into (app/GameSidebar.swift).
-// SwiftUI cannot do this with its own glass: glass does not show other glass.
+// What the sidebar bends itself (app/GameSidebar.swift): the names under the lens that its segmented
+// control lifts its thumb into, and the game around its button when that appears. SwiftUI's own glass
+// can do neither: it does not show other glass, and has no waves.
 //
 // SPDX-License-Identifier: MIT
 #include <metal_stdlib>
@@ -42,4 +43,32 @@ static float capsule_distance(float2 p, float2 half_size) {
     half white = half(saturate(rim * (0.16 + 0.78 * glint) + glow * (0.05 + 0.15 * glint) + 0.03) * lift);
     color = color * (1 - white) + half4(white);
     return mix(outside, color, half(saturate(0.5 - d)));
+}
+
+// LAYER with a wave on its way out from a drop of RADIUS at CENTER, and clear where the wave is not.
+// PROGRESS goes from 0 to 1. Like water, the wave bends what is under it, parts its colors a little and
+// catches the light.
+[[ stitchable ]] half4 glass_ripple(float2 position, SwiftUI::Layer layer, float2 size, float2 center,
+                                    float radius, float progress) {
+    float2 p = position - center;
+    float d = length(p);
+    float crest = radius * (0.9 + 3.6 * progress);
+    float width = radius * (0.42 + 0.5 * progress);
+    float x = (d - crest) / width;
+    float height = exp(-x * x);
+    float trough = exp(-(x + 1.7) * (x + 1.7));
+    float strength = smoothstep(0.0, 0.12, progress) * pow(1 - progress, 1.3);
+    half cover = half(smoothstep(0.01, 0.5, max(height, trough)) * smoothstep(0.0, 0.3, strength));
+    if (cover <= 0) return half4(0);
+
+    // The slope of the wave bends it.
+    float2 away = p / max(d, 1e-3);
+    float bend = radius * 0.85 * strength * (x * height - 0.6 * (x + 1.7) * trough);
+    float2 low = float2(0.5), high = size - 0.5;
+    half4 color = layer.sample(clamp(position + away * bend, low, high));
+    half red = layer.sample(clamp(position + away * bend * 0.8, low, high)).r;
+    half blue = layer.sample(clamp(position + away * bend * 1.2, low, high)).b;
+    color = half4(red, color.g, blue, 1);
+    color.rgb += half(strength * (0.11 * height - 0.08 * trough));
+    return half4(saturate(color.rgb), 1) * cover;
 }

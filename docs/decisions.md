@@ -1116,10 +1116,11 @@ ADR-0044. **[V]**
 
 **Changes save themselves** (requested by the project owner). There is no Apply button and no
 confirmation: the panel sends the draft 0.3 seconds after the last change, and when it closes.
-"Applies next launch" marks what the running session does not use yet. A disk cannot shrink, so its
-capacity is saved only when it is complete, with Return or by closing the panel. A capacity that
-this Mac cannot have keeps the panel open once to say so. A dragged choice is saved when it is let
-go, not for each choice it passes. The Settings window keeps Apply. **[V]**
+"Applies next launch" marks what the running session does not use yet. It is in the line of the
+section's title, so that nothing moves when it comes. A disk cannot shrink, so its capacity is a
+slider from the disk's size to that of the Mac's volume, and is saved only when the slider is let go.
+A dragged choice is saved in the same way, not for each choice it passes. The Settings window keeps
+Apply and a field for the capacity. **[V]**
 
 **One center for each corner.** The window's corner, the panel's corner and the round button in it
 are circles around the same point (radius 26, 23 and 16). The Close button takes the button's place,
@@ -1134,36 +1135,51 @@ title bar passes clicks on the glass to the panel.
 cannot show what is under other glass. **[R]** (Apple, WWDC25 session 323: “glass can not sample
 other glass”.) On the panel, clear and regular glass were both almost black, also joined with
 `glassEffectUnion`. **[V]** What lies on the panel, its round buttons and its lists, therefore has
-the same look from a system material, an edge light and a shadow. The panel's glass is clear, over a
-system material at 70% that blurs the game a little and keeps white text legible, and the panel is
-dark in light mode too. A shade of 40% fades out around the panel, so that the rest of the game
-keeps its brightness (requested by the project owner). The glass does not fade in or out: the button
-grows from a drop and shrinks into one, and the growing panel uncovers the settings. The panel is as
-high as its settings, and they scroll in a lower window. The title, the version and the buttons then
-stay in place. The system's scroll edge effect did not blur rows inside clear glass, so each row
-blurs and fades by how far it is under them.
+the same look from a system material, an edge light and a shadow. The panel's glass is regular glass
+with 12% white, without which it is almost black over a dark game, and the game around it is not
+shaded (both requested by the project owner). It is AppKit's `NSGlassEffectView`, always dark:
+SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned
+light over a white game, under white text. **[V]** The panel does not fade in or out: the button grows
+into it, and it uncovers the settings. It is as high as its settings, and they scroll in a lower
+window. The title, the version and the buttons then stay in place. The system's scroll edge effect did
+not blur rows inside clear glass, so each row blurs and fades by how far it is under them.
 
 **Controls that turn into a lens** (requested by the project owner). In iOS 26 a control's thumb
 becomes clear glass while it is used. **[R]** (Apple, WWDC25 sessions 284 and 323.) SwiftUI's
 interactive glass works only on iOS **[R]**, and glass on the panel is almost black, so the app
-draws its own. Camera quality has a flat piece of glass on the current choice. Held or on its way,
-it is larger than the track and bends, magnifies and tints the names under it. Less and more grow
-the same lens under a press, which repeats faster the longer it lasts. `app/GlassLens.metal` draws
+draws its own. The choices of camera quality other than the current one are dim, and nothing else marks
+it. A press lifts a lens from it, which is larger than the track and bends, magnifies and tints the
+names under it in the Mac's accent color, and is gone once it has arrived. The capacity's slider lifts
+the same lens, and less and more grow it under a press, which repeats faster the longer it lasts.
+`app/GlassLens.metal` draws
 the lens over the control's own picture. A build without Metal's compiler has no
 `GlassLens.metallib`, and its lens bends nothing. Guest disk and the screenshots location are fields
-that grow into a list of the field's width around the current choice, for a click or a drag. With
-Reduce Motion nothing lifts or stretches.
+that grow into a list of the field's width around the current choice, for a click or a drag. The list
+shrinks into the field at the width of the new name, and its glass thins out only at the end. With
+Reduce Motion nothing lifts, stretches or ripples.
 
 **Website.** The panel's website button sends a request without an address. The launcher opens the
 one page it knows, so the sandboxed process cannot open others.
 
-**The button suits the game behind it.** Clear glass does not adapt, so the executor reads the
+**The button comes and goes like the camera under iPhone Duo's inner display** (requested by the
+project owner). There a solid dot grows from a point in 0.3 seconds, a ripple runs from it through the
+picture, and its light comes on last. It goes in 0.4 seconds to a point, without a ripple. **[R]**
+(Measured from the frames of two hands-on videos, youtube.com/shorts/6jRGRLQ1Z6Y and
+youtube.com/shorts/XcKF-p6i0Dk. Apple does not describe it.) The button does the same, with its icon as
+the light. No system effect bends the game in a wave, so while the button appears, for about 0.6
+seconds, the executor copies the picture around it from each frame that is on the display, at most 512
+by 512 pixels, and a second shader in `app/GlassLens.metal` runs the wave through the copy. Without
+Metal's compiler there is no wave. **[V]** Its colors were within 8 of 255 of the game's.
+
+**The button suits the game behind it.** The executor reads the
 color. Four times a second, also while the button is hidden, it copies the pixels at the button's
 place from a frame that is on the display and gives their average to the panel. The icon turns dark
 and the button light above 60% brightness, and back below 50%. The guest chooses the size and format
 of its frames: the copy is clipped to the frame, at most 128 by 128 pixels, and other than 32-bit
-formats are not read, which leaves the light icon. No pixels leave the executor. **[V]** On a 120 Hz
-display the stand-in picture kept 8.33 ms between frames at the 99th percentile.
+formats are not read, which leaves the light icon. No pixels leave the executor, and those of the
+ripple go only back to the same window. **[V]** On a 120 Hz
+display the stand-in picture kept 8.33 ms between frames at the 99th percentile. **[I]** The frame
+pacing during the ripple is unmeasured.
 
 **The button stays out of the way of play.** It hides while the Mac's pointer is locked for
 mouse-look. While VRChat draws its own pointer, in its menus, the button shows as that pointer moves

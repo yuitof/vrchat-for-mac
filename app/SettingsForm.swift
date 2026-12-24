@@ -44,7 +44,7 @@ struct SettingsSnapshot: Codable, Equatable {
     /// The Mac's chip and memory.
     var mac: String { "\(hardware) · \(host.memoryGiB) GB" }
 
-    private func disk(_ name: String) -> GuestDisk? { disks.first { $0.name == name } }
+    func disk(_ name: String) -> GuestDisk? { disks.first { $0.name == name } }
 
     /// The capacity the form shows for CONFIGURATION, or an empty string when it is unknown.
     func capacityText(for configuration: VMConfiguration) -> String {
@@ -140,6 +140,13 @@ final class SettingsDraft: ObservableObject {
 
     private var capacity: Int? { Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
+    /// From what the disk has, because it cannot shrink, to what its volume has. Nil if either is unknown.
+    var capacityRange: ClosedRange<Int>? {
+        guard let disk = snapshot.disk(configuration.instance), disk.capacityGiB > 0,
+              disk.capacityGiB < disk.maximumCapacityGiB else { return nil }
+        return disk.capacityGiB...disk.maximumCapacityGiB
+    }
+
     /// The configuration with the edited capacity, if the launcher accepts it.
     private func checkedConfiguration() async -> VMConfiguration? {
         var checked = configuration
@@ -172,7 +179,7 @@ final class SettingsDraft: ObservableObject {
     }
 
     /// Saves the changes without asking, as the sidebar does while they are made. A disk cannot
-    /// shrink, so its capacity is saved only when it is typed in full. Returns whether all is saved.
+    /// shrink, so its capacity is saved only when it is chosen. Returns whether all is saved.
     func save(withCapacity: Bool) async -> Bool {
         let savesCapacity = withCapacity && capacityEdited
         let typed = capacityText, quality = cameraQuality
@@ -235,6 +242,8 @@ struct VirtualMachineRows: View {
 
     private var host: HostResources { draft.snapshot.host }
 
+    @Environment(\.capacityControl) private var capacityControl
+
     private var capacityHelp: String {
         "The disk uses space only as data is written. It can be expanded up to \(draft.snapshot.maximumCapacityGiB(for: draft.configuration)) GiB, the size of the volume that holds it."
     }
@@ -278,17 +287,21 @@ struct VirtualMachineRows: View {
                 .modifier(RollingNumber(value: draft.configuration.memoryGiB))
                 .help("Up to \(host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB.")
         }
-        LabeledContent {
-            HStack {
-                TextField("Maximum data capacity in GiB", text: $draft.capacityText)
-                    .labelsHidden()
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 72)
-                Text("GiB")
+        if let capacityControl {
+            capacityControl(draft).help(capacityHelp)
+        } else {
+            LabeledContent {
+                HStack {
+                    TextField("Maximum data capacity in GiB", text: $draft.capacityText)
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 72)
+                    Text("GiB")
+                }
+            } label: {
+                Text("Maximum data capacity")
+                    .help(capacityHelp)
             }
-        } label: {
-            Text("Maximum data capacity")
-                .help(capacityHelp)
         }
         if draft.snapshot.diskExpansionFailed {
             Text("Linux could not expand the file system. VRChat will retry at the next launch.")
@@ -408,7 +421,7 @@ struct CountStepper: View {
 }
 
 /// The number in a label rolls to VALUE in the sidebar.
-private struct RollingNumber: ViewModifier {
+struct RollingNumber: ViewModifier {
     let value: Int
     @Environment(\.usesGlassControls) private var usesGlassControls
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -429,6 +442,10 @@ private struct CountControlKey: EnvironmentKey {
     static let defaultValue: ((CountStepper) -> AnyView)? = nil
 }
 
+private struct CapacityControlKey: EnvironmentKey {
+    static let defaultValue: ((SettingsDraft) -> AnyView)? = nil
+}
+
 private struct ChoiceControlKey: EnvironmentKey {
     static let defaultValue: ((ChoicePicker) -> AnyView)? = nil
 }
@@ -444,6 +461,12 @@ extension EnvironmentValues {
     var countControl: ((CountStepper) -> AnyView)? {
         get { self[CountControlKey.self] }
         set { self[CountControlKey.self] = newValue }
+    }
+
+    /// Draws the row of the disk's capacity in place of a text field.
+    var capacityControl: ((SettingsDraft) -> AnyView)? {
+        get { self[CapacityControlKey.self] }
+        set { self[CapacityControlKey.self] = newValue }
     }
 
     /// Draws a ChoicePicker in place of its menu.

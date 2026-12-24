@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
 // Settings as a Liquid Glass sidebar over the right side of the game window (ADR-0048). One piece
-// of glass is the button in the window's corner and grows into the sidebar, which shades the game
-// around it. scripts/build-app.sh builds this with SettingsForm.swift into libvfm_sidebar.dylib. A
-// build with an SDK older than macOS 26 has no sidebar, and the game keeps the Settings window.
+// of glass is the button in the window's corner and grows into the sidebar.
+// scripts/build-app.sh builds this with SettingsForm.swift into libvfm_sidebar.dylib. A build with an
+// SDK older than macOS 26 has no sidebar, and the game keeps the Settings window.
 #if compiler(>=6.2)
 import AppKit
 import SwiftUI
@@ -60,10 +60,37 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         set {
             guard newValue != model.showsButton else { return }
             overlay.isHidden = false
-            withAnimation(animation(newValue ? .spring(duration: 0.45, bounce: 0.4) : .smooth(duration: 0.3))) {
+            // As the camera under the display of iPhone Duo: a solid drop grows from a point, and its icon
+            // comes last. It goes the other way, slower and without a ripple.
+            model.buttonComes = newValue
+            withAnimation(animation(newValue ? .timingCurve(0.33, 1, 0.68, 1, duration: 0.3)
+                                             : .timingCurve(0.33, 1, 0.68, 1, duration: 0.4).delay(0.08))) {
                 model.showsButton = newValue
             } completion: { [self] in hideUnusedOverlay() }
+            if newValue, !isOpen, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { startRipple() }
         }
+    }
+
+    private func startRipple() {
+        guard RippleView.function != nil else { return }
+        let ripple = Ripple()
+        model.ripple = ripple
+        DispatchQueue.main.asyncAfter(deadline: .now() + Ripple.delay + Ripple.duration + 0.05) { [model] in
+            if model.ripple === ripple { model.ripple = nil }
+        }
+    }
+
+    var rippleFrame: NSRect {
+        guard model.ripple != nil else { return .zero }
+        let button = SidebarLayout.buttonFrame(in: overlay.bounds)
+        let place = button.insetBy(dx: -Ripple.reach * button.width / 2, dy: -Ripple.reach * button.width / 2)
+        return overlay.convert(place.intersection(overlay.bounds), to: nil)
+    }
+
+    func updateRipple(with image: CGImage, frame: NSRect) {
+        var place = overlay.convert(frame, from: nil)
+        if !overlay.isFlipped { place.origin.y = overlay.bounds.height - place.maxY }
+        model.ripple?.picture = Ripple.Picture(image: image, frame: place)
     }
 
     var buttonFrame: NSRect {
@@ -87,6 +114,7 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         overlay.window?.makeFirstResponder(overlay)
         DispatchQueue.main.async { [self] in
             guard isOpen else { return }
+            model.buttonComes = false
             withAnimation(animation(.spring(duration: 0.5, bounce: 0.24))) { model.expanded = true }
         }
     }
@@ -158,13 +186,6 @@ private enum SidebarLayout {
     static let cardCornerRadius: CGFloat = 12
     static let rowInset: CGFloat = 16
     static let rowHeight: CGFloat = 46
-    /// Of the game under and close around the sidebar.
-    static let dimming = 0.4
-    /// How far around the sidebar half of the dimming reaches.
-    static let shade: CGFloat = 40
-    /// How much of what is under clear glass is blurred, so that white text is legible on it.
-    static let haze = 0.7
-
     /// As high as the settings, which scroll in a window that is lower.
     static func size(in game: CGSize, settingsHeight: CGFloat) -> CGSize {
         CGSize(width: max(buttonSize, min(400, game.width - margin * 2)),
@@ -195,6 +216,8 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     @Published var expanded = false
     /// The title of the field whose list is open.
     @Published var openList: String?
+    /// Also while it shrinks into its field.
+    @Published var presentedList: String?
     @Published var highlightedRow: Int?
     @Published var listDrag: ListDrag?
     /// Whether the drag that is under way opened the list.
@@ -203,12 +226,17 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// A press or drag in a field or its list.
     struct ListDrag: Equatable {
         var field: String
+        /// It began in the field, not in the open list.
+        var opens: Bool
         var start: CGPoint
         var location: CGPoint
         var isOver: Bool
     }
 
     @Published var showsButton = true
+    /// The button grows from a point, not from the sidebar.
+    var buttonComes = false
+    @Published var ripple: Ripple?
     @Published var backdrop = Backdrop()
     @Published var presentsSettings = false
     /// What the settings need at the sidebar's width, without scrolling.
@@ -323,9 +351,17 @@ private struct SidebarView: View {
         GeometryReader { geometry in
             glass(SidebarLayout.size(in: geometry.size, settingsHeight: model.settingsHeight))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .background {
+                    if let ripple = model.ripple {
+                        let button = SidebarLayout.buttonFrame(in: CGRect(origin: .zero, size: geometry.size))
+                        RippleView(ripple: ripple, center: CGPoint(x: button.midX, y: geometry.size.height - button.midY),
+                                   radius: button.width / 2)
+                            .id(ObjectIdentifier(ripple))
+                    }
+                }
         }
         .ignoresSafeArea()
-        // Clear glass over the dimmed game has light text in light mode too.
+        // The text is light in light mode too, so the glass is dark.
         .environment(\.colorScheme, .dark)
     }
 
@@ -355,10 +391,11 @@ private struct SidebarView: View {
                 .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
                 .foregroundStyle(model.backdrop.label)
                 .help("Settings (⌘,)")
-                .scaleEffect(isShown ? 1 : 0.3)
-                .blur(radius: expanded || !isShown ? 8 : 0)
-                .animation(expanded ? .easeOut(duration: 0.08) : .easeOut(duration: 0.12).delay(0.16)) {
-                    $0.opacity(expanded ? 0 : 1)
+                .blur(radius: expanded ? 8 : 0)
+                .animation(expanded ? .easeOut(duration: 0.08)
+                                    : !isShown ? .easeIn(duration: 0.1)
+                                    : .easeOut(duration: 0.12).delay(model.buttonComes ? 0.24 : 0.16)) {
+                    $0.opacity(expanded || !isShown ? 0 : 1)
                 }
                 .offset(x: expanded ? -shift : 0, y: expanded ? shift : 0)
                 .allowsHitTesting(!expanded)
@@ -367,19 +404,9 @@ private struct SidebarView: View {
         .frame(width: expanded ? size.width : button, height: expanded ? size.height : button,
                alignment: .topTrailing)
         .frame(width: expanded ? size.width : drop, height: expanded ? size.height : drop)
-        .modifier(LiquidGlass(shape: RoundedRectangle(cornerRadius: expanded ? SidebarLayout.cornerRadius : drop / 2,
-                                                      style: .circular),
+        .modifier(LiquidGlass(radius: expanded ? SidebarLayout.cornerRadius : drop / 2,
                               press: expanded ? LiquidPress() : press,
-                              isBright: model.backdrop.isBright && !expanded, shadow: expanded ? 28 : 7))
-        .background {
-            // The shade on the game, which fades out around the sidebar.
-            RoundedRectangle(cornerRadius: SidebarLayout.cornerRadius + SidebarLayout.shade)
-                .fill(.black.opacity(expanded ? SidebarLayout.dimming : 0))
-                .padding(-SidebarLayout.shade)
-                .blur(radius: SidebarLayout.shade)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+                              isBright: model.backdrop.isBright && !expanded))
         .padding([.top, .trailing], expanded ? SidebarLayout.margin : SidebarLayout.buttonInset + (button - drop) / 2)
     }
 
@@ -396,6 +423,73 @@ private struct SidebarView: View {
             .padding()
         } else {
             ProgressView()
+        }
+    }
+}
+
+/// The wave that the button sends through the game when it appears.
+private final class Ripple: ObservableObject {
+    static let delay = 0.1
+    static let duration = 0.42
+    /// How far it goes from the button, in the button's radius.
+    static let reach: CGFloat = 4.5
+
+    /// The game around the button, from the top left of the sidebar's view.
+    struct Picture {
+        let image: CGImage
+        let frame: CGRect
+    }
+
+    @Published var picture: Picture?
+}
+
+@available(macOS 26.0, *)
+private struct RippleView: View {
+    /// Nil in a build without Metal's compiler: there is then no ripple.
+    static let function = Bundle.main.url(forResource: "GlassLens", withExtension: "metallib")
+        .map { ShaderFunction(library: ShaderLibrary(url: $0), name: "glass_ripple") }
+
+    @ObservedObject var ripple: Ripple
+    let center: CGPoint
+    let radius: CGFloat
+    @State private var progress = 0.0
+
+    var body: some View {
+        Wave(picture: ripple.picture, center: center, radius: radius, progress: progress)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                withAnimation(.linear(duration: Ripple.duration).delay(Ripple.delay)) { progress = 1 }
+            }
+    }
+
+    /// It is there before the first picture, so that the picture joins a wave under way.
+    private struct Wave: View, Animatable {
+        let picture: Ripple.Picture?
+        let center: CGPoint
+        let radius: CGFloat
+        var progress: Double
+
+        var animatableData: Double {
+            get { progress }
+            set { progress = newValue }
+        }
+
+        var body: some View {
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if let picture, let function = RippleView.function, progress > 0, progress < 1 {
+                    let frame = picture.frame
+                    Image(decorative: picture.image, scale: 1)
+                        .resizable()
+                        .frame(width: frame.width, height: frame.height)
+                        .layerEffect(Shader(function: function, arguments: [
+                            .float2(frame.size), .float2(center.x - frame.minX, center.y - frame.minY),
+                            .float(radius), .float(progress),
+                        ]), maxSampleOffset: CGSize(width: radius, height: radius))
+                        .offset(x: frame.minX, y: frame.minY)
+                }
+            }
         }
     }
 }
@@ -440,10 +534,11 @@ private struct GlassSettings: View {
         }
         .font(.system(size: 14))
         .labeledContentStyle(GlassRowStyle())
-        .textFieldStyle(.plain)
         .buttonBorderShape(.capsule)
         .environment(\.usesGlassControls, true)
-        .environment(\.isOverBright, model.backdrop.isBright)
+        .environment(\.capacityControl) { draft in
+            AnyView(CapacityRow(draft: draft) { Task { await model.save(withCapacity: true) } })
+        }
         .environment(\.countControl) { AnyView(GlassStepper(counter: $0)) }
         .environment(\.choiceControl) { picker in
             picker.symbol == nil ? AnyView(GlassChoices(picker: picker)) : AnyView(ListField(model: model, picker: picker))
@@ -457,7 +552,6 @@ private struct GlassSettings: View {
         }
         .onChange(of: draft.configuration) { model.saveSoon() }
         .onChange(of: draft.cameraQuality) { model.saveSoon() }
-        .onSubmit { Task { await model.save(withCapacity: true) } }
     }
 
     /// Rows and their cards are faint under the title and gone at the edge of the glass.
@@ -510,18 +604,6 @@ extension EnvironmentValues {
     }
 }
 
-private struct IsOverBrightKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// Whether the game behind the sidebar is bright.
-    fileprivate var isOverBright: Bool {
-        get { self[IsOverBrightKey.self] }
-        set { self[IsOverBrightKey.self] = newValue }
-    }
-}
-
 extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
     fileprivate static var settings: NamedCoordinateSpace { .named("settings") }
 }
@@ -554,12 +636,20 @@ private struct GlassCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, SidebarLayout.rowInset)
-                    .accessibilityAddTraits(.isHeader)
-                    .modifier(BlurUnderBars())
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    // Beside the title, so that it moves nothing.
+                    if appliesNextLaunch {
+                        Text("Applies next launch").font(.system(size: 11)).transition(.blurReplace)
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .animation(.smooth(duration: 0.25), value: appliesNextLaunch)
+                .padding(.horizontal, SidebarLayout.rowInset)
+                .modifier(BlurUnderBars())
             }
             VStack(spacing: 0) {
                 Group(subviews: content) { rows in
@@ -574,13 +664,6 @@ private struct GlassCard<Content: View>: View {
                 }
             }
             .background(.white.opacity(0.1), in: .rect(cornerRadius: SidebarLayout.cardCornerRadius))
-            if appliesNextLaunch {
-                Text("Applies next launch")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, SidebarLayout.rowInset)
-                    .modifier(BlurUnderBars())
-            }
         }
     }
 }
@@ -623,8 +706,8 @@ private struct GlassRowStyle: LabeledContentStyle {
     }
 }
 
-/// Choices side by side, as in the tab bar of iOS. A flat piece of glass is on the current one. Held or on
-/// its way, it is a lens that is larger than the track and that bends and tints the names under it.
+/// Choices side by side. The others are dim. A press lifts a lens from the current one, which is larger than
+/// the track and bends and tints the names under it, and which is gone when it has arrived.
 @available(macOS 26.0, *)
 private struct GlassChoices: View {
     let picker: ChoicePicker
@@ -817,28 +900,25 @@ private struct GlassTrack: View, Animatable {
 
     let cells: [Cell]
     let segment: CGFloat
-    /// The glass stays on a choice. Otherwise it is a drop that comes and goes.
+    /// The glass comes from the current choice. Otherwise it is a drop that grows under the press.
     let isChoice: Bool
     /// The center of the glass.
     var thumb: CGFloat
-    /// 1 is a lens. At 0 a choice has flat glass, and a drop is gone.
+    /// 1 is a lens, 0 is no glass.
     var lift: CGFloat
     var stretch: CGFloat
 
-    /// Nil in a build without Metal's compiler: the lens then bends nothing.
-    private static let lens = Bundle.main.url(forResource: "GlassLens", withExtension: "metallib")
-        .map { ShaderFunction(library: ShaderLibrary(url: $0), name: "glass_lens") }
     /// Around the track, for the lens.
     private static let room: CGFloat = 16
-    @Environment(\.isOverBright) private var isOverBright
-    private var tint: Color { isOverBright ? Color(red: 0, green: 0.3, blue: 0.8) : Color(red: 0.36, green: 0.79, blue: 1) }
+    /// The accent color in System Settings.
+    static let tint = Color(nsColor: .controlAccentColor)
 
     var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
         get { AnimatablePair(thumb, AnimatablePair(lift, stretch)) }
         set { (thumb, lift, stretch) = (newValue.first, newValue.second.first, newValue.second.second) }
     }
 
-    /// 2 points inside the track at rest, and 4 beyond it when lifted.
+    /// 4 points beyond the track when lifted.
     private var size: CGSize {
         let rest = CGSize(width: segment - 4, height: Self.height - 4)
         let lens = isChoice ? CGSize(width: rest.width + 20 * lift, height: rest.height + 12 * lift)
@@ -855,30 +935,19 @@ private struct GlassTrack: View, Animatable {
             if !isChoice {
                 Rectangle().fill(.white.opacity(0.2 * (1 - strength))).frame(width: 1, height: 16)
             }
-            row.foregroundStyle(.white).mask {
+            row.foregroundStyle(.white.opacity(isChoice ? 0.5 : 1)).mask {
                 Rectangle().overlay { if isChoice { glass.blendMode(.destinationOut) } }.compositingGroup()
             }
             if isChoice {
-                row.foregroundStyle(Color.white.mix(with: tint, by: strength)).mask { glass }
-                glass.hidden().overlay {
-                    GlassEdge(shape: Capsule()).opacity(0.8 * (1 - strength)).frame(width: size.width, height: size.height)
-                        .position(x: thumb, y: Self.height / 2)
-                }
+                row.foregroundStyle(Color.white.mix(with: Self.tint, by: strength)).mask { glass }
             }
         }
         .frame(width: segment * CGFloat(cells.count), height: Self.height)
         .padding(Self.room)
-        .modifier(Refraction(function: Self.lens, center: center, size: size, strength: strength))
-        .background {
-            GlassShadow(shape: Capsule(), radius: 6, opacity: 0.4 * strength)
-                .frame(width: size.width, height: size.height)
-                .position(center)
-        }
+        .modifier(GlassLens(center: CGPoint(x: thumb + Self.room, y: Self.height / 2 + Self.room), size: size,
+                            strength: strength))
         .padding(-Self.room)
     }
-
-    /// In the padded track.
-    private var center: CGPoint { CGPoint(x: thumb + Self.room, y: Self.height / 2 + Self.room) }
 
     private var glass: some View {
         Capsule().frame(width: size.width, height: size.height).position(x: thumb, y: Self.height / 2)
@@ -897,15 +966,22 @@ private struct GlassTrack: View, Animatable {
         }
         .font(.system(size: 13, weight: .medium))
     }
+}
 
-    private struct Refraction: ViewModifier {
-        let function: ShaderFunction?
-        let center: CGPoint
-        let size: CGSize
-        let strength: CGFloat
+/// Shows what is under a capsule through a lens, which SwiftUI's own glass cannot do on the sidebar.
+@available(macOS 26.0, *)
+private struct GlassLens: ViewModifier {
+    /// Nil in a build without Metal's compiler: the lens then bends nothing.
+    private static let function = Bundle.main.url(forResource: "GlassLens", withExtension: "metallib")
+        .map { ShaderFunction(library: ShaderLibrary(url: $0), name: "glass_lens") }
 
-        func body(content: Content) -> some View {
-            if let function {
+    let center: CGPoint
+    let size: CGSize
+    let strength: CGFloat
+
+    func body(content: Content) -> some View {
+        Group {
+            if let function = Self.function {
                 content.layerEffect(Shader(function: function, arguments: [
                     .float2(center), .float2(size.width / 2, size.height / 2), .float(strength),
                 ]), maxSampleOffset: CGSize(width: 24, height: 24), isEnabled: strength > 0)
@@ -919,6 +995,170 @@ private struct GlassTrack: View, Animatable {
                 }
             }
         }
+        .background {
+            GlassShadow(shape: Capsule(), radius: 6, opacity: 0.4 * strength)
+                .frame(width: size.width, height: size.height)
+                .position(center)
+        }
+    }
+}
+
+/// The disk's capacity, with a slider under its name. It is saved when the slider is let go.
+@available(macOS 26.0, *)
+private struct CapacityRow: View {
+    @ObservedObject var draft: SettingsDraft
+    let save: () -> Void
+
+    private var value: Int { Int(draft.capacityText) ?? draft.capacityRange?.lowerBound ?? 0 }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text("Maximum data capacity")
+                Spacer()
+                Text("\(value) GiB").modifier(RollingNumber(value: value))
+            }
+            if let range = draft.capacityRange {
+                GlassSlider(title: "Maximum data capacity", value: Binding { value } set: { draft.capacityText = String($0) },
+                            range: range, step: 8, commit: save)
+            }
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+}
+
+/// A slider like the one in iOS. Held, its thumb is a lens over the track.
+@available(macOS 26.0, *)
+private struct GlassSlider: View {
+    let title: LocalizedStringKey
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    /// The slider stops at the multiples of this and at the ends.
+    let step: Int
+    let commit: () -> Void
+    @State private var width: CGFloat = 0
+    /// The center of the thumb while it is held.
+    @State private var held: CGFloat?
+    /// From the center of the thumb to the pointer.
+    @State private var grip: CGFloat = 0
+    @State private var isLifted = false
+    @State private var stretch: CGFloat = 0
+    @GestureState private var isDragging = false
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    private var ends: ClosedRange<CGFloat> {
+        let inset = GlassSliderTrack.thumb.width / 2
+        return inset...max(width - inset, inset + 1)
+    }
+
+    private func position(of value: Int) -> CGFloat {
+        let part = CGFloat(range.clamp(value) - range.lowerBound) / CGFloat(range.count - 1)
+        return ends.lowerBound + part * (ends.upperBound - ends.lowerBound)
+    }
+
+    private func value(at x: CGFloat) -> Int {
+        let part = (x - ends.lowerBound) / (ends.upperBound - ends.lowerBound)
+        if part <= 0 { return range.lowerBound }
+        if part >= 1 { return range.upperBound }
+        let exact = CGFloat(range.lowerBound) + part * CGFloat(range.count - 1)
+        return range.clamp(Int((exact / CGFloat(step)).rounded()) * step)
+    }
+
+    var body: some View {
+        GlassSliderTrack(thumb: held ?? position(of: value), lift: isLifted ? 1 : 0, stretch: stretch)
+            .frame(height: GlassSliderTrack.height)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .contentShape(Rectangle())
+            .gesture(drag)
+            .onChange(of: isDragging) { if !isDragging, held != nil { release() } }
+            .task(id: stretch) {
+                // The pointer rests: no more changes come.
+                guard stretch != 0, (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) { stretch = 0 }
+            }
+            .focusable(interactions: .activate)
+            .onMoveCommand { direction in
+                guard direction == .left || direction == .right else { return }
+                withAnimation(GlassTrack.settle) { value = range.clamp(value + (direction == .left ? -step : step)) }
+                commit()
+            }
+            .accessibilityRepresentation {
+                Slider(value: Binding { Double(value) } set: { value = range.clamp(Int($0)); commit() },
+                       in: Double(range.lowerBound)...Double(range.upperBound), step: Double(step)) { Text(title) }
+            }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($isDragging) { _, isDragging, _ in isDragging = true }
+            .onChanged { drag in
+                let begins = held == nil
+                if begins {
+                    let offset = drag.startLocation.x - position(of: value)
+                    grip = abs(offset) < GlassSliderTrack.thumb.width / 2 + 4 ? offset : 0
+                    if !reducesMotion { withAnimation(GlassTrack.lift) { isLifted = true } }
+                }
+                let x = drag.location.x - grip
+                let inside = min(max(x, ends.lowerBound), ends.upperBound)
+                withAnimation(.interactiveSpring(response: begins ? 0.3 : 0.12, dampingFraction: 0.8)) {
+                    // The thumb gives a little at the ends.
+                    held = inside + 6 * tanh((x - inside) / 40)
+                    stretch = reducesMotion ? 0 : min(abs(drag.velocity.width) / 5000, 0.2)
+                }
+                let new = value(at: inside)
+                guard new != value else { return }
+                if new == range.lowerBound || new == range.upperBound {
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                }
+                value = new
+            }
+            .onEnded { _ in release() }
+    }
+
+    private func release() {
+        withAnimation(reducesMotion ? nil : .spring(response: 0.35, dampingFraction: 0.75)) { held = nil }
+        withAnimation(reducesMotion ? nil : GlassTrack.settle.delay(0.06)) { isLifted = false }
+        commit()
+    }
+}
+
+/// The track and the thumb of a slider at one moment.
+@available(macOS 26.0, *)
+private struct GlassSliderTrack: View, Animatable {
+    static let height: CGFloat = 26
+    static let thumb = CGSize(width: 30, height: 18)
+    private static let room: CGFloat = 16
+
+    /// The center of the thumb.
+    var thumb: CGFloat
+    /// 0 is a solid thumb, 1 is a lens.
+    var lift: CGFloat
+    var stretch: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(thumb, AnimatablePair(lift, stretch)) }
+        set { (thumb, lift, stretch) = (newValue.first, newValue.second.first, newValue.second.second) }
+    }
+
+    var body: some View {
+        let strength = min(max(lift, 0), 1)
+        let size = CGSize(width: (Self.thumb.width + 16 * lift) * (1 + stretch),
+                          height: (Self.thumb.height + 10 * lift) * (1 - stretch * 0.55))
+        ZStack(alignment: .leading) {
+            Capsule().fill(.white.opacity(0.18)).frame(height: 6)
+            Capsule().fill(Color.white.mix(with: GlassTrack.tint, by: strength)).frame(width: max(thumb, 6), height: 6)
+            Capsule()
+                .fill(.white.opacity(1 - strength))
+                .shadow(color: .black.opacity(0.25 * (1 - strength)), radius: 3, y: 1)
+                .frame(width: size.width, height: size.height)
+                .position(x: thumb, y: Self.height / 2)
+        }
+        .frame(height: Self.height)
+        .padding(Self.room)
+        .modifier(GlassLens(center: CGPoint(x: thumb + Self.room, y: Self.height / 2 + Self.room), size: size,
+                            strength: strength))
+        .padding(-Self.room)
     }
 }
 
@@ -939,11 +1179,24 @@ private struct ListLabel: View {
     static let height: CGFloat = 28
     let title: String
     let symbol: String
+    /// Shows a check mark in place of the symbol.
+    var isChecked = false
+    /// Never shortens the title.
+    var isWhole = false
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: symbol).font(.system(size: 12)).frame(width: 16)
-            Text(title).lineLimit(1).truncationMode(.middle)
+            // A symbol effect would not follow the row while it moves.
+            ZStack {
+                Image(systemName: symbol).opacity(isChecked ? 0 : 1).scaleEffect(isChecked ? 0.5 : 1)
+                Image(systemName: "checkmark").opacity(isChecked ? 1 : 0).scaleEffect(isChecked ? 1 : 0.5)
+            }
+            .font(.system(size: 12))
+            .frame(width: 16)
+            ZStack(alignment: .leading) {
+                Text(title).lineLimit(1).truncationMode(.middle).fixedSize(horizontal: isWhole, vertical: false)
+                    .id(title).transition(.blurReplace)
+            }
         }
         .font(.system(size: 13))
         .padding(.horizontal, 11)
@@ -955,18 +1208,23 @@ private struct ListLabel: View {
 /// click leaves it open.
 @available(macOS 26.0, *)
 private struct ListField: View {
-    let model: SidebarModel
+    @ObservedObject var model: SidebarModel
     let picker: ChoicePicker
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         let current = picker.choices.first { $0.id == picker.selection }
         ListLabel(title: current?.name ?? picker.selection, symbol: picker.symbol ?? "")
             .foregroundStyle(.white)
+            // The list has the name until it is back in the field.
+            .opacity(model.presentedList == picker.title ? 0 : 1)
             .background(.white.opacity(0.1), in: Capsule())
+            .clipShape(Capsule())
             .contentShape(Capsule())
+            .animation(reducesMotion ? nil : FieldList.resize, value: picker.selection)
             .help(picker.selection)
             .anchorPreference(key: ListFields.self, value: .bounds) { [.init(picker: picker, bounds: $0)] }
-            .gesture(FieldList.drag(model, field: picker.title))
+            .gesture(FieldList.drag(model, field: picker.title, opens: true))
             .accessibilityRepresentation {
                 Menu(current?.name ?? picker.selection) {
                     ForEach(picker.choices) { choice in Button(choice.name) { picker.selection = choice.id } }
@@ -983,6 +1241,8 @@ private struct FieldList: View {
     private static let inset: CGFloat = 5
     /// Between the choices and the place to add one.
     private static let gap: CGFloat = 9
+    /// From one name's width to another's.
+    static let resize = Animation.spring(response: 0.4, dampingFraction: 0.76)
 
     @ObservedObject var model: SidebarModel
     let picker: ChoicePicker
@@ -991,11 +1251,16 @@ private struct FieldList: View {
     let control: CGRect
     @State private var isPresented = false
     @State private var isGrown = false
+    /// The glass comes at once, and goes when the list is almost as small as the field.
+    @State private var isGlass = false
+    /// Where the list opened. It keeps the width while it closes, so that the names stay whole.
+    @State private var opened: CGRect?
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
-    static func drag(_ model: SidebarModel, field: String) -> some Gesture {
+    static func drag(_ model: SidebarModel, field: String, opens: Bool) -> some Gesture {
         func follow(_ value: DragGesture.Value, isOver: Bool) {
-            model.listDrag = .init(field: field, start: value.startLocation, location: value.location, isOver: isOver)
+            model.listDrag = .init(field: field, opens: opens, start: value.startLocation, location: value.location,
+                                   isOver: isOver)
         }
         return DragGesture(minimumDistance: 0, coordinateSpace: .settings)
             .onChanged { follow($0, isOver: false) }
@@ -1015,7 +1280,7 @@ private struct FieldList: View {
     private var frame: CGRect {
         let height = rowHeight * rowCount + gap + 2 * Self.inset
         // As wide as the field, but with room for the place to add a choice.
-        let width = min(max(control.width, 134), size.width - 2 * SidebarLayout.cardInset)
+        let width = min(max(control.width, 146), size.width - 2 * SidebarLayout.cardInset)
         let top = control.midY - Self.inset - (CGFloat(current) + 0.5) * rowHeight
         return CGRect(x: max(control.maxX - width, SidebarLayout.cardInset),
                       y: max(min(top, size.height - SidebarLayout.margin - height), SidebarLayout.margin),
@@ -1024,8 +1289,9 @@ private struct FieldList: View {
 
     /// The row at POINT. The one after the choices adds a choice.
     private func row(at point: CGPoint) -> Int? {
-        guard frame.contains(point) else { return nil }
-        let y = point.y - frame.minY - Self.inset
+        let list = opened ?? frame
+        guard list.contains(point) else { return nil }
+        let y = point.y - list.minY - Self.inset
         let choice = Int((y / rowHeight).rounded(.down))
         if (0..<count).contains(choice) { return choice }
         return picker.add != nil && y >= CGFloat(count) * rowHeight + gap ? count : nil
@@ -1042,11 +1308,12 @@ private struct FieldList: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .contentShape(Rectangle())
         .coordinateSpace(.settings)
-        .gesture(Self.drag(model, field: picker.title))
+        .gesture(Self.drag(model, field: picker.title, opens: false))
         .onContinuousHover(coordinateSpace: .settings) { phase in
             if case .active(let point) = phase, isOpen, model.listDrag == nil { model.highlightedRow = row(at: point) }
         }
-        .allowsHitTesting(isPresented)
+        // Not while it closes: a click then is for what is under it.
+        .allowsHitTesting(isOpen)
         .onChange(of: model.listDrag) { _, drag in if let drag, drag.field == picker.title { follow(drag) } }
         .onChange(of: isOpen) { _, isOpen in isOpen ? open() : close() }
         .onChange(of: model.expanded) { if !model.expanded { model.openList = nil } }
@@ -1054,7 +1321,7 @@ private struct FieldList: View {
 
     private var list: some View {
         let shape = RoundedRectangle(cornerRadius: isGrown ? 17 : ListLabel.height / 2)
-        let list = frame
+        let list = opened ?? frame
         let shown = isGrown ? list : control
         // The current row is on the control until the list grows.
         let content = CGFloat(current) * rowHeight + Self.inset + (rowHeight - control.height) / 2
@@ -1063,7 +1330,7 @@ private struct FieldList: View {
             .offset(x: isGrown ? 0 : -Self.inset, y: isGrown ? 0 : -content)
             .frame(width: shown.width, height: shown.height, alignment: .topLeading)
             .clipShape(shape)
-            .modifier(PanelGlass(shape: shape, shadow: 14, shadowOpacity: isGrown ? 0.45 : 0))
+            .modifier(PanelGlass(shape: shape, shadow: 14, shadowOpacity: isGrown ? 0.45 : 0, opacity: isGlass ? 1 : 0))
             .offset(x: shown.minX, y: shown.minY)
     }
 
@@ -1071,9 +1338,9 @@ private struct FieldList: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(picker.choices.enumerated()), id: \.element.id) { index, choice in
                 // The text stays where it is in the field.
-                ListLabel(title: choice.name,
-                          symbol: index == current && isGrown ? "checkmark" : picker.symbol ?? "")
-                    .contentTransition(.symbolEffect(.replace))
+                ListLabel(title: choice.name, symbol: picker.symbol ?? "", isChecked: index == current && isGrown,
+                          // On its way into a wider field, unless that has no room for it either.
+                          isWhole: index == current && !isOpen && control.width < 270)
                     .padding(.horizontal, -Self.inset)
                     .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
             }
@@ -1100,7 +1367,7 @@ private struct FieldList: View {
 
     private func follow(_ drag: SidebarModel.ListDrag) {
         if !isOpen {
-            guard !drag.isOver else { return model.listDrag = nil }
+            guard drag.opens, !drag.isOver else { return model.listDrag = nil }
             model.listDragOpened = true
             model.openList = picker.title
         }
@@ -1114,26 +1381,32 @@ private struct FieldList: View {
         model.listDragOpened = false
         // The click that opened the list leaves it open.
         guard moved else { return }
-        model.openList = nil
-        guard let row else { return }
-        if row < count {
-            picker.selection = picker.choices[row].id
-        } else {
-            picker.add?.perform()
+        if let row, row == count { picker.add?.perform() }
+        // The list shrinks to the new choice, and to the width of its name.
+        withAnimation(reducesMotion ? .easeOut(duration: 0.15) : Self.resize) {
+            if let row, row < count { picker.selection = picker.choices[row].id }
+            model.openList = nil
         }
     }
 
     private func open() {
         isPresented = true
+        opened = frame
+        model.presentedList = picker.title
         withAnimation(reducesMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.38, bounce: 0.28)) { isGrown = true }
+        withAnimation(.easeOut(duration: 0.12)) { isGlass = true }
     }
 
     private func close() {
         model.highlightedRow = nil
-        withAnimation(reducesMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.1)) {
+        withAnimation(.easeInOut(duration: 0.2).delay(reducesMotion ? 0 : 0.18)) { isGlass = false }
+        withAnimation(reducesMotion ? .easeOut(duration: 0.15) : Self.resize, completionCriteria: .removed) {
             isGrown = false
         } completion: {
-            if !isOpen { isPresented = false }
+            guard !isOpen else { return }
+            isPresented = false
+            opened = nil
+            if model.presentedList == picker.title { model.presentedList = nil }
         }
     }
 }
@@ -1160,6 +1433,17 @@ private struct HeaderTools: View {
     @ObservedObject var draft: SettingsDraft
     @State private var press = LiquidPress()
     @State private var resets = 0
+    /// The button under the pointer: 0 is Reset, 1 is the website.
+    @State private var hovered: Int?
+    /// Where the light of the pointer is, also while it goes out.
+    @State private var light = 0
+
+    private func hover(_ index: Int, _ isOver: Bool) {
+        if isOver, hovered == nil { light = index }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            if isOver { (hovered, light) = (index, index) } else if hovered == index { hovered = nil }
+        }
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -1169,16 +1453,28 @@ private struct HeaderTools: View {
             }
             // The arrow turns once, because the changes can be out of sight.
             .symbolEffect(.rotate.counterClockwise, options: .speed(2.5), value: resets)
-            .foregroundStyle(model.backdrop.label.opacity(draft.showsDefaults ? 0.35 : 1))
+            .foregroundStyle(.white.opacity(draft.showsDefaults ? 0.35 : 1))
+            .scaleEffect(hovered == 0 && !draft.showsDefaults ? 1.12 : 1)
+            .onHover { hover(0, $0) }
             .disabled(draft.showsDefaults)
             .help("Reset to this Mac’s recommended settings. The disk keeps its capacity.")
+            Rectangle()
+                .fill(.white.opacity(0.3))
+                .frame(width: 1, height: 16)
+                .accessibilityHidden(true)
             Button("Website", systemImage: "info", action: model.openWebsite)
-                .foregroundStyle(model.backdrop.label)
+                .foregroundStyle(.white)
+                .scaleEffect(hovered == 1 ? 1.12 : 1)
+                .onHover { hover(1, $0) }
                 .help("Open the website of VRChat for Mac")
         }
         .labelStyle(GlassIconStyle())
         .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-        .modifier(ButtonGlass(press: press, isBright: model.backdrop.isBright))
+        .background(alignment: light == 0 ? .leading : .trailing) {
+            // It goes from one button to the other with the pointer.
+            HoverSpot(isOn: hovered == 1 || (hovered == 0 && !draft.showsDefaults))
+        }
+        .modifier(ButtonGlass(press: press, isHovered: hovered == 1 || (hovered == 0 && !draft.showsDefaults)))
     }
 }
 
@@ -1187,14 +1483,18 @@ private struct HeaderTools: View {
 private struct CloseButton: View {
     @ObservedObject var model: SidebarModel
     @State private var press = LiquidPress()
+    @State private var isHovered = false
 
     var body: some View {
         // The shortcut works when no view has the keyboard, as after its text field went away.
         Button("Close", systemImage: "xmark", action: model.saveAndClose)
-            .foregroundStyle(model.backdrop.label)
+            .foregroundStyle(.white)
+            .scaleEffect(isHovered ? 1.12 : 1)
             .labelStyle(GlassIconStyle())
             .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-            .modifier(ButtonGlass(press: press, isBright: model.backdrop.isBright))
+            .background { HoverSpot(isOn: isHovered) }
+            .modifier(ButtonGlass(press: press, isHovered: isHovered))
+            .onHover { isOver in withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isHovered = isOver } }
             .keyboardShortcut(.cancelAction)
             .help("Close")
     }
@@ -1204,15 +1504,16 @@ private struct CloseButton: View {
 /// show the glass under it.
 private struct PanelGlass<Outline: InsettableShape>: ViewModifier {
     let shape: Outline
-    var isBright = false
     let shadow: CGFloat
     var shadowOpacity: CGFloat = 0.35
+    /// Of the glass. A list in its field has only the field's own fill.
+    var opacity: CGFloat = 1
 
     func body(content: Content) -> some View {
         content
-            .background { shape.fill(.ultraThinMaterial).environment(\.colorScheme, isBright ? .light : .dark) }
-            .background { shape.fill(.white.opacity(0.1)) }
-            .overlay { GlassEdge(shape: shape) }
+            .background { shape.fill(.ultraThinMaterial).opacity(opacity) }
+            .background { shape.fill(.white.opacity(0.1 * opacity)) }
+            .overlay { GlassEdge(shape: shape).opacity(opacity) }
             .background { GlassShadow(shape: shape, radius: shadow, opacity: shadowOpacity) }
     }
 }
@@ -1220,13 +1521,30 @@ private struct PanelGlass<Outline: InsettableShape>: ViewModifier {
 /// A round button on the sidebar, or two that are joined.
 private struct ButtonGlass: ViewModifier {
     let press: LiquidPress
-    let isBright: Bool
+    let isHovered: Bool
 
     func body(content: Content) -> some View {
         content
             .modifier(PressLight(press: press, shape: Capsule()))
-            .modifier(PanelGlass(shape: Capsule(), isBright: isBright, shadow: 6))
+            .modifier(PanelGlass(shape: Capsule(), shadow: isHovered ? 9 : 6))
             .modifier(PressStretch(press: press))
+            .scaleEffect(isHovered && !press.isPressed ? 1.05 : 1)
+    }
+}
+
+/// The light under the pointer on a round button.
+private struct HoverSpot: View {
+    let isOn: Bool
+
+    var body: some View {
+        Circle()
+            .fill(.white.opacity(0.22))
+            .frame(width: SidebarLayout.buttonSize - 6, height: SidebarLayout.buttonSize - 6)
+            .scaleEffect(isOn ? 1 : 0.4)
+            .opacity(isOn ? 1 : 0)
+            .padding(3)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -1373,32 +1691,62 @@ private struct PressStretch: ViewModifier {
     }
 }
 
-/// Clear glass with the light on its edge, the shadow and the press that it has in iOS. It is the only
-/// glass: glass cannot show what is under other glass.
+/// The button and the sidebar that it becomes: the system's regular glass, with the press that glass has
+/// in iOS.
 @available(macOS 26.0, *)
-private struct LiquidGlass<Outline: InsettableShape>: ViewModifier {
-    let shape: Outline
+private struct LiquidGlass: ViewModifier {
+    let radius: CGFloat
     let press: LiquidPress
     /// Whether it is light, for a dark icon.
     let isBright: Bool
-    let shadow: CGFloat
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .circular)
         content
             .modifier(PressLight(press: press, shape: shape))
-            .glassEffect(.clear, in: shape)
-            .background {
-                ZStack {
-                    shape.fill(.ultraThinMaterial).opacity(isBright ? 0 : SidebarLayout.haze)
-                    shape.fill(.ultraThinMaterial).opacity(isBright ? SidebarLayout.haze : 0)
-                        .environment(\.colorScheme, .light)
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
+            .background { RegularGlass(radius: radius, isBright: isBright).allowsHitTesting(false).accessibilityHidden(true) }
             .overlay { GlassEdge(shape: shape) }
-            .background { GlassShadow(shape: shape, radius: shadow, opacity: 0.45) }
             .modifier(PressStretch(press: press))
+    }
+}
+
+/// AppKit's glass. SwiftUI's kept a displaced copy of the game in it after it grew quickly, and turned
+/// light by itself over a bright game, under light text.
+@available(macOS 26.0, *)
+private struct RegularGlass: View, Animatable {
+    var radius: CGFloat
+    let isBright: Bool
+
+    var animatableData: CGFloat {
+        get { radius }
+        set { radius = newValue }
+    }
+
+    var body: some View { Glass(radius: max(radius, 0), isBright: isBright) }
+
+    private struct Glass: NSViewRepresentable {
+        let radius: CGFloat
+        let isBright: Bool
+
+        func makeNSView(context: Context) -> NSGlassEffectView {
+            let view = NSGlassEffectView()
+            view.style = .regular
+            return view
+        }
+
+        /// By itself it would not get smaller than a few points.
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSGlassEffectView, context: Context) -> CGSize? {
+            proposal.replacingUnspecifiedDimensions()
+        }
+
+        func updateNSView(_ view: NSGlassEffectView, context: Context) {
+            if view.cornerRadius != radius { view.cornerRadius = radius }
+            let name: NSAppearance.Name = isBright ? .aqua : .darkAqua
+            guard view.appearance?.name != name else { return }
+            view.appearance = NSAppearance(named: name)
+            // Without a tint, dark glass is almost black over a dark game.
+            view.tintColor = isBright ? nil : NSColor(white: 1, alpha: 0.12)
+        }
     }
 }
 
