@@ -32,6 +32,9 @@ grep -q '^@main' "$work/src/VRChatForMac.swift" && { printf 'Could not remove @m
 cp "$root/app/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string org.vfm.guide-screenshots "$app/Contents/Info.plist"
 plutil -replace CFBundleExecutable -string GuideScreenshots "$app/Contents/Info.plist"
+# Settings shows the version: the latest release's, as readers have it.
+version=$(git -C "$root" describe --tags --abbrev=0 --match 'v*' 2>/dev/null) &&
+    plutil -replace CFBundleShortVersionString -string "${version#v}" "$app/Contents/Info.plist"
 swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \
     "$work/src"/*.swift "$root/tools/guide-screenshots/Driver.swift" \

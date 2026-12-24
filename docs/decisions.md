@@ -843,12 +843,11 @@ than the Mac has.
   physical − 4 GiB, the memory kept for macOS, the GPU executor and Metal resources. Free page
   reporting returns unused guest memory, so a larger guest costs the Mac little until the game uses
   it.
-- Disk: no smaller than its files need, and at least 20 GiB (ADR-0051), and no larger than the volume
-  that holds it. The disk is sparse, so its capacity is a ceiling it reaches only as data is
-  written; space the user frees on the Mac later stays usable, which a limit at today's free space
-  would forbid. New disks stay 64 GiB (`install.sh`). Running out of space on the Mac can happen
-  under any limit, so the launcher warns before booting when the volume's free space is below both
-  what the disk can still grow and 20 GiB (Continue or Quit; once per launcher session).
+- Disk: from 16 GiB, or what its files need, to what fits on the Mac (ADR-0051). At first the only upper
+  limit was the size of the volume. New disks stay 64 GiB (`install.sh`). The disk is sparse and other
+  files can fill the Mac later under any limit, so the launcher warns before booting when the volume's
+  free space is below both what the disk can still grow and 20 GiB (Continue or Quit; once per launcher
+  session).
 - Saved values outside this Mac's limits load as the nearest allowed value. Settings labels show
   the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
   their help.
@@ -1142,7 +1141,9 @@ shaded (both requested by the project owner). On it is 35% of a color that follo
 game behind the panel between a darkest and a lightest one, so that the panel suits the game and its text
 stays white (requested by the project owner). Over black, gray and white the panel is 36, 82 and 122 of
 255 and a card on it 57, 99 and 135, on which white text has a contrast of at least 3.5 to 1. **[V]**
-The round buttons on it have more of that color (73, 108 and 140), under white icons. It
+Its round buttons do as the one that opens it: over a bright game they are light with a dark icon. The
+lists stay a step lighter than the panel in its own color, under white text (140 of 255 over a white
+game). The panel's glass
 is AppKit's `NSGlassEffectView`, always dark:
 SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned
 light over a white game, under white text. **[V]** The panel does not fade in or out: the button grows
@@ -1215,29 +1216,38 @@ Metal then fails to start.
 **Maximum data capacity** could only grow, because ext4 cannot shrink while it is mounted and the
 launcher has no other system to shrink it from. A new disk has 64 GiB, so that was also the least.
 
-**Decision.** The capacity is now a limit on the files in the guest, from what they need to the size of
-the Mac's volume. A larger one still extends the image and the file system. For a smaller one,
+**Decision.** The capacity is now a limit on the files in the guest, from 16 GiB to what fits on the
+Mac. A larger one still extends the image and the file system. For a smaller one,
 `scripts/guest-set-capacity.sh` gives the rest of the file system to one file,
 `/var/lib/vfm/capacity-reserve`, with `fallocate`. Its blocks are reserved and never written, so they take
-nothing in the sparse image. The launcher runs the script over SSH before Steam starts, at each launch
-with a saved capacity. It counts the 5% that ext4 keeps for root as reserved already, leaves at least
+nothing in the sparse image. The launcher runs the script over SSH before Steam starts, at each
+launch. It counts the 5% that ext4 keeps for root as reserved already, leaves at least
 2 GiB free whatever the capacity is, and trims the file system before the file grows, so that the space
 of deleted files goes back to the Mac.
 
 - No data moves and nothing is truncated, unlike with `resize2fs` to a smaller size, which also needs
   the disk unmounted. Raising the limit removes the file or cuts it.
 - Steam and VRChat see the free space that is left. `df` counts the reserve as used.
-- The least is what the image takes on the Mac plus 4 GiB, and at least 14 GiB: Linux, Steam, Proton
-  and VRChat take 10 GiB without VRChat's cache, and Steam's last updates of VRChat, Proton and its
-  runtime needed 3.4 GiB together (`BytesToDownload` and `BytesToStage` in its app manifests). A saved
-  limit stays possible when the files grow past that.
+- The least is 16 GiB (requested by the project owner), or what the image takes on the Mac plus 4 GiB.
+  Linux, Steam, Proton and VRChat take 10 GiB without VRChat's cache, and Steam's last updates of
+  VRChat, Proton and its runtime needed 3.4 GiB together (`BytesToDownload` and `BytesToStage` in its
+  app manifests). A saved limit stays when the files grow past that.
+- The most is what fits on the Mac: its free space and what the image takes already. A larger choice
+  shows a warning and becomes the largest mark that fits, of 16, 32, 48, 64, 128 and 256 GiB and the
+  size of the volume. The launcher checks the limits again when it saves (`fitting` in
+  `app/SettingsForm.swift`).
+- The default, which **Reset** fills in, is 64 GiB, doubled until the files have 8 GiB to grow. It is
+  lowered in steps of 16 GiB until it fits on the Mac, to 16 GiB. Without a saved limit, a launch uses the
+  disk's size, or that default if the disk's size does not fit.
+- `install.sh` refuses a new installation on a Mac with less than 16 GB free, before it downloads
+  anything. The Homebrew cask runs the same script. An update needs 5 GB, for the download and the
+  unpacked system, so a Mac that filled up later still gets updates.
 - **Clear Cache** lowers the least. It trims the file system at once, because the image on the Mac does
   not shrink before that and Linux trims it only once a week. Each launch trims it in the background too.
 - VRChat limits its cache to 30 GB and accepts no lower limit **[R]**
   (https://docs.vrchat.com/docs/configuration-file), so with a limit below about 44 GiB the cache can
   fill the disk. When less than 3 GiB is free at launch, the launcher says so before Steam starts, and
   offers to clear the cache.
-- The default, which **Reset** fills in, is 64 GiB, doubled until the files have 8 GiB to grow.
 - A version of the app without this script keeps the last limit, and can only raise the disk's size.
 
 **[V]** In a VM on a copy of the prebuilt image (64 GiB, 1.1 GiB used), a limit of 20 GiB left 18.9 GiB

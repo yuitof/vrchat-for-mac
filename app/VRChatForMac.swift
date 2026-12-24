@@ -271,6 +271,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             "memoryGiB": host.defaultMemoryGiB,
             "vcpuQoSEnabled": Self.defaultVcpuQoSEnabled,
         ])
+        let capacity = preferences.integer(forKey: "diskCapacityGiB")
         // A value saved on another Mac may exceed this one: use the nearest value this Mac allows.
         let configuration = VMConfiguration(
             instance: preferences.string(forKey: "instance") ?? Self.defaultInstance,
@@ -278,7 +279,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             vcpuQoSEnabled: preferences.bool(forKey: "vcpuQoSEnabled"),
             memoryGiB: host.memoryRange.clamp(preferences.integer(forKey: "memoryGiB")),
             screenshotsFolder: preferences.string(forKey: "screenshotsFolder") ?? Self.defaultScreenshotsFolder,
-            diskCapacityGiB: preferences.integer(forKey: "diskCapacityGiB")
+            diskCapacityGiB: capacity > 0 ? max(capacity, SettingsSnapshot.GuestDisk.minimumCapacityGiB) : 0
         )
         launchConfiguration = configuration
         savedConfiguration = configuration
@@ -317,33 +318,50 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     /// What the disk's files take on this Mac.
-    private func diskUsageGiB(_ name: String) -> Int {
-        let bytes = (try? diskURL(name).resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0
-        return Int((Int64(bytes) + Self.bytesPerGiB - 1) / Self.bytesPerGiB)
+    private func diskUsage(_ name: String) -> Int64 {
+        Int64((try? diskURL(name).resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
     }
 
-    /// Capacities a disk can be given: no smaller than its files need, with 4 GiB for updates and new
-    /// worlds, and no larger than the volume that holds it. Linux, Steam and VRChat take 10 GiB without
-    /// VRChat's cache. A saved capacity stays possible when the files grow. The disk is sparse and grows
-    /// as data is written, so space freed on the Mac later stays usable.
-    func diskCapacityRange(_ name: String) -> ClosedRange<Int> {
-        let needed = max(14, diskUsageGiB(name) + 4)
-        let saved = name == savedConfiguration.instance ? savedConfiguration.diskCapacityGiB : 0
-        let minimum = saved > 0 ? min(needed, saved) : needed
+    /// The free space of the volume that holds the disk, with what macOS can clear for it.
+    private func freeSpace(_ name: String) -> Int64? {
+        let values = try? diskURL(name).resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+        ])
+        // Some volumes do not have the first one.
+        if let free = values?.volumeAvailableCapacityForImportantUsage, free > 0 { return free }
+        return values?.volumeAvailableCapacity.map(Int64.init)
+    }
+
+    /// The limits of a disk. Linux, Steam and VRChat take 10 GiB without VRChat's cache, and the files
+    /// need 4 GiB more for updates and new worlds. The disk is sparse and grows as data is written.
+    private func guestDisk(_ name: String) -> SettingsSnapshot.GuestDisk {
+        typealias Disk = SettingsSnapshot.GuestDisk
+        let usage = diskUsage(name)
+        let needed = max(Disk.minimumCapacityGiB, Int((usage + Self.bytesPerGiB - 1) / Self.bytesPerGiB) + 4)
         let total = [diskURL(name), instances, FileManager.default.homeDirectoryForCurrentUser].lazy
             .compactMap { try? $0.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity }
             .first
-        guard let total else { return minimum...minimum }
-        return minimum...max(minimum, total / Int(Self.bytesPerGiB))
+        let maximum = max(needed, total.map { Int(Int64($0) / Self.bytesPerGiB) } ?? 0)
+        let available = freeSpace(name).map { min(maximum, Int((usage + $0) / Self.bytesPerGiB)) } ?? maximum
+        // The disk's own size, unless the Mac has no space for it.
+        let size = diskCapacityGiB(name)
+        let unsaved = size > available ? min(size, Self.defaultCapacityGiB(needed: needed, available: available)) : size
+        return Disk(name: name, capacityGiB: unsaved, neededCapacityGiB: needed, availableCapacityGiB: available,
+                    maximumCapacityGiB: maximum)
     }
 
-    /// What new disks have (install.sh), doubled until the disk's files have room to grow.
-    private func defaultDiskCapacityGiB(_ name: String) -> Int {
-        let needed = diskUsageGiB(name) + 8
-        var capacity = 64
-        while capacity < needed { capacity *= 2 }
-        let range = diskCapacityRange(name)
-        return min(max(capacity, range.lowerBound), range.upperBound)
+    /// 64 GiB, doubled until the files have room, then less in steps of 16 GiB until it fits on the Mac.
+    private static func defaultCapacityGiB(needed: Int, available: Int) -> Int {
+        var capacity = SettingsSnapshot.GuestDisk.defaultCapacityGiB
+        while capacity < needed + 4 { capacity *= 2 }
+        while capacity > available, capacity > 16 { capacity -= 16 }
+        return max(capacity, needed)
+    }
+
+    /// What the files can take in this session.
+    private var launchCapacityGiB: Int {
+        launchConfiguration.diskCapacityGiB > 0
+            ? launchConfiguration.diskCapacityGiB : guestDisk(launchConfiguration.instance).capacityGiB
     }
 
     var settingsSnapshot: SettingsSnapshot {
@@ -354,12 +372,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             buildVersion: Self.buildVersion,
             hardware: hardware,
             host: host,
-            disks: disks.map {
-                SettingsSnapshot.GuestDisk(name: $0, capacityGiB: diskCapacityGiB($0),
-                                           minimumCapacityGiB: diskCapacityRange($0).lowerBound,
-                                           defaultCapacityGiB: defaultDiskCapacityGiB($0),
-                                           maximumCapacityGiB: diskCapacityRange($0).upperBound)
-            },
+            disks: disks.map(guestDisk),
             saved: saved,
             cameraQuality: savedCameraQuality,
             defaults: defaultConfiguration,
@@ -377,9 +390,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             return "Choose a guest disk in Application Support."
         }
         if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
-            let range = diskCapacityRange(configuration.instance)
-            guard range.contains(configuration.diskCapacityGiB) else {
-                return "Enter a maximum data capacity between \(range.lowerBound) and \(range.upperBound) GiB, from what the files on the disk need to the size of the volume that holds it."
+            if let warning = guestDisk(configuration.instance).fitting(configuration.diskCapacityGiB).warning {
+                return "\(warning). Choose another maximum data capacity."
             }
         }
         return nil
@@ -389,13 +401,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     /// when it exists.
     private var defaultConfiguration: VMConfiguration {
         let instance = isDisk(diskURL(Self.defaultInstance)) ? Self.defaultInstance : savedConfiguration.instance
+        let disk = guestDisk(instance)
         return VMConfiguration(
             instance: instance,
             cpus: host.defaultCPUs,
             vcpuQoSEnabled: Self.defaultVcpuQoSEnabled,
             memoryGiB: host.defaultMemoryGiB,
             screenshotsFolder: Self.defaultScreenshotsFolder,
-            diskCapacityGiB: defaultDiskCapacityGiB(instance)
+            diskCapacityGiB: Self.defaultCapacityGiB(needed: disk.neededCapacityGiB, available: disk.availableCapacityGiB)
         )
     }
 
@@ -691,12 +704,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     /// disk can still grow (it is sparse) and below 20 GiB. If the volume fills, guest writes fail and
     /// Linux can stop writing to the disk.
     private func lowStorageWarning() -> String? {
-        guard let values = try? disk.resourceValues(forKeys: [
-            .fileSizeKey, .totalFileAllocatedSizeKey, .volumeAvailableCapacityForImportantUsageKey,
-        ]), let free = values.volumeAvailableCapacityForImportantUsage else { return nil }
-        let limit = Int64(launchConfiguration.diskCapacityGiB) * Self.bytesPerGiB
-        let capacity = limit > 0 ? limit : Int64(values.fileSize ?? 0)
-        let growth = max(0, capacity - Int64(values.totalFileAllocatedSize ?? 0))
+        let name = launchConfiguration.instance
+        guard let free = freeSpace(name) else { return nil }
+        let growth = max(0, Int64(launchCapacityGiB) * Self.bytesPerGiB - diskUsage(name))
         guard free < min(growth, Self.lowStorageGiB * Self.bytesPerGiB) else { return nil }
         let format = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
         return "Only \(format(free)) is free. The VRChat disk can grow by up to \(format(growth)) as Steam updates "
@@ -916,10 +926,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                 guard !Task.isCancelled, self.vm === process else { return }
                 if await self.guestCommand("scripts/guest-ssh.sh", ["true"]) == 0 {
                     guard !Task.isCancelled, self.vm === process else { return }
-                    if self.launchConfiguration.diskCapacityGiB > 0 {
+                    let capacity = self.launchCapacityGiB
+                    if capacity > 0 {
                         self.setMilestone(.expandingDisk)
-                        let capacity = String(self.launchConfiguration.diskCapacityGiB)
-                        let result = await self.guestCommand("scripts/guest-set-capacity.sh", [capacity])
+                        let result = await self.guestCommand("scripts/guest-set-capacity.sh", [String(capacity)])
                         guard !Task.isCancelled, self.vm === process else { return }
                         self.diskExpansionFailed = result != 0
                     }
@@ -967,7 +977,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private func warnAboutGuestStorage(freeMiB: Int, _ process: Process) {
         // In the unit of the capacity in Settings.
         let free = String(format: "%.1f GiB", locale: .current, Double(max(0, freeMiB)) / 1024)
-        let capacity = launchConfiguration.diskCapacityGiB
+        let capacity = launchCapacityGiB
         // Give the splash time to appear before entering the modal event loop.
         DispatchQueue.main.async {
             guard self.vm === process, self.startup == .inProgress, !self.stopping else { return }

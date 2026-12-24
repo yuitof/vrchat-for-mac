@@ -195,30 +195,47 @@ private final class PanelTone: ObservableObject {
         return Color(.sRGB, red: tone.x, green: tone.y, blue: tone.z)
     }
 
-    /// Of the round buttons: more of the game's color than the sidebar has, and light enough to stand
-    /// out from it, but still dark enough for a white icon.
-    var button: Color {
-        let gray = 0.2126 * game.x + 0.7152 * game.y + 0.0722 * game.z
-        let vivid = SIMD3<Double>(repeating: gray) + (game - SIMD3(repeating: gray)) * 2
-        let tone = SIMD3<Double>(repeating: 0.24) + vivid * 0.36
-        return Color(.sRGB, red: min(max(tone.x, 0), 1), green: min(max(tone.y, 0), 1), blue: min(max(tone.z, 0), 1))
+    /// Whether the round buttons are light with a dark icon, as the button that opens the sidebar.
+    @Published private(set) var isBright = false
+
+    private static func color(_ value: SIMD3<Double>) -> Color {
+        let value = value.clamped(lowerBound: SIMD3(repeating: 0), upperBound: SIMD3(repeating: 1))
+        return Color(.sRGB, red: value.x, green: value.y, blue: value.z)
     }
 
-    /// White, with a little of the game's color.
-    var icon: Color {
-        let tint = SIMD3<Double>(repeating: 0.86) + game * 0.14
-        return Color(.sRGB, red: tint.x, green: tint.y, blue: tint.z)
+    private func vivid(_ factor: Double) -> SIMD3<Double> {
+        let gray = SIMD3<Double>(repeating: luminance)
+        return gray + (game - gray) * factor
     }
+
+    /// Of the round buttons: more of the game's color than the sidebar has, and lighter.
+    var button: Color {
+        isBright ? Self.color(vivid(1.2) * 0.85 + 0.2) : Self.color(vivid(2) * 0.36 + 0.24)
+    }
+
+    var icon: Color { isBright ? Self.color(game * 0.22) : Self.color(game * 0.14 + 0.86) }
+
+    /// Of a list, whose text stays white: one step lighter than the sidebar.
+    var list: Color { Self.color(vivid(2) * 0.3 + (isBright ? 0.22 : 0.27)) }
 
     /// In steps, because the text is laid out again when it changes.
-    var brightness: Double { ((0.2126 * game.x + 0.7152 * game.y + 0.0722 * game.z) * 8).rounded() / 8 }
+    var brightness: Double { (luminance * 8).rounded() / 8 }
 
-    func start(with backdrop: Backdrop) { game = SIMD3(backdrop.red, backdrop.green, backdrop.blue) }
+    private var luminance: Double { 0.2126 * game.x + 0.7152 * game.y + 0.0722 * game.z }
+
+    func start(with backdrop: Backdrop) {
+        game = SIMD3(backdrop.red, backdrop.green, backdrop.blue)
+        isBright = backdrop.isBright
+    }
 
     func follow(red: Double, green: Double, blue: Double) {
         let step = (SIMD3(red, green, blue) - game) * 0.5
         guard max(abs(step.x), abs(step.y), abs(step.z)) > 0.01 else { return }
-        withAnimation(.easeInOut(duration: 0.5)) { game += step }
+        withAnimation(.easeInOut(duration: 0.5)) {
+            game += step
+            // Between bright and dark, they stay as they are.
+            isBright = luminance > (isBright ? 0.5 : 0.6)
+        }
     }
 }
 
@@ -330,16 +347,9 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// What is in the capacity's text field while it is open.
     @Published var typedCapacity: String? {
         didSet {
-            guard typedCapacity != oldValue else { return }
-            rejectsCapacity = false
-            keptOpen = false
-            if typedCapacity == nil { takesKeyboard() }
+            if typedCapacity == nil, oldValue != nil { takesKeyboard() }
         }
     }
-    /// The typed capacity is one that this Mac cannot have.
-    @Published private(set) var rejectsCapacity = false
-    /// The sidebar stayed open once to say so.
-    private var keptOpen = false
     @Published var presentsSettings = false
     /// What the settings need at the sidebar's width, without scrolling.
     @Published private(set) var headerHeight: CGFloat = 66
@@ -437,26 +447,36 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         return await task.value
     }
 
-    /// Closes the text field with the typed capacity, unless this Mac cannot have that.
-    func finishTyping() {
-        guard let typedCapacity, let draft else { return }
-        guard !typedCapacity.isEmpty else { return self.typedCapacity = nil }
-        guard let value = Int(typedCapacity), draft.capacityRange?.contains(value) == true else {
-            return rejectsCapacity = true
-        }
-        draft.capacityText = String(value)
+    /// When a typed capacity was corrected. The click that took the keyboard from it may be on Close.
+    private var correctedTyping: ContinuousClock.Instant?
+
+    /// Closes the text field with the typed capacity. Returns whether that was possible.
+    @discardableResult
+    func finishTyping() -> Bool {
+        guard let typedCapacity, let draft else { return true }
         self.typedCapacity = nil
-        Task { await save(withCapacity: true) }
+        guard let value = Int(typedCapacity) else { return true }
+        draft.capacityText = String(value)
+        guard chooseCapacity() else {
+            correctedTyping = .now
+            return false
+        }
+        return true
     }
 
-    /// Closing saves. A capacity that this Mac cannot have is explained first.
+    /// Saves the capacity, or the closest one that is possible. Returns whether it was possible.
+    @discardableResult
+    func chooseCapacity() -> Bool {
+        let corrected = withAnimation(GlassTrack.settle) { draft?.correctCapacity() ?? false }
+        Task { await save(withCapacity: true) }
+        return !corrected
+    }
+
+    /// Closing saves. It stays open when that changes a typed capacity, to say why.
     func saveAndClose() {
         guard openList == nil else { return openList = nil }
         finishTyping()
-        if typedCapacity != nil {
-            guard keptOpen else { return keptOpen = true }
-            typedCapacity = nil
-        }
+        if let corrected = correctedTyping, corrected.duration(to: .now) < .milliseconds(500) { return }
         guard draft?.capacityEdited == true else { return close() }
         Task { if await save(withCapacity: true) { close() } }
     }
@@ -512,7 +532,7 @@ private struct SidebarView: View {
                 .labelStyle(GlassIconStyle(offset: CGSize(width: -0.5, height: -1)))
                 .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
                 .foregroundStyle(model.backdrop.label)
-                .modifier(PointerLight(shape: Circle()))
+                .modifier(PointerLight(shape: Circle(), isBright: model.backdrop.isBright))
                 .help("Settings (⌘,)")
                 .blur(radius: expanded ? 8 : 0)
                 .animation(expanded ? .easeOut(duration: 0.08)
@@ -1139,35 +1159,51 @@ private struct CapacityRow: View {
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
 
-    private var value: Int { Int(draft.capacityText) ?? draft.capacityRange?.lowerBound ?? 0 }
+    private var value: Int { Int(draft.capacityText) ?? SettingsSnapshot.GuestDisk.minimumCapacityGiB }
+    private var warning: String? { draft.capacityWarning ?? draft.capacityCorrection }
 
     var body: some View {
         VStack(spacing: 2) {
             HStack {
-                // What is possible takes the title's place, so that nothing moves.
+                // A warning takes the title's place, so that nothing moves.
                 ZStack(alignment: .leading) {
-                    if model.rejectsCapacity, let range = draft.capacityRange {
-                        Text("Enter \(range.lowerBound) to \(range.upperBound) GiB")
-                            .foregroundStyle(Color(nsColor: .systemRed).mix(with: .white, by: 0.35))
+                    if let warning {
+                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                            .labelStyle(WarningLabelStyle())
                             .accessibilityAddTraits(.updatesFrequently)
                             .transition(.blurReplace)
                     } else {
                         Text("Maximum data capacity").transition(.blurReplace)
                     }
                 }
-                .animation(.smooth(duration: 0.25), value: model.rejectsCapacity)
+                .animation(.smooth(duration: 0.25), value: warning)
                 Spacer()
-                CapacityNumber(model: model, value: value, isEditable: draft.capacityRange != nil)
+                CapacityNumber(model: model, value: value, isEditable: draft.resizableDisk != nil)
             }
-            if let range = draft.capacityRange {
+            if let disk = draft.resizableDisk {
                 GlassSlider(title: "Maximum data capacity", value: Binding { value } set: { draft.capacityText = String($0) },
-                            scale: DoublingScale(range: range)) {
-                    Task { await model.save(withCapacity: true) }
+                            scale: DoublingScale(marks: disk.marks)) {
+                    model.chooseCapacity()
                 }
             }
         }
+        .task(id: draft.capacityCorrection) {
+            guard draft.capacityCorrection != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+            draft.capacityCorrection = nil
+        }
         .padding(.top, 8)
         .padding(.bottom, 8)
+    }
+}
+
+private struct WarningLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.foregroundStyle(.yellow)
+            configuration.title
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
 }
 
@@ -1197,7 +1233,7 @@ private struct CapacityNumber: View {
                     .frame(minWidth: 30, alignment: .trailing)
                     .focused($isFocused)
                     .onAppear { isFocused = true }
-                    .onSubmit(model.finishTyping)
+                    .onSubmit { model.finishTyping() }
                     .onExitCommand { model.typedCapacity = nil }
                     .onChange(of: isFocused) { if !isFocused { model.finishTyping() } }
                 Text("GiB")
@@ -1209,7 +1245,7 @@ private struct CapacityNumber: View {
         .frame(height: ListLabel.height)
         .background(.white.opacity(isTyping ? 0.2 : isHovered && isEditable ? 0.16 : isEditable ? 0.1 : 0), in: Capsule())
         .overlay {
-            Capsule().strokeBorder(model.rejectsCapacity ? Color(nsColor: .systemRed) : GlassTrack.tint, lineWidth: 1.5)
+            Capsule().strokeBorder(GlassTrack.tint, lineWidth: 1.5)
                 .opacity(isTyping ? 1 : 0)
         }
         .contentShape(Capsule())
@@ -1226,7 +1262,15 @@ private struct CapacityNumber: View {
 
 /// Capacities on a track where each doubling takes the same length, so that small ones are easy to hit.
 private struct DoublingScale {
-    let range: ClosedRange<Int>
+    private let range: ClosedRange<Int>
+    private(set) var marks: [Int]
+
+    /// From the first mark to the last one. A mark that would touch that one is left out.
+    init(marks: [Int]) {
+        range = marks[0]...marks[marks.count - 1]
+        self.marks = marks
+        self.marks = marks.dropLast().filter { part(of: $0) < 0.96 } + [range.upperBound]
+    }
 
     /// 0 at the smallest capacity, 1 at the largest.
     func part(of value: Int) -> CGFloat {
@@ -1249,16 +1293,6 @@ private struct DoublingScale {
     func next(from value: Int, up: Bool) -> Int {
         let step = step(at: up ? value : value - 1)
         return range.clamp(up ? (value / step + 1) * step : (value - 1) / step * step)
-    }
-
-    /// The ends and the powers of two between them, without those that would touch an end's mark.
-    var marks: [Int] {
-        var marks = [range.lowerBound], power = 1
-        while power < range.upperBound {
-            if power > range.lowerBound, part(of: power) > 0.04, part(of: power) < 0.96 { marks.append(power) }
-            power *= 2
-        }
-        return marks + [range.upperBound]
     }
 }
 
@@ -1574,7 +1608,8 @@ private struct FieldList: View {
             .offset(x: isGrown ? 0 : -Self.inset, y: isGrown ? 0 : -content)
             .frame(width: shown.width, height: shown.height, alignment: .topLeading)
             .clipShape(shape)
-            .modifier(PanelGlass(shape: shape, shadow: 14, shadowOpacity: isGrown ? 0.45 : 0, opacity: isGlass ? 1 : 0))
+            .modifier(PanelGlass(tone: model.tone, shape: shape, shadow: 14, shadowOpacity: isGrown ? 0.45 : 0,
+                                 opacity: isGlass ? 1 : 0, isList: true))
             .offset(x: shown.minX, y: shown.minY)
     }
 
@@ -1713,7 +1748,7 @@ private struct HeaderTools: View {
             .disabled(draft.showsDefaults)
             .help("Reset to this Mac’s recommended settings.")
             Rectangle()
-                .fill(.white.opacity(0.3))
+                .fill(tone.icon.opacity(0.3))
                 .frame(width: 1, height: 16)
                 .accessibilityHidden(true)
             Button("Website", systemImage: "info", action: model.openWebsite)
@@ -1726,11 +1761,11 @@ private struct HeaderTools: View {
         .overlay { GlassEdge(shape: Capsule()) }
         .modifier(PressDrop(x: drop, lift: isLifted ? 1 : 0))
         .onChange(of: press) { follow() }
-        .modifier(PointerLight(shape: Capsule(), isOn: !press.isPressed) { [isReset = draft.showsDefaults] in
+        .modifier(PointerLight(shape: Capsule(), isBright: tone.isBright, isOn: !press.isPressed) { [isReset = draft.showsDefaults] in
             // Reset has nothing to do.
             !isReset || $0.x > SidebarLayout.buttonSize
         })
-        .modifier(PanelGlass(shape: Capsule(), shadow: 6, hasEdge: false, tint: tone.button))
+        .modifier(PanelGlass(tone: tone, shape: Capsule(), shadow: 6, hasEdge: false))
         .modifier(PressStretch(press: press))
     }
 }
@@ -1748,8 +1783,8 @@ private struct CloseButton: View {
             .foregroundStyle(tone.icon)
             .labelStyle(GlassIconStyle())
             .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-            .modifier(PointerLight(shape: Circle()))
-            .modifier(ButtonGlass(press: press, tint: tone.button))
+            .modifier(PointerLight(shape: Circle(), isBright: tone.isBright))
+            .modifier(ButtonGlass(tone: tone, press: press))
             .keyboardShortcut(model.typedCapacity == nil ? .cancelAction : nil)
             .help("Close")
     }
@@ -1758,33 +1793,38 @@ private struct CloseButton: View {
 /// The glass of what is on the sidebar. The system's glass would be almost black here, because it cannot
 /// show the glass under it.
 private struct PanelGlass<Outline: InsettableShape>: ViewModifier {
+    @ObservedObject var tone: PanelTone
     let shape: Outline
     let shadow: CGFloat
     var shadowOpacity: CGFloat = 0.35
     /// Of the glass. A list in its field has only the field's own fill.
     var opacity: CGFloat = 1
+    var isList = false
     var hasEdge = true
-    var tint: Color?
 
     func body(content: Content) -> some View {
         content
-            .background { if let tint { shape.fill(tint.opacity(0.7 * opacity)) } }
-            .background { shape.fill(.ultraThinMaterial).opacity(opacity) }
-            .background { shape.fill(.white.opacity(0.1 * opacity)) }
+            .background { shape.fill((isList ? tone.list : tone.button).opacity(0.8)).opacity(opacity) }
+            .background {
+                // It blurs what it covers. A dark one would make the color dull over a bright game.
+                shape.fill(.ultraThinMaterial).environment(\.colorScheme, tone.isBright ? .light : .dark).opacity(opacity)
+            }
             .overlay { if hasEdge { GlassEdge(shape: shape).opacity(opacity) } }
-            .background { GlassShadow(shape: shape, radius: shadow, opacity: shadowOpacity) }
+            .background {
+                GlassShadow(shape: shape, radius: shadow, opacity: shadowOpacity * (tone.isBright ? 0.5 : 1))
+            }
     }
 }
 
 /// A round button on the sidebar.
 private struct ButtonGlass: ViewModifier {
+    let tone: PanelTone
     let press: LiquidPress
-    let tint: Color
 
     func body(content: Content) -> some View {
         content
             .modifier(PressLight(press: press, shape: Capsule()))
-            .modifier(PanelGlass(shape: Capsule(), shadow: 6, tint: tint))
+            .modifier(PanelGlass(tone: tone, shape: Capsule(), shadow: 6))
             .modifier(PressStretch(press: press))
     }
 }
@@ -1792,6 +1832,8 @@ private struct ButtonGlass: ViewModifier {
 /// Light in the glass of a button. It is brightest under the pointer and moves with it.
 private struct PointerLight<Outline: Shape>: ViewModifier {
     let shape: Outline
+    /// On light glass, nothing can be brighter: there it is a soft shade.
+    let isBright: Bool
     var isOn = true
     /// Whether what is under the pointer reacts to it.
     var reacts: (CGPoint) -> Bool = { _ in true }
@@ -1803,10 +1845,11 @@ private struct PointerLight<Outline: Shape>: ViewModifier {
         let isLit = isOn && pointer.map(reacts) == true
         content
             .background {
-                RadialGradient(stops: [.init(color: .white.opacity(0.5), location: 0),
-                                       .init(color: .white.opacity(0.22), location: 0.42),
-                                       .init(color: .white.opacity(0.06), location: 0.78),
-                                       .init(color: .clear, location: 1)],
+                let color = isBright ? Color.black : .white, strength = isBright ? 0.4 : 1
+                RadialGradient(stops: [.init(color: color.opacity(0.5 * strength), location: 0),
+                                       .init(color: color.opacity(0.22 * strength), location: 0.42),
+                                       .init(color: color.opacity(0.06 * strength), location: 0.78),
+                                       .init(color: color.opacity(0), location: 1)],
                                center: .center, startRadius: 0, endRadius: 30)
                     .frame(width: 60, height: 60)
                     .position(pointer ?? last)

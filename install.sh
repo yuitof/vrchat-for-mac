@@ -69,8 +69,11 @@ if [ "$in_place" = yes ]; then
     home=$(id -P 2>/dev/null | cut -d: -f9)
     [ -n "$home" ] || home=$HOME
 fi
-# The disk starts at about 2.5 GB and grows as Steam installs VRChat.
-min_free_gib=20
+# Free space in MB, as macOS counts it. Linux, Steam and VRChat take about 11 GB, and the rest is for
+# updates, worlds and avatars. The app lowers the disk's capacity of 64 GiB on a Mac without space for
+# it. An update only needs room for the download and the unpacked system.
+min_free_mb=16000
+min_free_update_mb=5000
 disk_capacity=64G
 support="$home/Library/Application Support/VRChat for Mac"
 logs="$home/Library/Logs/VRChat for Mac"
@@ -169,9 +172,10 @@ check_mac() {
     macos=$(sw_vers -productVersion)
     [ "${macos%%.*}" -ge 15 ] || die "VRChat for Mac needs macOS 15 or later. This Mac runs macOS $macos."
     free_kib=$(df -Pk "$home" | awk 'NR == 2 { print $4 }')
-    free_gib=$((free_kib / 1048576))
-    [ "$free_gib" -ge "$min_free_gib" ] ||
-        problem "Free at least $min_free_gib GB on the startup disk ($free_gib GB free). VRChat needs the space once Steam downloads it."
+    free_mb=$((free_kib * 1024 / 1000000))
+    if [ -f "$disk" ]; then needed_mb=$min_free_update_mb; else needed_mb=$min_free_mb; fi
+    [ "$free_mb" -ge "$needed_mb" ] ||
+        problem "Free at least $((needed_mb / 1000)) GB on the startup disk. It has $((free_mb / 1000)).$((free_mb % 1000 / 100)) GB available."
     # The app that started this update waits for it and has not started its virtual machine.
     launchers=$(pgrep -x VRChatForMac 2>/dev/null | grep -vx "${launcher_pid:-0}" || true)
     if pgrep -x vfm-vmm >/dev/null 2>&1 || [ -n "$launchers" ] ||

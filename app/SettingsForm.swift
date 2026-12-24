@@ -19,13 +19,36 @@ struct VMConfiguration: Codable, Equatable {
 /// What Settings shows: the saved settings, those of the running session and what this Mac allows.
 struct SettingsSnapshot: Codable, Equatable {
     struct GuestDisk: Codable, Equatable {
+        static let minimumCapacityGiB = 16
+        /// Of a new disk, if the Mac has the space.
+        static let defaultCapacityGiB = 64
+
         var name: String
+        /// What its files can take while no capacity is saved.
         var capacityGiB: Int
         /// What its files take, with some room.
-        var minimumCapacityGiB: Int
-        var defaultCapacityGiB: Int
+        var neededCapacityGiB: Int
+        /// What its files and the Mac's free space are together.
+        var availableCapacityGiB: Int
         /// The size of the volume that holds the disk.
         var maximumCapacityGiB: Int
+
+        /// The sizes that Settings marks: the last one is the whole volume.
+        var marks: [Int] { [16, 32, 48, 64, 128, 256].filter { $0 < maximumCapacityGiB } + [maximumCapacityGiB] }
+
+        /// CAPACITY, or what to use instead of it and why: the largest mark that fits on the Mac, or
+        /// what the files need.
+        func fitting(_ capacity: Int) -> (capacity: Int, warning: String?) {
+            if capacity > max(availableCapacityGiB, neededCapacityGiB) {
+                let mark = marks.last { $0 <= availableCapacityGiB } ?? Self.minimumCapacityGiB
+                return (max(mark, neededCapacityGiB), "Only \(availableCapacityGiB) GiB fits on this Mac")
+            }
+            if capacity < Self.minimumCapacityGiB, neededCapacityGiB == Self.minimumCapacityGiB {
+                return (neededCapacityGiB, "The minimum is \(neededCapacityGiB) GiB")
+            }
+            return capacity < neededCapacityGiB
+                ? (neededCapacityGiB, "The files need \(neededCapacityGiB) GiB") : (capacity, nil)
+        }
     }
 
     var buildVersion: String
@@ -89,7 +112,15 @@ enum SettingsConfirmation {
 final class SettingsDraft: ObservableObject {
     @Published private(set) var snapshot: SettingsSnapshot
     @Published var configuration: VMConfiguration { didSet { error = nil } }
-    @Published var capacityText: String { didSet { error = nil } }
+    @Published var capacityText: String {
+        didSet {
+            guard capacityText != oldValue else { return }
+            error = nil
+            capacityCorrection = nil
+        }
+    }
+    /// Why the capacity is not the one that was chosen.
+    @Published var capacityCorrection: String?
     @Published var cameraQuality: String { didSet { error = nil } }
     @Published private(set) var error: String?
     @Published private(set) var applying = false
@@ -143,17 +174,37 @@ final class SettingsDraft: ObservableObject {
 
     private var capacity: Int? { Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
-    /// From what the disk's files need to what its volume has. Nil if either is unknown.
-    var capacityRange: ClosedRange<Int>? {
+    /// The disk, if its capacity can be changed.
+    var resizableDisk: SettingsSnapshot.GuestDisk? {
         guard let disk = snapshot.disk(configuration.instance), disk.capacityGiB > 0,
-              disk.minimumCapacityGiB < disk.maximumCapacityGiB else { return nil }
-        return disk.minimumCapacityGiB...disk.maximumCapacityGiB
+              disk.maximumCapacityGiB > SettingsSnapshot.GuestDisk.minimumCapacityGiB else { return nil }
+        return disk
+    }
+
+    /// What is wrong with the capacity while it is being chosen.
+    var capacityWarning: String? {
+        guard capacityEdited, let capacity else { return nil }
+        return resizableDisk?.fitting(capacity).warning
+    }
+
+    /// Replaces a capacity that is not possible with the closest one that is. Returns whether it did.
+    @discardableResult
+    func correctCapacity() -> Bool {
+        guard capacityEdited, let capacity, let (possible, warning) = resizableDisk?.fitting(capacity),
+              let warning else { return false }
+        capacityText = String(possible)
+        capacityCorrection = warning
+        return true
     }
 
     /// The configuration with the edited capacity, if the launcher accepts it.
     private func checkedConfiguration() async -> VMConfiguration? {
         var checked = configuration
         if capacityEdited {
+            if correctCapacity(), let capacityCorrection {
+                error = "\(capacityCorrection). The maximum data capacity is now \(capacityText) GiB."
+                return nil
+            }
             guard let capacity else {
                 error = Self.capacityError
                 return nil
@@ -248,7 +299,7 @@ struct VirtualMachineRows: View {
     @Environment(\.capacityControl) private var capacityControl
 
     private var capacityHelp: String {
-        let limits = draft.capacityRange.map { " It can be from \($0.lowerBound) GiB, what the files on the disk need, to \($0.upperBound) GiB, the size of the volume that holds it." } ?? ""
+        let limits = draft.resizableDisk.map { " It can be from \(SettingsSnapshot.GuestDisk.minimumCapacityGiB) GiB to what fits on this Mac, now \($0.availableCapacityGiB) GiB." } ?? ""
         return "How much the files on the disk can take. They use space on this Mac only as they are written.\(limits)"
     }
 

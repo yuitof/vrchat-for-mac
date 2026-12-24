@@ -23,8 +23,9 @@ Start with the [documentation index](docs/README.md).
 The [install guide](https://yuitof.github.io/vrchat-for-mac/guide.html) walks through each step,
 from installing to the first launch.
 
-You need an Apple silicon Mac with macOS 15 or later and at least 20 GB of free space. VRChat
-needs more space once Steam downloads it. No developer tools are needed. Run:
+You need an Apple silicon Mac with macOS 15 or later and at least 16 GB of free space, which
+the installer checks. With 64 GB or more, VRChat can keep more worlds and avatars. No developer tools
+are needed. Run:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh
@@ -213,8 +214,9 @@ close the panel, click the close button, which is in the same place, press Escap
 panel. Click a camera quality or drag to it. Press the guest disk or the screenshots location for a
 list of the others, and drag to one or click it. **Add Location…** is at the end of the locations.
 Hold **−** or **+** to change a number faster and faster. Drag the slider to change the disk's
-maximum capacity. It gets larger faster towards the right, and its marks are at 64, 128, 256 GiB and so
-on. It is saved when you let go. For an exact capacity, click the number, type and press Return. The
+maximum capacity. Its marks are at 16, 32, 48, 64, 128 and 256 GiB and at the size of the Mac's volume.
+It is saved when you let go. For an exact capacity, click the number, type and press Return. If the Mac
+does not have the space, a warning says how much fits, and the largest mark that fits is used. The
 arrow in the top left corner (**Reset**) returns to this
 Mac's recommended settings at once, and **i** opens the website. The game gets no keyboard or mouse
 input while the panel is open. The button is light or dark to suit the game behind it, and the panel takes on some of the game's color. It hides
@@ -257,9 +259,10 @@ the Settings window, click **Apply**, then **Permit** to save. **Keep Editing** 
 draft, and **Cancel** closes Settings and discards unapplied edits. For a camera quality change
 alone, **Apply** is enough.
 **Maximum data capacity** is how much Steam, VRChat and its cache can take on the virtual disk. It
-applies at startup. The disk only takes space on the Mac as data is written. The capacity can be from
-what the files on the disk need (at least 14 GiB) to the size of the Mac volume that holds it. It is
-64 GiB by default. Lowering it deletes nothing, and **Clear Cache…** can make room for a lower one.
+applies at startup. The disk only takes space on the Mac as data is written. The capacity is at least
+16 GiB, or what the files on the disk need, and at most what fits on the Mac: its free space and what the
+disk takes already. It is 64 GiB by default, or 48, 32 or 16 GiB on a Mac without space for that. Lowering
+it deletes nothing, and **Clear Cache…** can make room for a lower one.
 VRChat's cache takes up to 30 GB, so it can fill a small disk. If less than 3 GiB is free at launch, a
 warning offers to clear the cache.
 
