@@ -56,7 +56,7 @@
     <p>Before you install, make sure that you have:</p>
     <ul>
       <li>A Mac with Apple silicon, using macOS Sequoia 15 or later.</li>
-      <li>At least 20&nbsp;GB of available storage space. VRChat needs more once Steam downloads it.</li>
+      <li>At least 16&nbsp;GB of available storage space. The installer stops if your Mac has less. With 64&nbsp;GB or more, VRChat can keep more of the worlds and avatars you visit.</li>
       <li>A Steam account. To sign in with a QR code or approve sign-ins, you also need the Steam Mobile app on your phone.</li>
       <li>An internet connection.</li>
     </ul>
@@ -88,7 +88,7 @@
         <img class="window-shot" src="guide/settings-first-run.webp" width="530" height="592" alt="VRChat Settings before the first launch, with virtual machine settings, a screenshot destination, and the Launch VRChat button.">
         <ul>
           <li><em>CPU cores</em> and <em>Guest memory</em> set how much of your Mac the virtual machine can use.</li>
-          <li><em>Maximum data capacity</em> limits how large the virtual disk can grow. The disk uses storage space only as it needs it.</li>
+          <li><em>Maximum data capacity</em> limits how much storage space Steam, VRChat, and the worlds and avatars you visit can use. It’s 64&nbsp;GiB, or less if your Mac doesn’t have the space, and can’t be less than 16&nbsp;GiB. The space is used only as it’s needed.</li>
           <li><em>Screenshots</em> is where photos that you take in VRChat appear on your Mac.</li>
         </ul>
       </li>
@@ -137,7 +137,8 @@
       <li>To use full screen, click the green button in the corner of the window, or choose Graphics &gt; Full Screen in VRChat.</li>
       <li>For smoother motion, open VRChat’s Settings &gt; Graphics and set FPS to VSync.</li>
       <li>To copy and paste text between VRChat and other apps, press Command-C and Command-V.</li>
-      <li>To change the app’s settings while VRChat is open, choose VRChat &gt; Settings, or press Command-Comma.</li>
+      <li>To change the app’s settings while VRChat is open, click the button in the window’s top right corner (macOS 26 or later), choose VRChat &gt; Settings, or press Command-Comma.</li>
+      <li>To free up storage space, choose VRChat &gt; Clear Cache. VRChat restarts and downloads worlds and avatars again as you visit them.</li>
       <li>To quit, exit VRChat from its menu, press Command-Q, or click the red close button. The app closes VRChat and Steam and shuts down the virtual machine.</li>
     </ul>
     <p>Next time, just open VRChat. Steam keeps you signed in, and VRChat starts without downloading again.</p>
@@ -148,6 +149,7 @@
       <li>Click Try Again to start over.</li>
       <li>Click Open Settings, then click VM Log or Launch Log to see what happened. The logs are in the Library/Logs/VRChat for Mac folder in your home folder.</li>
     </ul>
+    <p>If the app says that the VRChat disk is almost full, click Clear Cache, or choose a larger maximum data capacity in Settings for the next time.</p>
     <p>If the problem continues, <a href="https://github.com/yuitof/vrchat-for-mac/issues">report an issue on GitHub</a> and describe what you saw.</p>
 
     <h2 id="remove">Remove VRChat for Mac</h2>

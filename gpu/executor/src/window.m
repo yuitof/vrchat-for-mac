@@ -10,6 +10,9 @@
 // When Wine releases confinement, use absolute positions over the game image
 // and let the Mac cursor cross the window edge.
 //
+// On macOS 26 and later, Settings is a Liquid Glass sidebar in this window (app/GameSidebar.swift).
+// Opening it takes the mouse and keyboard from the game.
+//
 // Requires the executor to run AppKit on its main thread (VFM_APP_LOOP=1).
 //
 // SPDX-License-Identifier: MIT
@@ -17,6 +20,7 @@
 #import <Carbon/Carbon.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <float.h>
 #include <math.h>
@@ -29,6 +33,7 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+#import "../../../app/GameSidebar.h"
 #include "../../../guest/input-agent/display-layout.h"
 #include "../../../guest/input-agent/clipboard-protocol.h"
 #include "../../../guest/input-agent/virtio-pointer.h"
@@ -441,6 +446,7 @@ static const NSInteger game_window_state_version = 2;
 static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     window.titlebarAppearsTransparent = windowed;
     window.titleVisibility = windowed ? NSWindowTitleHidden : NSWindowTitleVisible;
+    window.toolbar.visible = windowed;  // the sidebar's, only for the shape of the window
 }
 
 static NSCursor *invisible_cursor(void) {
@@ -519,6 +525,13 @@ static const struct {
 @property(nonatomic) NSMutableIndexSet *editingKeys;
 @property(nonatomic) NSUInteger clipboardCopySequence;
 @property(nonatomic, copy) NSDictionary *savedWindowState;
+@property(nonatomic, strong) id<VfmGameSidebar> sidebar; // nil without Liquid Glass
+@property(nonatomic) NSTimeInterval gamePointerTime; // last motion of the pointer that the game draws
+@property(nonatomic, strong) NSTimer *sidebarButtonTimer;
+@property(atomic) BOOL samplesBackdrop;   // set once, with the sidebar
+@property(atomic) CGRect backdropPlace;   // in the frame, 0 to 1 from its top left; empty until asked for
+@property(nonatomic) double lastBackdrop; // executor thread only
+@property(atomic) CGRect ripplePlace;     // as backdropPlace; empty without a ripple
 - (void)updateDisplayPacing;
 - (void)layoutDrawable;
 - (void)updateWindowLimit;
@@ -547,6 +560,165 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     return event;
 }
 
+// ---- The color of the game under the sidebar and its button -----------------------------------
+// The guest chooses the size and format of the frames. Only their average color leaves here, and for a
+// moment, while the button appears, the picture around it.
+
+enum { kBackdropPixels = 128, kRipplePixels = 512 }; // on each side, at most
+enum { kTiles = 8, kTilePixels = kBackdropPixels / kTiles }; // of a larger place: a grid of samples
+
+// The average of 32-bit pixels, or NO for another format.
+static BOOL average_color(const uint32_t *pixels, size_t count, MTLPixelFormat format, CGFloat color[3]) {
+    unsigned shift[3], bits = 8;
+    switch (format) {
+        case MTLPixelFormatBGRA8Unorm:
+        case MTLPixelFormatBGRA8Unorm_sRGB: shift[0] = 16; shift[1] = 8; shift[2] = 0; break;
+        case MTLPixelFormatRGBA8Unorm:
+        case MTLPixelFormatRGBA8Unorm_sRGB: shift[0] = 0; shift[1] = 8; shift[2] = 16; break;
+        case MTLPixelFormatBGR10A2Unorm: shift[0] = 20; shift[1] = 10; shift[2] = 0; bits = 10; break;
+        case MTLPixelFormatRGB10A2Unorm: shift[0] = 0; shift[1] = 10; shift[2] = 20; bits = 10; break;
+        default: return NO;
+    }
+    if (!pixels || !count) return NO;
+    uint32_t mask = (1u << bits) - 1;
+    for (int c = 0; c < 3; ++c) {
+        uint64_t sum = 0;
+        for (size_t i = 0; i < count; ++i) sum += pixels[i] >> shift[c] & mask;
+        color[c] = (CGFloat)sum / ((CGFloat)count * mask);
+    }
+    return YES;
+}
+
+// An image of 32-bit pixels, or NULL for another format.
+static CGImageRef create_image(const void *pixels, size_t width, size_t height, MTLPixelFormat format,
+                               CGColorSpaceRef space) {
+    size_t bits = 8;
+    CGBitmapInfo info;
+    switch (format) {
+        case MTLPixelFormatBGRA8Unorm:
+        case MTLPixelFormatBGRA8Unorm_sRGB:
+            info = (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little; break;
+        case MTLPixelFormatRGBA8Unorm:
+        case MTLPixelFormatRGBA8Unorm_sRGB:
+            info = (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big; break;
+        case MTLPixelFormatBGR10A2Unorm:
+            info = (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little |
+                   (CGBitmapInfo)kCGImagePixelFormatRGB101010;
+            bits = 10; break;
+        default: return NULL;
+    }
+    if (!pixels || !space) return NULL;
+    NSData *copy = [NSData dataWithBytes:pixels length:width * height * 4];
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)copy);
+    CGImageRef image = CGImageCreate(width, height, bits, 32, width * 4, space, info, provider, NULL, true,
+                                     kCGRenderingIntentDefault);
+    CGDataProviderRelease(provider);
+    return image;
+}
+
+// Where a rectangle in the window is in the frame, 0 to 1 from its top left.
+static CGRect place_in_frame(VfmView *view, NSRect wanted) {
+    NSRect frame = view.gameLayer.frame;
+    if (NSIsEmptyRect(wanted) || NSIsEmptyRect(frame)) return CGRectZero;
+    wanted = [view convertRect:wanted fromView:nil];
+    return CGRectMake((NSMinX(wanted) - NSMinX(frame)) / NSWidth(frame),
+                      (NSMaxY(frame) - NSMaxY(wanted)) / NSHeight(frame),
+                      NSWidth(wanted) / NSWidth(frame), NSHeight(wanted) / NSHeight(frame));
+}
+
+static NSRect window_rect(VfmView *view, CGRect place) {
+    NSRect frame = view.gameLayer.frame;
+    return [view convertRect:NSMakeRect(NSMinX(frame) + place.origin.x * NSWidth(frame),
+                                        NSMaxY(frame) - CGRectGetMaxY(place) * NSHeight(frame),
+                                        place.size.width * NSWidth(frame), place.size.height * NSHeight(frame))
+                      toView:nil];
+}
+
+// Copies the place from a frame that is on the display, and gives its color to the sidebar, or the picture.
+static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place, BOOL ripple) {
+    static id<MTLCommandQueue> queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = [frame.device newCommandQueue]; });
+    CGFloat unused[3];
+    BOOL readable = average_color(&(uint32_t){0}, 1, frame.pixelFormat, unused);
+    if (!readable || frame.isFramebufferOnly || frame.textureType != MTLTextureType2D) return;
+    CGRect pixels = CGRectIntegral(CGRectMake(place.origin.x * frame.width, place.origin.y * frame.height,
+                                              place.size.width * frame.width, place.size.height * frame.height));
+    pixels = CGRectIntersection(pixels, CGRectMake(0, 0, frame.width, frame.height));
+    if (CGRectIsEmpty(pixels)) return;
+    if (ripple && (pixels.size.width > kRipplePixels || pixels.size.height > kRipplePixels)) return;
+    NSUInteger width = MIN((NSUInteger)pixels.size.width, ripple ? kRipplePixels : kBackdropPixels);
+    NSUInteger height = MIN((NSUInteger)pixels.size.height, ripple ? kRipplePixels : kBackdropPixels);
+    id<MTLBuffer> buffer = [frame.device newBufferWithLength:width * height * 4 options:MTLResourceStorageModeShared];
+    id<MTLCommandBuffer> commands = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+    if (!buffer || !blit) return;
+    // The sidebar has far more pixels than its color needs: small tiles all over it are enough.
+    BOOL tiled = !ripple && width == kBackdropPixels && height == kBackdropPixels;
+    NSUInteger tiles = tiled ? kTiles : 1;
+    MTLSize size = tiled ? MTLSizeMake(kTilePixels, kTilePixels, 1) : MTLSizeMake(width, height, 1);
+    for (NSUInteger row = 0; row < tiles; ++row) {
+        for (NSUInteger column = 0; column < tiles; ++column) {
+            NSUInteger x = tiled ? ((NSUInteger)pixels.size.width - kTilePixels) * column / (kTiles - 1) : 0;
+            NSUInteger y = tiled ? ((NSUInteger)pixels.size.height - kTilePixels) * row / (kTiles - 1) : 0;
+            [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0
+                     sourceOrigin:MTLOriginMake((NSUInteger)pixels.origin.x + x, (NSUInteger)pixels.origin.y + y, 0)
+                       sourceSize:size toBuffer:buffer
+                destinationOffset:(row * size.height * width + column * size.width) * 4
+           destinationBytesPerRow:width * 4 destinationBytesPerImage:width * size.height * 4];
+        }
+    }
+    [blit endEncoding];
+    MTLPixelFormat format = frame.pixelFormat;
+    CGRect copied = CGRectMake(pixels.origin.x / frame.width, pixels.origin.y / frame.height,
+                               (CGFloat)width / frame.width, (CGFloat)height / frame.height);
+    [commands addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        if (ripple) {
+            if (done.status != MTLCommandBufferStatusCompleted) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                // Without a color space, the layer's colors are the display's own.
+                CGColorSpaceRef space = view.gameLayer.colorspace ?: view.window.screen.colorSpace.CGColorSpace;
+                CGImageRef image = create_image(buffer.contents, width, height, format, space);
+                if (image) [view.sidebar updateRippleWithImage:image frame:window_rect(view, copied)];
+                CGImageRelease(image);
+            });
+            return;
+        }
+        CGFloat color[3];
+        if (done.status != MTLCommandBufferStatusCompleted ||
+            !average_color(buffer.contents, width * height, format, color)) return;
+        CGFloat red = color[0], green = color[1], blue = color[2];
+        dispatch_async(dispatch_get_main_queue(), ^{ [view.sidebar updateBackdropWithRed:red green:green blue:blue]; });
+    }];
+    [commands commit];
+}
+
+// Four times a second: asks the main thread for the place, then reads it in the next frame.
+static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
+    CGRect ripple = view.ripplePlace;
+    if (!CGRectIsEmpty(ripple)) {
+        [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+            if (shown.presentedTime > 0) read_backdrop(view, ((id<CAMetalDrawable>)shown).texture, ripple, YES);
+        }];
+    }
+    CGRect place = view.backdropPlace;
+    if (!CGRectIsEmpty(place)) {
+        view.backdropPlace = CGRectZero;
+        [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+            if (shown.presentedTime > 0) read_backdrop(view, ((id<CAMetalDrawable>)shown).texture, place, NO);
+        }];
+        return;
+    }
+    double now = CACurrentMediaTime();
+    if (now - view.lastBackdrop < 0.25) return;
+    view.lastBackdrop = now;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        view.backdropPlace = place_in_frame(view, view.sidebar.backdropFrame);
+        // The ripple is over, or the window has another size.
+        if (!CGRectIsEmpty(view.ripplePlace)) view.ripplePlace = place_in_frame(view, view.sidebar.rippleFrame);
+    });
+}
+
 @interface VfmMetalLayer : CAMetalLayer
 @end
 
@@ -555,6 +727,13 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     [super setDrawableSize:size];
     VfmView *view = (VfmView *)self.delegate;
     [view layoutDrawable]; // winemetal sets drawableSize on the main thread
+}
+
+- (id<CAMetalDrawable>)nextDrawable {
+    id<CAMetalDrawable> drawable = [super nextDrawable];
+    VfmView *view = (VfmView *)self.delegate;
+    if (drawable && view.samplesBackdrop) sample_backdrop(view, drawable);
+    return drawable;
 }
 @end
 
@@ -761,7 +940,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 
 - (BOOL)acceptsGameInput {
-    return !self.inputSuspended && !overview_open() &&
+    return !self.inputSuspended && !self.sidebar.isOpen && !overview_open() &&
            self.window.isKeyWindow && NSApp.isActive &&
            (self.window.occlusionState & NSWindowOcclusionStateVisible);
 }
@@ -780,6 +959,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 }
 
 - (BOOL)pointInWindowControls:(NSPoint)point {
+    if (NSPointInRect(point, self.sidebar.buttonFrame)) return YES;
     NSRect content = [self convertRect:self.bounds toView:nil];
     return point.x >= NSMinX(content) && point.x < NSMaxX(content) && point.y >= [self windowControlsBottom];
 }
@@ -792,15 +972,40 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 }
 
 - (BOOL)pointerInsideImage {
-    NSPoint point = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
-    return self.pointerInWindow && NSPointInRect(point, [self gameInputRect]);
+    NSPoint point = self.window.mouseLocationOutsideOfEventStream;
+    return self.pointerInWindow && ![self pointInWindowControls:point] &&
+           NSPointInRect([self convertPoint:point fromView:nil], [self gameInputRect]);
 }
 
 - (void)updateCursorVisibility {
     BOOL softwareCursor = (self.guestCursor & CURSOR_FREE) && !(self.guestCursor & CURSOR_VISIBLE);
     BOOL hide = [self acceptsGameInput] && (self.mouseArmed || softwareCursor);
-    if (hide == self.hidesImageCursor) return;
-    self.hidesImageCursor = hide;
+    if (hide != self.hidesImageCursor) {
+        self.hidesImageCursor = hide;
+        [self.window invalidateCursorRectsForView:self];
+    }
+    [self updateSidebarButton];
+}
+
+// The sidebar's button stays out of the way of play. It shows with the Mac's pointer, and for a
+// moment after the pointer that the game draws in its menus moves. Mouse-look hides it.
+- (void)updateSidebarButton {
+    if (!self.sidebar) return;
+    BOOL gamePointer = self.hidesImageCursor && [self pointerInsideImage];
+    NSTimeInterval left = self.gamePointerTime + 2 - NSProcessInfo.processInfo.systemUptime;
+    BOOL show = !self.relativeMouse && (!gamePointer || left > 0);
+    if (show && gamePointer && !self.sidebarButtonTimer) {
+        __weak VfmView *weak = self;
+        self.sidebarButtonTimer = [NSTimer scheduledTimerWithTimeInterval:left repeats:NO block:^(NSTimer *timer) {
+            (void)timer;
+            VfmView *v = weak;
+            v.sidebarButtonTimer = nil;
+            [v updateSidebarButton];
+        }];
+    }
+    if (show == self.sidebar.showsButton) return;
+    self.sidebar.showsButton = show;
+    if (self.samplesBackdrop) self.ripplePlace = place_in_frame(self, self.sidebar.rippleFrame);
     [self.window invalidateCursorRectsForView:self];
 }
 
@@ -808,7 +1013,21 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     [super resetCursorRects];
     if (!self.hidesImageCursor) return;
     NSRect image = [self gameInputRect];
-    if (!NSIsEmptyRect(image)) [self addCursorRect:image cursor:invisible_cursor()];
+    if (NSIsEmptyRect(image)) return;
+    NSRect button = NSIntersectionRect(image, [self convertRect:self.sidebar.buttonFrame fromView:nil]);
+    if (NSIsEmptyRect(button)) {
+        [self addCursorRect:image cursor:invisible_cursor()];
+        return;
+    }
+    // The Mac's pointer shows over the button: hide it on the four sides around.
+    NSRect below, above, left, right, middle;
+    NSDivideRect(image, &below, &middle, NSMinY(button) - NSMinY(image), NSRectEdgeMinY);
+    NSDivideRect(middle, &middle, &above, NSHeight(button), NSRectEdgeMinY);
+    NSDivideRect(middle, &left, &middle, NSMinX(button) - NSMinX(image), NSRectEdgeMinX);
+    NSDivideRect(middle, &middle, &right, NSWidth(button), NSRectEdgeMinX);
+    NSRect around[] = {below, above, left, right};
+    for (size_t i = 0; i < sizeof around / sizeof *around; i++)
+        if (!NSIsEmptyRect(around[i])) [self addCursorRect:around[i] cursor:invisible_cursor()];
 }
 
 - (void)startRelativeMotionTap {
@@ -1019,6 +1238,8 @@ static CGPoint cursor_location(void) {
     self.pointerInWindow = NSPointInRect(point, self.bounds);
     if ([self releaseMouseAtWindowControls:e.locationInWindow]) return;
     if (self.guestCursor & CURSOR_FREE) {
+        self.gamePointerTime = NSProcessInfo.processInfo.systemUptime;
+        [self updateSidebarButton];
         [self position:e];
         return;
     }
@@ -1045,13 +1266,22 @@ static CGPoint cursor_location(void) {
     if (x || y) [self sendGameInput:EV_REL down:0 value:(uint16_t)x payload:(uint16_t)y];
 }
 - (void)mouseEntered:(NSEvent *)e { (void)e; self.pointerInWindow = YES; }
-- (void)mouseExited:(NSEvent *)e { (void)e; self.pointerInWindow = NO; }
+- (void)mouseExited:(NSEvent *)e {
+    (void)e;
+    self.pointerInWindow = NO;
+    [self updateSidebarButton];
+}
 - (void)mouseMoved:(NSEvent *)e { [self motion:e]; }
 - (void)mouseDragged:(NSEvent *)e { [self motion:e]; }
 - (void)rightMouseDragged:(NSEvent *)e { [self motion:e]; }
 - (void)otherMouseDragged:(NSEvent *)e { [self motion:e]; }
 
 - (void)buttonDown:(uint16_t)button event:(NSEvent *)e {
+    if (self.sidebar.isOpen) {
+        // A click beside the sidebar returns to the game. The game does not get this click.
+        if (![self pointInWindowControls:e.locationInWindow]) self.sidebar.open = NO;
+        return;
+    }
     if (mission_control_state == MISSION_CONTROL_OPEN && self.window.isKeyWindow && NSApp.isActive)
         notify_post(mission_control_refresh_event.UTF8String);
     if (![self acceptsGameInput] || [self releaseMouseAtWindowControls:e.locationInWindow]) return;
@@ -1254,6 +1484,48 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: close request failed (%u)\n", result);
 }
 
+// The sidebar is optional: older systems, builds with an older SDK and runs without the
+// launcher keep the launcher's Settings window. The library sits next to DXMT, where the
+// sandbox lets this process read.
+static Class sidebar_class(void) {
+    static Class class;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const char *dxmt = getenv("VFM_DXMT_LIB");
+        if (!dxmt || !NSClassFromString(@"NSGlassEffectView")) return;
+        NSString *path = [@(dxmt).stringByDeletingLastPathComponent stringByAppendingPathComponent:@"libvfm_sidebar.dylib"];
+        if (access(path.fileSystemRepresentation, R_OK) != 0) return;
+        if (!dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL)) {
+            fprintf(stderr, "vfm-window: no sidebar: %s\n", dlerror());
+            return;
+        }
+        class = NSClassFromString(VFM_GAME_SIDEBAR_CLASS);
+    });
+    return class;
+}
+
+static void add_sidebar(NSWindow *window, VfmView *view) {
+    const char *socket = getenv("VFM_SETTINGS_SOCKET");
+    Class class = socket ? sidebar_class() : Nil;
+    if (!class) return;
+    __weak VfmView *weak = view;
+    view.sidebar = [(id<VfmGameSidebar>)[class alloc] initWithWindow:window gameView:view settingsSocket:@(socket)
+        openChanged:^{
+            VfmView *v = weak;
+            if (v.sidebar.isOpen) {
+                [v stopGameInput];
+            } else {
+                [v.window makeFirstResponder:v];
+                // The game does not get the release of the Escape key that closed the sidebar.
+                NSEvent *event = NSApp.currentEvent;
+                v.releaseShortcutHeld = event.type == NSEventTypeKeyDown && event.keyCode == kVK_Escape;
+                [v startCursorUpdates];  // mouse-look resumes if the game had it
+            }
+        }
+        activateLauncher:^{ activate_launcher(); }];
+    view.samplesBackdrop = view.sidebar != nil;
+}
+
 @interface VfmWindowDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate, NSMenuItemValidation>
 @end
 @implementation VfmWindowDelegate
@@ -1270,6 +1542,11 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
 }
 - (void)openLauncherSettings:(id)sender {
     (void)sender;
+    VfmView *view = (VfmView *)current_game_window().contentView;
+    if (view.sidebar) {
+        if (!view.window.attachedSheet) view.sidebar.open = YES;
+        return;
+    }
     const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
     if (!readyEvent) return;
     NSString *event = [NSString stringWithFormat:@"%s.settings", readyEvent];
@@ -1288,12 +1565,28 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     NSView *view = NSApp.keyWindow.contentView;
     return [view isKindOfClass:VfmView.class] ? (VfmView *)view : nil;
 }
+// The Mac's action for an Edit command, used while a text field in the sidebar has the keyboard.
+static SEL mac_editing_action(NSInteger operation) {
+    switch (operation) {
+    case VFM_CLIPBOARD_UNDO: return NSSelectorFromString(@"undo:");
+    case VFM_CLIPBOARD_REDO: return NSSelectorFromString(@"redo:");
+    case VFM_CLIPBOARD_CUT: return @selector(cut:);
+    case VFM_CLIPBOARD_COPY: return @selector(copy:);
+    case VFM_CLIPBOARD_PASTE: return @selector(paste:);
+    case VFM_CLIPBOARD_SELECT_ALL: return @selector(selectAll:);
+    default: return NULL;
+    }
+}
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
-    if (item.action == @selector(editGameText:)) return [[self focusedGameView] acceptsGameInput];
-    return YES;
+    if (item.action != @selector(editGameText:)) return YES;
+    VfmView *view = [self focusedGameView];
+    if (view.sidebar.isOpen) return [NSApp targetForAction:mac_editing_action(item.tag) to:nil from:item] != nil;
+    return [view acceptsGameInput];
 }
 - (void)editGameText:(NSMenuItem *)sender {
-    [[self focusedGameView] performEditingOperation:(uint8_t)sender.tag];
+    VfmView *view = [self focusedGameView];
+    if (view.sidebar.isOpen) [NSApp sendAction:mac_editing_action(sender.tag) to:nil from:sender];
+    else [view performEditingOperation:(uint8_t)sender.tag];
 }
 // The launcher quits VRChat, deletes its cache and starts it again in the same VM.
 - (void)clearVRChatCache:(id)sender {
@@ -1635,6 +1928,7 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         w.title = readyEvent ? @"VRChat for Mac" : @"vfm (click to capture the mouse)";
         (void)tag;   // Wine reuses HWND values: no per-HWND frame memory
         [w center];
+        add_sidebar(w, v);
         v.remembersWindow = readyEvent && game_window_state_url() != nil;
         if (v.remembersWindow) restoreFullscreen = restore_game_window(w, v);
         [v updateWindowLimit];
