@@ -2,7 +2,7 @@
 //! SPDX-License-Identifier: MIT
 
 use crate::devices::{self, Device, Direction};
-use crate::{PERIOD_FRAMES, Queue};
+use crate::{PERIOD_FRAMES, Queue, settings};
 use std::fs::{self, DirBuilder};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
@@ -39,7 +39,8 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    pub fn start() -> io::Result<Self> {
+    /// `audio_settings` is the launcher's file (see `settings`), read again as it changes.
+    pub fn start(audio_settings: Option<PathBuf>) -> io::Result<Self> {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_err(io::Error::other)?
@@ -58,7 +59,7 @@ impl Bridge {
             thread::Builder::new()
                 .name("vfm-audio".into())
                 .spawn(move || {
-                    serve(listener, &stop);
+                    serve(listener, audio_settings.as_deref(), &stop);
                 })?,
         );
         Ok(bridge)
@@ -80,12 +81,15 @@ impl Drop for Bridge {
     }
 }
 
-fn serve(listener: UnixListener, stop: &Arc<AtomicBool>) {
+fn serve(listener: UnixListener, audio_settings: Option<&Path>, stop: &Arc<AtomicBool>) {
     let watch = devices::Watch::new();
     let inventory = Arc::new(Inventory::default());
     let clients = Arc::new(());
     let mut last_scan = Instant::now();
     while !stop.load(Ordering::Relaxed) {
+        if let Some(file) = audio_settings {
+            settings::load(file);
+        }
         if watch.changed() || last_scan.elapsed() >= Duration::from_secs(2) {
             last_scan = Instant::now();
             if let Some(devices) = devices::inventory() {
@@ -279,6 +283,7 @@ fn stream(
                     );
                 }
                 target_ms = queue.target_ms();
+                queue.prepare();
                 if !queue.play(&playback) {
                     break;
                 }
@@ -293,6 +298,7 @@ fn stream(
                 break;
             }
             if let Some(queue) = &queue {
+                queue.prepare();
                 queue.capture(&mut capture);
             } else {
                 // Denied microphone permission keeps the graph moving in silence.
@@ -310,7 +316,7 @@ mod tests {
 
     #[test]
     fn catalog_connection_can_wait_before_sending_its_request() {
-        let bridge = Bridge::start().unwrap();
+        let bridge = Bridge::start(None).unwrap();
         let mut socket = UnixStream::connect(bridge.path()).unwrap();
         socket.set_read_timeout(Some(TIMEOUT)).unwrap();
         thread::sleep(3 * TICK);
@@ -322,6 +328,86 @@ mod tests {
         let mut count = [0];
         socket.read_exact(&mut count).unwrap();
         assert!(usize::from(count[0]) <= MAX_DEVICES);
+    }
+
+    /// Plays noise into a loopback device and records it, as the guest would, while the
+    /// settings file changes. Silent. `VFM_LOOPBACK` is the device's UID.
+    #[test]
+    #[ignore = "needs a loopback audio device, and VFM_ECHO_CANCELLATION=0"]
+    fn audio_settings_apply_while_playing_and_recording() {
+        assert_eq!(std::env::var("VFM_ECHO_CANCELLATION").as_deref(), Ok("0"));
+        let uid = std::env::var("VFM_LOOPBACK").expect("set VFM_LOOPBACK");
+        let id = devices::inventory()
+            .expect("read Core Audio devices")
+            .iter()
+            .find(|d| d.uid == uid && d.id != 0 && d.direction == Direction::Input)
+            .expect("the loopback device")
+            .id;
+        let file = std::env::temp_dir().join(format!("vfm-audio-settings-{}", std::process::id()));
+        let configure = |settings: &str| fs::write(&file, settings).unwrap();
+        configure("volume 0\nisolation off\ngate off\ngain 0\n");
+        let bridge = Bridge::start(Some(file.clone())).unwrap();
+        thread::sleep(5 * TICK); // for the first inventory
+        let open = |operation: u8| {
+            let mut socket = UnixStream::connect(bridge.path()).unwrap();
+            socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+            socket.write_all(MAGIC).unwrap();
+            socket.write_all(&[operation]).unwrap();
+            socket.write_all(&id.to_le_bytes()).unwrap();
+            socket
+        };
+        let (mut speaker, mut microphone) = (open(0), open(1));
+        let done = Arc::new(AtomicBool::new(false));
+        let player = thread::spawn({
+            let done = done.clone();
+            move || {
+                let mut seed = 1u32;
+                while !done.load(Ordering::Relaxed) {
+                    let mut period = [0u8; PERIOD_FRAMES * 4];
+                    for frame in period.as_chunks_mut::<4>().0 {
+                        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        let sample = (((seed >> 16) as i16) / 18).to_le_bytes(); // -30 dBFS
+                        frame[..2].copy_from_slice(&sample);
+                        frame[2..].copy_from_slice(&sample);
+                    }
+                    speaker.write_all(&period).unwrap();
+                    speaker.read_exact(&mut [0]).unwrap();
+                }
+            }
+        });
+        let mut level = |settings: &str| {
+            configure(settings);
+            let mut energy = 0.0;
+            for n in 0..200 {
+                let mut period = [0; PERIOD_FRAMES * 2];
+                microphone.write_all(&[1]).unwrap();
+                microphone.read_exact(&mut period).unwrap();
+                if n >= 100 {
+                    let samples = period.as_chunks::<2>().0.iter();
+                    energy += samples
+                        .map(|b| (f64::from(i16::from_le_bytes(*b)) / 32768.0).powi(2))
+                        .sum::<f64>();
+                }
+            }
+            let db = 10.0 * (energy / (100 * PERIOD_FRAMES) as f64).max(1e-12).log10();
+            eprintln!("{settings:?}: {db:.1} dBFS");
+            db
+        };
+        let off = level("volume 0\nisolation off\ngate off\ngain 0\n");
+        let isolated = level("volume 0\nisolation on\ngate off\ngain 0\n");
+        let gated = level("volume 0\nisolation off\ngate -20\ngain 0\n");
+        let boosted = level("volume 0\nisolation off\ngate off\ngain 6\n");
+        let quieter = level("volume -12\nisolation off\ngate off\ngain 0\n");
+        let malformed = level("volume 0\nisolation on\ngate");
+        done.store(true, Ordering::Relaxed);
+        player.join().unwrap();
+        fs::remove_file(&file).unwrap();
+        assert!((off + 30.0).abs() < 2.0, "{off}");
+        assert!(isolated < off - 20.0, "{isolated}");
+        assert!(gated < -90.0, "{gated}");
+        assert!((boosted - off - 6.0).abs() < 1.0, "{boosted}");
+        assert!((quieter - off + 12.0).abs() < 1.0, "{quieter}");
+        assert!((malformed - quieter).abs() < 1.0, "{malformed}");
     }
 
     #[test]

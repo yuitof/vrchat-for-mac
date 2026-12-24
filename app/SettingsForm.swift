@@ -57,6 +57,7 @@ struct SettingsSnapshot: Codable, Equatable {
     var disks: [GuestDisk]
     var saved: VMConfiguration
     var cameraQuality: String
+    var audio: AudioSettings
     /// The settings a new installation has on this Mac.
     var defaults: VMConfiguration
     var defaultCameraQuality: String
@@ -95,7 +96,7 @@ struct SettingsSnapshot: Codable, Equatable {
 protocol SettingsActions: AnyObject {
     func settingsError(_ configuration: VMConfiguration) async -> String?
     func confirmSettingsApply() async -> Bool
-    func apply(_ configuration: VMConfiguration, cameraQuality: String) async -> String?
+    func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) async -> String?
     /// The folder the user chose, or nil to keep the current one.
     func chooseScreenshotsFolder(from current: String) async -> String?
 }
@@ -122,6 +123,7 @@ final class SettingsDraft: ObservableObject {
     /// Why the capacity is not the one that was chosen.
     @Published var capacityCorrection: String?
     @Published var cameraQuality: String { didSet { error = nil } }
+    @Published var audio: AudioSettings { didSet { error = nil } }
     @Published private(set) var error: String?
     @Published private(set) var applying = false
     private let actions: any SettingsActions
@@ -132,6 +134,7 @@ final class SettingsDraft: ObservableObject {
         configuration = snapshot.saved
         capacityText = snapshot.capacityText(for: snapshot.saved)
         cameraQuality = snapshot.cameraQuality
+        audio = snapshot.audio
     }
 
     private var savedCapacityText: String { snapshot.capacityText(for: snapshot.saved) }
@@ -140,11 +143,12 @@ final class SettingsDraft: ObservableObject {
 
     var hasChanges: Bool {
         configuration != snapshot.saved || capacityEdited || cameraQuality != snapshot.cameraQuality
+            || audio != snapshot.audio
     }
 
     var showsDefaults: Bool {
         configuration == snapshot.restoringDefaults(in: configuration) && capacityText == snapshot.defaultCapacityText
-            && cameraQuality == snapshot.defaultCameraQuality
+            && cameraQuality == snapshot.defaultCameraQuality && audio == AudioSettings()
     }
 
     /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
@@ -152,12 +156,14 @@ final class SettingsDraft: ObservableObject {
         configuration = snapshot.restoringDefaults(in: configuration)
         capacityText = snapshot.defaultCapacityText
         cameraQuality = snapshot.defaultCameraQuality
+        audio = AudioSettings()
     }
 
     func discardChanges() {
         configuration = snapshot.saved
         capacityText = savedCapacityText
         cameraQuality = snapshot.cameraQuality
+        audio = snapshot.audio
     }
 
     /// Shows settings saved elsewhere and keeps what the user has edited here.
@@ -168,6 +174,7 @@ final class SettingsDraft: ObservableObject {
         if configuration == old.saved { configuration = new.saved }
         if capacityText == old.capacityText(for: old.saved) { capacityText = new.capacityText(for: new.saved) }
         if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
+        if audio == old.audio { audio = new.audio }
     }
 
     private static let capacityError = "Enter the maximum data capacity as a whole number in GiB."
@@ -220,10 +227,10 @@ final class SettingsDraft: ObservableObject {
         guard !applying else { return false }
         applying = true
         defer { applying = false }
-        let quality = cameraQuality
+        let quality = cameraQuality, sound = audio
         guard let checked = await checkedConfiguration() else { return false }
         if checked != snapshot.saved, await !actions.confirmSettingsApply() { return false }
-        if let message = await actions.apply(checked, cameraQuality: quality) {
+        if let message = await actions.apply(checked, cameraQuality: quality, audio: sound) {
             error = message
             return false
         }
@@ -236,15 +243,17 @@ final class SettingsDraft: ObservableObject {
     /// saved only when it is chosen, not while the slider passes it. Returns whether all is saved.
     func save(withCapacity: Bool) async -> Bool {
         let savesCapacity = withCapacity && capacityEdited
-        let typed = capacityText, quality = cameraQuality
+        let typed = capacityText, quality = cameraQuality, sound = audio
         var edited = configuration
         var message: String?
         if savesCapacity {
             if let capacity { edited.diskCapacityGiB = capacity } else { message = Self.capacityError }
         }
         if message == nil {
-            guard edited != snapshot.saved || quality != snapshot.cameraQuality else { return true }
-            message = await actions.apply(edited, cameraQuality: quality)
+            guard edited != snapshot.saved || quality != snapshot.cameraQuality || sound != snapshot.audio else {
+                return true
+            }
+            message = await actions.apply(edited, cameraQuality: quality, audio: sound)
         }
         if let message {
             if savesCapacity {
@@ -262,9 +271,9 @@ final class SettingsDraft: ObservableObject {
     }
 
     /// Nothing is running before the first launch, so the settings apply without confirmation.
-    func launch(_ launch: (VMConfiguration, _ cameraQuality: String) -> String?) async {
+    func launch(_ launch: SettingsForm.Launch) async {
         guard let checked = await checkedConfiguration() else { return }
-        error = launch(checked, cameraQuality)
+        error = launch(checked, cameraQuality, audio)
     }
 
     func chooseScreenshotsFolder() async {
@@ -292,7 +301,6 @@ final class SettingsDraft: ObservableObject {
 
 struct VirtualMachineRows: View {
     @ObservedObject var draft: SettingsDraft
-    @Environment(\.usesGlassControls) private var usesGlassControls
 
     private var host: HostResources { draft.snapshot.host }
 
@@ -331,15 +339,8 @@ struct VirtualMachineRows: View {
                 .modifier(RollingNumber(value: draft.configuration.cpus))
                 .help(cpuHelp)
         }
-        LabeledContent {
-            Toggle("vCPU QoS", isOn: $draft.configuration.vcpuQoSEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(usesGlassControls ? .green : nil)
-        } label: {
-            Text("vCPU QoS")
-                .help("Prefer performance cores for the virtual machine’s CPU threads.")
-        }
+        SwitchRow(title: "vCPU QoS", help: "Prefer performance cores for the virtual machine’s CPU threads.",
+                  isOn: $draft.configuration.vcpuQoSEnabled)
         if let memoryControl {
             memoryControl(draft).help(memoryHelp)
         } else {
@@ -405,6 +406,34 @@ struct ScreenshotRows: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+struct SoundRows: View {
+    @ObservedObject var draft: SettingsDraft
+
+    var body: some View {
+        LevelSlider(title: "Game volume",
+                    help: "Makes the game louder or quieter on this Mac. The Mac’s output volume and other apps stay as they are.",
+                    value: $draft.audio.volume, marks: LevelSlider.gainMarks, isGain: true)
+    }
+}
+
+struct MicrophoneRows: View {
+    @ObservedObject var draft: SettingsDraft
+
+    var body: some View {
+        SwitchRow(title: "Voice isolation",
+                  help: "Removes background noise such as fans and typing, and makes distant voices quieter. Your voice reaches the game about 0.06 seconds later.",
+                  isOn: $draft.audio.isolation)
+        SwitchRow(title: "Noise gate", help: "Silences the microphone until you speak.", isOn: $draft.audio.gate)
+        LevelSlider(title: "Gate level",
+                    help: "Quieter sound is silenced. Raise it until people around you are no longer heard. Lower it if your own words are cut off.",
+                    value: $draft.audio.gateLevel, marks: LevelSlider.gateMarks)
+            .disabled(!draft.audio.gate)
+        LevelSlider(title: "Gain",
+                    help: "Makes your voice louder or quieter in the game only. The Mac’s input volume and other apps stay as they are.",
+                    value: $draft.audio.gain, marks: LevelSlider.gainMarks, isGain: true)
     }
 }
 
@@ -484,6 +513,63 @@ struct CountStepper: View {
     }
 }
 
+struct SwitchRow: View {
+    let title: LocalizedStringKey
+    let help: LocalizedStringKey
+    @Binding var isOn: Bool
+    @Environment(\.usesGlassControls) private var usesGlassControls
+
+    var body: some View {
+        LabeledContent {
+            Toggle(title, isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(usesGlassControls ? .green : nil)
+        } label: {
+            Text(title).help(help)
+        }
+    }
+}
+
+/// A row for a sound level in whole dB. The sidebar draws it.
+struct LevelSlider: View {
+    static let gainMarks = Array(stride(from: AudioSettings.gainRange.lowerBound,
+                                        through: AudioSettings.gainRange.upperBound, by: 10))
+    static let gateMarks = Array(stride(from: AudioSettings.gateRange.lowerBound,
+                                        through: AudioSettings.gateRange.upperBound, by: 10))
+
+    let title: LocalizedStringKey
+    let help: LocalizedStringKey
+    @Binding var value: Int
+    /// From the least to the most. Only the sidebar shows them.
+    let marks: [Int]
+    /// A change of a level, not a level.
+    var isGain = false
+    @Environment(\.levelControl) private var levelControl
+
+    var text: String { "\(isGain && value > 0 ? "+" : "")\(value) dB" }
+
+    var body: some View {
+        if let levelControl { levelControl(self).help(help) } else { row.help(help) }
+    }
+
+    private var row: some View {
+        LabeledContent(title) {
+            HStack {
+                // Rounded here: a step would draw a tick mark for each decibel.
+                Slider(value: Binding { Double(value) } set: { value = Int($0.rounded()) },
+                       in: Double(marks[0])...Double(marks[marks.count - 1])) { Text(title) }
+                    .labelsHidden()
+                    .accessibilityValue(text)
+                Text(text)
+                    .monospacedDigit()
+                    .frame(width: 56, alignment: .trailing)
+            }
+            .frame(width: 280)
+        }
+    }
+}
+
 /// The number in a label rolls to VALUE in the sidebar.
 struct RollingNumber: ViewModifier {
     let value: Int
@@ -504,6 +590,10 @@ private struct UsesGlassControlsKey: EnvironmentKey {
 
 private struct CountControlKey: EnvironmentKey {
     static let defaultValue: ((CountStepper) -> AnyView)? = nil
+}
+
+private struct LevelControlKey: EnvironmentKey {
+    static let defaultValue: ((LevelSlider) -> AnyView)? = nil
 }
 
 private struct CapacityControlKey: EnvironmentKey {
@@ -531,6 +621,12 @@ extension EnvironmentValues {
         set { self[CountControlKey.self] = newValue }
     }
 
+    /// Draws a LevelSlider's row in place of the Mac's slider.
+    var levelControl: ((LevelSlider) -> AnyView)? {
+        get { self[LevelControlKey.self] }
+        set { self[LevelControlKey.self] = newValue }
+    }
+
     /// Draws the row of the disk's capacity in place of a text field.
     var capacityControl: ((SettingsDraft) -> AnyView)? {
         get { self[CapacityControlKey.self] }
@@ -553,14 +649,16 @@ extension EnvironmentValues {
 // MARK: - The Settings window
 
 struct SettingsForm: View {
+    /// Saves the settings and starts VRChat. Returns why it could not.
+    typealias Launch = (VMConfiguration, _ cameraQuality: String, _ audio: AudioSettings) -> String?
+
     let snapshot: SettingsSnapshot
     let close: () -> Void
-    /// Saves the settings and starts VRChat. Set only before the first launch.
-    let launch: ((VMConfiguration, _ cameraQuality: String) -> String?)?
+    /// Set only before the first launch.
+    let launch: Launch?
     @StateObject private var draft: SettingsDraft
 
-    init(snapshot: SettingsSnapshot, actions: any SettingsActions, close: @escaping () -> Void,
-         launch: ((VMConfiguration, _ cameraQuality: String) -> String?)?) {
+    init(snapshot: SettingsSnapshot, actions: any SettingsActions, close: @escaping () -> Void, launch: Launch?) {
         self.snapshot = snapshot
         self.close = close
         self.launch = launch
@@ -617,6 +715,12 @@ struct SettingsForm: View {
                 Text("Screenshots")
             } footer: {
                 nextLaunchNote(visible: draft.screenshotChangesPending)
+            }
+            Section("Sound") {
+                SoundRows(draft: draft)
+            }
+            Section("Microphone") {
+                MicrophoneRows(draft: draft)
             }
             Section("Webcam") {
                 WebcamRows(draft: draft)

@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+/// The game's volume on this Mac, and what the VMM does to the microphone before the game hears it
+/// (ADR-0050, audio/src/settings.rs).
+struct AudioSettings: Codable, Equatable {
+    /// In whole dB. The VMM accepts the same ranges.
+    static let gainRange = -20...20
+    static let gateRange = -70...(-20)
+
+    /// The game's output.
+    var volume = 0
+    /// The other settings are for the microphone.
+    var isolation = true
+    var gate = true
+    /// The level in dBFS below which the microphone is silent.
+    var gateLevel = -50
+    var gain = 0
+
+    var isValid: Bool {
+        Self.gainRange ~= volume && Self.gateRange ~= gateLevel && Self.gainRange ~= gain
+    }
+
+    private static let keys = (volume: "gameVolume", isolation: "voiceIsolation", gate: "noiseGate",
+                               gateLevel: "noiseGateLevel", gain: "microphoneGain")
+
+    /// The saved settings. As with the other settings, a default value is stored as no value.
+    static func load(from preferences: UserDefaults) -> Self {
+        var settings = Self()
+        settings.volume = level(preferences.object(forKey: keys.volume), in: gainRange) ?? settings.volume
+        settings.isolation = preferences.object(forKey: keys.isolation) as? Bool ?? settings.isolation
+        settings.gate = preferences.object(forKey: keys.gate) as? Bool ?? settings.gate
+        settings.gateLevel = level(preferences.object(forKey: keys.gateLevel), in: gateRange) ?? settings.gateLevel
+        settings.gain = level(preferences.object(forKey: keys.gain), in: gainRange) ?? settings.gain
+        return settings
+    }
+
+    func save(to preferences: UserDefaults) {
+        let standard = Self()
+        func store<Value: Equatable>(_ key: String, _ value: Value, default defaultValue: Value) {
+            preferences.set(value == defaultValue ? nil : value, forKey: key)
+        }
+        store(Self.keys.volume, volume, default: standard.volume)
+        store(Self.keys.isolation, isolation, default: standard.isolation)
+        store(Self.keys.gate, gate, default: standard.gate)
+        store(Self.keys.gateLevel, gateLevel, default: standard.gateLevel)
+        store(Self.keys.gain, gain, default: standard.gain)
+    }
+
+    private static func level(_ value: Any?, in range: ClosedRange<Int>) -> Int? {
+        guard let value = value as? Double, value.isFinite else { return nil }
+        return Int(min(max(value.rounded(), Double(range.lowerBound)), Double(range.upperBound)))
+    }
+
+    fileprivate var text: String {
+        """
+        volume \(volume)
+        isolation \(isolation ? "on" : "off")
+        gate \(gate ? String(gateLevel) : "off")
+        gain \(gain)
+
+        """
+    }
+}
+
+/// The file through which a running VMM learns of new audio settings.
+final class AudioSettingsFile {
+    private let directory: URL
+    private var url: URL { directory.appending(path: "settings") }
+    var path: String { url.path }
+
+    init(_ settings: AudioSettings) throws {
+        directory = FileManager.default.temporaryDirectory
+            .appending(path: "vfm-audio-settings-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        do {
+            try write(settings)
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func write(_ settings: AudioSettings) throws {
+        try Data(settings.text.utf8).write(to: url, options: .atomic)
+    }
+}

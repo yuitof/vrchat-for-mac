@@ -140,6 +140,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     static let defaultCameraQuality = "balanced"
     private static let cameraQualities: Set = ["low", "balanced", "high"]
     @Published private(set) var savedCameraQuality: String
+    @Published private(set) var savedAudio: AudioSettings
     // Each launch uses the saved configuration at the time it starts.
     private var launchConfiguration: VMConfiguration
     /// Settings is open before the first launch and the VM has not started.
@@ -158,6 +159,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 
     private var vm: Process?
     private var cameraPermission: CameraPermission?
+    private var audioFile: AudioSettingsFile?
     /// Answers the game window's sidebar while the virtual machine runs.
     private var settingsServer: SettingsServer?
     private static let maximumScreenshotsFolders = 8
@@ -284,6 +286,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         launchConfiguration = configuration
         savedConfiguration = configuration
         savedCameraQuality = preferences.string(forKey: "cameraQuality") ?? Self.defaultCameraQuality
+        savedAudio = .load(from: preferences)
         super.init()
     }
 
@@ -375,6 +378,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             disks: disks.map(guestDisk),
             saved: saved,
             cameraQuality: savedCameraQuality,
+            audio: savedAudio,
             defaults: defaultConfiguration,
             defaultCameraQuality: Self.defaultCameraQuality,
             active: activeConfiguration,
@@ -412,9 +416,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         )
     }
 
-    func apply(_ configuration: VMConfiguration, cameraQuality: String) -> String? {
+    func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) -> String? {
         if let message = settingsError(configuration) { return message }
         guard Self.cameraQualities.contains(cameraQuality) else { return "Choose a camera quality." }
+        guard audio.isValid else { return "Choose a sound level in its range." }
         let preferences = UserDefaults.standard
         // A default value is stored as no value, so a later default (another Mac, a new release) applies.
         func store<Value: Equatable>(_ key: String, _ value: Value, default defaultValue: Value) {
@@ -433,6 +438,15 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             }
             store("cameraQuality", cameraQuality, default: Self.defaultCameraQuality)
             savedCameraQuality = cameraQuality
+        }
+        if audio != savedAudio {
+            do {
+                try audioFile?.write(audio)
+            } catch {
+                return "Could not change the audio settings. \(error.localizedDescription)"
+            }
+            audio.save(to: preferences)
+            savedAudio = audio
         }
         if configuration.instance != savedConfiguration.instance {
             if configuration.instance == Self.defaultInstance {
@@ -579,7 +593,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             } else if request.action == .check {
                 error = settingsError(configuration)
             } else {
-                error = apply(configuration, cameraQuality: request.cameraQuality ?? savedCameraQuality)
+                error = apply(configuration, cameraQuality: request.cameraQuality ?? savedCameraQuality,
+                              audio: request.audio ?? savedAudio)
             }
         case .chooseScreenshotsFolder:
             folder = await chooseScreenshotsFolder(from: savedConfiguration.screenshotsFolder)
@@ -610,9 +625,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     /// Save the first-run settings and start VRChat with them.
-    func completeFirstRunSetup(_ configuration: VMConfiguration, cameraQuality: String) -> String? {
+    func completeFirstRunSetup(_ configuration: VMConfiguration, cameraQuality: String,
+                               audio: AudioSettings) -> String? {
         guard firstRunSetup else { return nil }
-        if let message = apply(configuration, cameraQuality: cameraQuality) { return message }
+        if let message = apply(configuration, cameraQuality: cameraQuality, audio: audio) { return message }
         UserDefaults.standard.set(true, forKey: Self.completedFirstRunSetupKey)
         launchConfiguration = savedConfiguration
         firstRunSetup = false
@@ -785,6 +801,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                     arguments += ["--camera-device", "uid:\(camera.uniqueID)", camera.localizedName]
                 }
             }
+            let audioFile = try AudioSettingsFile(savedAudio)
+            arguments += ["--audio-settings", audioFile.path]
             let process = try command(vmExecutable, arguments, log: log)
             // The executor inherits these per-VM event names. They stay on the host.
             let session = "org.vfm.launcher.\(UUID().uuidString)"
@@ -908,6 +926,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             }
             try process.run()
             self.cameraPermission = cameraPermission
+            self.audioFile = audioFile
             vm = process
             ProcessInfo.processInfo.disableAutomaticTermination("The virtual machine is running.")
             waitForGuest(process)
@@ -1301,6 +1320,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         signingOutOfSteam = false
         vm = nil
         cameraPermission = nil
+        audioFile = nil
         ProcessInfo.processInfo.enableAutomaticTermination("The virtual machine is running.")
         running = false
         busy = false
@@ -2084,9 +2104,9 @@ struct RuntimeSettings: View {
             .frame(minHeight: 400)
     }
 
-    private var launch: ((VMConfiguration, String) -> String?)? {
+    private var launch: SettingsForm.Launch? {
         guard runtime.firstRunSetup else { return nil }
-        return { runtime.completeFirstRunSetup($0, cameraQuality: $1) }
+        return { runtime.completeFirstRunSetup($0, cameraQuality: $1, audio: $2) }
     }
 }
 

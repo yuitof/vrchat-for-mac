@@ -403,9 +403,9 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// The rows say what applies at the next launch.
     func confirmSettingsApply() async -> Bool { true }
 
-    func apply(_ configuration: VMConfiguration, cameraQuality: String) async -> String? {
+    func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) async -> String? {
         guard let reply = await send(SettingsRequest(action: .apply, configuration: configuration,
-                                                     cameraQuality: cameraQuality)) else {
+                                                     cameraQuality: cameraQuality, audio: audio)) else {
             return Self.unavailable
         }
         return reply.error
@@ -663,6 +663,8 @@ private struct GlassSettings: View {
                 GlassCard(title: "Screenshots", appliesNextLaunch: draft.screenshotChangesPending) {
                     ScreenshotRows(draft: draft)
                 }
+                GlassCard(title: "Sound") { SoundRows(draft: draft) }
+                GlassCard(title: "Microphone") { MicrophoneRows(draft: draft) }
                 GlassCard(title: "Webcam") { WebcamRows(draft: draft) }
             }
             .padding(SidebarLayout.cardInset)
@@ -687,6 +689,7 @@ private struct GlassSettings: View {
             AnyView(CapacityRow(model: model, draft: draft))
         }
         .environment(\.memoryControl) { AnyView(MemoryRow(draft: $0)) }
+        .environment(\.levelControl) { AnyView(LevelRow(level: $0)) }
         .environment(\.countControl) { AnyView(GlassStepper(counter: $0)) }
         .environment(\.choiceControl) { picker in
             picker.symbol == nil ? AnyView(GlassChoices(picker: picker)) : AnyView(ListField(model: model, picker: picker))
@@ -700,6 +703,7 @@ private struct GlassSettings: View {
         }
         .onChange(of: draft.configuration) { model.saveSoon() }
         .onChange(of: draft.cameraQuality) { model.saveSoon() }
+        .onChange(of: draft.audio) { model.saveSoon() }
     }
 
     /// Rows and their cards are faint under the title and gone at the edge of the glass.
@@ -1219,6 +1223,25 @@ private struct MemoryRow: View {
             guard correction != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
             correction = nil
         }
+    }
+}
+
+/// A sound level. It is saved whenever the pointer rests, also while the slider is held, so that it can be
+/// set by ear.
+@available(macOS 26.0, *)
+private struct LevelRow: View {
+    let level: LevelSlider
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        SliderRow(title: level.title, warning: nil) {
+            Text(level.text).modifier(RollingNumber(value: level.value)).frame(height: ListLabel.height)
+        } slider: {
+            GlassSlider(title: level.title, unit: "dB", value: level.$value,
+                        scale: MarkedScale(marks: level.marks, fixedStep: 1)) {}
+        }
+        .opacity(isEnabled ? 1 : 0.4)
+        .animation(.smooth(duration: 0.2), value: isEnabled)
     }
 }
 

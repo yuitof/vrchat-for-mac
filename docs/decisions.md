@@ -1220,6 +1220,54 @@ itself, where its glass blurred the live world. **[I]** The frame pacing over VR
 A test build must be outside the home folder: the executor's sandbox cannot read the app there, and
 Metal then fails to start.
 
+## ADR-0050 — Isolate the voice, gate and amplify the microphone with Apple's audio units (requested by the project owner, 2026-12-24)
+
+The project owner wants the microphone to carry only the player's voice, without background noise
+or other people talking, and to set its gain. They asked for Apple's frameworks.
+
+**[V]** Three effect units run on the host after the echo canceller: `AUSoundIsolation`,
+`AUDynamicsProcessor` as a noise gate and `AUPeakLimiter` for the gain. They are plain effects
+that own no audio device. Apple's voice-processing I/O unit, which made other apps 16 dB quieter
+(ADR-0046), is not used. They need no new dependency.
+
+- **Order.** Echo cancellation comes first, because its model of the speaker-to-microphone path
+  needs an unprocessed microphone **[I]**. The gate follows isolation, so noise does not open it.
+  The gain is last, so it does not move the gate's level.
+- **The gate's timing is ours.** Apple ships no gate. The expander does the opening and closing,
+  but its detector has no hold and cut up to 20 % of speech frames. The service measures each
+  period's level, holds the gate open for 200 ms and moves the expander's threshold.
+- **The standard isolation model**, not the "high quality" one, which adds 36 ms and keeps more of
+  a distant voice.
+- **Limits.** The model keeps every voice, not one person's. The gate separates people by level
+  only, so someone as loud as the player is still heard, and anyone may be heard faintly while
+  the player talks. Recognising one voice would need another model.
+- **Defaults.** Isolation is on. It delays the voice by 56 ms. The gate is on at −50 dBFS, which
+  removes only what isolation leaves of noise. A level that silences other people depends on the
+  microphone and could cut off a quiet player, so the player sets it.
+- The gain is digital. The Mac's input volume would change other apps' recordings too.
+- **The game's volume** (requested the same day, "just like the gain setting") is another
+  `AUPeakLimiter`, in stereo, on the outputs. `AudioQueue` has a volume of its own, but it only
+  lowers the level, and it acts after the canceller has taken its reference.
+
+VRChat's own suppressor and activation threshold stay available. RNNoise, which VRChat uses
+**[R]**, did not lower other voices in the same test.
+
+**[V]** Measured on synthetic speech: in files, through a loopback device, through a room and the
+built-in microphone, and in recordings made inside the VM
+([measurement](measurements/2026-12-24-voice-isolation.md)). A person at the microphone and VRChat are
+still to be tested.
+
+**In Settings with and without Liquid Glass** (requested by the project owner). The rows are in the
+form that the Settings window and the panel in the game window share (ADR-0048). The window, also on
+macOS 15, draws the Mac's sliders, and Apply saves them. The panel draws its own slider with marks
+10 dB apart and saves a level when the pointer rests, also while the slider is held, so that it can be set
+by ear. The level of a gate that is off is dim and cannot be changed. The launcher checks the ranges
+again, because the panel's process handles guest data. **[V]** In the real panel, launcher and sandbox with
+a moving picture in place of VRChat, each control changed the file that the VMM reads, and the launcher
+refused levels out of range, fractions, text and incomplete settings. Without the panel's library
+the game window asked for the Settings window, whose Apply, Cancel and Reset did the same. macOS 15
+itself is untested.
+
 ## ADR-0051 — Limit what the guest's files can take without shrinking the disk (requested by the project owner, 2026-12-24)
 
 **Maximum data capacity** could only grow, because ext4 cannot shrink while it is mounted and the

@@ -17,6 +17,7 @@ struct SettingsRequest: Codable {
     var action: Action
     var configuration: VMConfiguration?
     var cameraQuality: String?
+    var audio: AudioSettings?
 }
 
 struct SettingsReply: Codable {

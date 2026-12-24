@@ -5,6 +5,10 @@
 mod bridge;
 mod devices;
 mod echo;
+mod settings;
+mod units;
+mod voice;
+mod volume;
 
 pub use bridge::{Bridge, PORT};
 
@@ -139,6 +143,10 @@ struct QueueState {
     underruns: AtomicU32,
     /// This queue's playback is the echo canceller's reference, or its capture is cancelled.
     echo: Option<echo::Claim>,
+    /// Voice isolation, noise gate and gain, for capture.
+    voice: Option<voice::Voice>,
+    /// The game's volume, for playback.
+    volume: Option<volume::Volume>,
 }
 
 struct Ring {
@@ -224,6 +232,9 @@ extern "C" fn output_callback(user: *mut c_void, aq: AudioQueueRef, buf: AudioQu
     if ran_dry {
         s.underruns.fetch_add(1, Ordering::Relaxed);
     }
+    if let Some(volume) = &s.volume {
+        volume.process(out);
+    }
     if OUTPUT_MUTED.load(Ordering::Relaxed) {
         out.fill(0);
     }
@@ -250,6 +261,9 @@ extern "C" fn input_callback(
     let data = unsafe { std::slice::from_raw_parts_mut(b.data as *mut u8, b.size as usize) };
     if let Some(claim) = &s.echo {
         echo::capture(claim, data);
+    }
+    if let Some(voice) = &s.voice {
+        voice.process(data);
     }
     let data = &*data;
     let mut ring = s.ring.lock().unwrap();
@@ -291,7 +305,10 @@ impl Queue {
             changed: Condvar::new(),
             underruns: AtomicU32::new(0),
             echo: None,
+            voice: (!output).then(voice::Voice::default),
+            volume: output.then(volume::Volume::default),
         }));
+        queue.prepare();
         let user = (&mut *queue.0 as *mut QueueState).cast();
         queue.0.echo = echo::Claim::new(output, user as usize);
         let mut aq = ptr::null_mut();
@@ -359,6 +376,17 @@ impl Queue {
         }
         ring.samples.extend(data);
         true
+    }
+
+    /// Loads what the current audio settings need. Call it from the thread that owns the
+    /// queue, also while the queue runs.
+    fn prepare(&self) {
+        if let Some(voice) = &self.0.voice {
+            voice.prepare();
+        }
+        if let Some(volume) = &self.0.volume {
+            volume.prepare();
+        }
     }
 
     /// Whether the echo canceller uses this queue.
@@ -514,6 +542,43 @@ mod tests {
             (Duration::from_millis(850)..=Duration::from_millis(1250)).contains(&elapsed),
             "{elapsed:?}"
         );
+    }
+
+    /// Records the default input as the game hears it, for tuning. `VFM_VOICE_SETTINGS` is a
+    /// settings file, `VFM_VOICE_SECONDS` a length and `VFM_VOICE_OUT` takes the PCM.
+    #[test]
+    #[ignore = "records the Mac's default input"]
+    fn record_the_microphone() {
+        // guest/audio/vfm-audio.c: PipeWire takes a quantum from a reserve of three periods.
+        const QUANTUM: usize = 1024 * 2;
+        const RESERVE: usize = 3 * PERIOD_FRAMES * 2;
+        let path = |name| std::env::var_os(name).unwrap_or_else(|| panic!("set {name}"));
+        let seconds: usize = path("VFM_VOICE_SECONDS").to_str().unwrap().parse().unwrap();
+        settings::load(path("VFM_VOICE_SETTINGS").as_ref());
+        let devices = devices::inventory().expect("read Core Audio devices");
+        let input = devices
+            .iter()
+            .find(|d| d.id == 0 && d.direction == devices::Direction::Input)
+            .expect("default input");
+        let queue = Queue::open(false, &input.uid).unwrap();
+        let (mut reserve, mut pcm) = (Vec::new(), Vec::new());
+        // Periods the Mac had no sound for, and quanta the guest had to fill up.
+        let (mut empty, mut short) = (0, 0);
+        let start = Instant::now();
+        for quantum in 1..=seconds * RATE as usize * 2 / QUANTUM {
+            while reserve.len() < RESERVE {
+                let mut period = [0; PERIOD_FRAMES * 2];
+                queue.capture(&mut period);
+                empty += usize::from(period == [0; PERIOD_FRAMES * 2]);
+                reserve.extend(period);
+            }
+            let due = Duration::from_secs_f64((quantum * QUANTUM / 2) as f64 / f64::from(RATE));
+            std::thread::sleep(due.saturating_sub(start.elapsed()));
+            short += usize::from(start.elapsed() > due + Duration::from_millis(10));
+            pcm.extend(reserve.drain(..QUANTUM));
+        }
+        eprintln!("{empty} silent periods, {short} late quanta in {seconds} s");
+        std::fs::write(path("VFM_VOICE_OUT"), pcm).unwrap();
     }
 
     #[test]
