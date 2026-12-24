@@ -28,6 +28,10 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         super.init()
         model.open = { [weak self] in self?.isOpen = true }
         model.close = { [weak self] in self?.isOpen = false }
+        model.takesKeyboard = { [weak self] in
+            guard let self, isOpen else { return }
+            overlay.window?.makeFirstResponder(overlay)
+        }
         overlay.frame = gameView.bounds
         gameView.addSubview(overlay)
         // An empty toolbar gives the window the larger corners, and puts the close button in the
@@ -97,9 +101,13 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         model.showsButton && !isOpen ? overlay.convert(SidebarLayout.buttonFrame(in: overlay.bounds), to: nil) : .zero
     }
 
-    var backdropFrame: NSRect { overlay.convert(SidebarLayout.buttonFrame(in: overlay.bounds), to: nil) }
+    var backdropFrame: NSRect {
+        overlay.convert(isOpen ? SidebarLayout.frame(in: overlay.bounds, settingsHeight: model.settingsHeight)
+                            : SidebarLayout.buttonFrame(in: overlay.bounds), to: nil)
+    }
 
     func updateBackdrop(withRed red: CGFloat, green: CGFloat, blue: CGFloat) {
+        if isOpen { return model.tone.follow(red: red, green: green, blue: blue) }
         let new = Backdrop(red: red, green: green, blue: blue, after: model.backdrop)
         guard new.differs(from: model.backdrop) else { return }
         withAnimation(.easeInOut(duration: 0.35)) { model.backdrop = new }
@@ -107,6 +115,7 @@ final class GameSidebar: NSObject, VfmGameSidebar {
 
     private func show() {
         model.load()
+        model.tone.start(with: model.backdrop)
         model.presentsSettings = true
         overlay.isHidden = false
         // Lay the settings out in the button's glass first, so that they grow with it.
@@ -167,6 +176,70 @@ private struct Backdrop: Equatable {
 
     /// Of a button on the sidebar, which is darker than the game.
     var fill: Double { isBright ? 0.6 : 0.16 }
+}
+
+/// The color that the open sidebar takes from the game behind it. It stays between a darkest and a
+/// lightest one, so that white text is readable on it and never has to turn black.
+@MainActor
+private final class PanelTone: ObservableObject {
+    /// How much of it is on the glass, which by itself is from 44 to 113 of 255 over black and white.
+    static let share = 0.35
+    /// Together with the glass, from 36 to 122.
+    private static let darkest = 21.0 / 255, lightest = 140.0 / 255
+
+    /// The game's average color, which follows it slowly.
+    @Published private var game = SIMD3<Double>(repeating: 0.3)
+
+    var color: Color {
+        let tone = SIMD3<Double>(repeating: Self.darkest) + game * (Self.lightest - Self.darkest)
+        return Color(.sRGB, red: tone.x, green: tone.y, blue: tone.z)
+    }
+
+    /// In steps, because the text is laid out again when it changes.
+    var brightness: Double { ((0.2126 * game.x + 0.7152 * game.y + 0.0722 * game.z) * 8).rounded() / 8 }
+
+    func start(with backdrop: Backdrop) { game = SIMD3(backdrop.red, backdrop.green, backdrop.blue) }
+
+    func follow(red: Double, green: Double, blue: Double) {
+        let step = (SIMD3(red, green, blue) - game) * 0.5
+        guard max(abs(step.x), abs(step.y), abs(step.z)) > 0.01 else { return }
+        withAnimation(.easeInOut(duration: 0.5)) { game += step }
+    }
+}
+
+/// The tone on the sidebar's glass. The button has only the glass.
+private struct ToneFill: View {
+    @ObservedObject var tone: PanelTone
+    let isOn: Bool
+
+    var body: some View {
+        tone.color.opacity(isOn ? PanelTone.share : 0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// White text, of which the dim one is less dim on light glass.
+private struct ToneText: ViewModifier {
+    @ObservedObject var tone: PanelTone
+
+    func body(content: Content) -> some View {
+        let bright = tone.brightness
+        content
+            .foregroundStyle(.white.opacity(0.9 + 0.1 * bright), .white.opacity(0.58 + 0.24 * bright),
+                             .white.opacity(0.3 + 0.15 * bright))
+            .environment(\.dimChoice, 0.5 + 0.2 * bright)
+    }
+}
+
+private struct DimChoiceKey: EnvironmentKey {
+    static let defaultValue = 0.5
+}
+
+private extension EnvironmentValues {
+    /// The opacity of the choices beside the current one.
+    var dimChoice: Double {
+        get { self[DimChoiceKey.self] }
+        set { self[DimChoiceKey.self] = newValue }
+    }
 }
 
 /// The corners of the window and of the sidebar and the round button share one center.
@@ -238,6 +311,20 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     var buttonComes = false
     @Published var ripple: Ripple?
     @Published var backdrop = Backdrop()
+    let tone = PanelTone()
+    /// What is in the capacity's text field while it is open.
+    @Published var typedCapacity: String? {
+        didSet {
+            guard typedCapacity != oldValue else { return }
+            rejectsCapacity = false
+            keptOpen = false
+            if typedCapacity == nil { takesKeyboard() }
+        }
+    }
+    /// The typed capacity is one that this Mac cannot have.
+    @Published private(set) var rejectsCapacity = false
+    /// The sidebar stayed open once to say so.
+    private var keptOpen = false
     @Published var presentsSettings = false
     /// What the settings need at the sidebar's width, without scrolling.
     @Published private(set) var headerHeight: CGFloat = 66
@@ -246,6 +333,8 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     let mouse = MousePress()
     var open: () -> Void = {}
     var close: () -> Void = {}
+    /// Returns the keyboard from a text field to the sidebar, which closes with the Escape key.
+    var takesKeyboard: () -> Void = {}
     private let socketPath: String
     private let activateLauncher: () -> Void
     private var saving: Task<Bool, Never>?
@@ -333,9 +422,26 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         return await task.value
     }
 
+    /// Closes the text field with the typed capacity, unless this Mac cannot have that.
+    func finishTyping() {
+        guard let typedCapacity, let draft else { return }
+        guard !typedCapacity.isEmpty else { return self.typedCapacity = nil }
+        guard let value = Int(typedCapacity), draft.capacityRange?.contains(value) == true else {
+            return rejectsCapacity = true
+        }
+        draft.capacityText = String(value)
+        self.typedCapacity = nil
+        Task { await save(withCapacity: true) }
+    }
+
     /// Closing saves. A capacity that this Mac cannot have is explained first.
     func saveAndClose() {
         guard openList == nil else { return openList = nil }
+        finishTyping()
+        if typedCapacity != nil {
+            guard keptOpen else { return keptOpen = true }
+            typedCapacity = nil
+        }
         guard draft?.capacityEdited == true else { return close() }
         Task { if await save(withCapacity: true) { close() } }
     }
@@ -377,6 +483,7 @@ private struct SidebarView: View {
         return ZStack(alignment: .topTrailing) {
             if model.presentsSettings {
                 settings
+                    .modifier(ToneText(tone: model.tone))
                     .frame(width: size.width, height: size.height)
                     .scaleEffect(expanded ? 1 : 0.6, anchor: closeButton)
                     .blur(radius: expanded ? 0 : 16)
@@ -390,6 +497,7 @@ private struct SidebarView: View {
                 .labelStyle(GlassIconStyle(offset: CGSize(width: -0.5, height: -1)))
                 .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
                 .foregroundStyle(model.backdrop.label)
+                .modifier(PointerLight(shape: Circle()))
                 .help("Settings (⌘,)")
                 .blur(radius: expanded ? 8 : 0)
                 .animation(expanded ? .easeOut(duration: 0.08)
@@ -404,6 +512,7 @@ private struct SidebarView: View {
         .frame(width: expanded ? size.width : button, height: expanded ? size.height : button,
                alignment: .topTrailing)
         .frame(width: expanded ? size.width : drop, height: expanded ? size.height : drop)
+        .background { ToneFill(tone: model.tone, isOn: expanded) }
         .modifier(LiquidGlass(radius: expanded ? SidebarLayout.cornerRadius : drop / 2,
                               press: expanded ? LiquidPress() : press,
                               isBright: model.backdrop.isBright && !expanded))
@@ -537,7 +646,7 @@ private struct GlassSettings: View {
         .buttonBorderShape(.capsule)
         .environment(\.usesGlassControls, true)
         .environment(\.capacityControl) { draft in
-            AnyView(CapacityRow(draft: draft) { Task { await model.save(withCapacity: true) } })
+            AnyView(CapacityRow(model: model, draft: draft))
         }
         .environment(\.countControl) { AnyView(GlassStepper(counter: $0)) }
         .environment(\.choiceControl) { picker in
@@ -659,13 +768,17 @@ private struct GlassCard<Content: View>: View {
                             .padding(.horizontal, SidebarLayout.rowInset)
                             .modifier(BlurUnderBars())
                             .modifier(HoverLight(isFirst: row.id == rows.first?.id, isLast: row.id == rows.last?.id))
-                        if row.id != rows.last?.id { Divider().padding(.horizontal, SidebarLayout.rowInset) }
+                        if row.id != rows.last?.id { Separator().padding(.horizontal, SidebarLayout.rowInset) }
                     }
                 }
             }
             .background(.white.opacity(0.1), in: .rect(cornerRadius: SidebarLayout.cardCornerRadius))
         }
     }
+}
+
+private struct Separator: View {
+    var body: some View { Rectangle().fill(.white.opacity(0.12)).frame(height: 1).accessibilityHidden(true) }
 }
 
 /// Makes a row a little brighter under the pointer.
@@ -908,6 +1021,8 @@ private struct GlassTrack: View, Animatable {
     var lift: CGFloat
     var stretch: CGFloat
 
+    @Environment(\.dimChoice) private var dimChoice
+
     /// Around the track, for the lens.
     private static let room: CGFloat = 16
     /// The accent color in System Settings.
@@ -935,7 +1050,7 @@ private struct GlassTrack: View, Animatable {
             if !isChoice {
                 Rectangle().fill(.white.opacity(0.2 * (1 - strength))).frame(width: 1, height: 16)
             }
-            row.foregroundStyle(.white.opacity(isChoice ? 0.5 : 1)).mask {
+            row.foregroundStyle(.white.opacity(isChoice ? dimChoice : 1)).mask {
                 Rectangle().overlay { if isChoice { glass.blendMode(.destinationOut) } }.compositingGroup()
             }
             if isChoice {
@@ -1003,39 +1118,141 @@ private struct GlassLens: ViewModifier {
     }
 }
 
-/// The disk's capacity, with a slider under its name. It is saved when the slider is let go.
+/// The disk's capacity, as a number to type and with a slider. It is saved when the slider is let go.
 @available(macOS 26.0, *)
 private struct CapacityRow: View {
+    @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
-    let save: () -> Void
 
     private var value: Int { Int(draft.capacityText) ?? draft.capacityRange?.lowerBound ?? 0 }
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 2) {
             HStack {
-                Text("Maximum data capacity")
+                // What is possible takes the title's place, so that nothing moves.
+                ZStack(alignment: .leading) {
+                    if model.rejectsCapacity, let range = draft.capacityRange {
+                        Text("Enter \(range.lowerBound) to \(range.upperBound) GiB")
+                            .foregroundStyle(Color(nsColor: .systemRed).mix(with: .white, by: 0.35))
+                            .accessibilityAddTraits(.updatesFrequently)
+                            .transition(.blurReplace)
+                    } else {
+                        Text("Maximum data capacity").transition(.blurReplace)
+                    }
+                }
+                .animation(.smooth(duration: 0.25), value: model.rejectsCapacity)
                 Spacer()
-                Text("\(value) GiB").modifier(RollingNumber(value: value))
+                CapacityNumber(model: model, value: value, isEditable: draft.capacityRange != nil)
             }
             if let range = draft.capacityRange {
                 GlassSlider(title: "Maximum data capacity", value: Binding { value } set: { draft.capacityText = String($0) },
-                            range: range, step: 8, commit: save)
+                            scale: DoublingScale(range: range)) {
+                    Task { await model.save(withCapacity: true) }
+                }
             }
         }
-        .padding(.top, 12)
+        .padding(.top, 8)
         .padding(.bottom, 8)
     }
 }
 
-/// A slider like the one in iOS. Held, its thumb is a lens over the track.
+/// The capacity's number. A click turns it into a text field.
+@available(macOS 26.0, *)
+private struct CapacityNumber: View {
+    @ObservedObject var model: SidebarModel
+    let value: Int
+    let isEditable: Bool
+    @State private var isHovered = false
+    @FocusState private var isFocused: Bool
+
+    private var isTyping: Bool { model.typedCapacity != nil }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if isTyping {
+                TextField("Maximum data capacity in GiB", text: Binding { model.typedCapacity ?? "" } set: {
+                    // SwiftUI also sets the text while it takes the field away.
+                    if model.typedCapacity != nil { model.typedCapacity = String($0.filter(\.isWholeNumber).prefix(6)) }
+                })
+                    .textFieldStyle(.plain)
+                    .labelsHidden()
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize()
+                    .frame(minWidth: 30, alignment: .trailing)
+                    .focused($isFocused)
+                    .onAppear { isFocused = true }
+                    .onSubmit(model.finishTyping)
+                    .onExitCommand { model.typedCapacity = nil }
+                    .onChange(of: isFocused) { if !isFocused { model.finishTyping() } }
+                Text("GiB")
+            } else {
+                Text("\(value) GiB").modifier(RollingNumber(value: value))
+            }
+        }
+        .padding(.horizontal, 11)
+        .frame(height: ListLabel.height)
+        .background(.white.opacity(isTyping ? 0.2 : isHovered && isEditable ? 0.16 : isEditable ? 0.1 : 0), in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(model.rejectsCapacity ? Color(nsColor: .systemRed) : GlassTrack.tint, lineWidth: 1.5)
+                .opacity(isTyping ? 1 : 0)
+        }
+        .contentShape(Capsule())
+        .onTapGesture { if isEditable, !isTyping { model.typedCapacity = String(value) } }
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.15), value: isHovered)
+        .animation(.smooth(duration: 0.2), value: isTyping)
+        .help(isEditable ? "Click to type a capacity." : "")
+        .accessibilityAddTraits(isEditable && !isTyping ? .isButton : [])
+        .accessibilityLabel("Maximum data capacity")
+        .accessibilityAction { if isEditable, !isTyping { model.typedCapacity = String(value) } }
+    }
+}
+
+/// Capacities on a track where each doubling takes the same length, so that small ones are easy to hit.
+private struct DoublingScale {
+    let range: ClosedRange<Int>
+
+    /// 0 at the smallest capacity, 1 at the largest.
+    func part(of value: Int) -> CGFloat {
+        log(CGFloat(range.clamp(value)) / CGFloat(range.lowerBound))
+            / log(CGFloat(range.upperBound) / CGFloat(range.lowerBound))
+    }
+
+    /// Sixteen steps for each doubling: 4 GiB from 64 GiB, 32 GiB from 512 GiB.
+    func step(at value: Int) -> Int { max(1, 1 << (Int(log2(Double(max(value, 1)))) - 4)) }
+
+    func value(at part: CGFloat) -> Int {
+        if part <= 0 { return range.lowerBound }
+        if part >= 1 { return range.upperBound }
+        let exact = CGFloat(range.lowerBound) * pow(CGFloat(range.upperBound) / CGFloat(range.lowerBound), part)
+        let step = step(at: Int(exact))
+        return range.clamp(Int((exact / CGFloat(step)).rounded()) * step)
+    }
+
+    /// The next step from VALUE, up or down.
+    func next(from value: Int, up: Bool) -> Int {
+        let step = step(at: up ? value : value - 1)
+        return range.clamp(up ? (value / step + 1) * step : (value - 1) / step * step)
+    }
+
+    /// The ends and the powers of two between them, without those that would touch an end's mark.
+    var marks: [Int] {
+        var marks = [range.lowerBound], power = 1
+        while power < range.upperBound {
+            if power > range.lowerBound, part(of: power) > 0.04, part(of: power) < 0.96 { marks.append(power) }
+            power *= 2
+        }
+        return marks + [range.upperBound]
+    }
+}
+
+/// A slider like the one in iOS, with marks. Held, its thumb is a lens over the track.
 @available(macOS 26.0, *)
 private struct GlassSlider: View {
     let title: LocalizedStringKey
     @Binding var value: Int
-    let range: ClosedRange<Int>
-    /// The slider stops at the multiples of this and at the ends.
-    let step: Int
+    let scale: DoublingScale
     let commit: () -> Void
     @State private var width: CGFloat = 0
     /// The center of the thumb while it is held.
@@ -1053,40 +1270,41 @@ private struct GlassSlider: View {
     }
 
     private func position(of value: Int) -> CGFloat {
-        let part = CGFloat(range.clamp(value) - range.lowerBound) / CGFloat(range.count - 1)
-        return ends.lowerBound + part * (ends.upperBound - ends.lowerBound)
+        ends.lowerBound + scale.part(of: value) * (ends.upperBound - ends.lowerBound)
     }
 
     private func value(at x: CGFloat) -> Int {
-        let part = (x - ends.lowerBound) / (ends.upperBound - ends.lowerBound)
-        if part <= 0 { return range.lowerBound }
-        if part >= 1 { return range.upperBound }
-        let exact = CGFloat(range.lowerBound) + part * CGFloat(range.count - 1)
-        return range.clamp(Int((exact / CGFloat(step)).rounded()) * step)
+        // The marks attract the thumb.
+        if let mark = scale.marks.first(where: { abs(position(of: $0) - x) < 5 }) { return mark }
+        return scale.value(at: (x - ends.lowerBound) / (ends.upperBound - ends.lowerBound))
     }
 
     var body: some View {
-        GlassSliderTrack(thumb: held ?? position(of: value), lift: isLifted ? 1 : 0, stretch: stretch)
-            .frame(height: GlassSliderTrack.height)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .contentShape(Rectangle())
-            .gesture(drag)
-            .onChange(of: isDragging) { if !isDragging, held != nil { release() } }
-            .task(id: stretch) {
-                // The pointer rests: no more changes come.
-                guard stretch != 0, (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) { stretch = 0 }
-            }
-            .focusable(interactions: .activate)
-            .onMoveCommand { direction in
-                guard direction == .left || direction == .right else { return }
-                withAnimation(GlassTrack.settle) { value = range.clamp(value + (direction == .left ? -step : step)) }
-                commit()
-            }
-            .accessibilityRepresentation {
-                Slider(value: Binding { Double(value) } set: { value = range.clamp(Int($0)); commit() },
-                       in: Double(range.lowerBound)...Double(range.upperBound), step: Double(step)) { Text(title) }
-            }
+        GlassSliderTrack(marks: scale.marks.map { position(of: $0) }, thumb: held ?? position(of: value),
+                         lift: isLifted ? 1 : 0, stretch: stretch)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .contentShape(Rectangle())
+        .gesture(drag)
+        .onChange(of: isDragging) { if !isDragging, held != nil { release() } }
+        .task(id: stretch) {
+            // The pointer rests: no more changes come.
+            guard stretch != 0, (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) { stretch = 0 }
+        }
+        .focusable(interactions: .activate)
+        .onMoveCommand { direction in
+            guard direction == .left || direction == .right else { return }
+            move(up: direction == .right)
+        }
+        .accessibilityElement()
+        .accessibilityLabel(Text(title))
+        .accessibilityValue("\(value) GiB")
+        .accessibilityAdjustableAction { move(up: $0 == .increment) }
+    }
+
+    private func move(up: Bool) {
+        withAnimation(GlassTrack.settle) { value = scale.next(from: value, up: up) }
+        commit()
     }
 
     private var drag: some Gesture {
@@ -1108,7 +1326,7 @@ private struct GlassSlider: View {
                 }
                 let new = value(at: inside)
                 guard new != value else { return }
-                if new == range.lowerBound || new == range.upperBound {
+                if scale.marks.contains(new) {
                     NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                 }
                 value = new
@@ -1123,13 +1341,15 @@ private struct GlassSlider: View {
     }
 }
 
-/// The track and the thumb of a slider at one moment.
+/// The track, the marks and the thumb of a slider at one moment.
 @available(macOS 26.0, *)
 private struct GlassSliderTrack: View, Animatable {
     static let height: CGFloat = 26
     static let thumb = CGSize(width: 30, height: 18)
     private static let room: CGFloat = 16
 
+    /// Where the marks are.
+    let marks: [CGFloat]
     /// The center of the thumb.
     var thumb: CGFloat
     /// 0 is a solid thumb, 1 is a lens.
@@ -1145,16 +1365,25 @@ private struct GlassSliderTrack: View, Animatable {
         let strength = min(max(lift, 0), 1)
         let size = CGSize(width: (Self.thumb.width + 16 * lift) * (1 + stretch),
                           height: (Self.thumb.height + 10 * lift) * (1 - stretch * 0.55))
-        ZStack(alignment: .leading) {
-            Capsule().fill(.white.opacity(0.18)).frame(height: 6)
-            Capsule().fill(Color.white.mix(with: GlassTrack.tint, by: strength)).frame(width: max(thumb, 6), height: 6)
-            Capsule()
-                .fill(.white.opacity(1 - strength))
-                .shadow(color: .black.opacity(0.25 * (1 - strength)), radius: 3, y: 1)
-                .frame(width: size.width, height: size.height)
-                .position(x: thumb, y: Self.height / 2)
+        // An overlay, because a thumb that springs past the end must not make the track wider: the end
+        // would move with it, without end.
+        Color.clear.frame(height: Self.height).overlay(alignment: .leading) {
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.18)).frame(height: 6)
+                Capsule().fill(Color.white.mix(with: GlassTrack.tint, by: strength)).frame(width: max(thumb, 6), height: 6)
+                ForEach(marks, id: \.self) { mark in
+                    Capsule()
+                        .fill(.white.opacity(mark <= thumb + 0.5 ? 0.9 : 0.4))
+                        .frame(width: 2, height: 5)
+                        .position(x: mark, y: Self.height / 2 + 10)
+                }
+                Capsule()
+                    .fill(.white.opacity(1 - strength))
+                    .shadow(color: .black.opacity(0.25 * (1 - strength)), radius: 3, y: 1)
+                    .frame(width: size.width, height: size.height)
+                    .position(x: thumb, y: Self.height / 2)
+            }
         }
-        .frame(height: Self.height)
         .padding(Self.room)
         .modifier(GlassLens(center: CGPoint(x: thumb + Self.room, y: Self.height / 2 + Self.room), size: size,
                             strength: strength))
@@ -1349,7 +1578,7 @@ private struct FieldList: View {
                     .padding(.horizontal, -Self.inset)
                     .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
                     .padding(.top, gap)
-                    .overlay(alignment: .top) { Divider().padding(.horizontal, 11).padding(.top, gap / 2) }
+                    .overlay(alignment: .top) { Separator().padding(.horizontal, 11).padding(.top, gap / 2) }
             }
         }
         .foregroundStyle(.white)
@@ -1431,17 +1660,26 @@ private struct GlassIconStyle: LabelStyle {
 private struct HeaderTools: View {
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
-    @State private var press = LiquidPress()
+    @State private var resetPress = LiquidPress()
+    @State private var websitePress = LiquidPress()
     @State private var resets = 0
-    /// The button under the pointer: 0 is Reset, 1 is the website.
-    @State private var hovered: Int?
-    /// Where the light of the pointer is, also while it goes out.
-    @State private var light = 0
+    /// The center of the glass under a press.
+    @State private var drop: CGFloat = 0
+    @State private var isLifted = false
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
-    private func hover(_ index: Int, _ isOver: Bool) {
-        if isOver, hovered == nil { light = index }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-            if isOver { (hovered, light) = (index, index) } else if hovered == index { hovered = nil }
+    private var press: LiquidPress { resetPress.isPressed ? resetPress : websitePress }
+
+    /// The light of the pointer becomes a drop of glass, which leans with the drag.
+    private func follow() {
+        guard press.isPressed else {
+            return withAnimation(reducesMotion ? nil : GlassTrack.settle) { isLifted = false }
+        }
+        let center = SidebarLayout.buttonSize * (resetPress.isPressed ? 0.5 : 1.5) + 1
+        if !isLifted { drop = center }
+        withAnimation(reducesMotion ? nil : GlassTrack.lift) {
+            isLifted = true
+            drop = center + 6 * tanh(press.drag.width / 30)
         }
     }
 
@@ -1449,32 +1687,35 @@ private struct HeaderTools: View {
         HStack(spacing: 0) {
             Button("Reset", systemImage: "arrow.counterclockwise") {
                 resets += 1
-                draft.restoreDefaults()
+                withAnimation(reducesMotion ? nil : GlassTrack.settle) { draft.restoreDefaults() }
+                Task { await model.save(withCapacity: true) }
             }
+            .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $resetPress))
             // The arrow turns once, because the changes can be out of sight.
             .symbolEffect(.rotate.counterClockwise, options: .speed(2.5), value: resets)
             .foregroundStyle(.white.opacity(draft.showsDefaults ? 0.35 : 1))
-            .scaleEffect(hovered == 0 && !draft.showsDefaults ? 1.12 : 1)
-            .onHover { hover(0, $0) }
             .disabled(draft.showsDefaults)
-            .help("Reset to this Mac’s recommended settings. The disk keeps its capacity.")
+            .help("Reset to this Mac’s recommended settings.")
             Rectangle()
                 .fill(.white.opacity(0.3))
                 .frame(width: 1, height: 16)
                 .accessibilityHidden(true)
             Button("Website", systemImage: "info", action: model.openWebsite)
+                .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $websitePress))
                 .foregroundStyle(.white)
-                .scaleEffect(hovered == 1 ? 1.12 : 1)
-                .onHover { hover(1, $0) }
                 .help("Open the website of VRChat for Mac")
         }
         .labelStyle(GlassIconStyle())
-        .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-        .background(alignment: light == 0 ? .leading : .trailing) {
-            // It goes from one button to the other with the pointer.
-            HoverSpot(isOn: hovered == 1 || (hovered == 0 && !draft.showsDefaults))
-        }
-        .modifier(ButtonGlass(press: press, isHovered: hovered == 1 || (hovered == 0 && !draft.showsDefaults)))
+        // The drop is over the edge and bends it too.
+        .overlay { GlassEdge(shape: Capsule()) }
+        .modifier(PressDrop(x: drop, lift: isLifted ? 1 : 0))
+        .onChange(of: press) { follow() }
+        .modifier(PointerLight(shape: Capsule(), isOn: !press.isPressed) { [isReset = draft.showsDefaults] in
+            // Reset has nothing to do.
+            !isReset || $0.x > SidebarLayout.buttonSize
+        })
+        .modifier(PanelGlass(shape: Capsule(), shadow: 6, hasEdge: false))
+        .modifier(PressStretch(press: press))
     }
 }
 
@@ -1483,19 +1724,16 @@ private struct HeaderTools: View {
 private struct CloseButton: View {
     @ObservedObject var model: SidebarModel
     @State private var press = LiquidPress()
-    @State private var isHovered = false
 
     var body: some View {
-        // The shortcut works when no view has the keyboard, as after its text field went away.
+        // The shortcut works when no view has the keyboard. In the text field, Escape leaves that instead.
         Button("Close", systemImage: "xmark", action: model.saveAndClose)
             .foregroundStyle(.white)
-            .scaleEffect(isHovered ? 1.12 : 1)
             .labelStyle(GlassIconStyle())
             .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-            .background { HoverSpot(isOn: isHovered) }
-            .modifier(ButtonGlass(press: press, isHovered: isHovered))
-            .onHover { isOver in withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isHovered = isOver } }
-            .keyboardShortcut(.cancelAction)
+            .modifier(PointerLight(shape: Circle()))
+            .modifier(ButtonGlass(press: press))
+            .keyboardShortcut(model.typedCapacity == nil ? .cancelAction : nil)
             .help("Close")
     }
 }
@@ -1508,43 +1746,88 @@ private struct PanelGlass<Outline: InsettableShape>: ViewModifier {
     var shadowOpacity: CGFloat = 0.35
     /// Of the glass. A list in its field has only the field's own fill.
     var opacity: CGFloat = 1
+    var hasEdge = true
 
     func body(content: Content) -> some View {
         content
             .background { shape.fill(.ultraThinMaterial).opacity(opacity) }
             .background { shape.fill(.white.opacity(0.1 * opacity)) }
-            .overlay { GlassEdge(shape: shape).opacity(opacity) }
+            .overlay { if hasEdge { GlassEdge(shape: shape).opacity(opacity) } }
             .background { GlassShadow(shape: shape, radius: shadow, opacity: shadowOpacity) }
     }
 }
 
-/// A round button on the sidebar, or two that are joined.
+/// A round button on the sidebar.
 private struct ButtonGlass: ViewModifier {
     let press: LiquidPress
-    let isHovered: Bool
 
     func body(content: Content) -> some View {
         content
             .modifier(PressLight(press: press, shape: Capsule()))
-            .modifier(PanelGlass(shape: Capsule(), shadow: isHovered ? 9 : 6))
+            .modifier(PanelGlass(shape: Capsule(), shadow: 6))
             .modifier(PressStretch(press: press))
-            .scaleEffect(isHovered && !press.isPressed ? 1.05 : 1)
     }
 }
 
-/// The light under the pointer on a round button.
-private struct HoverSpot: View {
-    let isOn: Bool
+/// Light in the glass of a button. It is brightest under the pointer and moves with it.
+private struct PointerLight<Outline: Shape>: ViewModifier {
+    let shape: Outline
+    var isOn = true
+    /// Whether what is under the pointer reacts to it.
+    var reacts: (CGPoint) -> Bool = { _ in true }
+    @State private var pointer: CGPoint?
+    /// Where the light goes out.
+    @State private var last = CGPoint.zero
 
-    var body: some View {
-        Circle()
-            .fill(.white.opacity(0.22))
-            .frame(width: SidebarLayout.buttonSize - 6, height: SidebarLayout.buttonSize - 6)
-            .scaleEffect(isOn ? 1 : 0.4)
-            .opacity(isOn ? 1 : 0)
-            .padding(3)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+    func body(content: Content) -> some View {
+        let isLit = isOn && pointer.map(reacts) == true
+        content
+            .background {
+                RadialGradient(stops: [.init(color: .white.opacity(0.5), location: 0),
+                                       .init(color: .white.opacity(0.22), location: 0.42),
+                                       .init(color: .white.opacity(0.06), location: 0.78),
+                                       .init(color: .clear, location: 1)],
+                               center: .center, startRadius: 0, endRadius: 30)
+                    .frame(width: 60, height: 60)
+                    .position(pointer ?? last)
+                    .opacity(isLit ? 1 : 0)
+                    .animation(.easeOut(duration: isLit ? 0.12 : 0.25), value: isLit)
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point): (pointer, last) = (point, point)
+                case .ended: pointer = nil
+                }
+            }
+    }
+}
+
+/// A round drop of glass that grows under a press and bends what it covers.
+@available(macOS 26.0, *)
+private struct PressDrop: ViewModifier, Animatable {
+    /// Around the buttons, for the drop.
+    private static let room: CGFloat = 12
+    /// The center of the drop.
+    var x: CGFloat
+    /// 0 is no glass.
+    var lift: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(x, lift) }
+        set { (x, lift) = (newValue.first, newValue.second) }
+    }
+
+    func body(content: Content) -> some View {
+        let button = SidebarLayout.buttonSize
+        let diameter = (button + 6) * max(lift, 0)
+        content
+            .padding(Self.room)
+            .modifier(GlassLens(center: CGPoint(x: x + Self.room, y: button / 2 + Self.room),
+                                size: CGSize(width: diameter, height: diameter), strength: min(max(lift * 4, 0), 1)))
+            .padding(-Self.room)
     }
 }
 
@@ -1827,6 +2110,8 @@ private final class SidebarOverlay: NSView {
         private var mouse: MousePress { rootView.model.mouse }
 
         override func mouseDown(with event: NSEvent) {
+            // A click in the text field goes to that instead.
+            rootView.model.finishTyping()
             mouse.down(at: convert(event.locationInWindow, from: nil))
             super.mouseDown(with: event)
         }

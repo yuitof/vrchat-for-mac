@@ -213,10 +213,11 @@ close the panel, click the close button, which is in the same place, press Escap
 panel. Click a camera quality or drag to it. Press the guest disk or the screenshots location for a
 list of the others, and drag to one or click it. **Add Location…** is at the end of the locations.
 Hold **−** or **+** to change a number faster and faster. Drag the slider to change the disk's
-maximum capacity, from its size now to the size of the Mac's volume. It is saved when you let go. The
+maximum capacity. It gets larger faster towards the right, and its marks are at 64, 128, 256 GiB and so
+on. It is saved when you let go. For an exact capacity, click the number, type and press Return. The
 arrow in the top left corner (**Reset**) returns to this
 Mac's recommended settings at once, and **i** opens the website. The game gets no keyboard or mouse
-input while the panel is open. The button is light or dark to suit the game behind it. It hides
+input while the panel is open. The button is light or dark to suit the game behind it, and the panel takes on some of the game's color. It hides
 during mouse-look. In VRChat's menus it shows while you move the pointer and goes away two seconds
 after you stop.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
@@ -255,9 +256,10 @@ each section with changes for the next launch. A camera quality applies to the c
 the Settings window, click **Apply**, then **Permit** to save. **Keep Editing** returns to the
 draft, and **Cancel** closes Settings and discards unapplied edits. For a camera quality change
 alone, **Apply** is enough.
-**Maximum data capacity** expands the existing virtual disk and its Linux file
-system at startup. The sparse image allocates space on the Mac as the guest writes data.
-You can increase an existing disk's capacity up to the size of its Mac volume.
+**Maximum data capacity** is how much Steam, VRChat and its cache can take on the virtual disk. It
+applies at startup. The disk only takes space on the Mac as data is written. The capacity can be from
+what the files on the disk need (at least 20 GiB) to the size of the Mac volume that holds it. It is
+64 GiB by default. Lowering it deletes nothing, and **Clear Cache…** can make room for a lower one.
 
 VRChat camera photos and keyboard screenshots appear in `~/Pictures/VRChat/` on the Mac
 within a few seconds. Choose a different folder under **Settings → Screenshots → Save to**. The new

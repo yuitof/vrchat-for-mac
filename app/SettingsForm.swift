@@ -21,6 +21,9 @@ struct SettingsSnapshot: Codable, Equatable {
     struct GuestDisk: Codable, Equatable {
         var name: String
         var capacityGiB: Int
+        /// What its files take, with some room.
+        var minimumCapacityGiB: Int
+        var defaultCapacityGiB: Int
         /// The size of the volume that holds the disk.
         var maximumCapacityGiB: Int
     }
@@ -48,20 +51,20 @@ struct SettingsSnapshot: Codable, Equatable {
 
     /// The capacity the form shows for CONFIGURATION, or an empty string when it is unknown.
     func capacityText(for configuration: VMConfiguration) -> String {
-        let capacity = max(disk(configuration.instance)?.capacityGiB ?? 0, configuration.diskCapacityGiB)
+        let capacity = configuration.diskCapacityGiB > 0 ? configuration.diskCapacityGiB
+            : disk(configuration.instance)?.capacityGiB ?? 0
         return capacity == 0 ? "" : String(capacity)
     }
 
-    func maximumCapacityGiB(for configuration: VMConfiguration) -> Int {
-        disk(configuration.instance)?.maximumCapacityGiB ?? 0
-    }
-
-    /// The disk capacity stays: a disk cannot shrink.
+    /// The defaults without the capacity, which the form edits as text.
     func restoringDefaults(in configuration: VMConfiguration) -> VMConfiguration {
         var restored = defaults
         restored.diskCapacityGiB = configuration.diskCapacityGiB
         return restored
     }
+
+    /// The capacity Reset fills in, for the disk it chooses.
+    var defaultCapacityText: String { capacityText(for: defaults) }
 }
 
 /// What the form asks of the launcher. Messages are nil on success.
@@ -109,14 +112,14 @@ final class SettingsDraft: ObservableObject {
     }
 
     var showsDefaults: Bool {
-        configuration == snapshot.restoringDefaults(in: configuration) && !capacityEdited
+        configuration == snapshot.restoringDefaults(in: configuration) && capacityText == snapshot.defaultCapacityText
             && cameraQuality == snapshot.defaultCameraQuality
     }
 
     /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
     func restoreDefaults() {
         configuration = snapshot.restoringDefaults(in: configuration)
-        capacityText = savedCapacityText
+        capacityText = snapshot.defaultCapacityText
         cameraQuality = snapshot.defaultCameraQuality
     }
 
@@ -140,11 +143,11 @@ final class SettingsDraft: ObservableObject {
 
     private var capacity: Int? { Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
-    /// From what the disk has, because it cannot shrink, to what its volume has. Nil if either is unknown.
+    /// From what the disk's files need to what its volume has. Nil if either is unknown.
     var capacityRange: ClosedRange<Int>? {
         guard let disk = snapshot.disk(configuration.instance), disk.capacityGiB > 0,
-              disk.capacityGiB < disk.maximumCapacityGiB else { return nil }
-        return disk.capacityGiB...disk.maximumCapacityGiB
+              disk.minimumCapacityGiB < disk.maximumCapacityGiB else { return nil }
+        return disk.minimumCapacityGiB...disk.maximumCapacityGiB
     }
 
     /// The configuration with the edited capacity, if the launcher accepts it.
@@ -178,8 +181,8 @@ final class SettingsDraft: ObservableObject {
         return true
     }
 
-    /// Saves the changes without asking, as the sidebar does while they are made. A disk cannot
-    /// shrink, so its capacity is saved only when it is chosen. Returns whether all is saved.
+    /// Saves the changes without asking, as the sidebar does while they are made. The capacity is
+    /// saved only when it is chosen, not while the slider passes it. Returns whether all is saved.
     func save(withCapacity: Bool) async -> Bool {
         let savesCapacity = withCapacity && capacityEdited
         let typed = capacityText, quality = cameraQuality
@@ -245,7 +248,8 @@ struct VirtualMachineRows: View {
     @Environment(\.capacityControl) private var capacityControl
 
     private var capacityHelp: String {
-        "The disk uses space only as data is written. It can be expanded up to \(draft.snapshot.maximumCapacityGiB(for: draft.configuration)) GiB, the size of the volume that holds it."
+        let limits = draft.capacityRange.map { " It can be from \($0.lowerBound) GiB, what the files on the disk need, to \($0.upperBound) GiB, the size of the volume that holds it." } ?? ""
+        return "How much the files on the disk can take. They use space on this Mac only as they are written.\(limits)"
     }
 
     private var cpuHelp: String {
@@ -304,7 +308,7 @@ struct VirtualMachineRows: View {
             }
         }
         if draft.snapshot.diskExpansionFailed {
-            Text("Linux could not expand the file system. VRChat will retry at the next launch.")
+            Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -562,7 +566,7 @@ struct SettingsForm: View {
             HStack {
                 Button("Reset", action: draft.restoreDefaults)
                     .disabled(draft.showsDefaults)
-                    .help("Use this Mac’s recommended settings. The disk keeps its capacity. Apply saves them.")
+                    .help("Use this Mac’s recommended settings. Apply saves them.")
                 Spacer()
                 if let launch {
                     Button("Quit", action: close)

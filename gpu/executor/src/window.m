@@ -560,11 +560,12 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     return event;
 }
 
-// ---- The color of the game under the sidebar's button ----------------------------------------
+// ---- The color of the game under the sidebar and its button -----------------------------------
 // The guest chooses the size and format of the frames. Only their average color leaves here, and for a
 // moment, while the button appears, the picture around it.
 
 enum { kBackdropPixels = 128, kRipplePixels = 512 }; // on each side, at most
+enum { kTiles = 8, kTilePixels = kBackdropPixels / kTiles }; // of a larger place: a grid of samples
 
 // The average of 32-bit pixels, or NO for another format.
 static BOOL average_color(const uint32_t *pixels, size_t count, MTLPixelFormat format, CGFloat color[3]) {
@@ -652,11 +653,21 @@ static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place, BOO
     id<MTLCommandBuffer> commands = [queue commandBuffer];
     id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
     if (!buffer || !blit) return;
-    [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0
-             sourceOrigin:MTLOriginMake((NSUInteger)pixels.origin.x, (NSUInteger)pixels.origin.y, 0)
-               sourceSize:MTLSizeMake(width, height, 1)
-                 toBuffer:buffer destinationOffset:0 destinationBytesPerRow:width * 4
-   destinationBytesPerImage:width * height * 4];
+    // The sidebar has far more pixels than its color needs: small tiles all over it are enough.
+    BOOL tiled = !ripple && width == kBackdropPixels && height == kBackdropPixels;
+    NSUInteger tiles = tiled ? kTiles : 1;
+    MTLSize size = tiled ? MTLSizeMake(kTilePixels, kTilePixels, 1) : MTLSizeMake(width, height, 1);
+    for (NSUInteger row = 0; row < tiles; ++row) {
+        for (NSUInteger column = 0; column < tiles; ++column) {
+            NSUInteger x = tiled ? ((NSUInteger)pixels.size.width - kTilePixels) * column / (kTiles - 1) : 0;
+            NSUInteger y = tiled ? ((NSUInteger)pixels.size.height - kTilePixels) * row / (kTiles - 1) : 0;
+            [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0
+                     sourceOrigin:MTLOriginMake((NSUInteger)pixels.origin.x + x, (NSUInteger)pixels.origin.y + y, 0)
+                       sourceSize:size toBuffer:buffer
+                destinationOffset:(row * size.height * width + column * size.width) * 4
+           destinationBytesPerRow:width * 4 destinationBytesPerImage:width * size.height * 4];
+        }
+    }
     [blit endEncoding];
     MTLPixelFormat format = frame.pixelFormat;
     CGRect copied = CGRectMake(pixels.origin.x / frame.width, pixels.origin.y / frame.height,

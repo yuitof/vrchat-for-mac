@@ -843,7 +843,7 @@ than the Mac has.
   physical − 4 GiB, the memory kept for macOS, the GPU executor and Metal resources. Free page
   reporting returns unused guest memory, so a larger guest costs the Mac little until the game uses
   it.
-- Disk: no smaller than the disk is (the file system only grows), and no larger than the volume
+- Disk: no smaller than its files need, and at least 20 GiB (ADR-0051), and no larger than the volume
   that holds it. The disk is sparse, so its capacity is a ceiling it reaches only as data is
   written; space the user frees on the Mac later stays usable, which a limit at today's free space
   would forbid. New disks stay 64 GiB (`install.sh`). Running out of space on the Mac can happen
@@ -854,7 +854,7 @@ than the Mac has.
   their help.
 - **Reset** in Settings (first named Restore Defaults) fills the form with this Mac's defaults:
   vCPUs, vCPU QoS on, guest memory, the standard screenshots folder, the `default` guest disk
-  (when it exists) and Balanced camera quality; the disk keeps its capacity. Apply saves them
+  (when it exists), its default capacity (ADR-0051) and Balanced camera quality. Apply saves them
   and Cancel discards them.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
   release) applies to it.
@@ -1117,10 +1117,11 @@ ADR-0044. **[V]**
 **Changes save themselves** (requested by the project owner). There is no Apply button and no
 confirmation: the panel sends the draft 0.3 seconds after the last change, and when it closes.
 "Applies next launch" marks what the running session does not use yet. It is in the line of the
-section's title, so that nothing moves when it comes. A disk cannot shrink, so its capacity is a
-slider from the disk's size to that of the Mac's volume, and is saved only when the slider is let go.
-A dragged choice is saved in the same way, not for each choice it passes. The Settings window keeps
-Apply and a field for the capacity. **[V]**
+section's title, so that nothing moves when it comes. The disk's capacity (ADR-0051) is a
+slider on which each doubling takes the same length, with marks at the powers of two, and a number that
+a click turns into a text field. It is saved when the slider is let go or the field is left. A dragged
+choice is saved in the same way, not for each choice it passes. The Settings window keeps Apply and a
+field for the capacity. **[V]**
 
 **One center for each corner.** The window's corner, the panel's corner and the round button in it
 are circles around the same point (radius 26, 23 and 16). The Close button takes the button's place,
@@ -1137,7 +1138,11 @@ other glass”.) On the panel, clear and regular glass were both almost black, a
 `glassEffectUnion`. **[V]** What lies on the panel, its round buttons and its lists, therefore has
 the same look from a system material, an edge light and a shadow. The panel's glass is regular glass
 with 12% white, without which it is almost black over a dark game, and the game around it is not
-shaded (both requested by the project owner). It is AppKit's `NSGlassEffectView`, always dark:
+shaded (both requested by the project owner). On it is 35% of a color that follows the average of the
+game behind the panel between a darkest and a lightest one, so that the panel suits the game and its text
+stays white (requested by the project owner). Over black, gray and white the panel is 36, 82 and 122 of
+255 and a card on it 57, 99 and 135, on which white text has a contrast of at least 3.5 to 1. **[V]** It
+is AppKit's `NSGlassEffectView`, always dark:
 SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned
 light over a white game, under white text. **[V]** The panel does not fade in or out: the button grows
 into it, and it uncovers the settings. It is as high as its settings, and they scroll in a lower
@@ -1171,15 +1176,26 @@ seconds, the executor copies the picture around it from each frame that is on th
 by 512 pixels, and a second shader in `app/GlassLens.metal` runs the wave through the copy. Without
 Metal's compiler there is no wave. **[V]** Its colors were within 8 of 255 of the game's.
 
-**The button suits the game behind it.** The executor reads the
+**The button and the panel suit the game behind them.** The executor reads the
 color. Four times a second, also while the button is hidden, it copies the pixels at the button's
-place from a frame that is on the display and gives their average to the panel. The icon turns dark
+place, or 64 small tiles from all over the open panel's place, from a frame that is on the display and
+gives their average to the panel's library. The icon turns dark
 and the button light above 60% brightness, and back below 50%. The guest chooses the size and format
 of its frames: the copy is clipped to the frame, at most 128 by 128 pixels, and other than 32-bit
 formats are not read, which leaves the light icon. No pixels leave the executor, and those of the
 ripple go only back to the same window. **[V]** On a 120 Hz
 display the stand-in picture kept 8.33 ms between frames at the 99th percentile. **[I]** The frame
 pacing during the ripple is unmeasured.
+
+**Light under the pointer** (requested by the project owner). The round buttons get a plain light that is
+brightest under the pointer and moves with it. While Reset or the website button is pressed, the light
+is a drop of glass instead, drawn by the lens.
+
+**A thumb must not size its track.** The slider's filled part was as wide as the thumb's place. A thumb
+that sprang past the end made the track wider, which moved the end and the thumb again: the window froze.
+The track is now an overlay on a view of fixed size. **[V]** A click near the right
+end froze commit 4e866c6, also at the next start. Clicks at both ends, throws past them, 60 quick drags and
+openings with the largest capacity saved do not freeze this version.
 
 **The button stays out of the way of play.** It hides while the Mac's pointer is locked for
 mouse-look. While VRChat draws its own pointer, in its menus, the button shows as that pointer moves
@@ -1192,3 +1208,30 @@ back, and the window kept its size and corners. The first version of the panel a
 itself, where its glass blurred the live world. **[I]** The frame pacing over VRChat is unmeasured.
 A test build must be outside the home folder: the executor's sandbox cannot read the app there, and
 Metal then fails to start.
+
+## ADR-0051 — Limit what the guest's files can take without shrinking the disk (requested by the project owner, 2026-12-24)
+
+**Maximum data capacity** could only grow, because ext4 cannot shrink while it is mounted and the
+launcher has no other system to shrink it from. A new disk has 64 GiB, so that was also the least.
+
+**Decision.** The capacity is now a limit on the files in the guest, from what they need to the size of
+the Mac's volume. A larger one still extends the image and the file system. For a smaller one,
+`scripts/guest-set-capacity.sh` gives the rest of the file system to one file,
+`/var/lib/vfm/capacity-reserve`, with `fallocate`. Its blocks are reserved and never written, so they take
+nothing in the sparse image. The launcher runs the script over SSH before Steam starts, at each launch
+with a saved capacity. It counts the 5% that ext4 keeps for root as reserved already, leaves at least
+2 GiB free whatever the capacity is, and trims the file system before the file grows, so that the space
+of deleted files goes back to the Mac.
+
+- No data moves and nothing is truncated, unlike with `resize2fs` to a smaller size, which also needs
+  the disk unmounted. Raising the limit removes the file or cuts it.
+- Steam and VRChat see the free space that is left. `df` counts the reserve as used.
+- The least is what the image takes on the Mac plus 4 GiB, and at least 20 GiB, which `install.sh` asks
+  for too. **Clear Cache** can lower it.
+- The default, which **Reset** fills in, is 64 GiB, doubled until the files have 8 GiB to grow.
+- A version of the app without this script keeps the last limit, and can only raise the disk's size.
+
+**[V]** In a VM on a copy of the prebuilt image (64 GiB, 1.1 GiB used), a limit of 20 GiB left 18.9 GiB
+free in 82 ms, the image on the Mac stayed at 1.1 GiB after 3 GB were written and deleted, a limit below
+the files' size left 2 GiB, 64 GiB gave everything back, and `e2fsck` found nothing. **[I]** Not yet run on
+a disk with VRChat.

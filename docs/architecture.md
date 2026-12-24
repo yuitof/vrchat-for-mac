@@ -176,8 +176,9 @@ discard on the host (`krun_block_device_*` handles discards **[V]**). Reclaim an
 is defined in M14.
 
 When **Maximum data capacity** is raised in Settings, the VMM extends the raw image at the next
-launch while holding its disk lock. The launcher then asks the mounted ext4 file system to grow
-before starting Steam. The same request can run again after an interrupted expansion.
+launch while holding its disk lock. The launcher then runs `scripts/guest-set-capacity.sh` before
+starting Steam. It grows the mounted ext4 file system, or reserves a part of it in a file for a capacity
+below the disk's size (ADR-0051). It can run again after an interruption.
 
 The app bundle carries the guest kernel and the helper scripts the launcher runs
 (`Contents/Resources/Runtime`) and always runs those copies.
