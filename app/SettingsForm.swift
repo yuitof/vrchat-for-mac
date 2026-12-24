@@ -430,7 +430,7 @@ struct SettingsForm: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             HStack {
-                Button("Restore Defaults", action: draft.restoreDefaults)
+                Button("Reset", action: draft.restoreDefaults)
                     .disabled(draft.showsDefaults)
                     .help("Use this Mac’s recommended settings. The disk keeps its capacity. Apply saves them.")
                 Spacer()
