@@ -129,6 +129,9 @@ recording (mono, signed 16-bit, 48 kHz, no header):
     VFM_VOICE_SETTINGS=file VFM_VOICE_IN=in.pcm VFM_VOICE_OUT=out.pcm \
       cargo test --release -p vfm-audio -- --ignored process_a_recording
 
+`record_the_microphone` records the Mac's default input with such settings instead, for
+`VFM_VOICE_SECONDS`.
+
 ## Development and verification
 
 Use `scripts/build-vmm.sh`, `scripts/guest-install-dev.sh`, and `scripts/vm-restart.sh` to update

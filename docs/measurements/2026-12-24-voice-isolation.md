@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Voice isolation, noise gate and gain for the microphone
 
-M1 Max, macOS 26.6, 2026-12-24 (ADR-0050). Everything here is synthetic: speech from macOS's
-`say`, generated noise, and files or a loopback device. **Not yet tested:** a person at a real
-microphone, and VRChat.
+M1 Max, macOS 26.6, 2026-12-24 (ADR-0050). All voices are macOS's `say` and all noise is generated.
+They went through files, a loopback device and, in the last section, a room and the built-in
+microphone. **Not yet tested:** a person at the microphone, and VRChat.
 
 ## Scenes
 
@@ -94,3 +94,24 @@ the settings file changed:
 | gain +6 dB            | −22.6 dBFS     |
 | game volume −12 dB    | −40.5 dBFS     |
 | malformed file        | unchanged      |
+
+## Through a room and the built-in microphone
+
+**[V]** Another process (`afplay`) played the voice, noise and the second talker, 15 dB quieter, on the
+MacBook's speakers at 70 % volume, which the echo canceller does not know about.
+`tests::record_the_microphone` recorded the built-in microphone through the input queue, taking
+audio at the guest's pace. All sources are at the same place, so this does not show the effect of
+distance. Levels in dBFS, without the first 0.8 s and last 0.3 s of each scene:
+
+| Settings                  | Room | Voice | Fan        | Keyboard   | Other voice | Voice and fan |
+| ------------------------- | ---- | ----- | ---------- | ---------- | ----------- | ------------- |
+| all off                   | −60  | −18.3 | −30        | −29        | −32         | −18.0         |
+| isolation                 | −98  | −20.1 | −63        | −81        | −33         | −19.5         |
+| and gate at −50 (3 runs)  | silent, one run −61 | −20.0 | −61 to −66 | −43 to −53 | −33 to −34 | −19.8 |
+| and gate at −40           | silent | −19.8 | silent   | silent     | −34         | −19.7         |
+| and gate at −27           | silent | −19.8 | silent   | silent     | −41, mostly silent | −19.8  |
+| gate at −50, gain +10 dB  | silent | −11.4 | −54      | silent     | −24         | −10.9         |
+
+A few keystrokes passed isolation as short bursts of up to −22 dBFS, above any usable gate level.
+Most did not. With everything off the queue padded ten 10 ms periods in 42 s, start-up included,
+so gaps of that kind do not come from the processing.

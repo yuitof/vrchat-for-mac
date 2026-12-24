@@ -1121,7 +1121,7 @@ that own no audio device. Apple's voice-processing I/O unit, which made other ap
 VRChat's own suppressor and activation threshold stay available. RNNoise, which VRChat uses
 **[R]**, did not lower other voices in the same test.
 
-**[V]** Measured on synthetic speech and through a loopback device only
-([measurement](measurements/2026-12-24-voice-isolation.md)). A real microphone and VRChat are
-still to be tested. If this is merged, the website's first-run Settings picture (ADR-0037) needs
+**[V]** Measured on synthetic speech, in files, through a loopback device and through a room and the
+built-in microphone ([measurement](measurements/2026-12-24-voice-isolation.md)). A person at the
+microphone and VRChat are still to be tested. If this is merged, the website's first-run Settings picture (ADR-0037) needs
 the new Microphone section.
