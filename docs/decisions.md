@@ -839,8 +839,12 @@ than the Mac has.
   (fewer only on a Mac with fewer). VRChat never reached a world with 4 vCPUs (0 of 3); it is
   limited by its main thread, so more than 6 did not raise the frame rate while the VMM used more of
   the Mac's CPU.
-- Guest memory: default = physical − 8 GiB, between 8 and 24 GiB; Settings allows 4 GiB up to
-  physical − 4 GiB, the memory kept for macOS, the GPU executor and Metal resources. Free page
+- Guest memory: default = physical − 8 GiB, between 8 and 24 GiB; Settings allows 8 GiB up to
+  physical − 4 GiB, the memory kept for macOS, the GPU executor and Metal resources. Since 2026-12-24
+  every size is a multiple of 4 GiB (requested by the project owner), and the least is 8 GiB instead of
+  4: with 4, Linux ran out of memory and ended VRChat before it reached a world
+  ([measurements](measurements/2026-12-24-guest-memory.md)). A Mac with 8 GB has no choice and also gets
+  8 GiB. The guest's unused memory stays with macOS, but this is untested **[I]**. Free page
   reporting returns unused guest memory, so a larger guest costs the Mac little until the game uses
   it.
 - Disk: from 16 GiB, or what its files need, to what fits on the Mac (ADR-0051). At first the only upper
@@ -858,7 +862,7 @@ than the Mac has.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
   release) applies to it.
 - `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory minus
-  4 GiB; development guests may still be smaller than the app allows.
+  4 GiB (or 8 GiB, if that is more); development guests may still be smaller than the app allows.
 - **vCPU QoS** in Settings defaults to on and applies at the next launch. When on, libkrun
   requests user-interactive QoS for vCPU threads so macOS prefers performance cores.
   When off, vCPU threads inherit their QoS (`patches/libkrun/0004` and `0005`). The project owner
@@ -1116,7 +1120,10 @@ ADR-0044. **[V]**
 **Changes save themselves** (requested by the project owner). There is no Apply button and no
 confirmation: the panel sends the draft 0.3 seconds after the last change, and when it closes.
 "Applies next launch" marks what the running session does not use yet. It is in the line of the
-section's title, so that nothing moves when it comes. The disk's capacity (ADR-0051) is a
+section's title, so that nothing moves when it comes. The guest's memory (ADR-0038) is a slider with
+marks up to the Mac's memory, at most nine steps of 4, 8, 16… GiB: 4 GiB apart on a Mac with 24 GB and 16
+on one with 128 GB. Past what macOS can spare, a warning shows, and the slider returns to the most that
+fits. The disk's capacity (ADR-0051) is a
 slider with its marks at equal distances (requested by the project owner; at first each doubling took the
 same length), between which it changes evenly, and a number that a click turns into a text field. It is saved when the slider is let go or the field is left. A dragged
 choice is saved in the same way, not for each choice it passes. The Settings window keeps Apply and a
@@ -1141,8 +1148,10 @@ shaded (both requested by the project owner). On it is 35% of a color that follo
 game behind the panel between a darkest and a lightest one, so that the panel suits the game and its text
 stays white (requested by the project owner). Over black, gray and white the panel is 36, 82 and 122 of
 255 and a card on it 57, 99 and 135, on which white text has a contrast of at least 3.5 to 1. **[V]**
-Its round buttons and its lists are one step lighter than the panel in its own color, at most 140 of 255
-over a white game, so their icons and text stay white too. For a short time the round buttons turned light
+Its lists are one step lighter than the panel in its own color, at most 140 of 255 over a white game. Its
+round buttons are the same over a dark game and lighter over a bright one, at most 182 of 255, which is
+how they looked there while held (requested by the project owner). Their icons stay white, with a thin
+shadow behind them over a bright game. For a short time the round buttons turned light
 with a dark icon over a bright game, as the button that opens the panel still does. The project owner did
 not want that switch in an open panel. The panel's glass is AppKit's `NSGlassEffectView`, always dark:
 SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned

@@ -277,7 +277,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             instance: preferences.string(forKey: "instance") ?? Self.defaultInstance,
             cpus: host.cpuRange.clamp(preferences.integer(forKey: "cpus")),
             vcpuQoSEnabled: preferences.bool(forKey: "vcpuQoSEnabled"),
-            memoryGiB: host.memoryRange.clamp(preferences.integer(forKey: "memoryGiB")),
+            memoryGiB: host.allowedMemory(preferences.integer(forKey: "memoryGiB")),
             screenshotsFolder: preferences.string(forKey: "screenshotsFolder") ?? Self.defaultScreenshotsFolder,
             diskCapacityGiB: capacity > 0 ? max(capacity, SettingsSnapshot.GuestDisk.minimumCapacityGiB) : 0
         )
@@ -725,7 +725,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let missing = required.first(where: { !files.fileExists(atPath: workspace.appending(path: $0).path) }) {
             return "The app is missing \(missing). Rebuild VRChat.app."
         }
-        guard host.cpuRange.contains(configuration.cpus), host.memoryRange.contains(configuration.memoryGiB) else {
+        guard host.cpuRange.contains(configuration.cpus), host.allowedMemory(configuration.memoryGiB) == configuration.memoryGiB else {
             return "Choose a CPU count and memory size supported by this Mac."
         }
         return nil

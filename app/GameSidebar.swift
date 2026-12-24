@@ -205,11 +205,21 @@ private final class PanelTone: ObservableObject {
         return gray + (game - gray) * factor
     }
 
-    /// Of a button or a list on the sidebar: one step lighter, with more of the game's color. Over a white
-    /// game it is light enough to stand out and dark enough for a white icon.
-    var raised: Color { Self.color(vivid(2) * 0.34 + 0.18) }
+    private var lighter: SIMD3<Double> { vivid(2) * 0.34 + 0.18 }
+
+    /// Of a list on the sidebar: one step lighter, with more of the game's color.
+    var raised: Color { Self.color(lighter) }
+
+    /// 0 up to a medium game, 1 over a bright one.
+    private var glare: Double { min(max((luminance - 0.3) / 0.4, 0), 1) }
+
+    /// Of a round button: over a bright game as light as a list would be with the light of a press.
+    var button: Color { Self.color(lighter + (1 - lighter) * 0.44 * glare) }
 
     var icon: Color { Self.color(game * 0.14 + 0.86) }
+
+    /// Behind the icon, which stays white on that light glass.
+    var iconShadow: Color { .black.opacity(0.45 * glare) }
 
     /// How strong the light under the pointer is. A white icon needs it weaker on lighter glass.
     var light: CGFloat { 1 - 0.6 * luminance }
@@ -676,6 +686,7 @@ private struct GlassSettings: View {
         .environment(\.capacityControl) { draft in
             AnyView(CapacityRow(model: model, draft: draft))
         }
+        .environment(\.memoryControl) { AnyView(MemoryRow(draft: $0)) }
         .environment(\.countControl) { AnyView(GlassStepper(counter: $0)) }
         .environment(\.choiceControl) { picker in
             picker.symbol == nil ? AnyView(GlassChoices(picker: picker)) : AnyView(ListField(model: model, picker: picker))
@@ -1153,28 +1164,14 @@ private struct CapacityRow: View {
     @ObservedObject var draft: SettingsDraft
 
     private var value: Int { Int(draft.capacityText) ?? SettingsSnapshot.GuestDisk.minimumCapacityGiB }
-    private var warning: String? { draft.capacityWarning ?? draft.capacityCorrection }
 
     var body: some View {
-        VStack(spacing: 2) {
-            HStack {
-                // A warning takes the title's place, so that nothing moves.
-                ZStack(alignment: .leading) {
-                    if let warning {
-                        Label(warning, systemImage: "exclamationmark.triangle.fill")
-                            .labelStyle(WarningLabelStyle())
-                            .accessibilityAddTraits(.updatesFrequently)
-                            .transition(.blurReplace)
-                    } else {
-                        Text("Maximum data capacity").transition(.blurReplace)
-                    }
-                }
-                .animation(.smooth(duration: 0.25), value: warning)
-                Spacer()
-                CapacityNumber(model: model, value: value, isEditable: draft.resizableDisk != nil)
-            }
+        SliderRow(title: "Maximum data capacity", warning: draft.capacityWarning ?? draft.capacityCorrection) {
+            CapacityNumber(model: model, value: value, isEditable: draft.resizableDisk != nil)
+        } slider: {
             if let disk = draft.resizableDisk {
-                GlassSlider(title: "Maximum data capacity", value: Binding { value } set: { draft.capacityText = String($0) },
+                GlassSlider(title: "Maximum data capacity", unit: "GiB",
+                            value: Binding { value } set: { draft.capacityText = String($0) },
                             scale: MarkedScale(marks: disk.marks)) {
                     model.chooseCapacity()
                 }
@@ -1184,8 +1181,75 @@ private struct CapacityRow: View {
             guard draft.capacityCorrection != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
             draft.capacityCorrection = nil
         }
-        .padding(.top, 8)
-        .padding(.bottom, 8)
+    }
+}
+
+/// The guest's memory, in steps of 4 GiB. The marks go up to the Mac's memory, but macOS needs some of it.
+@available(macOS 26.0, *)
+private struct MemoryRow: View {
+    @ObservedObject var draft: SettingsDraft
+    /// While the slider is held. The draft is saved as soon as it changes.
+    @State private var dragged: Int?
+    @State private var correction: String?
+
+    private var host: HostResources { draft.snapshot.host }
+    private var value: Int { dragged ?? draft.configuration.memoryGiB }
+    private var warning: String? {
+        value > host.memoryRange.upperBound ? "macOS needs at least \(HostResources.hostReserveGiB) GB" : nil
+    }
+
+    var body: some View {
+        SliderRow(title: "Guest memory", warning: warning ?? correction) {
+            Text("\(value) of \(host.memoryGiB) GB").modifier(RollingNumber(value: value))
+                .frame(height: ListLabel.height)
+        } slider: {
+            // A Mac with 8 GB has no choice.
+            if host.memoryMarks.count > 1 {
+                GlassSlider(title: "Guest memory", unit: "GB", value: Binding { value } set: { dragged = $0 },
+                            scale: MarkedScale(marks: host.memoryMarks, fixedStep: HostResources.memoryStepGiB)) {
+                    correction = warning
+                    withAnimation(GlassTrack.settle) {
+                        draft.configuration.memoryGiB = host.allowedMemory(value)
+                        dragged = nil
+                    }
+                }
+            }
+        }
+        .task(id: correction) {
+            guard correction != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+            correction = nil
+        }
+    }
+}
+
+/// A title and a number over a slider. A warning takes the title's place, so that nothing moves.
+@available(macOS 26.0, *)
+private struct SliderRow<Number: View, Slider: View>: View {
+    let title: LocalizedStringKey
+    let warning: String?
+    @ViewBuilder let number: Number
+    @ViewBuilder let slider: Slider
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack {
+                ZStack(alignment: .leading) {
+                    if let warning {
+                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                            .labelStyle(WarningLabelStyle())
+                            .accessibilityAddTraits(.updatesFrequently)
+                            .transition(.blurReplace)
+                    } else {
+                        Text(title).transition(.blurReplace)
+                    }
+                }
+                .animation(.smooth(duration: 0.25), value: warning)
+                Spacer()
+                number
+            }
+            slider
+        }
+        .padding(.vertical, 8)
     }
 }
 
@@ -1253,10 +1317,11 @@ private struct CapacityNumber: View {
     }
 }
 
-/// Capacities on a track with its marks at equal distances. Between two marks they change evenly.
+/// Sizes on a track with its marks at equal distances. Between two marks they change evenly.
 private struct MarkedScale {
     /// Ascending, at least two.
     let marks: [Int]
+    var fixedStep: Int?
 
     private func clamp(_ value: Int) -> Int { min(max(value, marks[0]), marks[marks.count - 1]) }
 
@@ -1268,8 +1333,8 @@ private struct MarkedScale {
         return (CGFloat(next - 1) + CGFloat(value - from) / CGFloat(to - from)) / CGFloat(marks.count - 1)
     }
 
-    /// 1 GiB up to 32 GiB, 4 GiB from 64 GiB, 16 GiB from 256 GiB.
-    func step(at value: Int) -> Int { max(1, 1 << (Int(log2(Double(max(value, 1)))) - 4)) }
+    /// Without a fixed one: 1 GiB up to 32 GiB, 4 GiB from 64 GiB, 16 GiB from 256 GiB.
+    func step(at value: Int) -> Int { fixedStep ?? max(1, 1 << (Int(log2(Double(max(value, 1)))) - 4)) }
 
     func value(at part: CGFloat) -> Int {
         let place = min(max(part, 0), 1) * CGFloat(marks.count - 1)
@@ -1291,6 +1356,7 @@ private struct MarkedScale {
 @available(macOS 26.0, *)
 private struct GlassSlider: View {
     let title: LocalizedStringKey
+    let unit: String
     @Binding var value: Int
     let scale: MarkedScale
     let commit: () -> Void
@@ -1338,7 +1404,7 @@ private struct GlassSlider: View {
         }
         .accessibilityElement()
         .accessibilityLabel(Text(title))
-        .accessibilityValue("\(value) GiB")
+        .accessibilityValue("\(value) \(unit)")
         .accessibilityAdjustableAction { move(up: $0 == .increment) }
     }
 
@@ -1748,6 +1814,7 @@ private struct HeaderTools: View {
                 .help("Open the website of VRChat for Mac")
         }
         .labelStyle(GlassIconStyle())
+        .shadow(color: tone.iconShadow, radius: 1.5, y: 0.5)
         // The drop is over the edge and bends it too.
         .overlay { GlassEdge(shape: Capsule()) }
         .modifier(PressDrop(x: drop, lift: isLifted ? 1 : 0))
@@ -1756,7 +1823,7 @@ private struct HeaderTools: View {
             // Reset has nothing to do.
             !isReset || $0.x > SidebarLayout.buttonSize
         })
-        .modifier(PanelGlass(tone: tone, shape: Capsule(), shadow: 6, hasEdge: false))
+        .modifier(PanelGlass(tone: tone, shape: Capsule(), shadow: 6, hasEdge: false, isButton: true))
         .modifier(PressStretch(press: press))
     }
 }
@@ -1773,6 +1840,7 @@ private struct CloseButton: View {
         Button("Close", systemImage: "xmark", action: model.saveAndClose)
             .foregroundStyle(tone.icon)
             .labelStyle(GlassIconStyle())
+            .shadow(color: tone.iconShadow, radius: 1.5, y: 0.5)
             .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
             .modifier(PointerLight(shape: Circle(), strength: tone.light))
             .modifier(ButtonGlass(tone: tone, press: press))
@@ -1791,10 +1859,11 @@ private struct PanelGlass<Outline: InsettableShape>: ViewModifier {
     /// Of the glass. A list in its field has only the field's own fill.
     var opacity: CGFloat = 1
     var hasEdge = true
+    var isButton = false
 
     func body(content: Content) -> some View {
         content
-            .background { shape.fill(tone.raised.opacity(0.8)).opacity(opacity) }
+            .background { shape.fill((isButton ? tone.button : tone.raised).opacity(0.8)).opacity(opacity) }
             .background {
                 // It blurs what it covers. A dark one would make the color dull over a bright game.
                 shape.fill(.ultraThinMaterial).environment(\.colorScheme, .light).opacity(opacity)
@@ -1814,7 +1883,7 @@ private struct ButtonGlass: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(PressLight(press: press, shape: Capsule()))
-            .modifier(PanelGlass(tone: tone, shape: Capsule(), shadow: 6))
+            .modifier(PanelGlass(tone: tone, shape: Capsule(), shadow: 6, isButton: true))
             .modifier(PressStretch(press: press))
     }
 }

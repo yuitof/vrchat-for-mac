@@ -327,9 +327,9 @@ impl Host {
         1..=self.logical.min(u8::MAX as u64)
     }
 
-    /// Development runs may use tiny guests; the app's minimum is 2 GiB.
+    /// Development runs may use tiny guests. The app's minimum is 8 GiB, also on a Mac with 8 GB.
     fn ram_mib(&self) -> std::ops::RangeInclusive<u64> {
-        128..=self.memory_mib.saturating_sub(HOST_RESERVE_MIB).max(2048)
+        128..=self.memory_mib.saturating_sub(HOST_RESERVE_MIB).max(8192)
     }
 
     /// Two performance cores left to macOS and the GPU executor, between 6 and 8 vCPUs
@@ -338,10 +338,10 @@ impl Host {
         clamp(self.performance.saturating_sub(2).clamp(6, 8), self.cpus()) as u8
     }
 
-    /// Everything but 8 GiB for macOS and Metal, between 8 and 24 GiB.
+    /// Everything but 8 GiB for macOS and Metal, between 8 and 24 GiB, in steps of 4 GiB.
     fn default_ram_mib(&self) -> u32 {
         // VRChat in a busy instance uses 12 GB and more (the guest's OOM killer ended it at 16).
-        clamp(self.memory_mib.saturating_sub(8192).clamp(8192, 24576), self.ram_mib()) as u32
+        clamp(self.memory_mib.saturating_sub(8192).clamp(8192, 24576) / 4096 * 4096, self.ram_mib()) as u32
     }
 }
 

@@ -297,10 +297,15 @@ struct VirtualMachineRows: View {
     private var host: HostResources { draft.snapshot.host }
 
     @Environment(\.capacityControl) private var capacityControl
+    @Environment(\.memoryControl) private var memoryControl
 
     private var capacityHelp: String {
         let limits = draft.resizableDisk.map { " It can be from \(SettingsSnapshot.GuestDisk.minimumCapacityGiB) GiB to what fits on this Mac, now \($0.availableCapacityGiB) GiB." } ?? ""
         return "How much the files on the disk can take. They use space on this Mac only as they are written.\(limits)"
+    }
+
+    private var memoryHelp: String {
+        "Up to \(host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB."
     }
 
     private var cpuHelp: String {
@@ -335,12 +340,15 @@ struct VirtualMachineRows: View {
             Text("vCPU QoS")
                 .help("Prefer performance cores for the virtual machine’s CPU threads.")
         }
-        LabeledContent {
-            CountStepper(title: "Guest memory", value: $draft.configuration.memoryGiB, range: host.memoryRange)
-        } label: {
-            Text("Guest memory: \(draft.configuration.memoryGiB) of \(host.memoryGiB) GB")
-                .modifier(RollingNumber(value: draft.configuration.memoryGiB))
-                .help("Up to \(host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB.")
+        if let memoryControl {
+            memoryControl(draft).help(memoryHelp)
+        } else {
+            LabeledContent {
+                CountStepper(title: "Guest memory", value: $draft.configuration.memoryGiB, range: host.memoryRange,
+                             step: HostResources.memoryStepGiB)
+            } label: {
+                Text("Guest memory: \(draft.configuration.memoryGiB) of \(host.memoryGiB) GB").help(memoryHelp)
+            }
         }
         if let capacityControl {
             capacityControl(draft).help(capacityHelp)
@@ -464,6 +472,7 @@ struct CountStepper: View {
     let title: LocalizedStringKey
     @Binding var value: Int
     let range: ClosedRange<Int>
+    var step = 1
     @Environment(\.countControl) private var countControl
 
     var body: some View {
@@ -471,7 +480,7 @@ struct CountStepper: View {
     }
 
     var stepper: some View {
-        Stepper(title, value: $value, in: range).labelsHidden()
+        Stepper(title, value: $value, in: range, step: step).labelsHidden()
     }
 }
 
@@ -501,6 +510,10 @@ private struct CapacityControlKey: EnvironmentKey {
     static let defaultValue: ((SettingsDraft) -> AnyView)? = nil
 }
 
+private struct MemoryControlKey: EnvironmentKey {
+    static let defaultValue: ((SettingsDraft) -> AnyView)? = nil
+}
+
 private struct ChoiceControlKey: EnvironmentKey {
     static let defaultValue: ((ChoicePicker) -> AnyView)? = nil
 }
@@ -522,6 +535,12 @@ extension EnvironmentValues {
     var capacityControl: ((SettingsDraft) -> AnyView)? {
         get { self[CapacityControlKey.self] }
         set { self[CapacityControlKey.self] = newValue }
+    }
+
+    /// Draws the row of the guest's memory in place of a stepper.
+    var memoryControl: ((SettingsDraft) -> AnyView)? {
+        get { self[MemoryControlKey.self] }
+        set { self[MemoryControlKey.self] = newValue }
     }
 
     /// Draws a ChoicePicker in place of its menu.
