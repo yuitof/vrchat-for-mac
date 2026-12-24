@@ -31,7 +31,7 @@ struct Args {
     net: bool,
     gpu: bool,
     snd: bool,
-    mic_settings: Option<String>,
+    audio_settings: Option<String>,
     discord: bool,
     camera: Option<String>,
     camera_devices: Vec<camera::Device>,
@@ -71,8 +71,8 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
   --no-snd  disable Mac audio forwarding
-  --mic-settings FILE  read live voice isolation, noise gate and gain changes from the macOS
-                       launcher (audio/src/voice.rs)
+  --audio-settings FILE  read live changes to the game's volume and the microphone's processing
+                         from the macOS launcher (audio/src/settings.rs)
   --no-discord  disable the game's Discord Rich Presence on the Mac";
 
 /// VNC port on the Mac for the development desktop (guest 5900).
@@ -95,7 +95,7 @@ fn parse_args() -> Args {
         net: true,
         gpu: true,
         snd: true,
-        mic_settings: None,
+        audio_settings: None,
         discord: true,
         camera: None,
         camera_devices: Vec::new(),
@@ -139,7 +139,7 @@ fn parse_args() -> Args {
             "--no-net" => a.net = false,
             "--no-gpu" => a.gpu = false,
             "--no-snd" => a.snd = false,
-            "--mic-settings" => a.mic_settings = Some(value("--mic-settings")),
+            "--audio-settings" => a.audio_settings = Some(value("--audio-settings")),
             "--no-discord" => a.discord = false,
             "--camera" => a.camera = Some(camera_source(value("--camera"), "--camera")),
             "--camera-device" => {
@@ -177,8 +177,8 @@ fn parse_args() -> Args {
         eprintln!("{USAGE}");
         exit(2)
     }
-    if a.mic_settings.is_some() && !a.snd {
-        bad("--mic-settings");
+    if a.audio_settings.is_some() && !a.snd {
+        bad("--audio-settings");
     }
     if a.camera.is_some() && !a.camera_devices.is_empty() {
         bad("--camera-device");
@@ -592,7 +592,7 @@ fn main() {
     }
 
     let audio_bridge = args.snd.then(|| {
-        vfm_audio::Bridge::start(args.mic_settings.map(Into::into))
+        vfm_audio::Bridge::start(args.audio_settings.map(Into::into))
             .unwrap_or_else(|e| fail("start audio service", e))
     });
     if audio_bridge.is_some() {

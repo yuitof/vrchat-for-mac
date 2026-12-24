@@ -74,7 +74,7 @@ up; buffer now T ms`). vfm-audio reports cycles still running when the next was 
 ## Echo cancellation (ADR-0046)
 
 WebRTC's AEC3 removes the game's sound from the microphone on the host. The first Mac
-output queue that opens is the reference: each period it plays, after muting, is passed to
+output queue that opens is the reference: each period it plays, after volume and muting, is passed to
 the canceller as Core Audio takes it. The first Mac input queue that opens is cancelled
 before its audio reaches the capture ring. Further queues pass through. The canceller
 measures the delay between the two itself, so any input and output pair works. Only echo
@@ -89,6 +89,14 @@ Abseil with Meson for macOS 15.0 into `build/webrtc-apm/libvfm_aec3.a`. The test
 `tests::the_microphone_queue_hears_less_of_the_speaker` plays noise through the Mac's default
 output and compares a cancelled and a raw queue on the default input. Results, including a
 run through the VM and VRChat, are in the [2026-12-23 measurement](measurements/2026-12-23-aec3.md).
+
+## Game volume (ADR-0050)
+
+Settings has a volume for the game, from −20 to +20 dB. `audio/src/volume.rs` applies it to every
+Mac output queue with a stereo `AUPeakLimiter`, so a boost does not clip and keeps the balance
+between the channels. The Mac's output volume and other apps stay as they are. At 0 dB nothing is
+processed. The limiter is created at the first other volume, adds 2 ms, and then stays until the
+queue closes. The echo canceller's reference is taken after it.
 
 ## Voice isolation, noise gate and gain (ADR-0050)
 
@@ -108,9 +116,10 @@ no longer open it and the player still does. The gain follows the gate, so it do
 gate's level, and its limiter keeps a loud voice from clipping. It does not change the Mac's
 input volume.
 
-The launcher writes the settings to a private file, given to the VMM as `--mic-settings`, and the
-audio service reads it every 100 ms. Changes apply to a microphone in use. The file has three
-lines: `isolation on|off`, `gate DB|off` and `gain DB`. The launcher log reports each change.
+The launcher writes these settings and the game's volume to a private file, given to the VMM as
+`--audio-settings`, and the audio service reads it every 100 ms. Changes apply to devices in use.
+The file has four lines: `volume DB`, `isolation on|off`, `gate DB|off` and `gain DB`. The
+launcher log reports each change.
 
 VRChat has a noise suppressor and an activation threshold of its own. Both still work, after
 this processing. Results are in the

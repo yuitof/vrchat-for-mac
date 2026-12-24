@@ -2,7 +2,7 @@
 //! SPDX-License-Identifier: MIT
 
 use crate::devices::{self, Device, Direction};
-use crate::{PERIOD_FRAMES, Queue, voice};
+use crate::{PERIOD_FRAMES, Queue, settings};
 use std::fs::{self, DirBuilder};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
@@ -39,8 +39,8 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// `microphone` is the launcher's settings file (see `voice`), read again as it changes.
-    pub fn start(microphone: Option<PathBuf>) -> io::Result<Self> {
+    /// `audio_settings` is the launcher's file (see `settings`), read again as it changes.
+    pub fn start(audio_settings: Option<PathBuf>) -> io::Result<Self> {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_err(io::Error::other)?
@@ -59,7 +59,7 @@ impl Bridge {
             thread::Builder::new()
                 .name("vfm-audio".into())
                 .spawn(move || {
-                    serve(listener, microphone.as_deref(), &stop);
+                    serve(listener, audio_settings.as_deref(), &stop);
                 })?,
         );
         Ok(bridge)
@@ -81,14 +81,14 @@ impl Drop for Bridge {
     }
 }
 
-fn serve(listener: UnixListener, microphone: Option<&Path>, stop: &Arc<AtomicBool>) {
+fn serve(listener: UnixListener, audio_settings: Option<&Path>, stop: &Arc<AtomicBool>) {
     let watch = devices::Watch::new();
     let inventory = Arc::new(Inventory::default());
     let clients = Arc::new(());
     let mut last_scan = Instant::now();
     while !stop.load(Ordering::Relaxed) {
-        if let Some(file) = microphone {
-            voice::load(file);
+        if let Some(file) = audio_settings {
+            settings::load(file);
         }
         if watch.changed() || last_scan.elapsed() >= Duration::from_secs(2) {
             last_scan = Instant::now();
@@ -283,6 +283,7 @@ fn stream(
                     );
                 }
                 target_ms = queue.target_ms();
+                queue.prepare();
                 if !queue.play(&playback) {
                     break;
                 }
@@ -297,7 +298,7 @@ fn stream(
                 break;
             }
             if let Some(queue) = &queue {
-                queue.prepare_voice();
+                queue.prepare();
                 queue.capture(&mut capture);
             } else {
                 // Denied microphone permission keeps the graph moving in silence.
@@ -333,7 +334,7 @@ mod tests {
     /// settings file changes. Silent. `VFM_LOOPBACK` is the device's UID.
     #[test]
     #[ignore = "needs a loopback audio device, and VFM_ECHO_CANCELLATION=0"]
-    fn microphone_settings_apply_while_recording() {
+    fn audio_settings_apply_while_playing_and_recording() {
         assert_eq!(std::env::var("VFM_ECHO_CANCELLATION").as_deref(), Ok("0"));
         let uid = std::env::var("VFM_LOOPBACK").expect("set VFM_LOOPBACK");
         let id = devices::inventory()
@@ -342,9 +343,9 @@ mod tests {
             .find(|d| d.uid == uid && d.id != 0 && d.direction == Direction::Input)
             .expect("the loopback device")
             .id;
-        let file = std::env::temp_dir().join(format!("vfm-microphone-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("vfm-audio-settings-{}", std::process::id()));
         let configure = |settings: &str| fs::write(&file, settings).unwrap();
-        configure("isolation off\ngate off\ngain 0\n");
+        configure("volume 0\nisolation off\ngate off\ngain 0\n");
         let bridge = Bridge::start(Some(file.clone())).unwrap();
         thread::sleep(5 * TICK); // for the first inventory
         let open = |operation: u8| {
@@ -392,11 +393,12 @@ mod tests {
             eprintln!("{settings:?}: {db:.1} dBFS");
             db
         };
-        let off = level("isolation off\ngate off\ngain 0\n");
-        let isolated = level("isolation on\ngate off\ngain 0\n");
-        let gated = level("isolation off\ngate -20\ngain 0\n");
-        let boosted = level("isolation off\ngate off\ngain 6\n");
-        let malformed = level("isolation on\ngate");
+        let off = level("volume 0\nisolation off\ngate off\ngain 0\n");
+        let isolated = level("volume 0\nisolation on\ngate off\ngain 0\n");
+        let gated = level("volume 0\nisolation off\ngate -20\ngain 0\n");
+        let boosted = level("volume 0\nisolation off\ngate off\ngain 6\n");
+        let quieter = level("volume -12\nisolation off\ngate off\ngain 0\n");
+        let malformed = level("volume 0\nisolation on\ngate");
         done.store(true, Ordering::Relaxed);
         player.join().unwrap();
         fs::remove_file(&file).unwrap();
@@ -404,7 +406,8 @@ mod tests {
         assert!(isolated < off - 20.0, "{isolated}");
         assert!(gated < -90.0, "{gated}");
         assert!((boosted - off - 6.0).abs() < 1.0, "{boosted}");
-        assert!((malformed - boosted).abs() < 1.0, "{malformed}");
+        assert!((quieter - off + 12.0).abs() < 1.0, "{quieter}");
+        assert!((malformed - quieter).abs() < 1.0, "{malformed}");
     }
 
     #[test]

@@ -82,14 +82,15 @@ delay instead (`a_step_turned_on_again_does_not_replay_old_audio`).
 
 ## Through Core Audio
 
-**[V]** `bridge::tests::microphone_settings_apply_while_recording` played noise into a loopback
+**[V]** `bridge::tests::audio_settings_apply_while_playing_and_recording` played noise into a loopback
 device (Microsoft Teams Audio) and recorded it over the bridge's socket, as the guest does, while
 the settings file changed:
 
 | Settings              | Recorded level |
 | --------------------- | -------------- |
 | all off               | −28.5 dBFS     |
-| isolation             | −91.6 dBFS     |
+| isolation             | −98.3 dBFS     |
 | gate at −20 dBFS      | silent         |
-| gain +6 dB            | −22.5 dBFS     |
+| gain +6 dB            | −22.6 dBFS     |
+| game volume −12 dB    | −40.5 dBFS     |
 | malformed file        | unchanged      |

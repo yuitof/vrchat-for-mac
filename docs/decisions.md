@@ -1114,6 +1114,9 @@ that own no audio device. Apple's voice-processing I/O unit, which made other ap
   removes only what isolation leaves of noise. A level that silences other people depends on the
   microphone and could cut off a quiet player, so the player sets it.
 - The gain is digital. The Mac's input volume would change other apps' recordings too.
+- **The game's volume** (requested the same day, "just like the gain setting") is another
+  `AUPeakLimiter`, in stereo, on the outputs. `AudioQueue` has a volume of its own, but it only
+  lowers the level, and it acts after the canceller has taken its reference.
 
 VRChat's own suppressor and activation threshold stay available. RNNoise, which VRChat uses
 **[R]**, did not lower other voices in the same test.

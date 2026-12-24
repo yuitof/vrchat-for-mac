@@ -149,7 +149,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var savedConfiguration: VMConfiguration
     static let defaultCameraQuality = "balanced"
     @Published private(set) var savedCameraQuality: String
-    @Published private(set) var savedMicrophone: MicrophoneSettings
+    @Published private(set) var savedAudio: AudioSettings
     // Each launch uses the saved configuration at the time it starts.
     private var launchConfiguration: VMConfiguration
     /// Settings is open before the first launch and the VM has not started.
@@ -168,7 +168,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     private var vm: Process?
     private var cameraPermission: CameraPermission?
-    private var microphoneFile: MicrophoneSettingsFile?
+    private var audioFile: AudioSettingsFile?
     private var missionControl: MissionControlObserver?
     private var readiness: Task<Void, Never>?
     private var gameLaunch: Process?
@@ -273,7 +273,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         launchConfiguration = configuration
         savedConfiguration = configuration
         savedCameraQuality = preferences.string(forKey: "cameraQuality") ?? Self.defaultCameraQuality
-        savedMicrophone = .load(from: preferences)
+        savedAudio = .load(from: preferences)
         super.init()
     }
 
@@ -350,7 +350,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         )
     }
 
-    func apply(_ configuration: VMConfiguration, cameraQuality: String, microphone: MicrophoneSettings) -> String? {
+    func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) -> String? {
         if let message = settingsError(configuration) { return message }
         let preferences = UserDefaults.standard
         // A default value is stored as no value, so a later default (another Mac, a new release) applies.
@@ -371,14 +371,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             store("cameraQuality", cameraQuality, default: Self.defaultCameraQuality)
             savedCameraQuality = cameraQuality
         }
-        if microphone != savedMicrophone {
+        if audio != savedAudio {
             do {
-                try microphoneFile?.write(microphone)
+                try audioFile?.write(audio)
             } catch {
-                return "Could not change the microphone settings. \(error.localizedDescription)"
+                return "Could not change the audio settings. \(error.localizedDescription)"
             }
-            microphone.save(to: preferences)
-            savedMicrophone = microphone
+            audio.save(to: preferences)
+            savedAudio = audio
         }
         if configuration.instance != savedConfiguration.instance {
             if configuration.instance == Self.defaultInstance {
@@ -495,9 +495,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Save the first-run settings and start VRChat with them.
     func completeFirstRunSetup(_ configuration: VMConfiguration, cameraQuality: String,
-                               microphone: MicrophoneSettings) -> String? {
+                               audio: AudioSettings) -> String? {
         guard firstRunSetup else { return nil }
-        if let message = apply(configuration, cameraQuality: cameraQuality, microphone: microphone) { return message }
+        if let message = apply(configuration, cameraQuality: cameraQuality, audio: audio) { return message }
         UserDefaults.standard.set(true, forKey: Self.completedFirstRunSetupKey)
         launchConfiguration = savedConfiguration
         firstRunSetup = false
@@ -672,8 +672,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     arguments += ["--camera-device", "uid:\(camera.uniqueID)", camera.localizedName]
                 }
             }
-            let microphoneFile = try MicrophoneSettingsFile(savedMicrophone)
-            arguments += ["--mic-settings", microphoneFile.path]
+            let audioFile = try AudioSettingsFile(savedAudio)
+            arguments += ["--audio-settings", audioFile.path]
             let process = try command(vmExecutable, arguments, log: log)
             // The executor inherits these per-VM event names. They stay on the host.
             let session = "org.vfm.launcher.\(UUID().uuidString)"
@@ -786,7 +786,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             }
             try process.run()
             self.cameraPermission = cameraPermission
-            self.microphoneFile = microphoneFile
+            self.audioFile = audioFile
             vm = process
             ProcessInfo.processInfo.disableAutomaticTermination("The virtual machine is running.")
             waitForGuest(process)
@@ -1128,7 +1128,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
         signingOutOfSteam = false
         vm = nil
         cameraPermission = nil
-        microphoneFile = nil
+        audioFile = nil
         ProcessInfo.processInfo.enableAutomaticTermination("The virtual machine is running.")
         running = false
         busy = false
@@ -1903,14 +1903,14 @@ struct RuntimeSettings: View {
     @State private var capacityText: String
     @State private var applyError: String?
     @State private var cameraQuality: String
-    @State private var microphone: MicrophoneSettings
+    @State private var audio: AudioSettings
     @State private var instances: [String]
 
     init(runtime: Runtime) {
         self.runtime = runtime
         _draft = State(initialValue: runtime.savedConfiguration)
         _cameraQuality = State(initialValue: runtime.savedCameraQuality)
-        _microphone = State(initialValue: runtime.savedMicrophone)
+        _audio = State(initialValue: runtime.savedAudio)
         let saved = runtime.savedConfiguration.instance
         let available = runtime.availableInstances
         _instances = State(initialValue: available.contains(saved) ? available : [saved] + available)
@@ -1927,12 +1927,12 @@ struct RuntimeSettings: View {
 
     private var hasChanges: Bool {
         draft != runtime.savedConfiguration || capacityEdited || cameraQuality != runtime.savedCameraQuality
-            || microphone != runtime.savedMicrophone
+            || audio != runtime.savedAudio
     }
 
     private var showsDefaults: Bool {
         draft == runtime.defaultConfiguration(from: draft) && !capacityEdited
-            && cameraQuality == Runtime.defaultCameraQuality && microphone == MicrophoneSettings()
+            && cameraQuality == Runtime.defaultCameraQuality && audio == AudioSettings()
     }
 
     /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
@@ -1940,7 +1940,7 @@ struct RuntimeSettings: View {
         draft = runtime.defaultConfiguration(from: draft)
         capacityText = savedCapacityText
         cameraQuality = Runtime.defaultCameraQuality
-        microphone = MicrophoneSettings()
+        audio = AudioSettings()
     }
 
     private var capacityHelp: String {
@@ -1967,7 +1967,7 @@ struct RuntimeSettings: View {
         .frame(minHeight: 400)
         .onChange(of: draft) { _, _ in applyError = nil }
         .onChange(of: cameraQuality) { _, _ in applyError = nil }
-        .onChange(of: microphone) { _, _ in applyError = nil }
+        .onChange(of: audio) { _, _ in applyError = nil }
         .onChange(of: capacityText) { _, _ in applyError = nil }
     }
 
@@ -2039,16 +2039,20 @@ struct RuntimeSettings: View {
             } footer: {
                 nextLaunchNote(visible: pending(\.screenshotsFolder))
             }
+            Section("Sound") {
+                levelSlider("Game volume", $audio.volume, in: AudioSettings.gainRange, signed: true)
+                    .help("Makes the game louder or quieter on this Mac. The Mac’s output volume and other apps stay as they are.")
+            }
             Section {
-                Toggle("Voice isolation", isOn: $microphone.isolation)
+                Toggle("Voice isolation", isOn: $audio.isolation)
                     .help("Removes background noise such as fans and typing, and makes distant voices quieter. Your voice reaches the game about 0.06 seconds later.")
-                Toggle("Noise gate", isOn: $microphone.gate)
+                Toggle("Noise gate", isOn: $audio.gate)
                     .help("Silences the microphone until you speak.")
-                if microphone.gate {
-                    levelSlider("Gate level", $microphone.gateLevel, in: MicrophoneSettings.gateRange)
+                if audio.gate {
+                    levelSlider("Gate level", $audio.gateLevel, in: AudioSettings.gateRange)
                         .help("Quieter sound is silenced. Raise it until people around you are no longer heard. Lower it if your own words are cut off.")
                 }
-                levelSlider("Gain", $microphone.gain, in: MicrophoneSettings.gainRange, signed: true)
+                levelSlider("Gain", $audio.gain, in: AudioSettings.gainRange, signed: true)
                     .help("Makes your voice louder or quieter in the game only. The Mac’s input volume and other apps stay as they are.")
             } header: {
                 Text("Microphone")
@@ -2158,11 +2162,11 @@ struct RuntimeSettings: View {
     /// Nothing is running before the first launch, so the settings apply without confirmation.
     private func launch() {
         guard let configuration = editedConfiguration() else { return }
-        applyError = runtime.completeFirstRunSetup(configuration, cameraQuality: cameraQuality, microphone: microphone)
+        applyError = runtime.completeFirstRunSetup(configuration, cameraQuality: cameraQuality, audio: audio)
     }
 
     private func save(_ configuration: VMConfiguration) {
-        applyError = runtime.apply(configuration, cameraQuality: cameraQuality, microphone: microphone)
+        applyError = runtime.apply(configuration, cameraQuality: cameraQuality, audio: audio)
         guard applyError == nil else { return }
         draft = configuration
         capacityText = savedCapacityText

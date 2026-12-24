@@ -5,7 +5,10 @@
 mod bridge;
 mod devices;
 mod echo;
+mod settings;
+mod units;
 mod voice;
+mod volume;
 
 pub use bridge::{Bridge, PORT};
 
@@ -142,6 +145,8 @@ struct QueueState {
     echo: Option<echo::Claim>,
     /// Voice isolation, noise gate and gain, for capture.
     voice: Option<voice::Voice>,
+    /// The game's volume, for playback.
+    volume: Option<volume::Volume>,
 }
 
 struct Ring {
@@ -227,6 +232,9 @@ extern "C" fn output_callback(user: *mut c_void, aq: AudioQueueRef, buf: AudioQu
     if ran_dry {
         s.underruns.fetch_add(1, Ordering::Relaxed);
     }
+    if let Some(volume) = &s.volume {
+        volume.process(out);
+    }
     if OUTPUT_MUTED.load(Ordering::Relaxed) {
         out.fill(0);
     }
@@ -298,8 +306,9 @@ impl Queue {
             underruns: AtomicU32::new(0),
             echo: None,
             voice: (!output).then(voice::Voice::default),
+            volume: output.then(volume::Volume::default),
         }));
-        queue.prepare_voice();
+        queue.prepare();
         let user = (&mut *queue.0 as *mut QueueState).cast();
         queue.0.echo = echo::Claim::new(output, user as usize);
         let mut aq = ptr::null_mut();
@@ -369,11 +378,14 @@ impl Queue {
         true
     }
 
-    /// Loads what the current microphone settings need, for a microphone. Call it from the
-    /// thread that owns the queue, also while the queue runs.
-    fn prepare_voice(&self) {
+    /// Loads what the current audio settings need. Call it from the thread that owns the
+    /// queue, also while the queue runs.
+    fn prepare(&self) {
         if let Some(voice) = &self.0.voice {
             voice.prepare();
+        }
+        if let Some(volume) = &self.0.volume {
+            volume.prepare();
         }
     }
 
