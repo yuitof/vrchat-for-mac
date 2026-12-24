@@ -1123,22 +1123,39 @@ go, not for each choice it passes. The Settings window keeps Apply. **[V]**
 
 **One center for each corner.** The window's corner, the panel's corner and the round button in it
 are circles around the same point (radius 26, 23 and 16). The Close button takes the button's place,
-and the bin is in the same way in the lower left corner. A window has the 26 pt corner of macOS 26
+and Reset and the website button, which are joined, are in the same way in the panel's other upper
+corner. A window has the 26 pt corner of macOS 26
 only with a toolbar, so the panel's library gives the game window an empty one. The red close button
 is then at that point of its own corner. **[V]** The cost is a title bar of 52 pt instead of 32 pt.
 The game's picture still fills the window, but a click in that strip belongs to the window. The
 title bar passes clicks on the glass to the panel.
 
-**One layer of glass.** Only the button and the panel that it becomes are glass. Glass cannot show
-what is under other glass, so it was dark there. **[R]** (Apple, WWDC25 session 323: “glass can not
-sample other glass”.) The controls on the panel are flat fills, and the list of locations is opaque.
-The glass is clear, over a system material at 70% that blurs the game a little and keeps white text
-legible, and the panel is dark in light mode too. A shade of 40% fades out around the panel, so that
-the rest of the game keeps its brightness (requested by the project owner). The glass does not fade
-in or out: the button grows from a drop and shrinks into one, and the growing panel uncovers the
-settings. The panel is as high as its settings, and they scroll in a lower window. The title, the
-version and the bin then stay in place. The system's scroll edge effect did not blur rows inside
-clear glass, so each row blurs and fades by how far it is under them.
+**One system glass.** Only the button and the panel that it becomes are the system's glass. Glass
+cannot show what is under other glass. **[R]** (Apple, WWDC25 session 323: “glass can not sample
+other glass”.) On the panel, clear and regular glass were both almost black, also joined with
+`glassEffectUnion`. **[V]** What lies on the panel, its round buttons and its lists, therefore has
+the same look from a system material, an edge light and a shadow. The panel's glass is clear, over a
+system material at 70% that blurs the game a little and keeps white text legible, and the panel is
+dark in light mode too. A shade of 40% fades out around the panel, so that the rest of the game
+keeps its brightness (requested by the project owner). The glass does not fade in or out: the button
+grows from a drop and shrinks into one, and the growing panel uncovers the settings. The panel is as
+high as its settings, and they scroll in a lower window. The title, the version and the buttons then
+stay in place. The system's scroll edge effect did not blur rows inside clear glass, so each row
+blurs and fades by how far it is under them.
+
+**Controls that turn into a lens** (requested by the project owner). In iOS 26 a control's thumb
+becomes clear glass while it is used. **[R]** (Apple, WWDC25 sessions 284 and 323.) SwiftUI's
+interactive glass works only on iOS **[R]**, and glass on the panel is almost black, so the app
+draws its own. Camera quality has a flat piece of glass on the current choice. Held or on its way,
+it is larger than the track and bends, magnifies and tints the names under it. Less and more grow
+the same lens under a press, which repeats faster the longer it lasts. `app/GlassLens.metal` draws
+the lens over the control's own picture. A build without Metal's compiler has no
+`GlassLens.metallib`, and its lens bends nothing. Guest disk and the screenshots location are fields
+that grow into a list of the field's width around the current choice, for a click or a drag. With
+Reduce Motion nothing lifts or stretches.
+
+**Website.** The panel's website button sends a request without an address. The launcher opens the
+one page it knows, so the sandboxed process cannot open others.
 
 **The button suits the game behind it.** Clear glass does not adapt, so the executor reads the
 color. Four times a second, also while the button is hidden, it copies the pixels at the button's

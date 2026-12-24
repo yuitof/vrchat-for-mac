@@ -250,7 +250,7 @@ struct VirtualMachineRows: View {
     var body: some View {
         LabeledContent {
             ChoicePicker(title: "Guest disk", choices: draft.snapshot.disks.map { .init(id: $0.name, name: $0.name) },
-                         axis: .vertical, selection: $draft.configuration.instance)
+                         symbol: "internaldrive", selection: $draft.configuration.instance)
         } label: {
             Text("Guest disk")
                 .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
@@ -259,6 +259,7 @@ struct VirtualMachineRows: View {
             CountStepper(title: "CPU cores", value: $draft.configuration.cpus, range: host.cpuRange)
         } label: {
             Text("CPU cores: \(draft.configuration.cpus) of \(host.logicalCores)")
+                .modifier(RollingNumber(value: draft.configuration.cpus))
                 .help(cpuHelp)
         }
         LabeledContent {
@@ -274,6 +275,7 @@ struct VirtualMachineRows: View {
             CountStepper(title: "Guest memory", value: $draft.configuration.memoryGiB, range: host.memoryRange)
         } label: {
             Text("Guest memory: \(draft.configuration.memoryGiB) of \(host.memoryGiB) GB")
+                .modifier(RollingNumber(value: draft.configuration.memoryGiB))
                 .help("Up to \(host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB.")
         }
         LabeledContent {
@@ -298,12 +300,20 @@ struct VirtualMachineRows: View {
 
 struct ScreenshotRows: View {
     @ObservedObject var draft: SettingsDraft
-    @Environment(\.locationControl) private var locationControl
+    @Environment(\.usesGlassControls) private var usesGlassControls
+
+    private var folders: [ChoicePicker.Choice] {
+        let listed = draft.snapshot.screenshotsFolders, current = draft.configuration.screenshotsFolder
+        return (listed.contains(current) ? listed : listed + [current])
+            .map { .init(id: $0, name: ($0 as NSString).abbreviatingWithTildeInPath) }
+    }
 
     var body: some View {
         LabeledContent("Save to") {
-            if let locationControl {
-                locationControl
+            if usesGlassControls {
+                ChoicePicker(title: "Save to", choices: folders, symbol: "folder",
+                             add: .init(name: "Add Location…") { Task { await draft.chooseScreenshotsFolder() } },
+                             selection: $draft.configuration.screenshotsFolder)
             } else {
                 HStack {
                     Text((draft.configuration.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
@@ -353,10 +363,17 @@ struct ChoicePicker: View {
         var detail: String?
     }
 
+    struct Addition {
+        let name: String
+        let perform: () -> Void
+    }
+
     let title: String
     let choices: [Choice]
-    /// How the sidebar lists the choices.
-    var axis = Axis.horizontal
+    /// With a symbol, the sidebar shows only the current choice, which opens the list of them.
+    var symbol: String?
+    /// Below the choices in that list.
+    var add: Addition?
     @Binding var selection: String
     @Environment(\.choiceControl) private var choiceControl
 
@@ -374,43 +391,33 @@ struct ChoicePicker: View {
     }
 }
 
-/// A stepper for a number that its row's label shows. The sidebar draws it like the one in iOS.
+/// A stepper for a number that its row's label shows. The sidebar draws it.
 struct CountStepper: View {
     let title: LocalizedStringKey
     @Binding var value: Int
     let range: ClosedRange<Int>
-    @Environment(\.usesGlassControls) private var usesGlassControls
+    @Environment(\.countControl) private var countControl
 
     var body: some View {
-        if usesGlassControls {
-            HStack(spacing: 0) {
-                step("minus", by: -1)
-                Divider().frame(height: 16)
-                step("plus", by: 1)
-            }
-            .background(.primary.opacity(0.1), in: Capsule())
-            .accessibilityRepresentation { stepper }
-        } else {
-            stepper
-        }
+        if let countControl { countControl(self) } else { stepper }
     }
 
-    private var stepper: some View {
+    var stepper: some View {
         Stepper(title, value: $value, in: range).labelsHidden()
     }
+}
 
-    private func step(_ symbol: String, by change: Int) -> some View {
-        let isAvailable = range.contains(value + change)
-        return Button { value = range.clamp(value + change) } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .frame(width: 42, height: 28)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .buttonRepeatBehavior(.enabled)
-        .foregroundStyle(isAvailable ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary))
-        .disabled(!isAvailable)
+/// The number in a label rolls to VALUE in the sidebar.
+private struct RollingNumber: ViewModifier {
+    let value: Int
+    @Environment(\.usesGlassControls) private var usesGlassControls
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    func body(content: Content) -> some View {
+        content
+            .monospacedDigit()
+            .contentTransition(usesGlassControls && !reducesMotion ? .numericText(value: Double(value)) : .identity)
+            .animation(usesGlassControls ? .spring(response: 0.25, dampingFraction: 0.8) : nil, value: value)
     }
 }
 
@@ -418,25 +425,25 @@ private struct UsesGlassControlsKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct CountControlKey: EnvironmentKey {
+    static let defaultValue: ((CountStepper) -> AnyView)? = nil
+}
+
 private struct ChoiceControlKey: EnvironmentKey {
     static let defaultValue: ((ChoicePicker) -> AnyView)? = nil
 }
 
-private struct LocationControlKey: EnvironmentKey {
-    static let defaultValue: AnyView? = nil
-}
-
 extension EnvironmentValues {
-    /// Shows and changes the folder for screenshots, in place of its path and a button.
-    var locationControl: AnyView? {
-        get { self[LocationControlKey.self] }
-        set { self[LocationControlKey.self] = newValue }
-    }
-
     /// Set in the game window's sidebar.
     var usesGlassControls: Bool {
         get { self[UsesGlassControlsKey.self] }
         set { self[UsesGlassControlsKey.self] = newValue }
+    }
+
+    /// Draws a CountStepper in place of the Mac's.
+    var countControl: ((CountStepper) -> AnyView)? {
+        get { self[CountControlKey.self] }
+        set { self[CountControlKey.self] = newValue }
     }
 
     /// Draws a ChoicePicker in place of its menu.

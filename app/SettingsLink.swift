@@ -9,7 +9,7 @@ import Foundation
 
 struct SettingsRequest: Codable {
     enum Action: String, Codable {
-        case load, check, apply, chooseScreenshotsFolder
+        case load, check, apply, chooseScreenshotsFolder, openWebsite
     }
 
     static let maximumBytes = 8192

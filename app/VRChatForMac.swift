@@ -524,6 +524,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     /// Answers the game window's sidebar. The executor that sends the request handles guest data,
     /// so its configuration passes the same checks as the form's, and a screenshots folder counts
     /// only if this launcher named it.
+    /// The only page that the game window can open.
+    private static let website = URL(string: "https://yuitof.github.io/vrchat-for-mac/")!
+
     private func answer(_ request: SettingsRequest) async -> SettingsReply {
         var error: String?
         var folder: String?
@@ -545,6 +548,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         case .chooseScreenshotsFolder:
             folder = await chooseScreenshotsFolder(from: savedConfiguration.screenshotsFolder)
             _ = focusGameWindow()
+        case .openWebsite:
+            NSWorkspace.shared.open(Self.website)
         }
         return SettingsReply(snapshot: settingsSnapshot, error: error, screenshotsFolder: folder)
     }

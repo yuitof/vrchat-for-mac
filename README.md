@@ -209,12 +209,14 @@ On macOS 26 and later, Settings opens inside the game window. Click the glass bu
 top right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows
 into a Liquid Glass panel over the right side of the game. Changes are saved as you make them. A new
 disk capacity is saved when you press Return or close the panel. To close it, click the close
-button, which is in the same place, press Escape or click beside the panel. Drag the guest disk and
-the camera quality to another choice, or click one. Press the screenshots location to choose another
-one that you have used, or **Add Location…**. The bin (**Reset**) returns to this Mac's recommended
-settings at once. The game gets no keyboard or mouse input while the panel is open. The button is
-light or dark to suit the game behind it. It hides during mouse-look. In VRChat's menus it shows
-while you move the pointer and goes away two seconds after you stop.
+button, which is in the same place, press Escape or click beside the panel. Click a camera quality
+or drag the glass to it. Press the guest disk or the screenshots location for a list of the others,
+and drag to one or click it. **Add Location…** is at the end of the locations. Hold **−** or **+**
+to change a number faster and faster. The arrow in the top left corner (**Reset**) returns to this
+Mac's recommended settings at once, and **i** opens the website. The game gets no keyboard or mouse
+input while the panel is open. The button is light or dark to suit the game behind it. It hides
+during mouse-look. In VRChat's menus it shows while you move the pointer and goes away two seconds
+after you stop.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
 window's display. Settings is also a window before the first launch and after a startup error.
 The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout
@@ -246,18 +248,18 @@ copy of the app if the guest disk is free. If the disk is open, the alert asks y
 the previous VM. Choose **Open Settings** to review your configuration. Closing Settings brings
 the alert back. **Quit** closes the app.
 
-Edit **Virtual machine** settings during a session. Click **Apply**, then **Permit** to save
-them for the next launch. **Keep Editing** returns to the draft, and **Cancel** closes Settings
-and discards unapplied edits.
-Once **Permit** saves the changes, **Applies next launch** appears below each affected section.
-For a camera quality change alone, **Apply** updates the current session immediately.
+You can edit **Virtual machine** settings during a session. **Applies next launch** appears below
+each section with changes for the next launch. A camera quality applies to the current session. In
+the Settings window, click **Apply**, then **Permit** to save. **Keep Editing** returns to the
+draft, and **Cancel** closes Settings and discards unapplied edits. For a camera quality change
+alone, **Apply** is enough.
 **Maximum data capacity** expands the existing virtual disk and its Linux file
 system at startup. The sparse image allocates space on the Mac as the guest writes data.
 You can increase an existing disk's capacity up to the size of its Mac volume.
 
 VRChat camera photos and keyboard screenshots appear in `~/Pictures/VRChat/` on the Mac
-within a few seconds. Choose a different folder under **Settings → Screenshots → Save to**,
-then click **Apply** and **Permit**. The new folder takes effect the next time the app starts.
+within a few seconds. Choose a different folder under **Settings → Screenshots → Save to**. The new
+folder takes effect the next time the app starts.
 
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an

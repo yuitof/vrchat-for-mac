@@ -164,6 +164,19 @@ for script in $runtime_scripts; do
     cp "$root/scripts/$script" "$resources/Runtime/scripts/$script"
 done
 cp "$root/install.sh" "$resources/Runtime/install.sh"
+# The lens of the sidebar's controls. Without Metal's compiler they work, but bend nothing.
+# The compiler records the path of its source, so it gets a copy in a neutral folder.
+if metal_developer=$("$root/scripts/find-xcode.sh" --metal); then
+    lens=$(mktemp -d /tmp/vfm-metal.XXXXXX)
+    cp "$root/app/GlassLens.metal" "$lens/"
+    (cd "$lens" && export DEVELOPER_DIR="$metal_developer" &&
+        xcrun -sdk macosx metal -mmacosx-version-min=15.0 -c GlassLens.metal -o GlassLens.air &&
+        xcrun -sdk macosx metallib GlassLens.air -o GlassLens.metallib)
+    cp "$lens/GlassLens.metallib" "$resources/"
+    rm -rf -- "$lens"
+else
+    printf 'No Metal compiler found: the sidebar is built without its lens.\n' >&2
+fi
 # Install Info.plist before signing so codesign identifies the main executable.
 # Sign before anything runs from the bundle. macOS held direct execution of the bundled scripts
 # in an unsigned .app, and kept holding it for that bundle after signing.
