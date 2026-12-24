@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: MIT
+//
+// What Settings shows and edits. The launcher's Settings window lays it out as a Mac form (here),
+// and the game window's sidebar as Liquid Glass (GameSidebar.swift). The sidebar runs in the
+// executor's process, so both work on a snapshot and ask the launcher to check and save changes.
+
+import SwiftUI
+
+struct VMConfiguration: Codable, Equatable {
+    /// A folder in Application Support/VRChat for Mac/Instances with system.img and ssh/.
+    var instance: String
+    var cpus: Int
+    var vcpuQoSEnabled: Bool
+    var memoryGiB: Int
+    var screenshotsFolder: String
+    var diskCapacityGiB: Int
+}
+
+/// What Settings shows: the saved settings, those of the running session and what this Mac allows.
+struct SettingsSnapshot: Codable, Equatable {
+    struct GuestDisk: Codable, Equatable {
+        var name: String
+        var capacityGiB: Int
+        /// The size of the volume that holds the disk.
+        var maximumCapacityGiB: Int
+    }
+
+    var buildVersion: String
+    var hardware: String
+    var host: HostResources
+    var disks: [GuestDisk]
+    var saved: VMConfiguration
+    var cameraQuality: String
+    /// The settings a new installation has on this Mac.
+    var defaults: VMConfiguration
+    var defaultCameraQuality: String
+    /// The settings the running virtual machine started with.
+    var active: VMConfiguration?
+    var diskExpansionFailed: Bool
+    var screenshotsUnavailable: Bool
+
+    private func disk(_ name: String) -> GuestDisk? { disks.first { $0.name == name } }
+
+    /// The capacity the form shows for CONFIGURATION, or an empty string when it is unknown.
+    func capacityText(for configuration: VMConfiguration) -> String {
+        let capacity = max(disk(configuration.instance)?.capacityGiB ?? 0, configuration.diskCapacityGiB)
+        return capacity == 0 ? "" : String(capacity)
+    }
+
+    func maximumCapacityGiB(for configuration: VMConfiguration) -> Int {
+        disk(configuration.instance)?.maximumCapacityGiB ?? 0
+    }
+
+    /// The disk capacity stays: a disk cannot shrink.
+    func restoringDefaults(in configuration: VMConfiguration) -> VMConfiguration {
+        var restored = defaults
+        restored.diskCapacityGiB = configuration.diskCapacityGiB
+        return restored
+    }
+}
+
+/// What the form asks of the launcher. Messages are nil on success.
+@MainActor
+protocol SettingsActions: AnyObject {
+    func settingsError(_ configuration: VMConfiguration) async -> String?
+    func confirmSettingsApply() async -> Bool
+    func apply(_ configuration: VMConfiguration, cameraQuality: String) async -> String?
+    /// The folder the user chose, or nil to keep the current one.
+    func chooseScreenshotsFolder(from current: String) async -> String?
+}
+
+/// Asked before saving settings that the running session does not use yet.
+enum SettingsConfirmation {
+    static let message = "Changes to the virtual machine or screenshot folder take effect the next time you open VRChat."
+    static let permit = "Permit"
+    static let keepEditing = "Keep Editing"
+}
+
+/// The settings being edited, before they are saved.
+@MainActor
+final class SettingsDraft: ObservableObject {
+    @Published private(set) var snapshot: SettingsSnapshot
+    @Published var configuration: VMConfiguration { didSet { error = nil } }
+    @Published var capacityText: String { didSet { error = nil } }
+    @Published var cameraQuality: String { didSet { error = nil } }
+    @Published private(set) var error: String?
+    @Published private(set) var applying = false
+    private let actions: any SettingsActions
+
+    init(snapshot: SettingsSnapshot, actions: any SettingsActions) {
+        self.snapshot = snapshot
+        self.actions = actions
+        configuration = snapshot.saved
+        capacityText = snapshot.capacityText(for: snapshot.saved)
+        cameraQuality = snapshot.cameraQuality
+    }
+
+    private var savedCapacityText: String { snapshot.capacityText(for: snapshot.saved) }
+
+    private var capacityEdited: Bool { capacityText != savedCapacityText }
+
+    var hasChanges: Bool {
+        configuration != snapshot.saved || capacityEdited || cameraQuality != snapshot.cameraQuality
+    }
+
+    var showsDefaults: Bool {
+        configuration == snapshot.restoringDefaults(in: configuration) && !capacityEdited
+            && cameraQuality == snapshot.defaultCameraQuality
+    }
+
+    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
+    func restoreDefaults() {
+        configuration = snapshot.restoringDefaults(in: configuration)
+        capacityText = savedCapacityText
+        cameraQuality = snapshot.defaultCameraQuality
+    }
+
+    func discardChanges() {
+        configuration = snapshot.saved
+        capacityText = savedCapacityText
+        cameraQuality = snapshot.cameraQuality
+    }
+
+    /// Shows settings saved elsewhere and keeps what the user has edited here.
+    func follow(_ new: SettingsSnapshot) {
+        let old = snapshot
+        guard new != old else { return }
+        snapshot = new
+        if configuration == old.saved { configuration = new.saved }
+        if capacityText == old.capacityText(for: old.saved) { capacityText = new.capacityText(for: new.saved) }
+        if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
+    }
+
+    /// The configuration with the edited capacity, if the launcher accepts it.
+    private func checkedConfiguration() async -> VMConfiguration? {
+        var checked = configuration
+        if capacityEdited {
+            guard let capacity = Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                error = "Enter the maximum data capacity as a whole number in GiB."
+                return nil
+            }
+            checked.diskCapacityGiB = capacity
+        }
+        error = await actions.settingsError(checked)
+        return error == nil ? checked : nil
+    }
+
+    /// Saves the changes after asking. Returns whether they were saved.
+    func apply() async -> Bool {
+        guard !applying else { return false }
+        applying = true
+        defer { applying = false }
+        let quality = cameraQuality
+        guard let checked = await checkedConfiguration() else { return false }
+        if checked != snapshot.saved, await !actions.confirmSettingsApply() { return false }
+        if let message = await actions.apply(checked, cameraQuality: quality) {
+            error = message
+            return false
+        }
+        configuration = checked
+        capacityText = snapshot.capacityText(for: checked)
+        return true
+    }
+
+    /// Nothing is running before the first launch, so the settings apply without confirmation.
+    func launch(_ launch: (VMConfiguration, _ cameraQuality: String) -> String?) async {
+        guard let checked = await checkedConfiguration() else { return }
+        error = launch(checked, cameraQuality)
+    }
+
+    func chooseScreenshotsFolder() async {
+        if let folder = await actions.chooseScreenshotsFolder(from: configuration.screenshotsFolder) {
+            configuration.screenshotsFolder = folder
+        }
+    }
+
+    /// The virtual machine runs with other settings than the saved ones.
+    var virtualMachineChangesPending: Bool {
+        pending(\.instance) || pending(\.cpus) || pending(\.vcpuQoSEnabled) || pending(\.memoryGiB)
+            || (!capacityEdited && pending(\.diskCapacityGiB))
+    }
+
+    var screenshotChangesPending: Bool { pending(\.screenshotsFolder) }
+
+    private func pending<Value: Equatable>(_ keyPath: KeyPath<VMConfiguration, Value>) -> Bool {
+        guard let active = snapshot.active else { return false }
+        let saved = snapshot.saved[keyPath: keyPath]
+        return active[keyPath: keyPath] != saved && configuration[keyPath: keyPath] == saved
+    }
+}
+
+// MARK: - Rows shared by the window and the sidebar
+
+struct VirtualMachineRows: View {
+    @ObservedObject var draft: SettingsDraft
+    @Environment(\.usesGlassControls) private var usesGlassControls
+
+    private var host: HostResources { draft.snapshot.host }
+
+    private var capacityHelp: String {
+        "The disk uses space only as data is written. It can be expanded up to \(draft.snapshot.maximumCapacityGiB(for: draft.configuration)) GiB, the size of the volume that holds it."
+    }
+
+    private var cpuHelp: String {
+        let efficiency = host.logicalCores - host.performanceCores
+        let cores = efficiency > 0
+            ? "This Mac has \(host.performanceCores) performance and \(efficiency) efficiency cores."
+            : "This Mac has \(host.logicalCores) cores."
+        return "\(cores) Recommended: \(host.defaultCPUs), leaving performance cores for macOS and graphics."
+    }
+
+    var body: some View {
+        LabeledContent("Mac", value: "\(draft.snapshot.hardware) · \(host.memoryGiB) GB")
+        LabeledContent {
+            Picker("Guest disk", selection: $draft.configuration.instance) {
+                ForEach(draft.snapshot.disks, id: \.name) { Text($0.name).tag($0.name) }
+            }
+            .labelsHidden()
+        } label: {
+            Text("Guest disk")
+                .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
+        }
+        LabeledContent {
+            CountStepper(title: "CPU cores", value: $draft.configuration.cpus, range: host.cpuRange)
+        } label: {
+            Text("CPU cores: \(draft.configuration.cpus) of \(host.logicalCores)")
+                .help(cpuHelp)
+        }
+        LabeledContent {
+            Toggle("vCPU QoS", isOn: $draft.configuration.vcpuQoSEnabled)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(usesGlassControls ? .green : nil)
+        } label: {
+            Text("vCPU QoS")
+                .help("Prefer performance cores for the virtual machine’s CPU threads.")
+        }
+        LabeledContent {
+            CountStepper(title: "Guest memory", value: $draft.configuration.memoryGiB, range: host.memoryRange)
+        } label: {
+            Text("Guest memory: \(draft.configuration.memoryGiB) of \(host.memoryGiB) GB")
+                .help("Up to \(host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB.")
+        }
+        LabeledContent {
+            HStack {
+                TextField("Maximum data capacity in GiB", text: $draft.capacityText)
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 72)
+                Text("GiB")
+            }
+        } label: {
+            Text("Maximum data capacity")
+                .help(capacityHelp)
+        }
+        if draft.snapshot.diskExpansionFailed {
+            Text("Linux could not expand the file system. VRChat will retry at the next launch.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct ScreenshotRows: View {
+    @ObservedObject var draft: SettingsDraft
+
+    var body: some View {
+        LabeledContent("Save to") {
+            HStack {
+                Text((draft.configuration.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(draft.configuration.screenshotsFolder)
+                Button("Choose…") { Task { await draft.chooseScreenshotsFolder() } }
+            }
+        }
+        if draft.snapshot.screenshotsUnavailable {
+            Text("Screenshots will be saved inside the VM.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct WebcamRows: View {
+    @ObservedObject var draft: SettingsDraft
+
+    var body: some View {
+        LabeledContent("Camera quality") {
+            Picker("Camera quality", selection: $draft.cameraQuality) {
+                Text("Low (240 × 180, 10 fps)").tag("low")
+                Text("Balanced (320 × 240, 15 fps)").tag("balanced")
+                Text("High (400 × 300, 15 fps)").tag("high")
+            }
+            .labelsHidden()
+        }
+    }
+}
+
+/// A stepper for a number that its row's label shows. The sidebar draws it like the one in iOS.
+struct CountStepper: View {
+    let title: LocalizedStringKey
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    @Environment(\.usesGlassControls) private var usesGlassControls
+
+    var body: some View {
+        if usesGlassControls {
+            HStack(spacing: 0) {
+                step("minus", by: -1)
+                Divider().frame(height: 16)
+                step("plus", by: 1)
+            }
+            .background(.primary.opacity(0.1), in: Capsule())
+            .accessibilityRepresentation { stepper }
+        } else {
+            stepper
+        }
+    }
+
+    private var stepper: some View {
+        Stepper(title, value: $value, in: range).labelsHidden()
+    }
+
+    private func step(_ symbol: String, by change: Int) -> some View {
+        let isAvailable = range.contains(value + change)
+        return Button { value = range.clamp(value + change) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 42, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .buttonRepeatBehavior(.enabled)
+        .foregroundStyle(isAvailable ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary))
+        .disabled(!isAvailable)
+    }
+}
+
+private struct UsesGlassControlsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set in the game window's sidebar.
+    var usesGlassControls: Bool {
+        get { self[UsesGlassControlsKey.self] }
+        set { self[UsesGlassControlsKey.self] = newValue }
+    }
+}
+
+// MARK: - The Settings window
+
+struct SettingsForm: View {
+    let snapshot: SettingsSnapshot
+    let close: () -> Void
+    /// Saves the settings and starts VRChat. Set only before the first launch.
+    let launch: ((VMConfiguration, _ cameraQuality: String) -> String?)?
+    @StateObject private var draft: SettingsDraft
+
+    init(snapshot: SettingsSnapshot, actions: any SettingsActions, close: @escaping () -> Void,
+         launch: ((VMConfiguration, _ cameraQuality: String) -> String?)?) {
+        self.snapshot = snapshot
+        self.close = close
+        self.launch = launch
+        _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            form
+            Divider()
+            footer
+        }
+        .onChange(of: snapshot) { _, new in draft.follow(new) }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("VRChat for Mac")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            // Selectable, so it can be pasted into a bug report.
+            Text("Version \(snapshot.buildVersion)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 2)
+    }
+
+    private var form: some View {
+        Form {
+            if launch != nil {
+                Section {
+                    Text("Review these settings before VRChat starts for the first time. You can change them later in Settings.")
+                }
+            }
+            Section {
+                VirtualMachineRows(draft: draft)
+            } header: {
+                Text("Virtual machine")
+            } footer: {
+                nextLaunchNote(visible: draft.virtualMachineChangesPending)
+            }
+            Section {
+                ScreenshotRows(draft: draft)
+            } header: {
+                Text("Screenshots")
+            } footer: {
+                nextLaunchNote(visible: draft.screenshotChangesPending)
+            }
+            Section("Webcam") {
+                WebcamRows(draft: draft)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let error = draft.error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            HStack {
+                Button("Restore Defaults", action: draft.restoreDefaults)
+                    .disabled(draft.showsDefaults)
+                    .help("Use this Mac’s recommended settings. The disk keeps its capacity. Apply saves them.")
+                Spacer()
+                if let launch {
+                    Button("Quit", action: close)
+                    Button("Launch VRChat") { Task { await draft.launch(launch) } }
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Cancel", action: close)
+                    Button("Apply") { Task { _ = await draft.apply() } }
+                        .disabled(!draft.hasChanges || draft.applying)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private func nextLaunchNote(visible: Bool) -> some View {
+        if launch == nil {
+            Text("Applies next launch")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .opacity(visible ? 1 : 0)
+                .accessibilityHidden(!visible)
+        }
+    }
+}

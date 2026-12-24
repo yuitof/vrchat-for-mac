@@ -118,6 +118,7 @@ done
 swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \
     "$root/app/VRChatForMac.swift" "$root/app/Updater.swift" "$root/app/HostResources.swift" \
+    "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" "$root/app/SettingsServer.swift" \
     "$root/app/CameraPermission.swift" "$root/app/MissionControlObserver.swift" \
     "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
@@ -128,6 +129,21 @@ cp "$root/app/Info.plist" "$plist"
 # Release builds carry the release's version (VFM_VERSION, e.g. 0.2.0).
 if [ -n "${VFM_VERSION:-}" ]; then
     plutil -replace CFBundleShortVersionString -string "$VFM_VERSION" "$plist"
+fi
+# Settings shows which build this is: a release's version and commit, or for a build from a
+# checkout the last release, the commits since then and the commit.
+build_version=${VFM_VERSION:-}
+if [ -e "$root/.git" ] && commit=$(git -C "$root" rev-parse --short HEAD 2>/dev/null); then
+    if [ -n "$build_version" ]; then
+        build_version="$build_version ($commit)"
+    elif description=$(git -C "$root" describe --tags --match 'v*' --dirty 2>/dev/null); then
+        build_version=${description#v}
+    else
+        build_version="$(plutil -extract CFBundleShortVersionString raw -o - "$plist") ($commit)"
+    fi
+fi
+if [ -n "$build_version" ]; then
+    plutil -insert VFMBuildVersion -string "$build_version" "$plist"
 fi
 # Release builds also name the repository whose releases update them at launch
 # (VFM_UPDATE_REPOSITORY, owner/name; ADR-0033). Builds without it never update themselves.

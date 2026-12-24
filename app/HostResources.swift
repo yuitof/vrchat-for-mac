@@ -4,7 +4,7 @@ import Foundation
 
 /// This Mac's processors and memory, and the VM settings they allow.
 /// The VMM applies the same rules when it is started without settings (vmm/src/main.rs).
-struct HostResources {
+struct HostResources: Codable, Equatable {
     /// All processors macOS schedules on, performance and efficiency.
     let logicalCores: Int
     /// Performance cores, or all processors on a Mac that reports no performance levels.
