@@ -1088,3 +1088,37 @@ release builds already install Meson and Ninja.
 the speaker played, at its room-noise floor. A near-end sound passed with 1.1 dB loss
 alone and 8.5 dB while the game played, and VRChat ran without underruns
 ([measurement](measurements/2026-12-23-aec3.md)).
+
+## ADR-0049 — Isolate the voice, gate and amplify the microphone with Apple's audio units (requested by the project owner, 2026-12-24)
+
+The project owner wants the microphone to carry only the player's voice, without background noise
+or other people talking, and to set its gain. They asked for Apple's frameworks.
+
+**[V]** Three effect units run on the host after the echo canceller: `AUSoundIsolation`,
+`AUDynamicsProcessor` as a noise gate and `AUPeakLimiter` for the gain. They are plain effects
+that own no audio device. Apple's voice-processing I/O unit, which made other apps 16 dB quieter
+(ADR-0046), is not used. They need no new dependency.
+
+- **Order.** Echo cancellation comes first, because its model of the speaker-to-microphone path
+  needs an unprocessed microphone **[I]**. The gate follows isolation, so noise does not open it.
+  The gain is last, so it does not move the gate's level.
+- **The gate's timing is ours.** Apple ships no gate. The expander does the opening and closing,
+  but its detector has no hold and cut up to 20 % of speech frames. The service measures each
+  period's level, holds the gate open for 200 ms and moves the expander's threshold.
+- **The standard isolation model**, not the "high quality" one, which adds 36 ms and keeps more of
+  a distant voice.
+- **Limits.** The model keeps every voice, not one person's. The gate separates people by level
+  only, so someone as loud as the player is still heard, and anyone may be heard faintly while
+  the player talks. Recognising one voice would need another model.
+- **Defaults.** Isolation is on. It delays the voice by 56 ms. The gate is on at −50 dBFS, which
+  removes only what isolation leaves of noise. A level that silences other people depends on the
+  microphone and could cut off a quiet player, so the player sets it.
+- The gain is digital. The Mac's input volume would change other apps' recordings too.
+
+VRChat's own suppressor and activation threshold stay available. RNNoise, which VRChat uses
+**[R]**, did not lower other voices in the same test.
+
+**[V]** Measured on synthetic speech and through a loopback device only
+([measurement](measurements/2026-12-24-voice-isolation.md)). A real microphone and VRChat are
+still to be tested. If this is merged, the website's first-run Settings picture (ADR-0037) needs
+the new Microphone section.

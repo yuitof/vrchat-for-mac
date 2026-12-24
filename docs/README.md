@@ -27,6 +27,7 @@
 | [measurements/2026-12-19-audio-dropouts.md](measurements/2026-12-19-audio-dropouts.md) | Audio dropouts: guest scheduling priorities, Mac CPU contention and the graph quantum |
 | [measurements/2026-12-20-mac-paced-audio.md](measurements/2026-12-20-mac-paced-audio.md) | Audio paced by the Mac with an adaptive playback buffer; why the 256-frame quantum stays out (ADR-0039) |
 | [measurements/2026-12-21-heavy-world-render-stalls.md](measurements/2026-12-21-heavy-world-render-stalls.md) | Heavy-world presentation gaps and Mac executor stalls during Metal pipeline compilation |
+| [measurements/2026-12-24-voice-isolation.md](measurements/2026-12-24-voice-isolation.md) | Voice isolation, noise gate and gain on synthetic scenes, compared with RNNoise (ADR-0049) |
 
 Conventions: **[V]** verified against pinned source, SDK headers or our own measurement;
 **[R]** reported by a third party, not reproduced; **[I]** inference. Source citations use

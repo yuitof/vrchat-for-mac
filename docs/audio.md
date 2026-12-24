@@ -78,8 +78,7 @@ output queue that opens is the reference: each period it plays, after muting, is
 the canceller as Core Audio takes it. The first Mac input queue that opens is cancelled
 before its audio reaches the capture ring. Further queues pass through. The canceller
 measures the delay between the two itself, so any input and output pair works. Only echo
-cancellation and its high-pass filter run; the game applies its own noise suppression and
-gain, and other apps' audio is untouched. The launcher log names the queues it uses
+cancellation and its high-pass filter run, and other apps' audio is untouched. The launcher log names the queues it uses
 (`… is the echo reference`, `… is echo-cancelled`). Set `VFM_ECHO_CANCELLATION=0` to turn
 it off.
 
@@ -90,6 +89,36 @@ Abseil with Meson for macOS 15.0 into `build/webrtc-apm/libvfm_aec3.a`. The test
 `tests::the_microphone_queue_hears_less_of_the_speaker` plays noise through the Mac's default
 output and compares a cancelled and a raw queue on the default input. Results, including a
 run through the VM and VRChat, are in the [2026-12-23 measurement](measurements/2026-12-23-aec3.md).
+
+## Voice isolation, noise gate and gain (ADR-0049)
+
+After the echo canceller, each Mac input queue runs up to three of Apple's effect units on the
+host (`audio/src/voice.rs`):
+
+| Setting         | Unit                  | Default   | Added delay |
+| --------------- | --------------------- | --------- | ----------- |
+| Voice isolation | `AUSoundIsolation`    | on        | 56 ms       |
+| Noise gate      | `AUDynamicsProcessor` | −50 dBFS  | 5 ms        |
+| Gain            | `AUPeakLimiter`       | 0 dB, off | 2 ms        |
+
+Isolation removes sound that is not a voice. It keeps any voice and only weakens distant ones,
+so the gate is what silences other people: it opens when a 10 ms period, after isolation, is
+louder than its level, and closes 200 ms after the last one. Raise the level until people nearby
+no longer open it and the player still does. The gain follows the gate, so it does not shift the
+gate's level, and its limiter keeps a loud voice from clipping. It does not change the Mac's
+input volume.
+
+The launcher writes the settings to a private file, given to the VMM as `--mic-settings`, and the
+audio service reads it every 100 ms. Changes apply to a microphone in use. The file has three
+lines: `isolation on|off`, `gate DB|off` and `gain DB`. The launcher log reports each change.
+
+VRChat has a noise suppressor and an activation threshold of its own. Both still work, after
+this processing. Results are in the
+[2026-12-24 measurement](measurements/2026-12-24-voice-isolation.md). To try settings on a
+recording (mono, signed 16-bit, 48 kHz, no header):
+
+    VFM_VOICE_SETTINGS=file VFM_VOICE_IN=in.pcm VFM_VOICE_OUT=out.pcm \
+      cargo test --release -p vfm-audio -- --ignored process_a_recording
 
 ## Development and verification
 
