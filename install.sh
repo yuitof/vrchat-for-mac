@@ -20,6 +20,11 @@
 #   --in-place        keep the app already at --app (installed by Homebrew, for example): add the
 #                     artwork to it and create or update the virtual disk with the system of the
 #                     app's release. The app carries this script for that.
+#   --disk-only       leave the app at --app unchanged: only create or update the virtual disk with
+#                     the system of the app's release. Settings adds guest disks this way
+#                     (ADR-0049). Creating one starts no virtual machine, so VRChat can stay open.
+#   --system-image FILE  with --disk-only, create the disk from a copy of FILE, a system.img,
+#                     instead of downloading the system
 #   --launcher-pid PID  the running app that started this update (ADR-0033); it does not
 #                     count as a running VRChat
 #
@@ -58,6 +63,9 @@ press_kit=
 version=
 check_only=no
 in_place=no
+disk_only=no
+system_image=
+app_version=
 launcher_pid=
 for arg do
     case $arg in --in-place) in_place=yes ;; esac
@@ -74,7 +82,7 @@ fi
 # it. An update only needs room for the download and the unpacked system.
 min_free_mb=16000
 min_free_update_mb=5000
-disk_capacity=64G
+disk_capacity=$((64 * 1073741824))
 support="$home/Library/Application Support/VRChat for Mac"
 logs="$home/Library/Logs/VRChat for Mac"
 instance=${VFM_INSTANCE:-default}
@@ -102,8 +110,27 @@ problem() {
 
 usage() {
     say "Usage: install.sh [--check] [--app PATH] [--press-kit DIR] [--version TAG] [--in-place]"
-    say "                  [--launcher-pid PID] [--from-source]"
+    say "                  [--disk-only [--system-image FILE]] [--launcher-pid PID] [--from-source]"
     say "       curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | sh -s -- [options]"
+}
+
+# Keeps the version now: an update can replace the app while a disk is being added.
+read_app_version() {
+    app_version=$(plutil -extract CFBundleShortVersionString raw -o - "$1/Contents/Info.plist" 2>/dev/null) ||
+        die "Cannot read the version of $1."
+}
+
+# A system.img is a raw ext4 file system that build-rootfs.sh labels vfm-root. Both are in its
+# superblock, at byte 1024: the magic number at offset 0x38 and the label at 0x78.
+check_system_image() {
+    [ -f "$system_image" ] && [ -r "$system_image" ] || die "Cannot read the disk image $system_image."
+    magic=$(od -An -tx1 -j1080 -N2 -- "$system_image" 2>/dev/null | tr -d ' \n')
+    label=$(od -An -tx1 -j1144 -N9 -- "$system_image" 2>/dev/null | tr -d ' \n')
+    [ "$magic" = 53ef ] && [ "$label" = 76666d2d726f6f7400 ] ||
+        die "$(basename -- "$system_image") is not a VRChat for Mac system.img."
+    if lsof -t -- "$system_image" >/dev/null 2>&1; then
+        die "$system_image is in use. Quit VRChat, then add the disk again."
+    fi
 }
 
 parse_arguments() {
@@ -111,6 +138,11 @@ parse_arguments() {
         case $1 in
             --check) check_only=yes ;;
             --in-place) ;;   # read above
+            --disk-only) disk_only=yes ;;
+            --system-image)
+                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+                system_image=$2
+                shift ;;
             --yes) ;;   # accepted for compatibility; nothing is installed with Homebrew
             --app)
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
@@ -145,14 +177,16 @@ parse_arguments() {
         [ -d "$press_kit" ] || die "Press Kit folder not found: $press_kit"
         press_kit=$(CDPATH= cd -- "$press_kit" && pwd)
     fi
-    if [ "$in_place" = yes ]; then
+    if [ "$in_place" = yes ] || [ "$disk_only" = yes ]; then
         [ -x "$app/Contents/MacOS/vfm-vmm" ] || die "No VRChat for Mac app at $app."
+        read_app_version "$app"
         # The app's release, so the system on the disk matches the app.
-        if [ -z "$version" ]; then
-            version=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist" 2>/dev/null) ||
-                die "Cannot read the version of $app."
-            version=v$version
-        fi
+        [ -n "$version" ] || version=v$app_version
+    fi
+    if [ -n "$system_image" ]; then
+        [ "$disk_only" = yes ] || die "--system-image needs --disk-only."
+        [ ! -e "$disk" ] || die "A guest disk named $instance already exists."
+        check_system_image
     fi
     case $version in
         *[!A-Za-z0-9._-]*) die "Invalid release: $version" ;;
@@ -176,18 +210,23 @@ check_mac() {
     if [ -f "$disk" ]; then needed_mb=$min_free_update_mb; else needed_mb=$min_free_mb; fi
     [ "$free_mb" -ge "$needed_mb" ] ||
         problem "Free at least $((needed_mb / 1000)) GB on the startup disk. It has $((free_mb / 1000)).$((free_mb % 1000 / 100)) GB available."
-    # The app that started this update waits for it and has not started its virtual machine.
-    launchers=$(pgrep -x VRChatForMac 2>/dev/null | grep -vx "${launcher_pid:-0}" || true)
-    if pgrep -x vfm-vmm >/dev/null 2>&1 || [ -n "$launchers" ] ||
-        { [ -f "$disk" ] && lsof -t -- "$disk" >/dev/null 2>&1; }; then
-        problem "Quit VRChat and shut down any running VRChat for Mac virtual machine."
+    # Creating a disk next to an installed app starts nothing and replaces nothing.
+    if [ "$disk_only" = no ] || [ -f "$disk" ]; then
+        # The app that started this update waits for it and has not started its virtual machine.
+        launchers=$(pgrep -x VRChatForMac 2>/dev/null | grep -vx "${launcher_pid:-0}" || true)
+        if pgrep -x vfm-vmm >/dev/null 2>&1 || [ -n "$launchers" ] ||
+            { [ -f "$disk" ] && lsof -t -- "$disk" >/dev/null 2>&1; }; then
+            problem "Quit VRChat and shut down any running VRChat for Mac virtual machine."
+        fi
+        if lsof -nP -iTCP:2222 -sTCP:LISTEN >/dev/null 2>&1; then
+            problem "Another program uses port 2222, which the installer needs to update the virtual disk. Quit it."
+        fi
     fi
-    if lsof -nP -iTCP:2222 -sTCP:LISTEN >/dev/null 2>&1; then
-        problem "Another program uses port 2222, which the installer needs to update the virtual disk. Quit it."
+    if [ "$disk_only" = no ]; then
+        app_parent=$(dirname -- "$app")
+        [ "$in_place" = yes ] && app_parent=$app
+        [ -d "$app_parent" ] && [ -w "$app_parent" ] || problem "Cannot write the app to $app_parent. Choose an existing folder you can write to."
     fi
-    app_parent=$(dirname -- "$app")
-    [ "$in_place" = yes ] && app_parent=$app
-    [ -d "$app_parent" ] && [ -w "$app_parent" ] || problem "Cannot write the app to $app_parent. Choose an existing folder you can write to."
     if [ -n "$problems" ]; then
         printf '\nFix these, then run the installer again:%s\n' "$problems" >&2
         exit 1
@@ -255,6 +294,7 @@ prepare_app() {
     ditto -x -k "$work/VRChat.app.zip" "$work/app" || die "Could not unpack VRChat.app.zip."
     new_app="$work/app/VRChat.app"
     [ -x "$new_app/Contents/MacOS/vfm-vmm" ] || die "The downloaded app is incomplete."
+    read_app_version "$new_app"
     rm -f "$work/VRChat.app.zip"
     add_artwork
 }
@@ -279,21 +319,39 @@ prepare_key() {
 }
 
 fetch_system() {
+    mkdir "$work/system"
+    if [ -n "$system_image" ]; then
+        step "Copying the disk image"
+        # A clone on the same APFS volume, otherwise a copy that keeps the file sparse.
+        cp -c -- "$system_image" "$work/system/system.img" || die "Could not copy $system_image."
+        chmod 600 "$work/system/system.img"
+        return 0
+    fi
     step "Downloading the Linux system for the virtual machine"
     fetch system.img.tar.xz progress
-    mkdir "$work/system"
     tar -xf "$work/system.img.tar.xz" -C "$work/system" system.img || die "Could not unpack the system image."
     rm -f "$work/system.img.tar.xz"
+}
+
+# Records the release whose system files the disk has. The app updates a disk with another record
+# before it starts it (ADR-0049). The release of a --system-image is unknown.
+record_system() {
+    if [ -n "$system_image" ]; then system=unknown; else system=$app_version; fi
+    printf '%s\n' "$system" > "$instance_dir/system-version" || die "Could not write to $instance_dir."
 }
 
 create_disk() {
     fetch_system
     step "Creating the virtual disk"
-    mkdir -p -m 700 "$instance_dir"
+    # After the download, so a failed or cancelled one leaves no folder behind.
+    prepare_key
     # Publish the disk only when it is complete.
     mv "$work/system/system.img" "$instance_dir/.system.img.new"
     # Sparse: the file only takes the space the guest uses. The guest grows its file system.
-    truncate -s "$disk_capacity" "$instance_dir/.system.img.new"
+    if [ "$(stat -f %z "$instance_dir/.system.img.new")" -lt "$disk_capacity" ]; then
+        truncate -s "$disk_capacity" "$instance_dir/.system.img.new"
+    fi
+    record_system
     mv -n "$instance_dir/.system.img.new" "$disk"
     [ ! -e "$instance_dir/.system.img.new" ] || die "Another installer created $disk at the same time."
     say "    $disk"
@@ -323,6 +381,7 @@ update_disk() {
         exit $status' >> "$log" 2>&1 || die "Could not update the virtual disk. See $log"
     step "Shutting down the virtual machine"
     stop_vm
+    record_system
 }
 
 install_app() {
@@ -354,19 +413,23 @@ main() {
     trap 'exit 143' TERM
     caffeinate -i -w $$ 2>/dev/null &
 
-    if [ "$in_place" = yes ]; then
+    if [ "$disk_only" = yes ]; then
+        [ -n "$system_image" ] || fetch SHA256SUMS
+        new_app=$app
+    elif [ "$in_place" = yes ]; then
         fetch SHA256SUMS
         new_app=$app
         add_artwork
     else
         prepare_app
     fi
-    prepare_key
     if [ -f "$disk" ]; then
+        prepare_key
         update_disk
     else
         create_disk
     fi
+    [ "$disk_only" = no ] || return 0
     [ "$in_place" = yes ] || install_app
 
     printf '\nVRChat for Mac is installed at %s.\n' "$app"

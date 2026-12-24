@@ -696,7 +696,7 @@ reopened as v0.1.1 with the same arguments in about 100 s; that version then boo
 disk. `app/Updater.swift` passed tests for tag parsing, other hosts and repositories, a
 repository without releases and version ordering. The first release that updates itself is
 0.1.2; earlier apps update by hand or with Homebrew. Only the selected instance's disk gets the new system; another instance chosen
-later in Settings keeps its older system files until the installer runs for it. Updates replace
+later in Settings gets it when the app first starts that disk (ADR-0049). Updates replace
 the app in place, so Homebrew's recorded version can lag behind the installed one.
 
 ## ADR-0034: Relay the game's own Discord Rich Presence to Discord on the Mac (requested by the project owner, 2026-12-19)
@@ -1219,6 +1219,59 @@ back, and the window kept its size and corners. The first version of the panel a
 itself, where its glass blurred the live world. **[I]** The frame pacing over VRChat is unmeasured.
 A test build must be outside the home folder: the executor's sandbox cannot read the app there, and
 Metal then fails to start.
+
+## ADR-0049 — Add guest disks from Settings (requested by the project owner, 2026-12-24)
+
+**Context.** **Guest disk** in Settings switches between instances (ADR-0024), but creating one
+needed a terminal. The app update also changes only the selected disk (ADR-0033), so with several
+disks, switching could start an older system than the app expects.
+
+**Decision.**
+- **Add Disk…** in the **Guest disk** list of the game window's panel (ADR-0048), or **Add…** beside
+  the picker in the Settings window, asks for a name and runs the app's `install.sh --disk-only` with
+  that `VFM_INSTANCE`. The mode leaves the app alone. Creating a disk starts no VM, so it works
+  while VRChat runs. The disk gets its own SSH key and appears in `Instances/` only when complete.
+- The Linux system is the download of the app's own release, checked against `SHA256SUMS`, or a
+  copy of a `system.img` (`--system-image`). The copy is an APFS clone on the same volume. The
+  image must be an ext4 file system labelled `vfm-root` that no process has open. Builds from
+  source have no matching release, so they offer only the copy.
+- Both forms of Settings share the row that shows the progress, with Cancel, and how it ended
+  (`DiskAdditionRow` in `app/SettingsForm.swift`), so macOS 15 has the same feature as macOS 26. The
+  Settings window selects the new disk, and Apply saves the choice. The panel saves every change at
+  once, so there the row offers **Use It** instead. The next launch uses the disk.
+- The launcher shows the dialog in both cases: as a sheet of the Settings window, or as a window over
+  the game. The panel's process handles guest data and cannot open the user's files, so its requests
+  carry neither a name nor a path (`addGuestDisk`, `cancelGuestDisk`, `showGuestDiskLog`). While a disk
+  is being added, the open panel asks the launcher for the progress once a second.
+- The installer writes to `app-add-disk.log`, and the launcher follows that file. Closing the game
+  quits the launcher, and the installer then finishes the disk by itself.
+- `install.sh` records the release of a disk's system in `Instances/NAME/system-version`, or
+  `unknown` for a copied image. A release build compares it with its own version before it starts
+  a disk and runs `install.sh --disk-only` when they differ, which updates the disk as an app
+  update does. A disk without a record gets the app's version: until now, updates always went to
+  the disk that the app starts.
+- Settings does not delete disks. A disk holds a Steam sign-in and a VRChat installation, and its
+  folder can be deleted in Finder.
+
+**Consequences.** **[V]** On the M1 Max (2026-12-24, macOS 26), with a separate home folder and other
+ports because a VM was running:
+
+- **Panel**, in the real window code, sandbox and launcher with a moving picture in place of VRChat:
+  adding a disk, **Use It**, switching back, Cancel, the refusal of taken and invalid names, a failure with
+  its log, and quitting with the dialog open. Nothing was left behind after Cancel, and the panel asked
+  for the progress only while a disk was being added.
+- **Settings window**, which macOS 15 uses: adding a disk in a sheet, its progress, Apply, Cancel, the
+  refusal of a file that is not a system image, and quitting with the sheet open. In first-run Settings,
+  Launch VRChat saved the new disk. Without the panel's library the game window asked for this window.
+  macOS 15 itself is untested.
+- **Installer:** a disk by download and by copy, also when the launcher quit meanwhile. A sparse
+  10 GB image copied from another volume stayed sparse. In a copy with the test's home folder
+  and port, `--in-place` created and updated a disk.
+- **Whole app:** a disk recorded as 0.1.1 was updated when it was chosen, then booted, installed Steam and
+  reached the Steam sign-in window. A current disk started directly.
+
+Signing in to Steam and starting VRChat on an added disk were not tested. **Maximum data capacity**
+stays one setting for all disks (ADR-0051): a disk smaller than it grows at its next launch.
 
 ## ADR-0050 — Isolate the voice, gate and amplify the microphone with Apple's audio units (requested by the project owner, 2026-12-24)
 

@@ -135,9 +135,16 @@ Run `scripts/build-vmm.sh` on its own to build the runtime for `scripts/run-vm.s
 The launcher and development scripts use the default instance in
 `~/Library/Application Support/VRChat for Mac/Instances/default/`. It holds `system.img`
 and the SSH key pair in `ssh/`. `build-rootfs.sh` generates the key pair on a fresh installation.
-Other folders in `Instances/` hold more disks, for example one built with
-`VFM_INSTANCE=name scripts/build-rootfs.sh`. Choose one as **Guest disk** in Settings; it is used
-from the next launch. Scripts select an instance with `VFM_INSTANCE`.
+Other folders in `Instances/` hold more disks, each with its own Steam sign-in and VRChat
+installation. **Add Disk…** in the **Guest disk** list in the game window's Settings, or **Add…**
+beside it in the Settings window, creates one while VRChat runs: a release downloads the Linux
+system of its version, and any build can copy a `system.img`. Choose the disk as **Guest disk**, or
+click **Use It** when it is ready; it is used from the next launch. A release updates a disk with
+another version's system before starting it. To remove a disk, quit VRChat and delete its folder in
+`Instances/`.
+From a checkout, `VFM_INSTANCE=name scripts/build-rootfs.sh` builds a disk, and
+`scripts/build-rootfs.sh --image FILE` an image to copy. Scripts select an instance with
+`VFM_INSTANCE`.
 To move an existing disk and key pair, quit VRChat, stop the VM, then run
 `scripts/guest-disk.sh --migrate` from the original checkout on the same volume.
 The shared `Window State/` folder stays at the top level of Application Support.
@@ -213,8 +220,8 @@ into a Liquid Glass panel over the right side of the game. Changes are saved as 
 **Applies next launch** beside a section's title marks what the running session does not use yet. To
 close the panel, click the close button, which is in the same place, press Escape or click beside the
 panel. Click a camera quality or drag to it. Press the guest disk or the screenshots location for a
-list of the others, and drag to one or click it. **Add Location…** is at the end of the locations.
-Hold **−** or **+** to change the number of CPU cores faster and faster. Drag a slider to change the
+list of the others, and drag to one or click it. **Add Disk…** and **Add Location…** are at the end
+of the lists. Hold **−** or **+** to change the number of CPU cores faster and faster. Drag a slider to change the
 guest's memory or the disk's maximum capacity. Memory goes in steps of 4 GB, from 8 GB to what macOS can
 spare. Capacity has marks at 16, 32, 48, 64, 128 and 256 GiB and at the size of the Mac's volume.
 A slider is saved when you let go. For an exact capacity, click the number, type and press Return. If the Mac

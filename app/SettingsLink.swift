@@ -10,6 +10,10 @@ import Foundation
 struct SettingsRequest: Codable {
     enum Action: String, Codable {
         case load, check, apply, chooseScreenshotsFolder, openWebsite
+        case addGuestDisk, cancelGuestDisk, showGuestDiskLog
+
+        /// The user can take any time in the launcher's dialog. The launcher answers the rest at once.
+        var opensDialog: Bool { self == .chooseScreenshotsFolder || self == .addGuestDisk }
     }
 
     static let maximumBytes = 8192
@@ -33,8 +37,7 @@ enum SettingsClient {
 
     static func send(_ request: SettingsRequest, to socketPath: String) async throws -> SettingsReply {
         let body = try JSONEncoder().encode(request) + [UInt8(ascii: "\n")]
-        // The user can take any time to choose a folder. The launcher answers the rest at once.
-        let timeout = request.action == .chooseScreenshotsFolder ? 0 : 10
+        let timeout = request.action.opensDialog ? 0 : 10
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(with: Result {

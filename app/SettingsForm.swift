@@ -51,10 +51,26 @@ struct SettingsSnapshot: Codable, Equatable {
         }
     }
 
+    /// A new disk that the launcher is creating, or how that ended.
+    struct DiskAddition: Codable, Equatable {
+        enum State: Codable, Equatable {
+            case running(step: String)
+            case added
+            case failed(reason: String)
+        }
+
+        var name: String
+        var state: State
+
+        var isRunning: Bool { if case .running = state { true } else { false } }
+    }
+
     var buildVersion: String
     var hardware: String
     var host: HostResources
     var disks: [GuestDisk]
+    /// Nil also once the new disk is chosen.
+    var diskAddition: DiskAddition?
     var saved: VMConfiguration
     var cameraQuality: String
     var audio: AudioSettings
@@ -70,6 +86,8 @@ struct SettingsSnapshot: Codable, Equatable {
 
     /// The Mac's chip and memory.
     var mac: String { "\(hardware) · \(host.memoryGiB) GB" }
+
+    var addedDisk: String? { diskAddition?.state == .added ? diskAddition?.name : nil }
 
     func disk(_ name: String) -> GuestDisk? { disks.first { $0.name == name } }
 
@@ -99,6 +117,10 @@ protocol SettingsActions: AnyObject {
     func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) async -> String?
     /// The folder the user chose, or nil to keep the current one.
     func chooseScreenshotsFolder(from current: String) async -> String?
+    /// Asks the user for a new disk's name and system. Returns when its dialog closes.
+    func addGuestDisk() async
+    func cancelGuestDisk() async
+    func showGuestDiskLog() async
 }
 
 /// Asked before saving settings that the running session does not use yet.
@@ -282,6 +304,10 @@ final class SettingsDraft: ObservableObject {
         }
     }
 
+    func addGuestDisk() { Task { await actions.addGuestDisk() } }
+    func cancelGuestDisk() { Task { await actions.cancelGuestDisk() } }
+    func showGuestDiskLog() { Task { await actions.showGuestDiskLog() } }
+
     /// The virtual machine runs with other settings than the saved ones.
     var virtualMachineChangesPending: Bool {
         pending(\.instance) || pending(\.cpus) || pending(\.vcpuQoSEnabled) || pending(\.memoryGiB)
@@ -301,8 +327,10 @@ final class SettingsDraft: ObservableObject {
 
 struct VirtualMachineRows: View {
     @ObservedObject var draft: SettingsDraft
+    @Environment(\.usesGlassControls) private var usesGlassControls
 
     private var host: HostResources { draft.snapshot.host }
+    private var isAddingDisk: Bool { draft.snapshot.diskAddition?.isRunning == true }
 
     @Environment(\.capacityControl) private var capacityControl
     @Environment(\.memoryControl) private var memoryControl
@@ -326,12 +354,22 @@ struct VirtualMachineRows: View {
 
     var body: some View {
         LabeledContent {
-            ChoicePicker(title: "Guest disk", choices: draft.snapshot.disks.map { .init(id: $0.name, name: $0.name) },
-                         symbol: "internaldrive", selection: $draft.configuration.instance)
+            HStack {
+                ChoicePicker(title: "Guest disk", choices: draft.snapshot.disks.map { .init(id: $0.name, name: $0.name) },
+                             symbol: "internaldrive",
+                             add: isAddingDisk ? nil : .init(name: "Add Disk…", perform: draft.addGuestDisk),
+                             selection: $draft.configuration.instance)
+                if !usesGlassControls {
+                    Button("Add…", action: draft.addGuestDisk)
+                        .disabled(isAddingDisk)
+                        .help("Add a disk with its own Steam sign-in and VRChat installation.")
+                }
+            }
         } label: {
             Text("Guest disk")
                 .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
         }
+        if let addition = draft.snapshot.diskAddition { DiskAdditionRow(draft: draft, addition: addition) }
         LabeledContent {
             CountStepper(title: "CPU cores", value: $draft.configuration.cpus, range: host.cpuRange)
         } label: {
@@ -371,6 +409,49 @@ struct VirtualMachineRows: View {
             Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// How the new disk is getting on, until it is chosen and saved.
+private struct DiskAdditionRow: View {
+    @ObservedObject var draft: SettingsDraft
+    let addition: SettingsSnapshot.DiskAddition
+    @Environment(\.usesGlassControls) private var usesGlassControls
+
+    var body: some View {
+        // The sidebar's rows have no space around text of more than two lines.
+        row.padding(.vertical, usesGlassControls ? 6 : 0)
+    }
+
+    @ViewBuilder
+    private var row: some View {
+        switch addition.state {
+        case .running(let step):
+            LabeledContent {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel", action: draft.cancelGuestDisk)
+                }
+            } label: {
+                Text("Adding “\(addition.name)”")
+                Text("\(step)…").accessibilityAddTraits(.updatesFrequently)
+            }
+        case .added:
+            LabeledContent {
+                if draft.configuration.instance != addition.name {
+                    Button("Use It") { draft.configuration.instance = addition.name }
+                }
+            } label: {
+                Text("“\(addition.name)” is ready")
+            }
+        case .failed(let reason):
+            LabeledContent {
+                Button("Show Log", action: draft.showGuestDiskLog)
+            } label: {
+                Text("Could not add “\(addition.name)”")
+                Text(reason)
+            }
         }
     }
 }
@@ -672,7 +753,11 @@ struct SettingsForm: View {
             Divider()
             footer
         }
-        .onChange(of: snapshot) { _, new in draft.follow(new) }
+        .onChange(of: snapshot) { old, new in
+            draft.follow(new)
+            // Only chosen here. Apply saves it.
+            if let added = new.addedDisk, added != old.addedDisk { draft.configuration.instance = added }
+        }
     }
 
     private var header: some View {

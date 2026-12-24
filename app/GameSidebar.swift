@@ -373,6 +373,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         self.activateLauncher = activateLauncher
     }
 
+    @discardableResult
     private func send(_ request: SettingsRequest) async -> SettingsReply? {
         do {
             let reply = try await SettingsClient.send(request, to: socketPath)
@@ -415,6 +416,26 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         // The sandbox keeps this process out of the user's folders, so the launcher shows the panel.
         activateLauncher()
         return await send(SettingsRequest(action: .chooseScreenshotsFolder))?.screenshotsFolder
+    }
+
+    func addGuestDisk() async {
+        activateLauncher()
+        await send(SettingsRequest(action: .addGuestDisk))
+    }
+
+    func cancelGuestDisk() async { await send(SettingsRequest(action: .cancelGuestDisk)) }
+
+    func showGuestDiskLog() async {
+        activateLauncher()
+        await send(SettingsRequest(action: .showGuestDiskLog))
+    }
+
+    /// The launcher only answers, so the panel asks while a disk is being added.
+    func followDiskAddition() async {
+        while draft?.snapshot.diskAddition?.isRunning == true {
+            guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            await send(SettingsRequest(action: .load))
+        }
     }
 
     func openWebsite() {
@@ -667,6 +688,7 @@ private struct GlassSettings: View {
                 GlassCard(title: "Microphone") { MicrophoneRows(draft: draft) }
                 GlassCard(title: "Webcam") { WebcamRows(draft: draft) }
             }
+            .buttonStyle(RowButtonStyle(mouse: model.mouse))
             .padding(SidebarLayout.cardInset)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.measured(rows: $0) }
             .padding(.top, model.headerHeight)
@@ -704,6 +726,7 @@ private struct GlassSettings: View {
         .onChange(of: draft.configuration) { model.saveSoon() }
         .onChange(of: draft.cameraQuality) { model.saveSoon() }
         .onChange(of: draft.audio) { model.saveSoon() }
+        .task(id: draft.snapshot.diskAddition?.isRunning) { await model.followDiskAddition() }
     }
 
     /// Rows and their cards are faint under the title and gone at the edge of the glass.
@@ -2089,6 +2112,18 @@ private struct FlatButtonStyle: ButtonStyle {
                 .modifier(PressLight(press: press, shape: Capsule()))
                 .modifier(PressStretch(press: press))
         }
+    }
+}
+
+/// A button in a row of the sidebar.
+private struct RowButtonStyle: PrimitiveButtonStyle {
+    let mouse: MousePress
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(action: configuration.trigger) {
+            configuration.label.font(.system(size: 13)).padding(.horizontal, 12).frame(height: ListLabel.height)
+        }
+        .buttonStyle(FlatButtonStyle(mouse: mouse))
     }
 }
 
