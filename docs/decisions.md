@@ -1252,9 +1252,10 @@ that own no audio device. Apple's voice-processing I/O unit, which made other ap
 VRChat's own suppressor and activation threshold stay available. RNNoise, which VRChat uses
 **[R]**, did not lower other voices in the same test.
 
-**[V]** Measured on synthetic speech, in files, through a loopback device and through a room and the
-built-in microphone ([measurement](measurements/2026-12-24-voice-isolation.md)). A person at the
-microphone and VRChat are still to be tested.
+**[V]** Measured on synthetic speech: in files, through a loopback device, through a room and the
+built-in microphone, and in recordings made inside the VM
+([measurement](measurements/2026-12-24-voice-isolation.md)). A person at the microphone and VRChat are
+still to be tested.
 
 **In Settings with and without Liquid Glass** (requested by the project owner). The rows are in the
 form that the Settings window and the panel in the game window share (ADR-0048). The window, also on

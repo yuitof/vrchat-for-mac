@@ -2,8 +2,8 @@
 # Voice isolation, noise gate and gain for the microphone
 
 M1 Max, macOS 26.6, 2026-12-24 (ADR-0050). All voices are macOS's `say` and all noise is generated.
-They went through files, a loopback device and, in the last section, a room and the built-in
-microphone. **Not yet tested:** a person at the microphone, and VRChat.
+They went through files, a loopback device and, in the last two sections, a room with the built-in
+microphone and the VM. **Not yet tested:** a person at the microphone, and VRChat.
 
 ## Scenes
 
@@ -115,3 +115,26 @@ distance. Levels in dBFS, without the first 0.8 s and last 0.3 s of each scene:
 A few keystrokes passed isolation as short bursts of up to −22 dBFS, above any usable gate level.
 Most did not. With everything off the queue padded ten 10 ms periods in 42 s, start-up included,
 so gaps of that kind do not come from the processing.
+
+## Recorded inside the VM
+
+**[V]** A throwaway VM (4 GiB, no GPU, echo cancellation off) ran the merged `vfm-vmm`. The guest
+played the same scenes with `paplay` into a silent loopback device on the Mac and recorded them from it
+with `parec`, while the settings file changed between plays. Levels in dBFS in the guest's recording,
+with the same cuts as above:
+
+| Settings                       | Silence | Voice | Fan    | Keyboard | Other voice | Voice and fan |
+| ------------------------------ | ------- | ----- | ------ | -------- | ----------- | ------------- |
+| all off                        | silent  | −17   | −30    | −34      | −33         | −16           |
+| isolation, gate at −40         | silent  | −17   | silent | silent   | −33         | −19           |
+| isolation, gate at −50         | silent  | −17   | −67    | silent   | −33         | −19           |
+| all off, game volume −12 dB    | silent  | −29   | −42    | −46      | −45         | −29           |
+| isolation, gate at −50, gain +10 dB | silent | −11 | −58   | silent   | −23         | −12           |
+
+The volume lowered every scene by 12 to 13 dB. The gain raised the quieter voice by the full 10 dB and
+the louder one by 6 dB, where its limiter held the peaks. The loopback ran dry once in 25 s, which the VMM
+logged as the guest being late.
+
+While the Mac's screen was locked, new recordings did not start, in the guest or on the host: the
+input queue hung in `AudioQueueStart`. They worked again after the Mac was unlocked. Playback was not affected.
+That the lock is the cause is inferred from this **[I]**.
