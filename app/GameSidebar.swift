@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// Settings as a Liquid Glass sidebar over the right side of the game window (ADR-0048). The
-// glass button in the window's corner grows into the sidebar, above the dimmed game, and shrinks back.
+// Settings as a Liquid Glass sidebar over the right side of the game window (ADR-0048). One piece
+// of glass is the button in the window's corner and grows into the sidebar, above the dimmed game.
 // scripts/build-app.sh builds this with SettingsForm.swift into libvfm_sidebar.dylib. A build
 // with an SDK older than macOS 26 has no sidebar, and the game keeps the Settings window.
 #if compiler(>=6.2)
@@ -13,160 +13,134 @@ import SwiftUI
 @MainActor
 final class GameSidebar: NSObject, VfmGameSidebar {
     private weak var gameView: NSView?
-    private let button = NSButton()
-    private let titleBarSlot = NSView()
     private let model: SidebarModel
     private let openChanged: () -> Void
-    /// Made when the sidebar first opens. It leaves the window while the sidebar is closed, so it
-    /// costs the game nothing, and keeps edits that have not been applied.
-    private var overlay: SidebarOverlay?
+    private let overlay: SidebarOverlay
+    private let titlebarPassage: TitlebarPassage
 
     init(window: NSWindow, gameView: NSView, settingsSocket: String,
          openChanged: @escaping () -> Void, activateLauncher: @escaping () -> Void) {
         self.gameView = gameView
         self.openChanged = openChanged
         model = SidebarModel(socketPath: settingsSocket, activateLauncher: activateLauncher)
+        overlay = SidebarOverlay(model: model)
+        titlebarPassage = TitlebarPassage(to: overlay)
         super.init()
+        model.open = { [weak self] in self?.isOpen = true }
         model.close = { [weak self] in self?.isOpen = false }
-        addButton(to: window)
+        overlay.frame = gameView.bounds
+        gameView.addSubview(overlay)
+        // An empty toolbar gives the window the larger corners, and puts the close button in the
+        // center of its corner as the glass button is in this one.
+        let toolbar = NSToolbar()
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsDisplayModeCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = titlebarPassage
+        accessory.layoutAttribute = .right
+        window.addTitlebarAccessoryViewController(accessory)
         // The settings are then in the glass from the start when it first grows.
         model.load()
-    }
-
-    private func addButton(to window: NSWindow) {
-        button.image = NSImage(systemSymbolName: SidebarLayout.symbol, accessibilityDescription: nil)
-        button.imagePosition = .imageOnly
-        button.setAccessibilityLabel("Settings")
-        button.toolTip = "Settings (⌘,)"
-        button.bezelStyle = .glass
-        button.borderShape = .circle
-        button.refusesFirstResponder = true
-        button.target = self
-        button.action = #selector(openFromButton)
-
-        let size = SidebarLayout.buttonSize
-        titleBarSlot.frame = NSRect(x: 0, y: 0, width: size + SidebarLayout.margin * 2, height: size)
-        moveButtonToTitleBar()
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .right
-        accessory.view = titleBarSlot
-        window.addTitlebarAccessoryViewController(accessory)
-        // Fullscreen hides the title bar, so the button is then in the corner of the game.
-        NotificationCenter.default.addObserver(self, selector: #selector(moveButtonToGame),
-                                               name: NSWindow.didEnterFullScreenNotification, object: window)
-        NotificationCenter.default.addObserver(self, selector: #selector(moveButtonToTitleBar),
-                                               name: NSWindow.willExitFullScreenNotification, object: window)
-    }
-
-    @objc private func moveButtonToTitleBar() {
-        let size = SidebarLayout.buttonSize
-        button.frame = NSRect(x: 0, y: (titleBarSlot.bounds.height - size) / 2, width: size, height: size)
-        button.autoresizingMask = [.minYMargin, .maxYMargin]
-        titleBarSlot.addSubview(button)
-    }
-
-    @objc private func moveButtonToGame() {
-        guard let gameView else { return }
-        // The strip that the title bar would cover: the game leaves it to the Mac's pointer.
-        let size = SidebarLayout.buttonSize, margin = SidebarLayout.fullscreenMargin
-        button.frame = NSRect(x: gameView.bounds.maxX - margin - size, y: gameView.bounds.maxY - margin - size,
-                              width: size, height: size)
-        button.autoresizingMask = [.minXMargin, .minYMargin]
-        gameView.addSubview(button, positioned: .below, relativeTo: overlay)
-    }
-
-    @objc private func openFromButton() { isOpen = true }
-
-    var showsButton = true {
-        didSet { if showsButton != oldValue { fadeButton() } }
-    }
-
-    private func fadeButton() {
-        // The sidebar's glass stands in for the button until it has shrunk back.
-        guard !isOpen, overlay?.superview == nil else { return }
-        let shows = showsButton
-        if shows { button.isHidden = false }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = shows ? 0.15 : 0.35
-            button.animator().alphaValue = shows ? 1 : 0
-        } completionHandler: {
-            // Hidden, so that it takes no clicks.
-            MainActor.assumeIsolated { if !self.showsButton { self.button.isHidden = true } }
-        }
     }
 
     var isOpen = false {
         didSet {
             guard isOpen != oldValue else { return }
             if isOpen { show() } else { hide() }
+            titlebarPassage.coversSidebar = isOpen
             openChanged()
         }
     }
 
-    private func show() {
-        guard let gameView else { return }
-        model.load()
-        let overlay = overlay ?? SidebarOverlay(model: model)
-        self.overlay = overlay
-        if overlay.superview == nil {
-            model.buttonInset = buttonInset(in: gameView)
-            overlay.frame = gameView.bounds
-            gameView.addSubview(overlay)
-            // Draw the glass at the button's place first, so that it grows from there.
-            overlay.layoutSubtreeIfNeeded()
+    var showsButton: Bool {
+        get { model.showsButton }
+        set {
+            guard newValue != model.showsButton else { return }
+            overlay.isHidden = false
+            withAnimation(.easeOut(duration: newValue ? 0.15 : 0.35)) {
+                model.showsButton = newValue
+            } completion: { [self] in hideUnusedOverlay() }
         }
+    }
+
+    var buttonFrame: NSRect {
+        model.showsButton && !isOpen ? overlay.convert(SidebarLayout.buttonFrame(in: overlay.bounds), to: nil) : .zero
+    }
+
+    private func show() {
+        model.load()
+        model.presentsSettings = true
+        overlay.isHidden = false
+        // Lay the settings out in the button's glass first, so that they grow with it.
+        overlay.layoutSubtreeIfNeeded()
         overlay.window?.makeFirstResponder(overlay)
         DispatchQueue.main.async { [self] in
             guard isOpen else { return }
-            button.isHidden = true
             withAnimation(animation(.spring(duration: 0.5, bounce: 0.24))) { model.expanded = true }
         }
     }
 
     private func hide() {
         model.answerConfirmation(false)
-        if let gameView { model.buttonInset = buttonInset(in: gameView) }
         withAnimation(animation(.spring(duration: 0.36, bounce: 0.1))) {
             model.expanded = false
         } completion: { [self] in
             guard !isOpen else { return }
-            button.isHidden = false
-            button.alphaValue = 1
-            overlay?.removeFromSuperview()
-            if !showsButton { fadeButton() }
+            // Their keyboard shortcuts go too: the Escape key is the game's again.
+            model.presentsSettings = false
+            hideUnusedOverlay()
         }
+    }
+
+    /// During play there is nothing over the game to draw or to take clicks.
+    private func hideUnusedOverlay() {
+        if !isOpen, !model.presentsSettings, !model.showsButton { overlay.isHidden = true }
     }
 
     private func animation(_ animation: Animation) -> Animation {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .linear(duration: 0) : animation
     }
-
-    /// The button's distance from the top right corner of the game.
-    private func buttonInset(in gameView: NSView) -> NSSize {
-        guard button.window === gameView.window else {
-            return NSSize(width: SidebarLayout.fullscreenMargin, height: SidebarLayout.fullscreenMargin)
-        }
-        let frame = gameView.convert(button.bounds, from: button)
-        return NSSize(width: gameView.bounds.maxX - frame.maxX, height: gameView.bounds.maxY - frame.maxY)
-    }
 }
 
+/// The corners of the window and of the sidebar and the round button share one center.
 private enum SidebarLayout {
-    static let symbol = "sidebar.trailing"
-    static let buttonSize: CGFloat = 24
-    static let margin: CGFloat = 10
-    /// The button's distance from the corner of the screen.
-    static let fullscreenMargin: CGFloat = 8
-    static let cornerRadius: CGFloat = 34
-    static let cardInset: CGFloat = 12
-    /// Concentric with the glass around it.
-    static let cardCornerRadius = cornerRadius - cardInset
-    static let rowHeight: CGFloat = 46
-    static let dimming = 0.4
+    /// The corner radius of a window with a toolbar in macOS 26.
+    static let windowCornerRadius: CGFloat = 26
+    /// From the window to the sidebar, and from the sidebar to its round buttons.
+    static let margin: CGFloat = 6
+    static let cornerRadius = windowCornerRadius - margin
+    static let buttonSize = (cornerRadius - margin) * 2
+    /// From the window's corner. The sidebar's Cancel button takes the place of the button.
+    static let buttonInset = margin * 2
 
-    static func size(in game: CGSize) -> CGSize {
+    static let cardInset: CGFloat = 10
+    static let cardCornerRadius: CGFloat = 12
+    static let rowInset: CGFloat = 16
+    static let textInset = cardInset + rowInset
+    static let rowHeight: CGFloat = 46
+    /// Of the game around the sidebar.
+    static let dimming = 0.4
+    /// Of what is under clear glass, so that white text is legible on it.
+    static let glassDimming = 0.35
+
+    /// As high as the settings, which scroll in a window that is lower.
+    static func size(in game: CGSize, settingsHeight: CGFloat) -> CGSize {
         CGSize(width: max(buttonSize, min(400, game.width - margin * 2)),
-               height: max(buttonSize, game.height - margin * 2))
+               height: max(buttonSize, min(settingsHeight, game.height - margin * 2)))
+    }
+
+    static func frame(in game: NSRect, settingsHeight: CGFloat) -> NSRect {
+        let size = size(in: game.size, settingsHeight: settingsHeight)
+        return NSRect(x: game.maxX - margin - size.width, y: game.maxY - margin - size.height,
+                      width: size.width, height: size.height)
+    }
+
+    static func buttonFrame(in game: NSRect) -> NSRect {
+        NSRect(x: game.maxX - buttonInset - buttonSize, y: game.maxY - buttonInset - buttonSize,
+               width: buttonSize, height: buttonSize)
     }
 }
 
@@ -182,7 +156,15 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     @Published private(set) var confirmation: CheckedContinuation<Bool, Never>?
     /// The glass has the sidebar's size, not the button's.
     @Published var expanded = false
-    @Published var buttonInset = NSSize.zero
+    @Published var showsButton = true
+    @Published var presentsSettings = false
+    /// What the settings need at the sidebar's width, without scrolling.
+    @Published private(set) var headerHeight: CGFloat = 66
+    @Published private(set) var rowsHeight: CGFloat = 160
+    @Published private(set) var footerHeight: CGFloat = 66
+    var settingsHeight: CGFloat { headerHeight + rowsHeight + footerHeight }
+    let mouse = MousePress()
+    var open: () -> Void = {}
     var close: () -> Void = {}
     private let socketPath: String
     private let activateLauncher: () -> Void
@@ -246,6 +228,15 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         return await send(SettingsRequest(action: .chooseScreenshotsFolder))?.screenshotsFolder
     }
 
+    func measured(header: CGFloat? = nil, rows: CGFloat? = nil, footer: CGFloat? = nil) {
+        // An error or a note makes an open sidebar higher.
+        withAnimation(expanded ? .smooth(duration: 0.25) : nil) {
+            if let header { headerHeight = header }
+            if let rows { rowsHeight = rows }
+            if let footer { footerHeight = footer }
+        }
+    }
+
     func cancel() {
         if confirmation != nil {
             answerConfirmation(false)
@@ -264,38 +255,53 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 @available(macOS 26.0, *)
 private struct SidebarView: View {
     @ObservedObject var model: SidebarModel
+    @State private var press = LiquidPress()
 
     var body: some View {
         GeometryReader { geometry in
             Color.black.opacity(model.expanded ? SidebarLayout.dimming : 0)
-                .overlay(alignment: .topTrailing) { glass(SidebarLayout.size(in: geometry.size)) }
+                .overlay(alignment: .topTrailing) {
+                    glass(SidebarLayout.size(in: geometry.size, settingsHeight: model.settingsHeight))
+                }
         }
         .ignoresSafeArea()
+        // Clear glass over a dimmed game has light text in light mode too.
+        .environment(\.colorScheme, .dark)
     }
 
     private func glass(_ size: CGSize) -> some View {
         let expanded = model.expanded
         let button = SidebarLayout.buttonSize
-        let shape = RoundedRectangle(cornerRadius: expanded ? SidebarLayout.cornerRadius : button / 2)
+        // The glass grows around the button's place, and what is in it stays where it is.
+        let shift = SidebarLayout.margin
+        let closeButton = UnitPoint(x: 1 - (shift + button / 2) / size.width, y: (shift + button / 2) / size.height)
         return ZStack(alignment: .topTrailing) {
-            // The settings keep their final size, and the growing glass uncovers them.
-            settings
-                .frame(width: size.width, height: size.height)
-                .scaleEffect(expanded ? 1 : 0.5, anchor: .topTrailing)
-                .blur(radius: expanded ? 0 : 16)
-                .opacity(expanded ? 1 : 0)
-            Image(systemName: SidebarLayout.symbol)
-                .frame(width: button, height: button)
+            if model.presentsSettings {
+                settings
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(expanded ? 1 : 0.6, anchor: closeButton)
+                    .blur(radius: expanded ? 0 : 16)
+                    .opacity(expanded ? 1 : 0)
+                    .offset(x: expanded ? 0 : shift, y: expanded ? 0 : -shift)
+            }
+            Button("Settings", systemImage: "note.text", action: model.open)
+                .labelStyle(GlassIconStyle())
+                .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
+                .help("Settings (⌘,)")
                 .blur(radius: expanded ? 8 : 0)
                 .opacity(expanded ? 0 : 1)
-                .accessibilityHidden(true)
+                .offset(x: expanded ? -shift : 0, y: expanded ? shift : 0)
+                .allowsHitTesting(!expanded)
+                .accessibilityHidden(expanded)
         }
         .frame(width: expanded ? size.width : button, height: expanded ? size.height : button,
                alignment: .topTrailing)
-        .clipShape(shape)
-        .glassEffect(.regular, in: shape)
-        .padding(.top, expanded ? SidebarLayout.margin : model.buttonInset.height)
-        .padding(.trailing, expanded ? SidebarLayout.margin : model.buttonInset.width)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: expanded ? SidebarLayout.cornerRadius : button / 2,
+                                          style: .circular),
+                     press: expanded ? LiquidPress() : press, dimming: SidebarLayout.glassDimming,
+                     shadow: expanded ? 28 : 7)
+        .opacity(expanded || model.showsButton ? 1 : 0)
+        .padding([.top, .trailing], expanded ? SidebarLayout.margin : SidebarLayout.buttonInset)
     }
 
     @ViewBuilder
@@ -305,8 +311,8 @@ private struct SidebarView: View {
         } else if let error = model.loadError {
             VStack(spacing: 12) {
                 Text(error).multilineTextAlignment(.center)
-                Button("Try Again", action: model.load)
-                    .buttonStyle(.glass)
+                Button(action: model.load) { Text("Try Again").padding(.horizontal, 14).frame(minHeight: 32) }
+                    .buttonStyle(LiquidButtonStyle(mouse: model.mouse))
             }
             .padding()
         } else {
@@ -322,41 +328,40 @@ private struct GlassSettings: View {
     @ObservedObject var draft: SettingsDraft
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ScrollView {
-                VStack(spacing: 20) {
-                    if let error = draft.error {
-                        Text(error)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .accessibilityAddTraits(.updatesFrequently)
-                    }
-                    GlassCard(title: "Virtual machine", appliesNextLaunch: draft.virtualMachineChangesPending) {
-                        VirtualMachineRows(draft: draft)
-                    }
-                    GlassCard(title: "Screenshots", appliesNextLaunch: draft.screenshotChangesPending) {
-                        ScreenshotRows(draft: draft)
-                    }
-                    GlassCard(title: "Webcam") { WebcamRows(draft: draft) }
-                    GlassCard {
-                        Button(action: draft.restoreDefaults) {
-                            Text("Restore Defaults")
-                                .frame(maxWidth: .infinity, minHeight: SidebarLayout.rowHeight)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(draft.showsDefaults ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
-                        .disabled(draft.showsDefaults)
-                        .help("Use this Mac’s recommended settings. The disk keeps its capacity. Apply saves them.")
-                    }
+        ScrollView {
+            VStack(spacing: 20) {
+                if let error = draft.error {
+                    Text(error)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, SidebarLayout.rowInset)
+                        .accessibilityAddTraits(.updatesFrequently)
                 }
-                .padding(.horizontal, SidebarLayout.cardInset)
-                .padding(.vertical, SidebarLayout.cardInset)
+                GlassCard(title: "Virtual machine", appliesNextLaunch: draft.virtualMachineChangesPending) {
+                    VirtualMachineRows(draft: draft)
+                }
+                GlassCard(title: "Screenshots", appliesNextLaunch: draft.screenshotChangesPending) {
+                    ScreenshotRows(draft: draft)
+                }
+                GlassCard(title: "Webcam") { WebcamRows(draft: draft) }
             }
-            .scrollIndicators(.never)
-            .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .padding(SidebarLayout.cardInset)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.measured(rows: $0) }
+            .padding(.top, model.headerHeight)
+            .padding(.bottom, model.footerHeight)
+        }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+        // The system's own effect under bars does not blur anything inside clear glass.
+        .scrollEdgeEffectHidden(true, for: .all)
+        .coordinateSpace(.settings)
+        .environment(\.settingsBars, SettingsBars(top: model.headerHeight, bottom: model.footerHeight))
+        .mask { fadeUnderBars }
+        .overlay(alignment: .top) {
+            header.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.measured(header: $0) }
+        }
+        .overlay(alignment: .bottom) {
+            footer.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.measured(footer: $0) }
         }
         .font(.system(size: 14))
         .labeledContentStyle(GlassRowStyle())
@@ -367,17 +372,25 @@ private struct GlassSettings: View {
         .overlay { if model.confirmation != nil { confirmation } }
     }
 
+    /// Rows and their cards are faint under the title and gone at the edge of the glass.
+    private var fadeUnderBars: some View {
+        VStack(spacing: 0) {
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.35), location: 0.55),
+                                   .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: model.headerHeight)
+            Color.black
+            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.35), location: 0.45),
+                                   .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: model.footerHeight)
+        }
+    }
+
     private var header: some View {
-        HStack {
-            // The shortcut works when no view has the keyboard, as after its text field went away.
-            Button("Cancel", systemImage: "xmark", action: model.cancel)
-                .buttonStyle(.glass)
-                .keyboardShortcut(.cancelAction)
-                .help("Cancel")
-            Spacer()
-            VStack(spacing: 1) {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text("VRChat for Mac")
                     .font(.system(size: 16, weight: .semibold))
+                    .frame(height: SidebarLayout.buttonSize)
                     .accessibilityAddTraits(.isHeader)
                 // Selectable, so it can be pasted into a bug report.
                 Text("Version \(draft.snapshot.buildVersion)")
@@ -385,18 +398,34 @@ private struct GlassSettings: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
+            .padding(.leading, SidebarLayout.textInset)
             Spacer()
-            Button("Apply", systemImage: "checkmark", action: model.applyAndClose)
-                .buttonStyle(.glassProminent)
-                .disabled(!draft.hasChanges || draft.applying)
-                .help("Apply")
+            // The shortcut works when no view has the keyboard, as after its text field went away.
+            Button("Cancel", systemImage: "xmark", action: model.cancel)
+                .labelStyle(GlassIconStyle())
+                .buttonStyle(LiquidButtonStyle(mouse: model.mouse))
+                .keyboardShortcut(.cancelAction)
+                .help("Cancel")
         }
-        .labelStyle(GlassIconStyle())
-        .buttonBorderShape(.circle)
-        // The title bar over the sidebar's top would take clicks to drag the window.
-        .padding(.top, 24)
-        .padding(.horizontal, 18)
+        .padding([.top, .trailing], SidebarLayout.margin)
         .padding(.bottom, 8)
+        .background(ClickShield())
+    }
+
+    private var footer: some View {
+        HStack {
+            Button(action: draft.restoreDefaults) { GlassText("Reset") }
+                .buttonStyle(LiquidButtonStyle(mouse: model.mouse, tint: .red))
+                .disabled(draft.showsDefaults)
+                .help("Use this Mac’s recommended settings. The disk keeps its capacity. Apply saves them.")
+            Spacer()
+            Button(action: model.applyAndClose) { GlassText("Apply") }
+                .buttonStyle(LiquidButtonStyle(mouse: model.mouse, tint: .accentColor))
+                .disabled(!draft.hasChanges || draft.applying)
+        }
+        .padding([.bottom, .horizontal], SidebarLayout.margin)
+        .padding(.top, 8)
+        .background(ClickShield())
     }
 
     private var confirmation: some View {
@@ -406,25 +435,64 @@ private struct GlassSettings: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button { model.answerConfirmation(false) } label: {
-                    Text(SettingsConfirmation.keepEditing).frame(maxWidth: .infinity)
+                    Text(SettingsConfirmation.keepEditing).frame(maxWidth: .infinity, minHeight: 36)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(LiquidButtonStyle(mouse: model.mouse))
                 .keyboardShortcut(.cancelAction)
                 Button { model.answerConfirmation(true) } label: {
-                    Text(SettingsConfirmation.permit).frame(maxWidth: .infinity)
+                    Text(SettingsConfirmation.permit).frame(maxWidth: .infinity, minHeight: 36)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(LiquidButtonStyle(mouse: model.mouse, tint: .accentColor))
                 .keyboardShortcut(.defaultAction)
             }
-            .controlSize(.extraLarge)
         }
         .padding(20)
         .frame(maxWidth: 320)
-        .glassEffect(.regular, in: .rect(cornerRadius: SidebarLayout.cornerRadius))
+        .liquidGlass(in: .rect(cornerRadius: 28), dimming: 0.5, shadow: 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black.opacity(0.25))
         .transition(.scale(scale: 1.1).combined(with: .opacity))
     }
+}
+
+/// The heights that the header and the footer cover of the scrolling settings.
+private struct SettingsBars: Equatable {
+    var top: CGFloat = 0
+    var bottom: CGFloat = 0
+}
+
+private struct SettingsBarsKey: EnvironmentKey {
+    static let defaultValue = SettingsBars()
+}
+
+extension EnvironmentValues {
+    fileprivate var settingsBars: SettingsBars {
+        get { self[SettingsBarsKey.self] }
+        set { self[SettingsBarsKey.self] = newValue }
+    }
+}
+
+extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
+    fileprivate static var settings: NamedCoordinateSpace { .named("settings") }
+}
+
+/// Blurs a row more the further it has scrolled under the header or the footer.
+private struct BlurUnderBars: ViewModifier {
+    @Environment(\.settingsBars) private var bars
+
+    func body(content: Content) -> some View {
+        content.visualEffect { [bars] effect, geometry in
+            let row = geometry.frame(in: .settings)
+            let height = geometry.bounds(of: .settings)?.height ?? .infinity
+            let covered = max(bars.top - row.minY, row.maxY - (height - bars.bottom))
+            return effect.blur(radius: 9 * min(max(covered / max(row.height, 1), 0), 1))
+        }
+    }
+}
+
+/// Keeps clicks on a bar from the rows under it.
+private struct ClickShield: View {
+    var body: some View { Color.clear.contentShape(Rectangle()).onTapGesture {} }
 }
 
 /// A rounded group of rows, as in iOS lists.
@@ -433,7 +501,6 @@ private struct GlassCard<Content: View>: View {
     var title: LocalizedStringKey?
     var appliesNextLaunch = false
     @ViewBuilder let content: Content
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -441,26 +508,28 @@ private struct GlassCard<Content: View>: View {
                 Text(title)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, SidebarLayout.rowInset)
                     .accessibilityAddTraits(.isHeader)
+                    .modifier(BlurUnderBars())
             }
             VStack(spacing: 0) {
                 Group(subviews: content) { rows in
                     ForEach(rows) { row in
                         row
                             .frame(maxWidth: .infinity, minHeight: SidebarLayout.rowHeight, alignment: .leading)
-                            .padding(.horizontal, 16)
-                        if row.id != rows.last?.id { Divider().padding(.horizontal, 16) }
+                            .padding(.horizontal, SidebarLayout.rowInset)
+                            .modifier(BlurUnderBars())
+                        if row.id != rows.last?.id { Divider().padding(.horizontal, SidebarLayout.rowInset) }
                     }
                 }
             }
-            .background(.white.opacity(colorScheme == .dark ? 0.08 : 0.42),
-                        in: .rect(cornerRadius: SidebarLayout.cardCornerRadius))
+            .background(.white.opacity(0.1), in: .rect(cornerRadius: SidebarLayout.cardCornerRadius))
             if appliesNextLaunch {
                 Text("Applies next launch")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, SidebarLayout.rowInset)
+                    .modifier(BlurUnderBars())
             }
         }
     }
@@ -468,23 +537,11 @@ private struct GlassCard<Content: View>: View {
 
 @available(macOS 26.0, *)
 private struct GlassRowStyle: LabeledContentStyle {
-    private struct Control: View {
-        let configuration: Configuration
-        @Environment(\.colorScheme) private var colorScheme
-
-        var body: some View {
-            configuration.content
-                .foregroundStyle(.secondary)
-                // Menus keep their first text color when macOS changes between light and dark.
-                .id(colorScheme)
-        }
-    }
-
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 12) {
             configuration.label
             Spacer(minLength: 0)
-            Control(configuration: configuration)
+            configuration.content.foregroundStyle(.secondary)
         }
     }
 }
@@ -493,23 +550,263 @@ private struct GlassRowStyle: LabeledContentStyle {
 private struct GlassIconStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.icon
-            .font(.system(size: 15, weight: .semibold))
-            .frame(width: 24, height: 28)
+            .font(.system(size: 13.5, weight: .semibold))
+            .frame(width: SidebarLayout.buttonSize, height: SidebarLayout.buttonSize)
+            .contentShape(Circle())
             .accessibilityLabel { _ in configuration.title }
     }
 }
 
-/// Covers the game view. Clicks beside the sidebar go to the game view, which closes it. The
-/// sidebar takes the mouse and keyboard events that its controls leave.
+/// The text of a button that is as high as the round ones.
+private struct GlassText: View {
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .padding(.horizontal, 16)
+            .frame(height: SidebarLayout.buttonSize)
+            .contentShape(Capsule())
+    }
+}
+
+/// How a finger on Liquid Glass changes it in iOS: it swells, lights up and stretches with the drag.
+private struct LiquidPress: Equatable {
+    var isPressed = false
+    var drag = CGSize.zero
+
+    /// The drag, held back more the further it goes.
+    private var pull: CGSize {
+        let length = hypot(drag.width, drag.height)
+        guard isPressed, length > 0 else { return .zero }
+        let held = 14 * tanh(length / 48) / length
+        return CGSize(width: drag.width * held, height: drag.height * held)
+    }
+
+    var offset: CGSize { CGSize(width: pull.width / 2, height: pull.height / 2) }
+
+    /// Small and wide glass grow by the same distance. The system's glass cannot be turned, so it
+    /// stretches only along its sides.
+    func scale(_ size: CGSize) -> CGSize {
+        guard isPressed else { return CGSize(width: 1, height: 1) }
+        let along = abs(pull.width), down = abs(pull.height)
+        return CGSize(width: 1 + (6 + along - down / 2) / max(size.width, 1),
+                      height: 1 + (6 + down - along / 2) / max(size.height, 1))
+    }
+
+    var animation: Animation {
+        isPressed ? .spring(duration: 0.22, bounce: 0.35) : .spring(duration: 0.5, bounce: 0.55)
+    }
+}
+
+/// Where the mouse went down in the sidebar, and how far it has been dragged since. SwiftUI's button
+/// reports a press only with the release on the Mac, and a gesture for it can lose the click.
+@MainActor
+private final class MousePress: ObservableObject {
+    struct Drag: Equatable {
+        let start: CGPoint
+        var translation = CGSize.zero
+    }
+
+    @Published private(set) var drag: Drag?
+    private var downTime = 0.0
+    private var clicks = 0
+
+    func down(at point: CGPoint) {
+        clicks += 1
+        downTime = ProcessInfo.processInfo.systemUptime
+        drag = Drag(start: point)
+    }
+
+    func dragged(to point: CGPoint) {
+        guard let start = drag?.start else { return }
+        drag?.translation = CGSize(width: point.x - start.x, height: point.y - start.y)
+    }
+
+    /// A quick click shows for long enough to be seen.
+    func up() {
+        let click = clicks
+        let left = downTime + 0.12 - ProcessInfo.processInfo.systemUptime
+        guard left > 0 else { return drag = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + left) { [self] in if click == clicks { drag = nil } }
+    }
+}
+
+/// Reports a press on the button to the glass around it.
+private struct LiquidPressReader: ButtonStyle {
+    let mouse: MousePress
+    @Binding var press: LiquidPress
+
+    func makeBody(configuration: Configuration) -> some View {
+        Label(label: configuration.label, mouse: mouse, press: $press)
+    }
+
+    private struct Label: View {
+        let label: Configuration.Label
+        let mouse: MousePress
+        @Binding var press: LiquidPress
+        @State private var frame = CGRect.zero
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            label
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+                .onReceive(mouse.$drag) { drag in
+                    let pressed = drag.flatMap { isEnabled && frame.contains($0.start) ? $0 : nil }
+                    let new = LiquidPress(isPressed: pressed != nil, drag: pressed?.translation ?? .zero)
+                    if new != press { press = new }
+                }
+        }
+    }
+}
+
+/// A capsule of glass. Its label gives it its size.
+@available(macOS 26.0, *)
+private struct LiquidButtonStyle: ButtonStyle {
+    let mouse: MousePress
+    var tint: Color?
+
+    func makeBody(configuration: Configuration) -> some View { Glass(style: self, configuration: configuration) }
+
+    private struct Glass: View {
+        let style: LiquidButtonStyle
+        let configuration: Configuration
+        @State private var press = LiquidPress()
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            LiquidPressReader(mouse: style.mouse, press: $press).makeBody(configuration: configuration)
+                .foregroundStyle(!isEnabled ? AnyShapeStyle(.tertiary)
+                                 : style.tint != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .liquidGlass(in: Capsule(), tint: isEnabled ? style.tint?.opacity(0.5) : nil,
+                             press: press, shadow: isEnabled ? 4 : 0)
+        }
+    }
+}
+
+@available(macOS 26.0, *)
+extension View {
+    /// Glass with the light on its edge, the shadow and the press that it has in iOS.
+    fileprivate func liquidGlass(in shape: some InsettableShape, tint: Color? = nil, press: LiquidPress = LiquidPress(),
+                                 dimming: Double = 0, shadow: CGFloat) -> some View {
+        modifier(LiquidGlass(shape: shape, tint: tint, press: press, dimming: dimming, shadow: shadow))
+    }
+}
+
+@available(macOS 26.0, *)
+private struct LiquidGlass<Outline: InsettableShape>: ViewModifier {
+    let shape: Outline
+    let tint: Color?
+    let press: LiquidPress
+    /// Glass on glass is over what the lower one has dimmed.
+    let dimming: Double
+    let shadow: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            // The light of a press, behind the label.
+            .background(.white.opacity(press.isPressed ? 0.35 : 0))
+            .clipShape(shape)
+            .glassEffect(.clear.tint(tint), in: shape)
+            .background { shape.fill(.black.opacity(dimming)).allowsHitTesting(false).accessibilityHidden(true) }
+            .overlay { edge.allowsHitTesting(false).accessibilityHidden(true) }
+            .background { dropShadow.allowsHitTesting(false).accessibilityHidden(true) }
+            .visualEffect { [press] effect, geometry in
+                effect.scaleEffect(press.scale(geometry.size)).offset(press.offset)
+            }
+            .animation(press.animation, value: press)
+    }
+
+    /// A glint at the top left, which the glass also bends to the opposite corner.
+    private var edge: some View {
+        let light = LinearGradient(stops: [.init(color: .white.opacity(0.7), location: 0),
+                                           .init(color: .white.opacity(0.12), location: 0.3),
+                                           .init(color: .white.opacity(0.08), location: 0.7),
+                                           .init(color: .white.opacity(0.5), location: 1)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+        return shape.strokeBorder(light, lineWidth: 1)
+    }
+
+    /// Only around the glass, which would otherwise show it through.
+    private var dropShadow: some View {
+        ZStack {
+            shape.fill(.black.opacity(0.45)).blur(radius: shadow).offset(y: shadow / 3)
+            shape.fill(.black).blendMode(.destinationOut)
+        }
+        .compositingGroup()
+        .opacity(shadow > 0 ? 1 : 0)
+    }
+}
+
+/// The title bar's end, over the corner of the game view, where the title bar would take the clicks
+/// to drag the window. The glass under it gets them instead.
+@available(macOS 26.0, *)
+private final class TitlebarPassage: NSView {
+    private let overlay: SidebarOverlay
+
+    /// The rest of the title bar drags the window.
+    var coversSidebar = false {
+        didSet {
+            let sidebar = SidebarLayout.size(in: overlay.bounds.size, settingsHeight: 0).width + SidebarLayout.margin
+            setFrameSize(NSSize(width: coversSidebar ? sidebar : Self.size.width, height: frame.height))
+        }
+    }
+    private static let size = NSSize(width: SidebarLayout.windowCornerRadius * 2,
+                                     height: SidebarLayout.windowCornerRadius * 2)
+
+    init(to overlay: SidebarOverlay) {
+        self.overlay = overlay
+        super.init(frame: NSRect(origin: .zero, size: Self.size))
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // In fullscreen the title bar has its own window.
+        guard let superview, let parent = overlay.superview, window === overlay.window, !overlay.isHidden,
+              frame.contains(point) else { return nil }
+        return overlay.hitTest(parent.convert(point, from: superview))
+    }
+}
+
+/// Covers the game view. Clicks beside the glass go to the game view, which closes the sidebar.
+/// The sidebar takes the mouse and keyboard events that its controls leave.
 @available(macOS 26.0, *)
 private final class SidebarOverlay: NSView {
+    private final class Content: NSHostingView<SidebarView> {
+        /// The button leaves the keyboard to the game.
+        override var acceptsFirstResponder: Bool { rootView.model.expanded && super.acceptsFirstResponder }
+
+        private var mouse: MousePress { rootView.model.mouse }
+
+        override func mouseDown(with event: NSEvent) {
+            mouse.down(at: convert(event.locationInWindow, from: nil))
+            super.mouseDown(with: event)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            mouse.dragged(to: convert(event.locationInWindow, from: nil))
+            super.mouseDragged(with: event)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            mouse.up()
+            super.mouseUp(with: event)
+        }
+    }
+
     private let model: SidebarModel
 
     init(model: SidebarModel) {
         self.model = model
         super.init(frame: .zero)
+        appearance = NSAppearance(named: .darkAqua)
         autoresizingMask = [.width, .height]
-        let content = NSHostingView(rootView: SidebarView(model: model))
+        let content = Content(rootView: SidebarView(model: model))
         // The window sets the content's size, not the other way around.
         content.sizingOptions = []
         content.autoresizingMask = [.width, .height]
@@ -523,10 +820,9 @@ private final class SidebarOverlay: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let size = SidebarLayout.size(in: bounds.size)
-        let sidebar = NSRect(x: bounds.maxX - SidebarLayout.margin - size.width, y: SidebarLayout.margin,
-                             width: size.width, height: size.height)
-        return model.expanded && sidebar.contains(convert(point, from: superview)) ? super.hitTest(point) : nil
+        let glass = model.expanded ? SidebarLayout.frame(in: bounds, settingsHeight: model.settingsHeight)
+            : model.showsButton ? SidebarLayout.buttonFrame(in: bounds) : .zero
+        return glass.contains(convert(point, from: superview)) ? super.hitTest(point) : nil
     }
 
     override var acceptsFirstResponder: Bool { true }

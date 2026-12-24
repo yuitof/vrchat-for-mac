@@ -852,8 +852,8 @@ than the Mac has.
 - Saved values outside this Mac's limits load as the nearest allowed value. Settings labels show
   the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
   their help.
-- **Restore Defaults** in Settings fills the form with this Mac's defaults: vCPUs, vCPU QoS on,
-  guest memory, the standard screenshots folder, the `default` guest disk
+- **Reset** in Settings (first named Restore Defaults) fills the form with this Mac's defaults:
+  vCPUs, vCPU QoS on, guest memory, the standard screenshots folder, the `default` guest disk
   (when it exists) and Balanced camera quality; the disk keeps its capacity. Apply saves them
   and Cancel discards them.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
@@ -1091,11 +1091,11 @@ alone and 8.5 dB while the game played, and VRChat ran without underruns
 
 ## ADR-0048 — Show Settings as Liquid Glass inside the game window (requested by the project owner, 2026-12-23)
 
-On macOS 26 and later, Settings no longer opens a window in front of the game. A glass button in
-the top right corner of the game window grows into a panel over the right side of the dimmed
-game, laid out like a Liquid Glass sheet in iOS, and shrinks back into the button. The Settings
-window stays for the first launch, for startup errors, for macOS 15 and for builds with an SDK
-older than macOS 26. Both show the build version at the top.
+On macOS 26 and later, Settings no longer opens a window in front of the game. A glass button in the
+top right corner of the game window grows into a panel over the right side of the dimmed game, laid
+out like a Liquid Glass sheet in iOS, and shrinks back into the button. The Settings window stays
+for the first launch, for startup errors, for macOS 15 and for builds with an SDK older than
+macOS 26. Both show the build version at the top.
 
 **The executor draws the panel, and the launcher decides.** The game window belongs to the
 sandboxed executor. Glass has to be in that window to blur the game, and a window of the launcher
@@ -1113,12 +1113,29 @@ unknown folders, malformed JSON and oversized requests.
 Escape key that closes it does not reach the game either, and mouse-look then resumes as in
 ADR-0044. **[V]**
 
+**One center for each corner.** The window's corner, the panel's corner and the round button in it
+are circles around the same point, 6 pt apart (radius 26, 20 and 14). The Cancel button takes the
+button's place, and the rounded ends of Reset and Apply do the same in the lower corners. A window has
+the 26 pt corner of macOS 26 only with a toolbar, so the panel's library gives the game window an
+empty one. The red close button is then at that point of its own corner. **[V]** The cost is a
+title bar of 52 pt instead of 32 pt. The game's picture still fills the window, but a click in that
+strip belongs to the window. The title bar passes clicks on the glass to the panel.
+
+**Clear glass needs dimming.** Clear Liquid Glass shows the game through, and does not adapt to
+it. A black layer of 35% under the glass keeps white text legible, in addition to the 40% over the
+whole game, and the panel is dark in light mode too. The panel is as high as its settings, and they
+scroll in a lower window. The title, the version and the lower buttons then stay in place. The
+system's scroll edge effect did not blur rows inside clear glass, so each row blurs and fades by
+how far it is under them.
+
 **The button stays out of the way of play.** It hides while the Mac's pointer is locked for
 mouse-look. While VRChat draws its own pointer, in its menus, the button shows as that pointer
-moves and fades after two seconds. Otherwise it shows. Fullscreen hides the title bar, so the
-button moves to the corner of the game, in the strip that the game leaves to the Mac's pointer.
+moves and fades after two seconds. Otherwise it shows. It is part of the game view, so it keeps its
+place in fullscreen, which hides the title bar and the toolbar.
 
 **[V]** marks checks with the real `window.m`, launcher and sandbox profile on macOS 26.6, with
 a moving Metal picture and a scripted guest in place of VRChat. Fullscreen was checked by sending
-the window its notifications. **[I]** The look and the frame pacing over VRChat itself, and the
-button in real fullscreen, are unmeasured.
+the window its notifications. The first version of the panel also ran over VRChat itself, where its
+glass blurred the live world. **[I]** The present look and the frame pacing over VRChat, and the
+button in real fullscreen, are unmeasured. A test build must be outside the home folder: the executor's sandbox cannot read the
+app there, and Metal then fails to start.

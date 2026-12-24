@@ -12,8 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 NS_SWIFT_UI_ACTOR
 @protocol VfmGameSidebar <NSObject>
-// Adds the button that opens the sidebar to the top right corner of `window`. The sidebar covers
-// the right side of `gameView` and dims the rest. `openChanged` runs after `open` changes.
+// Adds the button that opens the sidebar to the top right corner of `gameView`. The sidebar covers
+// the right side of the view and dims the rest. `openChanged` runs after `open` changes.
 // `activateLauncher` hands the keyboard to the launcher, whose panel chooses a folder.
 - (instancetype)initWithWindow:(NSWindow *)window
                       gameView:(NSView *)gameView
@@ -23,6 +23,8 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, getter=isOpen) BOOL open;
 // Fades the button in or out. The menu's Settings command works either way.
 @property(nonatomic) BOOL showsButton;
+// The button's place in the window, or empty while there is no button to click.
+@property(nonatomic, readonly) NSRect buttonFrame;
 @end
 
 NS_ASSUME_NONNULL_END

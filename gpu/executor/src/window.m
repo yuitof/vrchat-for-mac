@@ -446,6 +446,7 @@ static const NSInteger game_window_state_version = 2;
 static void set_windowed_titlebar(NSWindow *window, BOOL windowed) {
     window.titlebarAppearsTransparent = windowed;
     window.titleVisibility = windowed ? NSWindowTitleHidden : NSWindowTitleVisible;
+    window.toolbar.visible = windowed;  // the sidebar's, only for the shape of the window
 }
 
 static NSCursor *invisible_cursor(void) {
@@ -788,6 +789,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 }
 
 - (BOOL)pointInWindowControls:(NSPoint)point {
+    if (NSPointInRect(point, self.sidebar.buttonFrame)) return YES;
     NSRect content = [self convertRect:self.bounds toView:nil];
     return point.x >= NSMinX(content) && point.x < NSMaxX(content) && point.y >= [self windowControlsBottom];
 }
@@ -800,8 +802,9 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 }
 
 - (BOOL)pointerInsideImage {
-    NSPoint point = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
-    return self.pointerInWindow && NSPointInRect(point, [self gameInputRect]);
+    NSPoint point = self.window.mouseLocationOutsideOfEventStream;
+    return self.pointerInWindow && ![self pointInWindowControls:point] &&
+           NSPointInRect([self convertPoint:point fromView:nil], [self gameInputRect]);
 }
 
 - (void)updateCursorVisibility {
@@ -830,14 +833,30 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
             [v updateSidebarButton];
         }];
     }
-    if (show != self.sidebar.showsButton) self.sidebar.showsButton = show;
+    if (show == self.sidebar.showsButton) return;
+    self.sidebar.showsButton = show;
+    [self.window invalidateCursorRectsForView:self];
 }
 
 - (void)resetCursorRects {
     [super resetCursorRects];
     if (!self.hidesImageCursor) return;
     NSRect image = [self gameInputRect];
-    if (!NSIsEmptyRect(image)) [self addCursorRect:image cursor:invisible_cursor()];
+    if (NSIsEmptyRect(image)) return;
+    NSRect button = NSIntersectionRect(image, [self convertRect:self.sidebar.buttonFrame fromView:nil]);
+    if (NSIsEmptyRect(button)) {
+        [self addCursorRect:image cursor:invisible_cursor()];
+        return;
+    }
+    // The Mac's pointer shows over the button: hide it on the four sides around.
+    NSRect below, above, left, right, middle;
+    NSDivideRect(image, &below, &middle, NSMinY(button) - NSMinY(image), NSRectEdgeMinY);
+    NSDivideRect(middle, &middle, &above, NSHeight(button), NSRectEdgeMinY);
+    NSDivideRect(middle, &left, &middle, NSMinX(button) - NSMinX(image), NSRectEdgeMinX);
+    NSDivideRect(middle, &middle, &right, NSWidth(button), NSRectEdgeMinX);
+    NSRect around[] = {below, above, left, right};
+    for (size_t i = 0; i < sizeof around / sizeof *around; i++)
+        if (!NSIsEmptyRect(around[i])) [self addCursorRect:around[i] cursor:invisible_cursor()];
 }
 
 - (void)startRelativeMotionTap {
