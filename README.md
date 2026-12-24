@@ -133,9 +133,14 @@ Run `scripts/build-vmm.sh` on its own to build the runtime for `scripts/run-vm.s
 The launcher and development scripts use the default instance in
 `~/Library/Application Support/VRChat for Mac/Instances/default/`. It holds `system.img`
 and the SSH key pair in `ssh/`. `build-rootfs.sh` generates the key pair on a fresh installation.
-Other folders in `Instances/` hold more disks, for example one built with
-`VFM_INSTANCE=name scripts/build-rootfs.sh`. Choose one as **Guest disk** in Settings; it is used
-from the next launch. Scripts select an instance with `VFM_INSTANCE`.
+Other folders in `Instances/` hold more disks, each with its own Steam sign-in and VRChat
+installation. **Add…** next to **Guest disk** in Settings creates one while VRChat runs: a release
+downloads the Linux system of its version, and any build can copy a `system.img`. Choose the disk
+as **Guest disk**; it is used from the next launch. A release updates a disk with another version's
+system before starting it. To remove a disk, quit VRChat and delete its folder in `Instances/`.
+From a checkout, `VFM_INSTANCE=name scripts/build-rootfs.sh` builds a disk, and
+`scripts/build-rootfs.sh --image FILE` an image to copy. Scripts select an instance with
+`VFM_INSTANCE`.
 To move an existing disk and key pair, quit VRChat, stop the VM, then run
 `scripts/guest-disk.sh --migrate` from the original checkout on the same volume.
 The shared `Window State/` folder stays at the top level of Application Support.

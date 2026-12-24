@@ -696,7 +696,7 @@ reopened as v0.1.1 with the same arguments in about 100 s; that version then boo
 disk. `app/Updater.swift` passed tests for tag parsing, other hosts and repositories, a
 repository without releases and version ordering. The first release that updates itself is
 0.1.2; earlier apps update by hand or with Homebrew. Only the selected instance's disk gets the new system; another instance chosen
-later in Settings keeps its older system files until the installer runs for it. Updates replace
+later in Settings gets it when the app first starts that disk (ADR-0049). Updates replace
 the app in place, so Homebrew's recorded version can lag behind the installed one.
 
 ## ADR-0034: Relay the game's own Discord Rich Presence to Discord on the Mac (requested by the project owner, 2026-12-19)
@@ -1088,3 +1088,37 @@ release builds already install Meson and Ninja.
 the speaker played, at its room-noise floor. A near-end sound passed with 1.1 dB loss
 alone and 8.5 dB while the game played, and VRChat ran without underruns
 ([measurement](measurements/2026-12-23-aec3.md)).
+
+## ADR-0049 — Add guest disks from Settings (requested by the project owner, 2026-12-24)
+
+**Context.** **Guest disk** in Settings switches between instances (ADR-0024), but creating one
+needed a terminal. The app update also changes only the selected disk (ADR-0033), so with several
+disks, switching could start an older system than the app expects.
+
+**Decision.**
+- **Add…** next to **Guest disk** asks for a name and runs the app's `install.sh --disk-only` with
+  that `VFM_INSTANCE`. The mode leaves the app alone. Creating a disk starts no VM, so it works
+  while VRChat runs. The disk gets its own SSH key and appears in `Instances/` only when complete.
+- The Linux system is the download of the app's own release, checked against `SHA256SUMS`, or a
+  copy of a `system.img` (`--system-image`). The copy is an APFS clone on the same volume. The
+  image must be an ext4 file system labelled `vfm-root` that no process has open. Builds from
+  source have no matching release, so they offer only the copy.
+- The new disk is selected in the form. Apply saves the choice, and the next launch uses it.
+- The installer writes to `app-add-disk.log`, and the launcher follows that file. Closing the game
+  quits the launcher, and the installer then finishes the disk by itself.
+- `install.sh` records the release of a disk's system in `Instances/NAME/system-version`, or
+  `unknown` for a copied image. A release build compares it with its own version before it starts
+  a disk and runs `install.sh --disk-only` when they differ, which updates the disk as an app
+  update does. A disk without a record gets the app's version: until now, updates always went to
+  the disk that the app starts.
+- Settings does not delete disks. A disk holds a Steam sign-in and a VRChat installation, and its
+  folder can be deleted in Finder.
+
+**Consequences.** **[V]** On the M1 Max (2026-12-24), with this launcher and installer in the v0.1.2
+release app, a separate home folder and SSH on another port because a VM was running: Settings
+created a disk by download and by copy, refused a file that is not a system image, left nothing
+behind after Cancel, and finished a disk after the launcher quit. A disk recorded as 0.1.1 and a
+copied one each booted once, `update-system` copied 1755 files, and the launcher went on to start
+them; a current disk started directly. A sparse 10 GB image copied from another volume stayed
+sparse. Signing in to Steam and starting VRChat on an added disk were not tested. **Maximum data
+capacity** stays one setting for all disks: a disk smaller than it grows at its next launch.

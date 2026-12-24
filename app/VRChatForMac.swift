@@ -144,7 +144,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     private static let checkForUpdatesKey = "checkForUpdatesAtLaunch"
     /// Each launch checks once, before the VM starts.
     private var updateCheckDone = false
+    /// Each launch compares the guest disk's system with this app once (ADR-0049).
+    private var diskSystemCheckDone = false
     private var updater: Process?
+    let guestDisks = GuestDisks(log: Runtime.logs.appending(path: "app-add-disk.log"))
 
     @Published private(set) var savedConfiguration: VMConfiguration
     static let defaultCameraQuality = "balanced"
@@ -231,9 +234,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     /// The low-storage warning is shown once per launcher session.
     private var warnedAboutStorage = false
 
-    /// The guest kernel and helper scripts that build-app.sh copies into the bundle.
-    private let workspace = Bundle.main.bundleURL
-        .appending(path: "Contents/Resources/Runtime", directoryHint: .isDirectory)
+    private let workspace = Installer.workspace
     private static let logs = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Logs/VRChat for Mac", directoryHint: .isDirectory)
     var log: URL { Self.logs.appending(path: "app-vm.log") }
@@ -286,7 +287,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// The same names scripts/guest-disk.sh accepts in VFM_INSTANCE.
-    private static func validInstanceName(_ name: String) -> Bool {
+    static func validInstanceName(_ name: String) -> Bool {
         !name.isEmpty && name.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
     }
 
@@ -498,7 +499,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             updateCheckDone = true
             if let repository = ReleaseCheck.repository,
                UserDefaults.standard.object(forKey: Self.checkForUpdatesKey) as? Bool ?? true,
-               appFolderWritable {
+               appFolderWritable, guestDisks.adding == nil {
                 busy = true
                 setMilestone(.checkingForUpdates)
                 Task {
@@ -538,6 +539,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 : "Instances/\(name) is missing its SSH key in ssh/id_ed25519.")
             return
         }
+        if !diskSystemCheckDone {
+            diskSystemCheckDone = true
+            if let repository = ReleaseCheck.repository, !diskSystemIsCurrent() {
+                busy = true
+                updateDisk(name, from: repository)
+                return
+            }
+        }
         if !warnedAboutStorage, let warning = lowStorageWarning() {
             warnedAboutStorage = true
             // Give the splash time to appear before entering the modal event loop.
@@ -570,6 +579,19 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 failStartup("Could not check the guest disk. \(error.localizedDescription)")
             }
         }
+    }
+
+    /// Whether the guest disk has the system files of this release. An app update changes only the
+    /// disk that is selected then, so a disk chosen later can be behind. install.sh records the
+    /// release in the instance folder. A disk without a record was installed before that, when the
+    /// installer had always updated the disk that starts now, so it gets this release's record.
+    private func diskSystemIsCurrent() -> Bool {
+        let record = instance.appending(path: "system-version")
+        if let system = try? String(contentsOf: record, encoding: .utf8) {
+            return system.trimmingCharacters(in: .whitespacesAndNewlines) == ReleaseCheck.appVersion
+        }
+        try? Data("\(ReleaseCheck.appVersion)\n".utf8).write(to: record, options: .atomic)
+        return true
     }
 
     /// A warning when the guest disk could fill this Mac: free space on its volume is below what the
@@ -949,24 +971,37 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     /// checks it, adds the artwork, updates the virtual disk and replaces the bundle. Then the
     /// new version starts. The VM has not started yet, and the installer waits for nothing else.
     private func update(to version: String, from repository: String) {
+        runInstaller(["--version", "v\(version)"], from: repository,
+                     activity: "Updating VRChat for Mac to \(version)") { failure in
+            guard let failure else { return self.finishUpdate(to: version) }
+            self.reportUpdateFailure(
+                failure, title: "VRChat for Mac couldn’t update to \(version)",
+                advice: "You can start version \(ReleaseCheck.appVersion) now. The next launch tries the update again.")
+        }
+    }
+
+    /// Gives the selected guest disk the system files of this release, then goes on starting it.
+    /// Its Steam sign-in and VRChat stay.
+    private func updateDisk(_ name: String, from repository: String) {
+        runInstaller(["--disk-only"], from: repository, activity: "Updating the guest disk “\(name)”") { failure in
+            guard let failure else { return self.start() }
+            self.reportUpdateFailure(
+                failure, title: "VRChat for Mac couldn’t update the guest disk “\(name)”",
+                advice: "The disk has the system of another version of the app, so VRChat may not start with it. "
+                    + "The next launch tries the update again.")
+        }
+    }
+
+    /// COMPLETION gets the installer's last error lines, or nil when it succeeded.
+    private func runInstaller(_ arguments: [String], from repository: String, activity: String,
+                              completion: @escaping @MainActor (String?) -> Void) {
         setMilestone(.updatingApp)
-        status = "Updating VRChat for Mac to \(version)…"
+        status = "\(activity)…"
         do {
-            try FileManager.default.createDirectory(at: Self.logs, withIntermediateDirectories: true)
-            guard FileManager.default.createFile(atPath: updateLog.path, contents: nil,
-                                                 attributes: [.posixPermissions: 0o600]),
-                  let log = try? FileHandle(forWritingTo: updateLog) else { throw POSIXError(.EACCES) }
-            let sink = UpdateOutput(log: log)
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = [workspace.appending(path: "install.sh").path,
-                                 "--version", "v\(version)", "--app", Bundle.main.bundleURL.path,
-                                 "--launcher-pid", String(getpid())]
-            var environment = ProcessInfo.processInfo.environment
-            environment["VFM_INSTANCE"] = launchConfiguration.instance
-            environment["VFM_REPO"] = repository
-            process.environment = environment
-            process.standardInput = FileHandle.nullDevice
+            try Installer.createLog(updateLog)
+            let sink = InstallerOutput(log: try FileHandle(forWritingTo: updateLog))
+            let process = Installer.process(arguments + ["--launcher-pid", String(getpid())],
+                                            instance: launchConfiguration.instance, repository: repository)
             let output = Pipe()
             process.standardOutput = output
             process.standardError = output
@@ -977,10 +1012,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                     return
                 }
                 guard let step = sink.append(data) else { return }
-                let text = "Updating VRChat for Mac to \(version): \(step)…"
                 Task { @MainActor in
                     guard let self, self.milestone == .updatingApp else { return }
-                    self.status = text
+                    self.status = "\(activity): \(step)…"
                 }
             }
             process.terminationHandler = { [weak self] process in
@@ -990,20 +1024,15 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
                 _ = sink.append(output.fileHandleForReading.readDataToEndOfFile())
                 let reason = sink.finish()
                 Task { @MainActor in
-                    guard let self else { return }
-                    self.updater = nil
-                    if succeeded {
-                        self.finishUpdate(to: version)
-                    } else {
-                        self.reportUpdateFailure(version, reason)
-                    }
+                    self?.updater = nil
+                    completion(succeeded ? nil : reason)
                 }
             }
             try process.run()
             updater = process
         } catch {
             updater = nil
-            reportUpdateFailure(version, error.localizedDescription)
+            completion(error.localizedDescription)
         }
     }
 
@@ -1020,12 +1049,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
 
     /// The current version can still start: the installer replaces the app only after the disk
     /// update succeeded.
-    private func reportUpdateFailure(_ version: String, _ reason: String) {
+    private func reportUpdateFailure(_ reason: String, title: String, advice: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "VRChat for Mac couldn’t update to \(version)"
-        alert.informativeText = "\(reason.isEmpty ? "The installer stopped." : reason)\n\n"
-            + "You can start version \(ReleaseCheck.appVersion) now. The next launch tries the update again."
+        alert.messageText = title
+        alert.informativeText = "\(reason.isEmpty ? "The installer stopped." : reason)\n\n\(advice)"
         alert.addButton(withTitle: "Start VRChat")
         alert.addButton(withTitle: "Show Log")
         let quit = alert.addButton(withTitle: "Quit")
@@ -1036,7 +1064,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             start()
         case .alertSecondButtonReturn:
             NSWorkspace.shared.activateFileViewerSelecting([updateLog])
-            reportUpdateFailure(version, reason)
+            reportUpdateFailure(reason, title: title, advice: advice)
         default:
             closeSession()
         }
@@ -1126,6 +1154,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
             }
             launchConfiguration = savedConfiguration
             updateCheckDone = false
+            diskSystemCheckDone = false
             warnedAboutStorage = false
             diskExpansionFailed = false
             screenshotsUnavailable = false
@@ -1598,46 +1627,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate {
     }
 }
 
-/// Writes the installer's output to the update log and keeps its latest step and error lines.
-/// The pipe's handler and the termination handler call it from different threads.
-private final class UpdateOutput: @unchecked Sendable {
-    private let lock = NSLock()
-    private let log: FileHandle
-    private var partial = Data()
-    private var errors: [String] = []
-
-    init(log: FileHandle) { self.log = log }
-
-    /// Returns the latest "==> " step among the complete lines in DATA.
-    func append(_ data: Data) -> String? {
-        lock.withLock {
-            guard !data.isEmpty else { return nil }
-            try? log.write(contentsOf: data)
-            partial.append(data)
-            guard let end = partial.lastIndex(of: UInt8(ascii: "\n")) else { return nil }
-            let lines = String(decoding: partial[..<end], as: UTF8.self).split(separator: "\n").map(String.init)
-            partial.removeSubrange(...end)
-            note(lines)
-            return lines.last(where: { $0.hasPrefix("==> ") }).map { String($0.dropFirst(4)) }
-        }
-    }
-
-    /// Closes the log and returns the installer's last error lines.
-    func finish() -> String {
-        lock.withLock {
-            note([String(decoding: partial, as: UTF8.self)])
-            partial.removeAll()
-            try? log.close()
-            return errors.joined(separator: "\n")
-        }
-    }
-
-    private func note(_ lines: [String]) {
-        let found = lines.filter { $0.hasPrefix("Error: ") || $0.hasPrefix("  - ") }
-        if !found.isEmpty { errors = Array((errors + found).suffix(4)) }
-    }
-}
-
 @MainActor
 private final class LauncherSettingsWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -1882,6 +1871,8 @@ struct RuntimeSettings: View {
     static let width: CGFloat = 530
 
     @ObservedObject var runtime: Runtime
+    @ObservedObject private var guestDisks: GuestDisks
+    @State private var addingGuestDisk = false
     @State private var draft: VMConfiguration
     @State private var capacityText: String
     @State private var applyError: String?
@@ -1890,6 +1881,7 @@ struct RuntimeSettings: View {
 
     init(runtime: Runtime) {
         self.runtime = runtime
+        guestDisks = runtime.guestDisks
         _draft = State(initialValue: runtime.savedConfiguration)
         _cameraQuality = State(initialValue: runtime.savedCameraQuality)
         let saved = runtime.savedConfiguration.instance
@@ -1947,6 +1939,15 @@ struct RuntimeSettings: View {
         .onChange(of: draft) { _, _ in applyError = nil }
         .onChange(of: cameraQuality) { _, _ in applyError = nil }
         .onChange(of: capacityText) { _, _ in applyError = nil }
+        .onChange(of: guestDisks.added) { _, added in
+            guard let added else { return }
+            // Only select it here. Apply saves the choice.
+            instances = runtime.availableInstances
+            draft.instance = added
+        }
+        .sheet(isPresented: $addingGuestDisk) {
+            AddGuestDiskSheet(existing: runtime.availableInstances, add: guestDisks.add)
+        }
     }
 
     private var settingsForm: some View {
@@ -1958,12 +1959,22 @@ struct RuntimeSettings: View {
             }
             Section {
                 LabeledContent("Mac", value: "\(runtime.hardware) · \(runtime.host.memoryGiB) GB")
-                Picker(selection: $draft.instance) {
-                    ForEach(instances, id: \.self) { Text($0).tag($0) }
+                LabeledContent {
+                    HStack {
+                        Picker("Guest disk", selection: $draft.instance) {
+                            ForEach(instances, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        Button("Add…") { addingGuestDisk = true }
+                            .disabled(guestDisks.adding != nil)
+                            .help("Add a disk with its own Steam sign-in and VRChat installation.")
+                    }
                 } label: {
                     Text("Guest disk")
                         .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
                 }
+                guestDiskStatus
                 Stepper(value: $draft.cpus, in: runtime.host.cpuRange) {
                     Text("CPU cores: \(draft.cpus) of \(runtime.host.logicalCores)")
                         .help(cpuHelp)
@@ -2026,6 +2037,33 @@ struct RuntimeSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var guestDiskStatus: some View {
+        if let name = guestDisks.adding {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Adding “\(name)”: \(guestDisks.step)…")
+                    .accessibilityAddTraits(.updatesFrequently)
+                Spacer()
+                Button("Cancel", action: guestDisks.cancel)
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        } else if let failure = guestDisks.failure {
+            HStack(alignment: .top) {
+                Text("Could not add the guest disk. \(failure)")
+                    .foregroundStyle(.red)
+                Spacer()
+                Button("Show Log") { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
+            }
+            .font(.footnote)
+        } else if let added = guestDisks.added, added == draft.instance, added != runtime.savedConfiguration.instance {
+            Text("“\(added)” was added and is selected.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var footer: some View {
