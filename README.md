@@ -207,7 +207,7 @@ The first game window opens at 16:9, about 80% of the display, centered on the s
 After that, the game window remembers its size, position, and fullscreen mode between launches.
 On macOS 26 and later, Settings opens inside the game window. Click the glass button in the window's top
 right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows into a
-Liquid Glass panel over the right side of the dimmed game. **Apply** saves your changes and closes
+Liquid Glass panel over the right side of the game. **Apply** saves your changes and closes
 the panel. The close button, in the same place, and Escape discard them. A click beside the panel
 closes it and keeps them for the next time you open it. **Reset** fills in this Mac's recommended
 settings. The game gets no keyboard or mouse input while the panel is open. The button hides during

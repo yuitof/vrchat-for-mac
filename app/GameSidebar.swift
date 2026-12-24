@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
 // Settings as a Liquid Glass sidebar over the right side of the game window (ADR-0048). One piece
-// of glass is the button in the window's corner and grows into the sidebar, above the dimmed game.
-// scripts/build-app.sh builds this with SettingsForm.swift into libvfm_sidebar.dylib. A build
-// with an SDK older than macOS 26 has no sidebar, and the game keeps the Settings window.
+// of glass is the button in the window's corner and grows into the sidebar, which shades the game
+// around it. scripts/build-app.sh builds this with SettingsForm.swift into libvfm_sidebar.dylib. A
+// build with an SDK older than macOS 26 has no sidebar, and the game keeps the Settings window.
 #if compiler(>=6.2)
 import AppKit
 import SwiftUI
@@ -121,8 +121,10 @@ private enum SidebarLayout {
     static let rowInset: CGFloat = 16
     static let textInset = cardInset + rowInset
     static let rowHeight: CGFloat = 46
-    /// Of the game around the sidebar.
+    /// Of the game under and close around the sidebar.
     static let dimming = 0.4
+    /// How far around the sidebar half of the dimming reaches.
+    static let shade: CGFloat = 40
     /// Of what is under clear glass, so that white text is legible on it.
     static let glassDimming = 0.35
 
@@ -251,7 +253,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     }
 }
 
-/// The dimmed game and one piece of glass, which is the button or the sidebar.
+/// One piece of glass, which is the button or the sidebar.
 @available(macOS 26.0, *)
 private struct SidebarView: View {
     @ObservedObject var model: SidebarModel
@@ -259,13 +261,11 @@ private struct SidebarView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            Color.black.opacity(model.expanded ? SidebarLayout.dimming : 0)
-                .overlay(alignment: .topTrailing) {
-                    glass(SidebarLayout.size(in: geometry.size, settingsHeight: model.settingsHeight))
-                }
+            glass(SidebarLayout.size(in: geometry.size, settingsHeight: model.settingsHeight))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
         .ignoresSafeArea()
-        // Clear glass over a dimmed game has light text in light mode too.
+        // Clear glass over the dimmed game has light text in light mode too.
         .environment(\.colorScheme, .dark)
     }
 
@@ -300,6 +300,15 @@ private struct SidebarView: View {
                                           style: .circular),
                      press: expanded ? LiquidPress() : press, dimming: SidebarLayout.glassDimming,
                      shadow: expanded ? 28 : 7)
+        .background {
+            // The shade on the game, which fades out around the sidebar.
+            RoundedRectangle(cornerRadius: SidebarLayout.cornerRadius + SidebarLayout.shade)
+                .fill(.black.opacity(expanded ? SidebarLayout.dimming : 0))
+                .padding(-SidebarLayout.shade)
+                .blur(radius: SidebarLayout.shade)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .opacity(expanded || model.showsButton ? 1 : 0)
         .padding([.top, .trailing], expanded ? SidebarLayout.margin : SidebarLayout.buttonInset)
     }

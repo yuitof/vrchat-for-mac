@@ -13,7 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 NS_SWIFT_UI_ACTOR
 @protocol VfmGameSidebar <NSObject>
 // Adds the button that opens the sidebar to the top right corner of `gameView`. The sidebar covers
-// the right side of the view and dims the rest. `openChanged` runs after `open` changes.
+// the right side of the view. `openChanged` runs after `open` changes.
 // `activateLauncher` hands the keyboard to the launcher, whose panel chooses a folder.
 - (instancetype)initWithWindow:(NSWindow *)window
                       gameView:(NSView *)gameView
