@@ -423,8 +423,7 @@ private struct GlassSettings: View {
 
     private var footer: some View {
         HStack {
-            Button(action: draft.restoreDefaults) { GlassText("Reset") }
-                .buttonStyle(LiquidButtonStyle(mouse: model.mouse, tint: .red))
+            ResetButton(mouse: model.mouse, action: draft.restoreDefaults)
                 .disabled(draft.showsDefaults)
                 .help("Use this Mac’s recommended settings. The disk keeps its capacity. Apply saves them.")
             Spacer()
@@ -528,6 +527,7 @@ private struct GlassCard<Content: View>: View {
                             .frame(maxWidth: .infinity, minHeight: SidebarLayout.rowHeight, alignment: .leading)
                             .padding(.horizontal, SidebarLayout.rowInset)
                             .modifier(BlurUnderBars())
+                            .modifier(HoverLight(isFirst: row.id == rows.first?.id, isLast: row.id == rows.last?.id))
                         if row.id != rows.last?.id { Divider().padding(.horizontal, SidebarLayout.rowInset) }
                     }
                 }
@@ -541,6 +541,27 @@ private struct GlassCard<Content: View>: View {
                     .modifier(BlurUnderBars())
             }
         }
+    }
+}
+
+/// Makes a row a little brighter under the pointer.
+private struct HoverLight: ViewModifier {
+    /// The first and the last row have the corners of the card.
+    let isFirst: Bool
+    let isLast: Bool
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        let top = isFirst ? SidebarLayout.cardCornerRadius : 0
+        let bottom = isLast ? SidebarLayout.cardCornerRadius : 0
+        let row = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
+                                         bottomTrailingRadius: bottom, topTrailingRadius: top)
+        content
+            .background(.white.opacity(isHovered && isEnabled ? 0.1 : 0), in: row)
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .animation(.easeOut(duration: 0.15), value: isHovered)
     }
 }
 
@@ -567,6 +588,33 @@ private struct GlassIconStyle: LabelStyle {
             .frame(width: SidebarLayout.buttonSize, height: SidebarLayout.buttonSize)
             .contentShape(Circle())
             .accessibilityLabel { _ in configuration.title }
+    }
+}
+
+/// A bin that turns into its name under the pointer.
+@available(macOS 26.0, *)
+private struct ResetButton: View {
+    let mouse: MousePress
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let showsName = isHovered && isEnabled
+        Button(action: action) {
+            ZStack {
+                if showsName {
+                    GlassText("Reset").transition(.blurReplace)
+                } else {
+                    Label("Reset", systemImage: "trash").labelStyle(GlassIconStyle()).transition(.blurReplace)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(LiquidButtonStyle(mouse: mouse, foreground: .red, isTransparent: true))
+        .animation(.spring(duration: 0.3, bounce: 0.2), value: showsName)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel("Reset")
     }
 }
 
@@ -678,10 +726,13 @@ private struct LiquidPressReader: ButtonStyle {
 private struct LiquidButtonStyle: ButtonStyle {
     let mouse: MousePress
     var tint: Color?
+    var foreground = Color.white
+    /// Only the outline of the glass, over the glass of the sidebar.
+    var isTransparent = false
 
-    func makeBody(configuration: Configuration) -> some View { Glass(style: self, configuration: configuration) }
+    func makeBody(configuration: Configuration) -> some View { Button(style: self, configuration: configuration) }
 
-    private struct Glass: View {
+    private struct Button: View {
         let style: LiquidButtonStyle
         let configuration: Configuration
         @State private var press = LiquidPress()
@@ -689,10 +740,10 @@ private struct LiquidButtonStyle: ButtonStyle {
 
         var body: some View {
             LiquidPressReader(mouse: style.mouse, press: $press).makeBody(configuration: configuration)
-                .foregroundStyle(!isEnabled ? AnyShapeStyle(.tertiary)
-                                 : style.tint != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .liquidGlass(in: Capsule(), tint: isEnabled ? style.tint?.opacity(0.5) : nil,
-                             press: press, shadow: isEnabled ? 4 : 0)
+                .foregroundStyle(isEnabled ? AnyShapeStyle(style.foreground) : AnyShapeStyle(.tertiary))
+                .liquidGlass(in: Capsule(), glass: style.isTransparent ? .identity : .clear,
+                             tint: isEnabled ? style.tint?.opacity(0.5) : nil, press: press,
+                             shadow: isEnabled && !style.isTransparent ? 4 : 0)
         }
     }
 }
@@ -700,15 +751,17 @@ private struct LiquidButtonStyle: ButtonStyle {
 @available(macOS 26.0, *)
 extension View {
     /// Glass with the light on its edge, the shadow and the press that it has in iOS.
-    fileprivate func liquidGlass(in shape: some InsettableShape, tint: Color? = nil, press: LiquidPress = LiquidPress(),
-                                 dimming: Double = 0, shadow: CGFloat) -> some View {
-        modifier(LiquidGlass(shape: shape, tint: tint, press: press, dimming: dimming, shadow: shadow))
+    fileprivate func liquidGlass(in shape: some InsettableShape, glass: Glass = .clear, tint: Color? = nil,
+                                 press: LiquidPress = LiquidPress(), dimming: Double = 0,
+                                 shadow: CGFloat) -> some View {
+        modifier(LiquidGlass(shape: shape, glass: glass, tint: tint, press: press, dimming: dimming, shadow: shadow))
     }
 }
 
 @available(macOS 26.0, *)
 private struct LiquidGlass<Outline: InsettableShape>: ViewModifier {
     let shape: Outline
+    let glass: Glass
     let tint: Color?
     let press: LiquidPress
     /// Glass on glass is over what the lower one has dimmed.
@@ -720,7 +773,7 @@ private struct LiquidGlass<Outline: InsettableShape>: ViewModifier {
             // The light of a press, behind the label.
             .background(.white.opacity(press.isPressed ? 0.35 : 0))
             .clipShape(shape)
-            .glassEffect(.clear.tint(tint), in: shape)
+            .glassEffect(glass.tint(tint), in: shape)
             .background { shape.fill(.black.opacity(dimming)).allowsHitTesting(false).accessibilityHidden(true) }
             .overlay { edge.allowsHitTesting(false).accessibilityHidden(true) }
             .background { dropShadow.allowsHitTesting(false).accessibilityHidden(true) }

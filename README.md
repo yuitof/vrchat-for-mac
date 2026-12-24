@@ -209,8 +209,8 @@ On macOS 26 and later, Settings opens inside the game window. Click the glass bu
 right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows into a
 Liquid Glass panel over the right side of the game. **Apply** saves your changes and closes
 the panel. The close button, in the same place, and Escape discard them. A click beside the panel
-closes it and keeps them for the next time you open it. **Reset** fills in this Mac's recommended
-settings. The game gets no keyboard or mouse input while the panel is open. The button hides during
+closes it and keeps them for the next time you open it. The bin (**Reset**) fills in this Mac's
+recommended settings. The game gets no keyboard or mouse input while the panel is open. The button hides during
 mouse-look. In VRChat's menus it shows while you move the pointer and fades two seconds after you
 stop.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
