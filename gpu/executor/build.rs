@@ -8,6 +8,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../guest/input-agent/display-layout.h");
     println!("cargo:rerun-if-changed=../../guest/input-agent/clipboard-protocol.h");
     println!("cargo:rerun-if-changed=../../guest/input-agent/virtio-pointer.h");
+    println!("cargo:rerun-if-changed=../../app/GameSidebar.h");
     // An executor can register with Launch Services before starting its AppKit loop.
     println!("cargo:rerun-if-changed=Info.plist");
     let info = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("Info.plist");

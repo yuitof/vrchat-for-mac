@@ -17,9 +17,13 @@ trap 'rm -rf -- "$work"' EXIT
 app="$work/Guide Screenshots.app"
 mkdir -p "$work/src" "$app/Contents/MacOS" "$work/png"
 
-# The launcher's sources, as scripts/build-app.sh compiles them. IconTool.swift is a separate tool.
+# The launcher's sources, as scripts/build-app.sh compiles them. IconTool.swift is a separate tool
+# and GameSidebar.swift belongs to the game window.
 for source in "$root"/app/*.swift; do
-    [ "$(basename -- "$source")" = IconTool.swift ] || cp "$source" "$work/src/"
+    case "$(basename -- "$source")" in
+        IconTool.swift|GameSidebar.swift) ;;
+        *) cp "$source" "$work/src/" ;;
+    esac
 done
 # The driver brings its own entry point and sets the state the launcher reaches by itself.
 sed -i '' -e 's/^@main$//' -e 's/@Published private(set) var /@Published var /' "$work/src/VRChatForMac.swift"

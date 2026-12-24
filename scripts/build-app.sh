@@ -124,6 +124,13 @@ swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
     -o "$macos/VRChatForMac"
 swiftc -O -target arm64-apple-macos15.0 "$root/app/IconTool.swift" -o "$macos/vfm-icon"
+# The game window's Settings sidebar (ADR-0048), which the executor loads on macOS 26 and later.
+swiftc -O -target arm64-apple-macos15.0 -parse-as-library -emit-library -module-name VfmSidebar \
+    -import-objc-header "$root/app/GameSidebar.h" \
+    "$root/app/GameSidebar.swift" "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" \
+    "$root/app/HostResources.swift" \
+    -Xlinker -install_name -Xlinker @rpath/libvfm_sidebar.dylib \
+    -o "$frameworks/libvfm_sidebar.dylib"
 plist="$app/Contents/Info.plist"
 cp "$root/app/Info.plist" "$plist"
 # Release builds carry the release's version (VFM_VERSION, e.g. 0.2.0).

@@ -10,6 +10,9 @@
 // When Wine releases confinement, use absolute positions over the game image
 // and let the Mac cursor cross the window edge.
 //
+// On macOS 26 and later, Settings is a Liquid Glass sidebar in this window (app/GameSidebar.swift).
+// Opening it takes the mouse and keyboard from the game.
+//
 // Requires the executor to run AppKit on its main thread (VFM_APP_LOOP=1).
 //
 // SPDX-License-Identifier: MIT
@@ -17,6 +20,7 @@
 #import <Carbon/Carbon.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <float.h>
 #include <math.h>
@@ -29,6 +33,7 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+#import "../../../app/GameSidebar.h"
 #include "../../../guest/input-agent/display-layout.h"
 #include "../../../guest/input-agent/clipboard-protocol.h"
 #include "../../../guest/input-agent/virtio-pointer.h"
@@ -519,6 +524,9 @@ static const struct {
 @property(nonatomic) NSMutableIndexSet *editingKeys;
 @property(nonatomic) NSUInteger clipboardCopySequence;
 @property(nonatomic, copy) NSDictionary *savedWindowState;
+@property(nonatomic, strong) id<VfmGameSidebar> sidebar; // nil without Liquid Glass
+@property(nonatomic) NSTimeInterval gamePointerTime; // last motion of the pointer that the game draws
+@property(nonatomic, strong) NSTimer *sidebarButtonTimer;
 - (void)updateDisplayPacing;
 - (void)layoutDrawable;
 - (void)updateWindowLimit;
@@ -761,7 +769,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 
 - (BOOL)acceptsGameInput {
-    return !self.inputSuspended && !overview_open() &&
+    return !self.inputSuspended && !self.sidebar.isOpen && !overview_open() &&
            self.window.isKeyWindow && NSApp.isActive &&
            (self.window.occlusionState & NSWindowOcclusionStateVisible);
 }
@@ -799,9 +807,30 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 - (void)updateCursorVisibility {
     BOOL softwareCursor = (self.guestCursor & CURSOR_FREE) && !(self.guestCursor & CURSOR_VISIBLE);
     BOOL hide = [self acceptsGameInput] && (self.mouseArmed || softwareCursor);
-    if (hide == self.hidesImageCursor) return;
-    self.hidesImageCursor = hide;
-    [self.window invalidateCursorRectsForView:self];
+    if (hide != self.hidesImageCursor) {
+        self.hidesImageCursor = hide;
+        [self.window invalidateCursorRectsForView:self];
+    }
+    [self updateSidebarButton];
+}
+
+// The sidebar's button stays out of the way of play. It shows with the Mac's pointer, and for a
+// moment after the pointer that the game draws in its menus moves. Mouse-look hides it.
+- (void)updateSidebarButton {
+    if (!self.sidebar) return;
+    BOOL gamePointer = self.hidesImageCursor && [self pointerInsideImage];
+    NSTimeInterval left = self.gamePointerTime + 2 - NSProcessInfo.processInfo.systemUptime;
+    BOOL show = !self.relativeMouse && (!gamePointer || left > 0);
+    if (show && gamePointer && !self.sidebarButtonTimer) {
+        __weak VfmView *weak = self;
+        self.sidebarButtonTimer = [NSTimer scheduledTimerWithTimeInterval:left repeats:NO block:^(NSTimer *timer) {
+            (void)timer;
+            VfmView *v = weak;
+            v.sidebarButtonTimer = nil;
+            [v updateSidebarButton];
+        }];
+    }
+    if (show != self.sidebar.showsButton) self.sidebar.showsButton = show;
 }
 
 - (void)resetCursorRects {
@@ -1019,6 +1048,8 @@ static CGPoint cursor_location(void) {
     self.pointerInWindow = NSPointInRect(point, self.bounds);
     if ([self releaseMouseAtWindowControls:e.locationInWindow]) return;
     if (self.guestCursor & CURSOR_FREE) {
+        self.gamePointerTime = NSProcessInfo.processInfo.systemUptime;
+        [self updateSidebarButton];
         [self position:e];
         return;
     }
@@ -1045,13 +1076,22 @@ static CGPoint cursor_location(void) {
     if (x || y) [self sendGameInput:EV_REL down:0 value:(uint16_t)x payload:(uint16_t)y];
 }
 - (void)mouseEntered:(NSEvent *)e { (void)e; self.pointerInWindow = YES; }
-- (void)mouseExited:(NSEvent *)e { (void)e; self.pointerInWindow = NO; }
+- (void)mouseExited:(NSEvent *)e {
+    (void)e;
+    self.pointerInWindow = NO;
+    [self updateSidebarButton];
+}
 - (void)mouseMoved:(NSEvent *)e { [self motion:e]; }
 - (void)mouseDragged:(NSEvent *)e { [self motion:e]; }
 - (void)rightMouseDragged:(NSEvent *)e { [self motion:e]; }
 - (void)otherMouseDragged:(NSEvent *)e { [self motion:e]; }
 
 - (void)buttonDown:(uint16_t)button event:(NSEvent *)e {
+    if (self.sidebar.isOpen) {
+        // A click beside the sidebar returns to the game. The game does not get this click.
+        if (![self pointInWindowControls:e.locationInWindow]) self.sidebar.open = NO;
+        return;
+    }
     if (mission_control_state == MISSION_CONTROL_OPEN && self.window.isKeyWindow && NSApp.isActive)
         notify_post(mission_control_refresh_event.UTF8String);
     if (![self acceptsGameInput] || [self releaseMouseAtWindowControls:e.locationInWindow]) return;
@@ -1254,6 +1294,47 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: close request failed (%u)\n", result);
 }
 
+// The sidebar is optional: older systems, builds with an older SDK and runs without the
+// launcher keep the launcher's Settings window. The library sits next to DXMT, where the
+// sandbox lets this process read.
+static Class sidebar_class(void) {
+    static Class class;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const char *dxmt = getenv("VFM_DXMT_LIB");
+        if (!dxmt || !NSClassFromString(@"NSGlassEffectView")) return;
+        NSString *path = [@(dxmt).stringByDeletingLastPathComponent stringByAppendingPathComponent:@"libvfm_sidebar.dylib"];
+        if (access(path.fileSystemRepresentation, R_OK) != 0) return;
+        if (!dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL)) {
+            fprintf(stderr, "vfm-window: no sidebar: %s\n", dlerror());
+            return;
+        }
+        class = NSClassFromString(VFM_GAME_SIDEBAR_CLASS);
+    });
+    return class;
+}
+
+static void add_sidebar(NSWindow *window, VfmView *view) {
+    const char *socket = getenv("VFM_SETTINGS_SOCKET");
+    Class class = socket ? sidebar_class() : Nil;
+    if (!class) return;
+    __weak VfmView *weak = view;
+    view.sidebar = [(id<VfmGameSidebar>)[class alloc] initWithWindow:window gameView:view settingsSocket:@(socket)
+        openChanged:^{
+            VfmView *v = weak;
+            if (v.sidebar.isOpen) {
+                [v stopGameInput];
+            } else {
+                [v.window makeFirstResponder:v];
+                // The game does not get the release of the Escape key that closed the sidebar.
+                NSEvent *event = NSApp.currentEvent;
+                v.releaseShortcutHeld = event.type == NSEventTypeKeyDown && event.keyCode == kVK_Escape;
+                [v startCursorUpdates];  // mouse-look resumes if the game had it
+            }
+        }
+        activateLauncher:^{ activate_launcher(); }];
+}
+
 @interface VfmWindowDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate, NSMenuItemValidation>
 @end
 @implementation VfmWindowDelegate
@@ -1270,6 +1351,11 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
 }
 - (void)openLauncherSettings:(id)sender {
     (void)sender;
+    VfmView *view = (VfmView *)current_game_window().contentView;
+    if (view.sidebar) {
+        if (!view.window.attachedSheet) view.sidebar.open = YES;
+        return;
+    }
     const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
     if (!readyEvent) return;
     NSString *event = [NSString stringWithFormat:@"%s.settings", readyEvent];
@@ -1288,12 +1374,28 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     NSView *view = NSApp.keyWindow.contentView;
     return [view isKindOfClass:VfmView.class] ? (VfmView *)view : nil;
 }
+// The Mac's action for an Edit command, used while a text field in the sidebar has the keyboard.
+static SEL mac_editing_action(NSInteger operation) {
+    switch (operation) {
+    case VFM_CLIPBOARD_UNDO: return NSSelectorFromString(@"undo:");
+    case VFM_CLIPBOARD_REDO: return NSSelectorFromString(@"redo:");
+    case VFM_CLIPBOARD_CUT: return @selector(cut:);
+    case VFM_CLIPBOARD_COPY: return @selector(copy:);
+    case VFM_CLIPBOARD_PASTE: return @selector(paste:);
+    case VFM_CLIPBOARD_SELECT_ALL: return @selector(selectAll:);
+    default: return NULL;
+    }
+}
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
-    if (item.action == @selector(editGameText:)) return [[self focusedGameView] acceptsGameInput];
-    return YES;
+    if (item.action != @selector(editGameText:)) return YES;
+    VfmView *view = [self focusedGameView];
+    if (view.sidebar.isOpen) return [NSApp targetForAction:mac_editing_action(item.tag) to:nil from:item] != nil;
+    return [view acceptsGameInput];
 }
 - (void)editGameText:(NSMenuItem *)sender {
-    [[self focusedGameView] performEditingOperation:(uint8_t)sender.tag];
+    VfmView *view = [self focusedGameView];
+    if (view.sidebar.isOpen) [NSApp sendAction:mac_editing_action(sender.tag) to:nil from:sender];
+    else [view performEditingOperation:(uint8_t)sender.tag];
 }
 // The launcher quits VRChat, deletes its cache and starts it again in the same VM.
 - (void)clearVRChatCache:(id)sender {
@@ -1635,6 +1737,7 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         w.title = readyEvent ? @"VRChat for Mac" : @"vfm (click to capture the mouse)";
         (void)tag;   // Wine reuses HWND values: no per-HWND frame memory
         [w center];
+        add_sidebar(w, v);
         v.remembersWindow = readyEvent && game_window_state_url() != nil;
         if (v.remembersWindow) restoreFullscreen = restore_game_window(w, v);
         [v updateWindowLimit];
