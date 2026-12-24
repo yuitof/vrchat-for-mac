@@ -2,7 +2,8 @@
 # Quit VRChat in the running guest and wait until Steam's session for it has ended, so
 # that scripts/guest-launch-vrchat.sh can start it again in the same VM. With
 # --clear-cache, then delete VRChat's caches of downloaded worlds, avatars and images
-# (the *Cache-WindowsPlayer folders, also under config.json's cache_directory).
+# (the *Cache-WindowsPlayer folders, also under config.json's cache_directory) and give their
+# space back to the Mac.
 # --graceful requires VRChat to exit in response to a window close.
 #
 #   scripts/guest-quit-vrchat.sh [--clear-cache | --graceful]
@@ -62,4 +63,7 @@ except (OSError, ValueError, AttributeError, TypeError):
                "$data/TextureDiskCache-WindowsPlayer" ${custom:+"$custom/Cache-WindowsPlayer"}; do
     rm -rf -- "$cache" || { echo "could not delete $cache" >&2; exit 3; }
   done
+  # The disk on the Mac shrinks only once the deleted blocks are discarded.
+  sync
+  sudo -n fstrim / || true
 '

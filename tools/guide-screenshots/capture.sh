@@ -17,9 +17,13 @@ trap 'rm -rf -- "$work"' EXIT
 app="$work/Guide Screenshots.app"
 mkdir -p "$work/src" "$app/Contents/MacOS" "$work/png"
 
-# The launcher's sources, as scripts/build-app.sh compiles them. IconTool.swift is a separate tool.
+# The launcher's sources, as scripts/build-app.sh compiles them. IconTool.swift is a separate tool
+# and GameSidebar.swift belongs to the game window.
 for source in "$root"/app/*.swift; do
-    [ "$(basename -- "$source")" = IconTool.swift ] || cp "$source" "$work/src/"
+    case "$(basename -- "$source")" in
+        IconTool.swift|GameSidebar.swift) ;;
+        *) cp "$source" "$work/src/" ;;
+    esac
 done
 # The driver brings its own entry point and sets the state the launcher reaches by itself.
 sed -i '' -e 's/^@main$//' -e 's/@Published private(set) var /@Published var /' "$work/src/VRChatForMac.swift"
@@ -28,6 +32,9 @@ grep -q '^@main' "$work/src/VRChatForMac.swift" && { printf 'Could not remove @m
 cp "$root/app/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string org.vfm.guide-screenshots "$app/Contents/Info.plist"
 plutil -replace CFBundleExecutable -string GuideScreenshots "$app/Contents/Info.plist"
+# Settings shows the version: the latest release's, as readers have it.
+version=$(git -C "$root" describe --tags --abbrev=0 --match 'v*' 2>/dev/null) &&
+    plutil -replace CFBundleShortVersionString -string "${version#v}" "$app/Contents/Info.plist"
 swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \
     "$work/src"/*.swift "$root/tools/guide-screenshots/Driver.swift" \

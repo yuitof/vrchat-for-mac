@@ -24,8 +24,9 @@ Start with the [documentation index](docs/README.md).
 The [install guide](https://yuitof.github.io/vrchat-for-mac/guide.html) walks through each step,
 from installing to the first launch.
 
-You need an Apple silicon Mac with macOS 15 or later and at least 20 GB of free space. VRChat
-needs more space once Steam downloads it. No developer tools are needed. Run:
+You need an Apple silicon Mac with macOS 15 or later and at least 16 GB of free space, which
+the installer checks. With 64 GB or more, VRChat can keep more worlds and avatars. No developer tools
+are needed. Run:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh
@@ -206,12 +207,33 @@ starting, and Settings appears again at the next launch. The app records the com
 Click the game in the Dock to bring its window forward.
 The first game window opens at 16:9, about 80% of the display, centered on the splash's display.
 After that, the game window remembers its size, position, and fullscreen mode between launches.
-**Settings…** in the game's app menu (Command-comma) opens Settings in front of the game, centered
-on the game window's display. The launcher's windows open on the desktop you are viewing.
+On macOS 26 and later, Settings opens inside the game window. Click the glass button in the window's
+top right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows
+into a Liquid Glass panel over the right side of the game. Changes are saved as you make them.
+**Applies next launch** beside a section's title marks what the running session does not use yet. To
+close the panel, click the close button, which is in the same place, press Escape or click beside the
+panel. Click a camera quality or drag to it. Press the guest disk or the screenshots location for a
+list of the others, and drag to one or click it. **Add Location…** is at the end of the locations.
+Hold **−** or **+** to change the number of CPU cores faster and faster. Drag a slider to change the
+guest's memory or the disk's maximum capacity. Memory goes in steps of 4 GB, from 8 GB to what macOS can
+spare. Capacity has marks at 16, 32, 48, 64, 128 and 256 GiB and at the size of the Mac's volume.
+A slider is saved when you let go. For an exact capacity, click the number, type and press Return. If the Mac
+does not have the space, a warning says how much fits, and the largest mark that fits is used. The
+arrow in the top left corner (**Reset**) returns to this
+Mac's recommended settings at once, and **i** opens the website. The game gets no keyboard or mouse
+input while the panel is open, and the panel takes on some of the game's color. The button that opens it
+is light or dark to suit the game behind it. It hides
+during mouse-look. In VRChat's menus it shows while you move the pointer and goes away two seconds
+after you stop.
+On earlier systems, **Settings…** opens a window in front of the game, centered on the game
+window's display. Settings is also a window before the first launch and after a startup error.
+The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout
+adds the number of commits since the last release and the commit.
+The launcher's windows open on the desktop you are viewing.
 **Clear Cache…** in the same menu asks for confirmation, then quits VRChat, deletes its caches of
 downloaded worlds, avatars and images (the `*Cache-WindowsPlayer` folders, and
-`Cache-WindowsPlayer` under `cache_directory` when `config.json` names one) and starts VRChat
-again. The VM and Steam keep running, so Steam stays signed in. The splash shows the restart on
+`Cache-WindowsPlayer` under `cache_directory` when `config.json` names one), gives their space back
+to the Mac and starts VRChat again. The VM and Steam keep running, so Steam stays signed in. The splash shows the restart on
 the game window's display (`scripts/guest-quit-vrchat.sh --clear-cache`).
 Sound from the VM stays muted on the Mac until the game window appears, so Steam's sounds
 during startup are silent.
@@ -234,19 +256,22 @@ copy of the app if the guest disk is free. If the disk is open, the alert asks y
 the previous VM. Choose **Open Settings** to review your configuration. Closing Settings brings
 the alert back. **Quit** closes the app.
 
-Edit **Virtual machine** settings during a session. Click **Apply**, then **Permit** to save
-them for the next launch. **Keep Editing** returns to the draft, and **Cancel** at the bottom
-of Settings closes the window and discards unapplied edits.
-Once **Permit** saves the changes, **Applies next launch** appears at the bottom right of
-each affected section.
-For a camera quality change alone, **Apply** updates the current session immediately.
-**Maximum data capacity** expands the existing virtual disk and its Linux file
-system at startup. The sparse image allocates space on the Mac as the guest writes data.
-You can increase an existing disk's capacity up to the size of its Mac volume.
+You can edit **Virtual machine** settings during a session. **Applies next launch** appears below
+each section with changes for the next launch. A camera quality applies to the current session. In
+the Settings window, click **Apply**, then **Permit** to save. **Keep Editing** returns to the
+draft, and **Cancel** closes Settings and discards unapplied edits. For a camera quality change
+alone, **Apply** is enough.
+**Maximum data capacity** is how much Steam, VRChat and its cache can take on the virtual disk. It
+applies at startup. The disk only takes space on the Mac as data is written. The capacity is at least
+16 GiB, or what the files on the disk need, and at most what fits on the Mac: its free space and what the
+disk takes already. It is 64 GiB by default, or 48, 32 or 16 GiB on a Mac without space for that. Lowering
+it deletes nothing, and **Clear Cache…** can make room for a lower one.
+VRChat's cache takes up to 30 GB, so it can fill a small disk. If less than 3 GiB is free at launch, a
+warning offers to clear the cache.
 
 VRChat camera photos and keyboard screenshots appear in `~/Pictures/VRChat/` on the Mac
-within a few seconds. Choose a different folder under **Settings → Screenshots → Save to**,
-then click **Apply** and **Permit**. The new folder takes effect the next time the app starts.
+within a few seconds. Choose a different folder under **Settings → Screenshots → Save to**. The new
+folder takes effect the next time the app starts.
 
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an

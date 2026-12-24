@@ -4,19 +4,23 @@ import Foundation
 
 /// The game's volume on this Mac, and what the VMM does to the microphone before the game hears it
 /// (ADR-0050, audio/src/settings.rs).
-struct AudioSettings: Equatable {
-    /// In dB. The VMM accepts the same ranges.
-    static let gainRange = -20.0...20.0
-    static let gateRange = -70.0...(-20.0)
+struct AudioSettings: Codable, Equatable {
+    /// In whole dB. The VMM accepts the same ranges.
+    static let gainRange = -20...20
+    static let gateRange = -70...(-20)
 
     /// The game's output.
-    var volume = 0.0
+    var volume = 0
     /// The other settings are for the microphone.
     var isolation = true
     var gate = true
     /// The level in dBFS below which the microphone is silent.
-    var gateLevel = -50.0
-    var gain = 0.0
+    var gateLevel = -50
+    var gain = 0
+
+    var isValid: Bool {
+        Self.gainRange ~= volume && Self.gateRange ~= gateLevel && Self.gainRange ~= gain
+    }
 
     private static let keys = (volume: "gameVolume", isolation: "voiceIsolation", gate: "noiseGate",
                                gateLevel: "noiseGateLevel", gain: "microphoneGain")
@@ -44,17 +48,17 @@ struct AudioSettings: Equatable {
         store(Self.keys.gain, gain, default: standard.gain)
     }
 
-    private static func level(_ value: Any?, in range: ClosedRange<Double>) -> Double? {
+    private static func level(_ value: Any?, in range: ClosedRange<Int>) -> Int? {
         guard let value = value as? Double, value.isFinite else { return nil }
-        return min(max(value.rounded(), range.lowerBound), range.upperBound)
+        return Int(min(max(value.rounded(), Double(range.lowerBound)), Double(range.upperBound)))
     }
 
     fileprivate var text: String {
         """
-        volume \(Int(volume))
+        volume \(volume)
         isolation \(isolation ? "on" : "off")
-        gate \(gate ? String(Int(gateLevel)) : "off")
-        gain \(Int(gain))
+        gate \(gate ? String(gateLevel) : "off")
+        gain \(gain)
 
         """
     }

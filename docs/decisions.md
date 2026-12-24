@@ -839,27 +839,30 @@ than the Mac has.
   (fewer only on a Mac with fewer). VRChat never reached a world with 4 vCPUs (0 of 3); it is
   limited by its main thread, so more than 6 did not raise the frame rate while the VMM used more of
   the Mac's CPU.
-- Guest memory: default = physical − 8 GiB, between 8 and 24 GiB; Settings allows 4 GiB up to
-  physical − 4 GiB, the memory kept for macOS, the GPU executor and Metal resources. Free page
+- Guest memory: default = physical − 8 GiB, between 8 and 24 GiB; Settings allows 8 GiB up to
+  physical − 4 GiB, the memory kept for macOS, the GPU executor and Metal resources. Since 2026-12-24
+  every size is a multiple of 4 GiB (requested by the project owner), and the least is 8 GiB instead of
+  4: with 4, Linux ran out of memory and ended VRChat before it reached a world
+  ([measurements](measurements/2026-12-24-guest-memory.md)). A Mac with 8 GB has no choice and also gets
+  8 GiB. The guest's unused memory stays with macOS, but this is untested **[I]**. Free page
   reporting returns unused guest memory, so a larger guest costs the Mac little until the game uses
   it.
-- Disk: no smaller than the disk is (the file system only grows), and no larger than the volume
-  that holds it. The disk is sparse, so its capacity is a ceiling it reaches only as data is
-  written; space the user frees on the Mac later stays usable, which a limit at today's free space
-  would forbid. New disks stay 64 GiB (`install.sh`). Running out of space on the Mac can happen
-  under any limit, so the launcher warns before booting when the volume's free space is below both
-  what the disk can still grow and 20 GiB (Continue or Quit; once per launcher session).
+- Disk: from 16 GiB, or what its files need, to what fits on the Mac (ADR-0051). At first the only upper
+  limit was the size of the volume. New disks stay 64 GiB (`install.sh`). The disk is sparse and other
+  files can fill the Mac later under any limit, so the launcher warns before booting when the volume's
+  free space is below both what the disk can still grow and 20 GiB (Continue or Quit; once per launcher
+  session).
 - Saved values outside this Mac's limits load as the nearest allowed value. Settings labels show
   the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
   their help.
-- **Restore Defaults** in Settings fills the form with this Mac's defaults: vCPUs, vCPU QoS on,
-  guest memory, the standard screenshots folder, the `default` guest disk
-  (when it exists) and Balanced camera quality; the disk keeps its capacity. Apply saves them
+- **Reset** in Settings (first named Restore Defaults) fills the form with this Mac's defaults:
+  vCPUs, vCPU QoS on, guest memory, the standard screenshots folder, the `default` guest disk
+  (when it exists), its default capacity (ADR-0051) and Balanced camera quality. Apply saves them
   and Cancel discards them.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
   release) applies to it.
 - `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory minus
-  4 GiB; development guests may still be smaller than the app allows.
+  4 GiB (or 8 GiB, if that is more); development guests may still be smaller than the app allows.
 - **vCPU QoS** in Settings defaults to on and applies at the next launch. When on, libkrun
   requests user-interactive QoS for vCPU threads so macOS prefers performance cores.
   When off, vCPU threads inherit their QoS (`patches/libkrun/0004` and `0005`). The project owner
@@ -1089,6 +1092,134 @@ the speaker played, at its room-noise floor. A near-end sound passed with 1.1 dB
 alone and 8.5 dB while the game played, and VRChat ran without underruns
 ([measurement](measurements/2026-12-23-aec3.md)).
 
+## ADR-0048 — Show Settings as Liquid Glass inside the game window (requested by the project owner, 2026-12-23)
+
+On macOS 26 and later, Settings no longer opens a window in front of the game. A glass button in the
+top right corner of the game window grows into a panel over the right side of the game, laid out
+like a Liquid Glass sheet in iOS, and shrinks back into the button. The Settings window stays for
+the first launch, for startup errors, for macOS 15 and for builds with an SDK older than macOS 26.
+Both show the build version and the Mac at the top.
+
+**The executor draws the panel, and the launcher decides.** The game window belongs to the
+sandboxed executor. Glass has to be in that window to blur the game, and a window of the launcher
+over it would have to follow it through moves, Spaces and fullscreen. `app/GameSidebar.swift` is
+therefore a library, `libvfm_sidebar.dylib`, that the executor loads from the app's `Frameworks`
+folder. The panel only edits a draft. It sends the draft to the launcher over a Unix socket in a
+new private folder (`VFM_SETTINGS_SOCKET`), one JSON request of at most 8 KiB per connection. The
+launcher validates and saves as it does for its own window. The executor processes guest data, so
+the launcher does not trust its requests: a screenshots folder counts only if it is the default or
+one that the user chose in the launcher's own panel. The launcher remembers up to eight of them
+(`screenshotsFolders`) and names them to the panel, which offers them again. **[V]** The socket
+rejected unknown disks, paths as disk names, out-of-range resources, unknown camera qualities,
+unknown folders, malformed JSON and oversized requests.
+
+**Input.** The game gets no keyboard or mouse input while the panel is open. The click or the
+Escape key that closes it does not reach the game either, and mouse-look then resumes as in
+ADR-0044. **[V]**
+
+**Changes save themselves** (requested by the project owner). There is no Apply button and no
+confirmation: the panel sends the draft 0.3 seconds after the last change, and when it closes.
+"Applies next launch" marks what the running session does not use yet. It is in the line of the
+section's title, so that nothing moves when it comes. The guest's memory (ADR-0038) is a slider with
+marks up to the Mac's memory, at most nine steps of 4, 8, 16… GiB: 4 GiB apart on a Mac with 24 GB and 16
+on one with 128 GB. Past what macOS can spare, a warning shows, and the slider returns to the most that
+fits. The disk's capacity (ADR-0051) is a
+slider with its marks at equal distances (requested by the project owner; at first each doubling took the
+same length), between which it changes evenly, and a number that a click turns into a text field. It is saved when the slider is let go or the field is left. A dragged
+choice is saved in the same way, not for each choice it passes. The Settings window keeps Apply and a
+field for the capacity. **[V]**
+
+**One center for each corner.** The window's corner, the panel's corner and the round button in it
+are circles around the same point (radius 26, 23 and 16). The Close button takes the button's place,
+and Reset and the website button, which are joined, are in the same way in the panel's other upper
+corner. A window has the 26 pt corner of macOS 26
+only with a toolbar, so the panel's library gives the game window an empty one. The red close button
+is then at that point of its own corner. **[V]** The cost is a title bar of 52 pt instead of 32 pt.
+The game's picture still fills the window, but a click in that strip belongs to the window. The
+title bar passes clicks on the glass to the panel.
+
+**One system glass.** Only the button and the panel that it becomes are the system's glass. Glass
+cannot show what is under other glass. **[R]** (Apple, WWDC25 session 323: “glass can not sample
+other glass”.) On the panel, clear and regular glass were both almost black, also joined with
+`glassEffectUnion`. **[V]** What lies on the panel, its round buttons and its lists, therefore has
+the same look from a system material, an edge light and a shadow. The panel's glass is regular glass
+with 12% white, without which it is almost black over a dark game, and the game around it is not
+shaded (both requested by the project owner). On it is 35% of a color that follows the average of the
+game behind the panel between a darkest and a lightest one, so that the panel suits the game and its text
+stays white (requested by the project owner). Over black, gray and white the panel is 36, 82 and 122 of
+255 and a card on it 57, 99 and 135, on which white text has a contrast of at least 3.5 to 1. **[V]**
+Its lists are one step lighter than the panel in its own color, at most 140 of 255 over a white game. Its
+round buttons are the same over a dark game and lighter over a bright one, at most 182 of 255, which is
+how they looked there while held (requested by the project owner). Their icons stay white, with a thin
+shadow behind them over a bright game. For a short time the round buttons turned light
+with a dark icon over a bright game, as the button that opens the panel still does. The project owner did
+not want that switch in an open panel. The panel's glass is AppKit's `NSGlassEffectView`, always dark:
+SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned
+light over a white game, under white text. **[V]** The panel does not fade in or out: the button grows
+into it, and it uncovers the settings. It is as high as its settings, and they scroll in a lower
+window. The title, the version and the buttons then stay in place. The system's scroll edge effect did
+not blur rows inside clear glass, so each row blurs and fades by how far it is under them.
+
+**Controls that turn into a lens** (requested by the project owner). In iOS 26 a control's thumb
+becomes clear glass while it is used. **[R]** (Apple, WWDC25 sessions 284 and 323.) SwiftUI's
+interactive glass works only on iOS **[R]**, and glass on the panel is almost black, so the app
+draws its own. The choices of camera quality other than the current one are dim, and nothing else marks
+it. A press lifts a lens from it, which is larger than the track and bends, magnifies and tints the
+names under it in the Mac's accent color, and is gone once it has arrived. The capacity's slider lifts
+the same lens, and less and more grow it under a press, which repeats faster the longer it lasts.
+`app/GlassLens.metal` draws
+the lens over the control's own picture. A build without Metal's compiler has no
+`GlassLens.metallib`, and its lens bends nothing. Guest disk and the screenshots location are fields
+that grow into a list of the field's width around the current choice, for a click or a drag. The list
+shrinks into the field at the width of the new name, and its glass thins out only at the end. With
+Reduce Motion nothing lifts, stretches or ripples.
+
+**Website.** The panel's website button sends a request without an address. The launcher opens the
+one page it knows, so the sandboxed process cannot open others.
+
+**The button comes and goes like the camera under iPhone Duo's inner display** (requested by the
+project owner). There a solid dot grows from a point in 0.3 seconds, a ripple runs from it through the
+picture, and its light comes on last. It goes in 0.4 seconds to a point, without a ripple. **[R]**
+(Measured from the frames of two hands-on videos, youtube.com/shorts/6jRGRLQ1Z6Y and
+youtube.com/shorts/XcKF-p6i0Dk. Apple does not describe it.) The button does the same, with its icon as
+the light. No system effect bends the game in a wave, so while the button appears, for about 0.6
+seconds, the executor copies the picture around it from each frame that is on the display, at most 512
+by 512 pixels, and a second shader in `app/GlassLens.metal` runs the wave through the copy. Without
+Metal's compiler there is no wave. **[V]** Its colors were within 8 of 255 of the game's.
+
+**The button and the panel suit the game behind them.** The executor reads the
+color. Four times a second, also while the button is hidden, it copies the pixels at the button's
+place, or 64 small tiles from all over the open panel's place, from a frame that is on the display and
+gives their average to the panel's library. The icon turns dark
+and the button light above 60% brightness, and back below 50%. The guest chooses the size and format
+of its frames: the copy is clipped to the frame, at most 128 by 128 pixels, and other than 32-bit
+formats are not read, which leaves the light icon. No pixels leave the executor, and those of the
+ripple go only back to the same window. **[V]** On a 120 Hz
+display the stand-in picture kept 8.33 ms between frames at the 99th percentile. **[I]** The frame
+pacing during the ripple is unmeasured.
+
+**Light under the pointer** (requested by the project owner). The round buttons get a plain light that is
+brightest under the pointer and moves with it. While Reset or the website button is pressed, the light
+is a drop of glass instead, drawn by the lens.
+
+**A thumb must not size its track.** The slider's filled part was as wide as the thumb's place. A thumb
+that sprang past the end made the track wider, which moved the end and the thumb again: the window froze.
+The track is now an overlay on a view of fixed size. **[V]** A click near the right
+end froze commit 4e866c6, also at the next start. Clicks at both ends, throws past them, 60 quick drags and
+openings with the largest capacity saved do not freeze this version.
+
+**The button stays out of the way of play.** It hides while the Mac's pointer is locked for
+mouse-look. While VRChat draws its own pointer, in its menus, the button shows as that pointer moves
+and goes away after two seconds. Otherwise it shows. It is part of the game view, so it keeps its
+place in fullscreen, which hides the title bar and the toolbar.
+
+**[V]** marks checks with the real `window.m`, launcher and sandbox profile on macOS 26.6, with a
+moving Metal picture and a scripted guest in place of VRChat. VRChat itself went to fullscreen and
+back, and the window kept its size and corners. The first version of the panel also ran over VRChat
+itself, where its glass blurred the live world. **[I]** The frame pacing over VRChat is unmeasured.
+A test build must be outside the home folder: the executor's sandbox cannot read the app there, and
+Metal then fails to start.
+
 ## ADR-0050 — Isolate the voice, gate and amplify the microphone with Apple's audio units (requested by the project owner, 2026-12-24)
 
 The project owner wants the microphone to carry only the player's voice, without background noise
@@ -1123,5 +1254,64 @@ VRChat's own suppressor and activation threshold stay available. RNNoise, which 
 
 **[V]** Measured on synthetic speech, in files, through a loopback device and through a room and the
 built-in microphone ([measurement](measurements/2026-12-24-voice-isolation.md)). A person at the
-microphone and VRChat are still to be tested. If this is merged, the website's first-run Settings picture (ADR-0037) needs
-the new Microphone section.
+microphone and VRChat are still to be tested.
+
+**In Settings with and without Liquid Glass** (requested by the project owner). The rows are in the
+form that the Settings window and the panel in the game window share (ADR-0048). The window, also on
+macOS 15, draws the Mac's sliders, and Apply saves them. The panel draws its own slider with marks
+10 dB apart and saves a level when the pointer rests, also while the slider is held, so that it can be set
+by ear. The level of a gate that is off is dim and cannot be changed. The launcher checks the ranges
+again, because the panel's process handles guest data. **[V]** In the real panel, launcher and sandbox with
+a moving picture in place of VRChat, each control changed the file that the VMM reads, and the launcher
+refused levels out of range, fractions, text and incomplete settings. Without the panel's library
+the game window asked for the Settings window, whose Apply, Cancel and Reset did the same. macOS 15
+itself is untested.
+
+## ADR-0051 — Limit what the guest's files can take without shrinking the disk (requested by the project owner, 2026-12-24)
+
+**Maximum data capacity** could only grow, because ext4 cannot shrink while it is mounted and the
+launcher has no other system to shrink it from. A new disk has 64 GiB, so that was also the least.
+
+**Decision.** The capacity is now a limit on the files in the guest, from 16 GiB to what fits on the
+Mac. A larger one still extends the image and the file system. For a smaller one,
+`scripts/guest-set-capacity.sh` gives the rest of the file system to one file,
+`/var/lib/vfm/capacity-reserve`, with `fallocate`. Its blocks are reserved and never written, so they take
+nothing in the sparse image. The launcher runs the script over SSH before Steam starts, at each
+launch. It counts the 5% that ext4 keeps for root as reserved already, leaves at least
+2 GiB free whatever the capacity is, and trims the file system before the file grows, so that the space
+of deleted files goes back to the Mac.
+
+- No data moves and nothing is truncated, unlike with `resize2fs` to a smaller size, which also needs
+  the disk unmounted. Raising the limit removes the file or cuts it.
+- Steam and VRChat see the free space that is left. `df` counts the reserve as used.
+- The least is 16 GiB (requested by the project owner), or what the image takes on the Mac plus 4 GiB.
+  Linux, Steam, Proton and VRChat take 10 GiB without VRChat's cache, and Steam's last updates of
+  VRChat, Proton and its runtime needed 3.4 GiB together (`BytesToDownload` and `BytesToStage` in its
+  app manifests). A saved limit stays when the files grow past that.
+- The most is what fits on the Mac: its free space and what the image takes already. A larger choice
+  shows a warning and becomes the largest mark that fits, of 16, 32, 48, 64, 128 and 256 GiB and the
+  size of the volume. The launcher checks the limits again when it saves (`fitting` in
+  `app/SettingsForm.swift`).
+- The default, which **Reset** fills in, is 64 GiB, doubled until the files have 8 GiB to grow. It is
+  lowered in steps of 16 GiB until it fits on the Mac, to 16 GiB. Without a saved limit, a launch uses the
+  disk's size, or that default if the disk's size does not fit.
+- `install.sh` refuses a new installation on a Mac with less than 16 GB free, before it downloads
+  anything. The Homebrew cask runs the same script. An update needs 5 GB, for the download and the
+  unpacked system, so a Mac that filled up later still gets updates.
+- **Clear Cache** lowers the least. It trims the file system at once, because the image on the Mac does
+  not shrink before that and Linux trims it only once a week. Each launch trims it in the background too.
+- VRChat limits its cache to 30 GB and accepts no lower limit **[R]**
+  (https://docs.vrchat.com/docs/configuration-file), so with a limit below about 44 GiB the cache can
+  fill the disk. When less than 3 GiB is free at launch, the launcher says so before Steam starts, and
+  offers to clear the cache.
+- A version of the app without this script keeps the last limit, and can only raise the disk's size.
+
+**[V]** In a VM on a copy of the prebuilt image (64 GiB, 1.1 GiB used), a limit of 20 GiB left 18.9 GiB
+free in 82 ms, the image on the Mac stayed at 1.1 GiB after 3 GB were written and deleted, a limit below
+the files' size left 2 GiB, 64 GiB gave everything back, and `e2fsck` found nothing.
+
+**[V]** On a disk with VRChat (64 GiB), the files took 39.7 GiB and the image 45.1 GiB. A trim brought the
+image to 40.2 GiB in 2 s. Clear Cache brought the files to 9.5 GiB and, after a trim, the image to
+10.0 GiB. With a limit of 12 GiB the launcher warned about 2.4 GiB of free space, and VRChat started
+after **Clear Cache** in the warning. **[I]** What VRChat does when its cache fills the disk during play is
+not known.
