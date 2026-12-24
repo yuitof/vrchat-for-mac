@@ -2,7 +2,7 @@
 
 import Foundation
 
-/// What the VMM does to the microphone before the game hears it (ADR-0049, audio/src/voice.rs).
+/// What the VMM does to the microphone before the game hears it (ADR-0050, audio/src/voice.rs).
 struct MicrophoneSettings: Equatable {
     /// The VMM accepts the same ranges.
     static let gateRange = -70.0...(-20.0)

@@ -1,4 +1,4 @@
-//! Voice isolation, a noise gate and gain for the guest's microphones (ADR-0049).
+//! Voice isolation, a noise gate and gain for the guest's microphones (ADR-0050).
 //!
 //! Three of Apple's effect units run in order on each captured period, after the echo
 //! canceller: AUSoundIsolation keeps voices and removes other sound, AUDynamicsProcessor's

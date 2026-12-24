@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Voice isolation, noise gate and gain for the microphone
 
-M1 Max, macOS 26.6, 2026-12-24 (ADR-0049). Everything here is synthetic: speech from macOS's
+M1 Max, macOS 26.6, 2026-12-24 (ADR-0050). Everything here is synthetic: speech from macOS's
 `say`, generated noise, and files or a loopback device. **Not yet tested:** a person at a real
 microphone, and VRChat.
 

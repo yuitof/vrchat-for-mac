@@ -90,7 +90,7 @@ Abseil with Meson for macOS 15.0 into `build/webrtc-apm/libvfm_aec3.a`. The test
 output and compares a cancelled and a raw queue on the default input. Results, including a
 run through the VM and VRChat, are in the [2026-12-23 measurement](measurements/2026-12-23-aec3.md).
 
-## Voice isolation, noise gate and gain (ADR-0049)
+## Voice isolation, noise gate and gain (ADR-0050)
 
 After the echo canceller, each Mac input queue runs up to three of Apple's effect units on the
 host (`audio/src/voice.rs`):

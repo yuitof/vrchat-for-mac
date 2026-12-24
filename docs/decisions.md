@@ -1089,7 +1089,7 @@ the speaker played, at its room-noise floor. A near-end sound passed with 1.1 dB
 alone and 8.5 dB while the game played, and VRChat ran without underruns
 ([measurement](measurements/2026-12-23-aec3.md)).
 
-## ADR-0049 — Isolate the voice, gate and amplify the microphone with Apple's audio units (requested by the project owner, 2026-12-24)
+## ADR-0050 — Isolate the voice, gate and amplify the microphone with Apple's audio units (requested by the project owner, 2026-12-24)
 
 The project owner wants the microphone to carry only the player's voice, without background noise
 or other people talking, and to set its gain. They asked for Apple's frameworks.
