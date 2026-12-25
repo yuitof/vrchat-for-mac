@@ -153,6 +153,7 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         // One field becomes another in the same glass.
         withAnimation(model.expanded ? animation(.spring(duration: 0.42, bounce: 0.16)) : nil) { model.presented = part }
         overlay.openedAt = ProcessInfo.processInfo.systemUptime
+        if let window = overlay.window { overlay.followPointer(at: window.mouseLocationOutsideOfEventStream) }
         overlay.isHidden = false
         overlay.window?.makeFirstResponder(overlay)
         Task {
@@ -177,6 +178,8 @@ final class GameSidebar: NSObject, VfmGameSidebar {
 
     private func hide() {
         let hasCapacity = model.presented == .settings
+        // The window looks for the pointer again, and the dots would be a bar until then.
+        if model.holdsBar, !model.hasBar { model.expandsButton = false }
         Task { await model.save(withCapacity: hasCapacity) }
         withAnimation(animation(.spring(duration: 0.36, bounce: 0.1))) {
             model.expanded = false
@@ -301,17 +304,19 @@ private enum SidebarLayout {
     static let windowCornerRadius: CGFloat = 26
     /// From the window to all glass.
     static let margin: CGFloat = 10
-    /// Of the bar, and of round buttons.
+    /// Of round buttons, and of the circle around an icon in the bar.
     static let buttonSize = (windowCornerRadius - margin) * 2
-    /// From a field to the round buttons in its corners.
+    /// From a field or the bar to the round buttons in it, and between those.
     static let buttonMargin: CGFloat = 7
-    /// Of a field.
+    /// Of a field, and of the bar's ends.
     static let cornerRadius = buttonSize / 2 + buttonMargin
+    static let barWidth = 2 * cornerRadius
     /// From one icon in the bar to the next.
-    static let iconStep: CGFloat = 34
-    static let barLength = buttonSize + 2 * iconStep
+    static let iconStep = buttonSize + buttonMargin
+    /// That of the sound's field.
+    static let barLength = barWidth + 2 * iconStep
     /// From the bar to the button under it and to what is beside it.
-    static let buttonGap: CGFloat = 8
+    static let buttonGap = margin
 
     static let cardInset: CGFloat = 13
     static let cardCornerRadius: CGFloat = 12
@@ -321,66 +326,69 @@ private enum SidebarLayout {
     static let textInset: CGFloat = 14
     /// Below the last line of the header.
     static let headerInset: CGFloat = 8
-    /// From the window's right edge to a field.
-    static let besideBar = margin + buttonSize + buttonGap
-
-    /// As large as what is in the field NEEDS. The settings scroll in a window that is lower.
-    static func size(in game: CGSize, needs: CGSize) -> CGSize {
-        CGSize(width: max(buttonSize, min(needs.width, game.width - margin - besideBar)),
-               height: max(buttonSize, min(needs.height, game.height - margin * 2)))
+    /// What a field needs, without scrolling, and its distance from the window's right edge.
+    struct Needs: Equatable {
+        let size: CGSize
+        let right: CGFloat
     }
 
-    static func frame(in game: NSRect, needs: CGSize) -> NSRect {
+    /// Of what is beside the bar.
+    static let besideBar = margin + barWidth + buttonGap
+
+    /// The settings scroll in a window that is lower.
+    static func size(in game: CGSize, needs: Needs) -> CGSize {
+        CGSize(width: max(buttonSize, min(needs.size.width, game.width - margin - needs.right)),
+               height: max(buttonSize, min(needs.size.height, game.height - margin * 2)))
+    }
+
+    static func frame(in game: NSRect, needs: Needs) -> NSRect {
         let size = size(in: game.size, needs: needs)
-        return NSRect(x: game.maxX - besideBar - size.width, y: game.maxY - margin - size.height,
+        return NSRect(x: game.maxX - needs.right - size.width, y: game.maxY - margin - size.height,
                       width: size.width, height: size.height)
     }
 
     static func dotsFrame(in game: NSRect) -> NSRect {
-        NSRect(x: game.maxX - margin - buttonSize, y: game.maxY - margin - buttonSize, width: buttonSize, height: buttonSize)
+        let inset = margin + buttonMargin + buttonSize
+        return NSRect(x: game.maxX - inset, y: game.maxY - inset, width: buttonSize, height: buttonSize)
     }
 
     /// With the button under it.
     static func barFrame(in game: NSRect) -> NSRect {
-        let dots = dotsFrame(in: game), length = barLength + buttonGap + buttonSize
-        return NSRect(x: dots.minX, y: dots.maxY - length, width: buttonSize, height: length)
+        let length = barLength + buttonGap + barWidth
+        return NSRect(x: game.maxX - margin - barWidth, y: game.maxY - margin - length, width: barWidth, height: length)
     }
 
     /// For the glass, from the top left.
     static func drops(in game: CGRect) -> CornerDrops.Layout {
-        let center = margin + buttonSize / 2
-        return .init(center: CGPoint(x: game.width - center, y: center), width: buttonSize, barLength: barLength,
-                     step: iconStep, gap: buttonGap)
+        .init(center: iconCenter(0, in: game), dotsWidth: buttonSize, width: barWidth, barLength: barLength, step: iconStep,
+              gap: buttonGap)
     }
 
     /// In the bar, from the top. The fields' icons are above it.
     static let cameraIcon = 2
-    private static let choiceSize = CGSize(width: 90, height: 32)
-    static let choiceInset: CGFloat = 3
+    private static let choiceWidth: CGFloat = 90
 
     static func iconCenter(_ index: Int, in game: CGRect) -> CGPoint {
-        CGPoint(x: game.width - margin - buttonSize / 2, y: margin + buttonSize / 2 + CGFloat(index) * iconStep)
+        CGPoint(x: game.width - margin - barWidth / 2, y: margin + barWidth / 2 + CGFloat(index) * iconStep)
     }
 
-    /// The bar with COUNT choices left of the camera's button, with the CURRENT one beside that, as in a menu of the Mac.
-    static func choices(_ count: Int, current: Int, in game: CGRect) -> CGRect {
-        let size = CGSize(width: choiceSize.width + 2 * choiceInset, height: CGFloat(count) * choiceSize.height + 2 * choiceInset)
-        return CGRect(x: game.width - besideBar - size.width,
-                      y: max(margin, iconCenter(cameraIcon, in: game).y - (CGFloat(current) + 0.5) * choiceSize.height - choiceInset),
-                      width: size.width, height: size.height)
+    /// The bar with the camera's choices, one beside each icon.
+    static func choices(in game: CGRect) -> CGRect {
+        let width = choiceWidth + 2 * buttonMargin
+        return CGRect(x: game.width - besideBar - width, y: margin, width: width, height: barLength)
     }
 
-    /// The choice at the height of POINT, which is left of the bar, or nil further away.
-    static func choice(at point: CGPoint, of count: Int, current: Int, in game: CGRect) -> Int? {
-        let frame = choices(count, current: current, in: game)
-        let reach = CGRect(x: frame.minX - 24, y: frame.minY - 16, width: game.width - frame.minX + 24, height: frame.height + 32)
+    /// The one of COUNT choices at the height of POINT, or nil away from them.
+    static func choice(at point: CGPoint, of count: Int, in game: CGRect) -> Int? {
+        let frame = choices(in: game)
+        let reach = CGRect(x: frame.minX - 24, y: frame.minY - margin, width: frame.width + 24, height: frame.height + margin + 40)
         guard reach.contains(point) else { return nil }
-        return min(max(Int(((point.y - frame.minY - choiceInset) / choiceSize.height).rounded(.down)), 0), count - 1)
+        return min(max(Int(((point.y - frame.minY - buttonMargin / 2) / iconStep).rounded(.down)), 0), count - 1)
     }
 
-    static func field(in game: CGRect, needs: CGSize) -> Drop {
+    static func field(in game: CGRect, needs: Needs) -> Drop {
         let size = size(in: game.size, needs: needs)
-        return Drop(frame: CGRect(x: game.width - besideBar - size.width, y: margin, width: size.width, height: size.height),
+        return Drop(frame: CGRect(x: game.width - needs.right - size.width, y: margin, width: size.width, height: size.height),
                     radius: cornerRadius)
     }
 }
@@ -426,7 +434,32 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// There is glass in the corner.
     var hasDrop: Bool { expanded || showsButton }
     /// It is the bar, with the button under it.
-    var hasBar: Bool { expanded || expandsButton || holdsThumb }
+    var hasBar: Bool { holdsThumb || (holdsBar ? pointsAtBar : expanded || expandsButton) }
+    /// The settings' field goes to the window's edge, and the bar's buttons are in it, without glass of their own.
+    var holdsBar: Bool { expanded && presented == .settings }
+    /// The pointer is over the bar in that field. Elsewhere there are only the dots.
+    @Published private(set) var pointsAtBar = false
+    private var leavingBar: Task<Void, Never>?
+
+    /// POINT is from the top left of the GAME, or nil when the pointer has left the field.
+    func followPointer(_ point: CGPoint?, in game: CGRect) {
+        let dots = SidebarLayout.iconCenter(0, in: game), reach = SidebarLayout.barWidth / 2
+        let height = pointsAtBar ? SidebarLayout.barLength : SidebarLayout.barWidth
+        let place = CGRect(x: dots.x - reach, y: dots.y - reach, width: 2 * reach, height: height).insetBy(dx: -4, dy: -4)
+        if point.map(place.contains) == true {
+            leavingBar?.cancel()
+            leavingBar = nil
+            if !pointsAtBar { pointsAtBar = true }
+        } else if pointsAtBar, leavingBar == nil {
+            // Not at once: the pointer can leave it for a moment.
+            leavingBar = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self else { return }
+                (leavingBar, pointsAtBar) = (nil, false)
+            }
+        }
+    }
+    var hasInfo: Bool { hasBar && !holdsBar }
 
     /// A press on the bar, which can go on from one icon to the next.
     struct BarHold: Equatable {
@@ -459,7 +492,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         if barHold == nil {
             let y = drag.start.y - first.y, icon = Int((y / SidebarLayout.iconStep).rounded())
             let grip = y - CGFloat(icon) * SidebarLayout.iconStep
-            guard hasBar, 0...last ~= icon, hypot(drag.start.x - first.x, grip) <= SidebarLayout.buttonSize / 2 else { return }
+            guard hasBar, 0...last ~= icon, abs(drag.start.x - first.x) <= SidebarLayout.barWidth / 2 else { return }
             moveThumb(to: CGFloat(icon))
             barHold = BarHold(grip: grip, closes: expanded && presented?.rawValue == icon)
             showIcon(icon)
@@ -469,7 +502,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         if hold != barHold { barHold = hold }
         guard hold.hasMoved else { return }
         let point = CGPoint(x: drag.start.x + drag.translation.width, y: drag.start.y + drag.translation.height)
-        let isOnBar = point.x > first.x - (SidebarLayout.buttonSize + SidebarLayout.buttonGap) / 2
+        let isOnBar = point.x > first.x - (SidebarLayout.barWidth + SidebarLayout.buttonGap) / 2
         guard isOnBar else {
             moveThumb(to: CGFloat(old))
             return highlightQuality(at: point, in: game)
@@ -517,7 +550,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// Away from the choices, and without a POINT, it is the one that is set.
     private func highlightQuality(at point: CGPoint?, in game: CGRect) {
         guard picksCamera else { return }
-        let new = point.flatMap { SidebarLayout.choice(at: $0, of: Self.cameraQualities.count, current: cameraPick.current, in: game) }
+        let new = point.flatMap { SidebarLayout.choice(at: $0, of: Self.cameraQualities.count, in: game) }
             ?? cameraPick.current
         guard new != cameraPick.highlighted else { return }
         cameraPick.highlighted = new
@@ -541,10 +574,10 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     @Published private(set) var headerHeight: CGFloat = 66
     @Published private(set) var rowsHeight: CGFloat = 160
 
-    func needs(of part: SidebarPart) -> CGSize {
+    func needs(of part: SidebarPart) -> SidebarLayout.Needs {
         switch part {
-        case .settings: CGSize(width: 400, height: headerHeight + rowsHeight)
-        case .sound: SoundField<EmptyView>.size
+        case .settings: .init(size: CGSize(width: 400 + GlassSettings.besideRows, height: headerHeight + rowsHeight), right: SidebarLayout.margin)
+        case .sound: .init(size: SoundField<EmptyView>.size, right: SidebarLayout.besideBar)
         }
     }
     let mouse = MousePress()
@@ -739,15 +772,18 @@ private struct SidebarView: View {
                         DropGlass(drops: [drops.opened], isClear: isSound, joins: CornerDrops.reach).accessibilityHidden(true)
                         if isSound { DropRim(drops: [drops.opened], shade: 0.45) }
                     }
-                    field(SidebarLayout.size(in: game.size, needs: needs))
+                    field(SidebarLayout.size(in: game.size, needs: needs), right: needs.right)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     flow(game, needs) { drops, _ in DropRim(drops: [drops.opened]) }
                 }
                 .modifier(SwipeOffset(swipe: model.swipe))
                 flow(game, needs) { drops, pieces in
-                    DropGlass(drops: pieces, isClear: true, joins: drops.joins).accessibilityHidden(true)
-                    DropRim(drops: pieces, joins: drops.joins, shade: 0.35)
-                    DropRim(drops: pieces, joins: drops.joins)
+                    ZStack(alignment: .topLeading) {
+                        DropGlass(drops: pieces, isClear: true, joins: drops.joins).accessibilityHidden(true)
+                        DropRim(drops: pieces, joins: drops.joins, shade: 0.35)
+                        DropRim(drops: pieces, joins: drops.joins)
+                    }
+                    .modifier(BarGlass(isInField: model.holdsBar, swipe: model.swipe))
                     if drops.popped > 0 { CameraChoices(model: model, drops: drops) }
                     BarIcons(model: model, drops: drops, infoPress: $infoPress)
                 }
@@ -758,13 +794,13 @@ private struct SidebarView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func flow(_ game: CGRect, _ needs: CGSize, @ViewBuilder _ content: @escaping (CornerDrops, [Drop]) -> some View) -> some View {
+    private func flow(_ game: CGRect, _ needs: SidebarLayout.Needs, @ViewBuilder _ content: @escaping (CornerDrops, [Drop]) -> some View) -> some View {
         DropFlow(model: model, game: game, needs: needs, infoPress: infoPress, content: content)
     }
 
     /// What is in the field, which grows from an icon in the bar.
-    private func field(_ size: CGSize) -> some View {
-        let expanded = model.expanded, start = 0.8 * SidebarLayout.buttonSize, inset = (SidebarLayout.buttonSize - start) / 2
+    private func field(_ size: CGSize, right: CGFloat) -> some View {
+        let expanded = model.expanded, start = SidebarLayout.buttonSize, inset = SidebarLayout.buttonMargin
         let shape = RoundedRectangle(cornerRadius: expanded ? SidebarLayout.cornerRadius : start / 2, style: .circular)
         return ZStack(alignment: .topTrailing) {
             if let part = model.presented {
@@ -785,7 +821,7 @@ private struct SidebarView: View {
         .background { ToneFill(tone: model.tone, isOn: expanded && model.presented != .sound) }
         .clipShape(shape)
         .padding(.top, SidebarLayout.margin + (expanded ? 0 : inset + CGFloat(model.source) * SidebarLayout.iconStep))
-        .padding(.trailing, expanded ? SidebarLayout.besideBar : SidebarLayout.margin + inset)
+        .padding(.trailing, expanded ? right : SidebarLayout.margin + inset)
         .allowsHitTesting(expanded)
         .accessibilityHidden(!expanded)
     }
@@ -815,22 +851,22 @@ private struct SidebarView: View {
 private struct DropFlow<Content: View>: View {
     @ObservedObject var model: SidebarModel
     let game: CGRect
-    /// The field's size.
-    let needs: CGSize
+    let needs: SidebarLayout.Needs
     let infoPress: LiquidPress
     @ViewBuilder let content: (CornerDrops, [Drop]) -> Content
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         let layout = SidebarLayout.drops(in: game)
-        let choices = SidebarLayout.choices(SidebarModel.cameraQualities.count, current: model.cameraPick.current, in: game)
+        let choices = SidebarLayout.choices(in: game)
         // Each of these changes with an animation of its own.
-        Animated(AnimatablePair(needs.width, needs.height)) { needs in
-            let field = SidebarLayout.field(in: game, needs: CGSize(width: needs.first, height: needs.second))
+        Animated(AnimatablePair(needs.size.animatableData, needs.right)) { needs in
+            let size = CGSize(width: needs.first.first, height: needs.first.second)
+            let field = SidebarLayout.field(in: game, needs: .init(size: size, right: needs.second))
             Animated(model.expanded ? 1.0 : 0) { expanded in
                 Animated(model.hasDrop ? 1.0 : 0) { grown in
                     Animated(model.hasBar ? 1.0 : 0) { stretched in
-                        Animated(model.hasBar ? 1.0 : 0) { split in
+                        Animated(model.hasInfo ? 1.0 : 0) { split in
                             Animated(model.picksCamera ? 1.0 : 0) { popped in
                                 let drops = CornerDrops(layout: layout, field: field, choices: choices, grown: grown, stretched: stretched,
                                                         split: split, expanded: expanded, source: model.source, popped: popped)
@@ -841,6 +877,7 @@ private struct DropFlow<Content: View>: View {
                             .animation(reducesMotion ? nil : model.picksCamera ? .spring(duration: 0.34, bounce: 0.18) : .timingCurve(0.6, 0, 0.5, 1, duration: 0.26),
                                        value: model.picksCamera)
                         }
+                        .animation(reducesMotion ? nil : .drop(comes: model.hasInfo), value: model.hasInfo)
                     }
                     .animation(reducesMotion ? nil : .drop(comes: model.hasBar), value: model.hasBar)
                 }
@@ -866,6 +903,19 @@ private extension Animation {
     /// Of the glass in the corner and what is on it.
     static func drop(comes: Bool) -> Animation {
         comes ? .timingCurve(0.25, 0.6, 0.2, 1, duration: Ripple.growDuration) : .timingCurve(0.6, 0, 0.5, 1, duration: 0.42)
+    }
+}
+
+/// The bar's glass gives way to that of a field with the bar in it. It is back when the field is swiped away from it.
+@available(macOS 26.0, *)
+private struct BarGlass: ViewModifier {
+    let isInField: Bool
+    @ObservedObject var swipe: SidebarSwipe
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isInField ? min(swipe.distance / 60, 1) : 1)
+            .animation(.easeOut(duration: 0.22), value: isInField)
     }
 }
 
@@ -904,6 +954,7 @@ private struct BarIcons: View {
                 .onHover { hoversInfo = $0 }
                 .modifier(PressStretch(press: infoPress))
                 .modifier(DropSize(part: drops.infoIcon))
+                .allowsHitTesting(model.hasInfo)
                 .modifier(Reachable(model: model, title: "Website", help: "Open the website of VRChat for Mac"))
                 .position(x: drops.info.frame.midX, y: drops.info.frame.midY)
         }
@@ -912,8 +963,8 @@ private struct BarIcons: View {
     /// What the pointer finds. The model follows the press itself, which can go on to another icon.
     private func place(_ index: Int) -> some View {
         Color.clear
-            .frame(width: SidebarLayout.buttonSize, height: SidebarLayout.buttonSize)
-            .contentShape(Circle())
+            .frame(width: SidebarLayout.barWidth, height: SidebarLayout.iconStep)
+            .contentShape(Rectangle())
             .onTapGesture {}
             .onHover { if $0 { hovered = index } else if hovered == index { hovered = nil } }
             .modifier(DropSize(part: drops.icons))
@@ -973,6 +1024,9 @@ private struct BarSymbols: View {
         index == model.chosenIcon || index == hovered && model.hasBar && !model.holdsThumb
     }
 
+    /// In a field it stays a plain circle: there is no glass on glass.
+    private var liftsThumb: Bool { model.holdsThumb && !model.holdsBar }
+
     /// Around the bar, for the glass, which is wider.
     private static let room: CGFloat = 16
 
@@ -980,13 +1034,13 @@ private struct BarSymbols: View {
         let frame = drops.bar.frame.insetBy(dx: -Self.room, dy: -Self.room)
         // The model moves it.
         Animated(model.thumbPlace) { thumb in
-            Animated(model.holdsThumb ? 1.0 : 0) { lift in
+            Animated(liftsThumb ? 1.0 : 0) { lift in
                 Animated(model.hasThumb ? 1.0 : 0) { size in
-                    let center = CGPoint(x: drops.icon(0).x - frame.minX, y: drops.icon(0).y - frame.minY + thumb * drops.layout.step)
-                    let width = (28 + 10 * lift) * size, strength = min(max(lift, 0), 1)
+                    let center = CGPoint(x: drops.layout.center.x - frame.minX, y: drops.icon(0).y - frame.minY + thumb * drops.layout.step)
+                    let width = (SidebarLayout.buttonSize + 18 * lift) * size, strength = min(max(lift, 0), 1)
                     ZStack(alignment: .topLeading) {
                         Circle()
-                            .fill(.white.opacity(0.22 - 0.1 * strength))
+                            .fill(.white.opacity((model.holdsThumb ? 0.34 : 0.22) - 0.22 * strength))
                             .strokeBorder(.white.opacity(0.4 * (1 - strength)), lineWidth: 1)
                             .frame(width: max(width, 0), height: max(width, 0))
                             .position(center)
@@ -1009,7 +1063,7 @@ private struct BarSymbols: View {
                 }
                 .animation(reducesMotion ? nil : model.hasThumb ? .spring(duration: 0.3, bounce: 0.25) : .easeIn(duration: 0.18), value: model.hasThumb)
             }
-            .animation(reducesMotion ? nil : model.holdsThumb ? GlassTrack.lift : GlassTrack.settle, value: model.holdsThumb)
+            .animation(reducesMotion ? nil : liftsThumb ? GlassTrack.lift : GlassTrack.settle, value: liftsThumb)
         }
         .offset(x: frame.minX, y: frame.minY)
     }
@@ -1034,9 +1088,8 @@ private struct CameraChoices: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        let count = CGFloat(SidebarModel.cameraQualities.count), inset = SidebarLayout.choiceInset
-        let height = (drops.choices.height - 2 * inset) / count, shown = Flow.ease(drops.popped, 0.35, 1)
-        VStack(spacing: 0) {
+        let height = SidebarLayout.buttonSize, inset = SidebarLayout.buttonMargin, shown = Flow.ease(drops.popped, 0.35, 1)
+        VStack(spacing: inset) {
             ForEach(Array(SidebarModel.cameraQualities.enumerated()), id: \.element.id) { index, quality in
                 Text(quality.name)
                     .foregroundStyle(.white.opacity(index == model.cameraPick.highlighted ? 1 : 0.7))
@@ -1047,7 +1100,8 @@ private struct CameraChoices: View {
         .font(.system(size: 13, weight: .semibold))
         .background(alignment: .top) {
             // Like the circle around an icon.
-            Capsule().fill(.white.opacity(0.22)).strokeBorder(.white.opacity(0.4), lineWidth: 1).frame(height: height).offset(y: CGFloat(model.cameraPick.highlighted) * height)
+            Capsule().fill(.white.opacity(0.22)).strokeBorder(.white.opacity(0.4), lineWidth: 1).frame(height: height)
+                .offset(y: CGFloat(model.cameraPick.highlighted) * SidebarLayout.iconStep)
         }
         .animation(reducesMotion ? nil : .spring(duration: 0.2, bounce: 0.2), value: model.cameraPick.highlighted)
         .padding(inset)
@@ -1256,7 +1310,7 @@ private final class Ripple: ObservableObject {
 
     /// For the shader at TIME.
     static func arguments(_ layout: CornerDrops.Layout, from origin: CGPoint, time: Double) -> [Shader.Argument] {
-        let radius = layout.width / 2, part = Flow.part(time, start, end)
+        let radius = layout.dotsWidth / 2, part = Flow.part(time, start, end)
         // Fast at first, as in water.
         func out(_ time: Double) -> CGFloat {
             let left = 1 - Flow.part(time, start, end)
@@ -1325,6 +1379,9 @@ private struct RippleView: View {
 /// Settings laid out like a Liquid Glass sheet in iOS.
 @available(macOS 26.0, *)
 private struct GlassSettings: View {
+    /// For the bar's buttons, which are in the field too. They have the same space on both sides.
+    static let besideRows = SidebarLayout.barWidth - SidebarLayout.cardInset
+
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
 
@@ -1346,6 +1403,7 @@ private struct GlassSettings: View {
                 }
             }
             .padding(SidebarLayout.cardInset)
+            .padding(.trailing, Self.besideRows)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.measured(rows: $0) }
             .padding(.top, model.headerHeight)
         }
@@ -2631,12 +2689,12 @@ private final class TitlebarPassage: NSView {
 
     /// While a field is open. The rest of the title bar drags the window.
     var coveredWidth: CGFloat? {
-        didSet { setFrameSize(NSSize(width: coveredWidth ?? SidebarLayout.buttonSize + 2 * SidebarLayout.margin, height: frame.height)) }
+        didSet { setFrameSize(NSSize(width: coveredWidth ?? SidebarLayout.barWidth + 2 * SidebarLayout.margin, height: frame.height)) }
     }
 
     init(to overlay: SidebarOverlay) {
         self.overlay = overlay
-        super.init(frame: NSRect(x: 0, y: 0, width: SidebarLayout.buttonSize + 2 * SidebarLayout.margin,
+        super.init(frame: NSRect(x: 0, y: 0, width: SidebarLayout.barWidth + 2 * SidebarLayout.margin,
                                  height: SidebarLayout.windowCornerRadius * 2))
         setAccessibilityElement(false)
     }
@@ -2697,7 +2755,16 @@ private final class SidebarOverlay: NSView {
         }
     }
 
+    /// Gets the pointer's way without being in the way of the events.
+    private final class PointerFollower: NSResponder {
+        weak var overlay: SidebarOverlay?
+        override func mouseEntered(with event: NSEvent) { overlay?.followPointer(at: event.locationInWindow) }
+        override func mouseMoved(with event: NSEvent) { overlay?.followPointer(at: event.locationInWindow) }
+        override func mouseExited(with event: NSEvent) { overlay?.followPointer(at: nil) }
+    }
+
     private let model: SidebarModel
+    private let follower = PointerFollower()
     /// The system's uptime when the sidebar opened.
     var openedAt = -TimeInterval.infinity
 
@@ -2714,6 +2781,9 @@ private final class SidebarOverlay: NSView {
         content.safeAreaRegions = []
         content.autoresizingMask = [.width, .height]
         addSubview(content)
+        follower.overlay = self
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                                       owner: follower))
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Settings")
@@ -2728,6 +2798,12 @@ private final class SidebarOverlay: NSView {
         let field = model.expanded ? model.presented.map { SidebarLayout.frame(in: bounds, needs: model.needs(of: $0)) } : nil
         let isOnGlass = bar.contains(place) || field?.contains(place) == true
         return isOnGlass ? super.hitTest(point) : nil
+    }
+
+    /// PLACE is in the window.
+    func followPointer(at place: NSPoint?) {
+        let point = place.map { convert($0, from: nil) }.map { CGPoint(x: $0.x, y: bounds.height - $0.y) }
+        model.followPointer(point, in: bounds)
     }
 
     private func endsDoubleClick(_ event: NSEvent) -> Bool {

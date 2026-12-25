@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// What is in the game window's sound field (ADR-0054): the microphone's sound now as others hear it (ADR-0056), and
+// What is in the game window's sound field (ADR-0054): the microphone's sound now as others hear it (ADR-0056), with
 // a dial for the noise gate's level. Two fingers that swipe up or down turn it.
 #if compiler(>=6.2)
 import SwiftUI
@@ -38,53 +38,72 @@ final class GateMove {
     }
 }
 
-/// Of the dial and the bars.
-private let soundHeight: CGFloat = 64
-
-/// The title, the SWITCHES in the top right corner, and the sound under them.
+/// The SWITCHES in the top right corner over the sound, whose dial and bars have their middle at that of the field.
 @available(macOS 26.0, *)
 struct SoundField<Switches: View>: View {
-    /// Its size, and the space around the switches.
-    static var size: CGSize { CGSize(width: 300, height: 7 + 32 + 8 + soundHeight + 13) }
-    static var inset: CGFloat { 7 }
+    /// Its size, with the height of the bar beside it.
+    static var size: CGSize { CGSize(width: 300, height: 124) }
+    /// Around the switches and between them, as in the bar.
+    private static var inset: CGFloat { 7 }
+    /// Around the sound.
+    private static var margins: CGSize { CGSize(width: 16, height: 13) }
 
     @Binding var audio: AudioSettings
     /// Of the running virtual machine.
     let levels: AudioLevels?
     let isOpen: Bool
     @ViewBuilder let switches: Switches
+    @State private var switchesSize = CGSize.zero
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Text("Microphone").font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                switches
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                // As wide as the longest one, so that the dial stays in its place.
+                Text("−50").hidden()
+                    .overlay(alignment: .trailing) {
+                        if audio.gate { Counter(value: audio.gateLevel) } else { Text("Off").fixedSize() }
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .accessibilityHidden(true)
+                ThresholdDial(audio: $audio)
             }
-            .padding(.leading, 9)
-            .frame(height: 32)
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    // As wide as the longest one, so that the dial stays in its place.
-                    Text("−50").hidden()
-                        .overlay(alignment: .trailing) {
-                            if audio.gate { Counter(value: audio.gateLevel) } else { Text("Off").fixedSize() }
-                        }
-                        .font(.system(size: 12, weight: .semibold))
-                        .monospacedDigit()
-                        .accessibilityHidden(true)
-                    ThresholdDial(audio: $audio)
-                }
-                MicrophoneSpectrum(levels: levels, isRunning: isOpen && levels != nil)
-            }
-            .frame(height: soundHeight)
-            .padding(.horizontal, 9)
-            .animation(reducesMotion ? nil : .interactiveSpring(response: 0.18, dampingFraction: 0.9), value: audio.gatePlace)
+            spectrum
         }
-        .padding(.horizontal, Self.inset)
-        .padding(.top, Self.inset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, Self.margins.width)
+        .padding(.vertical, Self.margins.height)
+        .animation(reducesMotion ? nil : .interactiveSpring(response: 0.18, dampingFraction: 0.9), value: audio.gatePlace)
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: Self.inset) { switches }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { switchesSize = $0 }
+                .padding(Self.inset)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Microphone")
+    }
+
+    /// Blurred and dimmer behind the switches, so that they can be seen well.
+    private var spectrum: some View {
+        let bars = MicrophoneSpectrum(levels: levels, isRunning: isOpen && levels != nil)
+        return ZStack {
+            bars.mask {
+                Rectangle()
+                    .overlay(alignment: .topTrailing) { behindSwitches.blendMode(.destinationOut) }
+                    .compositingGroup()
+            }
+            bars.blur(radius: 4).opacity(0.38).mask(alignment: .topTrailing) { behindSwitches }
+        }
+    }
+
+    /// A soft shape around them, in the space of the bars.
+    private var behindSwitches: some View {
+        let room: CGFloat = 5
+        return Capsule()
+            .frame(width: switchesSize.width + 2 * room, height: switchesSize.height + 2 * room)
+            .blur(radius: 4)
+            .offset(x: Self.margins.width - Self.inset + room, y: Self.inset - Self.margins.height - room)
     }
 }
 
@@ -94,6 +113,8 @@ private struct ThresholdDial: View {
     static let needle = Color(red: 1, green: 0.27, blue: 0.25)
     /// From one mark to the next.
     static let step: CGFloat = 7
+    /// How many marks there are up and down from the line, with one that comes or goes.
+    private static let reach = 7
     private static let markWidth: CGFloat = 11, needleWidth: CGFloat = 22
 
     @Binding var audio: AudioSettings
@@ -107,7 +128,7 @@ private struct ThresholdDial: View {
             Color.clear
             Animated(Double(audio.gatePlace)) { place in
                 ZStack(alignment: .leading) {
-                    ForEach(-5...5, id: \.self) { index in
+                    ForEach(-Self.reach...Self.reach, id: \.self) { index in
                         // Up from the line, in marks. They go up with the fingers.
                         let distance = place - place.rounded() + Double(index)
                         Capsule()
@@ -136,9 +157,9 @@ private struct ThresholdDial: View {
         .accessibilityRepresentation { VStack { GateRepresentation(audio: $audio) } }
     }
 
-    /// Of a mark that is DISTANCE marks from the line: less further away, and none under it. Four are left on each side.
+    /// Of a mark that is DISTANCE marks from the line: less further away, and none under it.
     private static func brightness(_ distance: Double) -> Double {
-        min(distance, 1) * max(0, 0.95 - 0.22 * max(0, distance - 1)) * min(1, max(0, 5 - distance))
+        min(distance, 1) * max(0, 0.95 - 0.14 * max(0, distance - 1)) * min(1, max(0, Double(reach) - distance))
     }
 
     private func follow(_ distance: CGFloat) {

@@ -1500,20 +1500,26 @@ guest's pointer is free. They are gone during mouse-look.
 - **The dots** come with one round ripple through the game. When the pointer is within 40 points of them they
   grow into a bar with a gear, a speaker and a camera, and a round button for the website comes off its lower
   end like a drop. That has no ripple. Nothing fades: what goes shrinks.
-- **The gear and the speaker** each open a field of glass beside the bar, 10 points from the window's edges
-  and 8 from the bar, which stays. The open one has a circle around its icon, and the icon is filled. So is
-  the one under the pointer. All icons are white and none takes the accent color.
+- **The gear and the speaker** each open a field of glass. The open one has a circle around its icon, and the icon
+  is filled. So is the one under the pointer. All icons are white and none takes the accent color.
+- **Everything is on one grid.** Circles are 32 points wide and 7 from each other and from the edge of what they are
+  in. Three of them make the bar 46 wide and 124 high, which is the height of the sound's field beside it and
+  of the camera's qualities, each level with an icon. All glass is 10 points from the window and from other glass.
+- **The bar is in the settings' field.** Its first icon has the place of a round button in that field's corner, so
+  the field goes to the window's edge and nothing moves. There is no glass on glass: the icons are on the field
+  itself, and the circle stays plain while it is held. There it is only the three dots until the pointer is
+  over the bar, and there is no button for the website.
 - **A press opens a field at once,** not its release. While the button is held, its circle is a larger drop of clear
   glass that bends the icons under it. It goes with the pointer up and down the bar, over all three icons, and what
   is beside the bar changes with it. A click on the open one closes it, on the release.
 - **The camera** has no field. While the bar is held there, a second bar beside it has the qualities. Up and down left of
   the bar moves through them and leaves the icon. The one that the pointer is on is white in a pale capsule, the
   others are slightly dimmed, and letting go takes it. On the bar itself, letting go changes nothing.
-- **The microphone's field** has the switches for echo suppression and voice isolation in its top right corner,
-  and the sound now as bars that grow up and down from the middle, one for each pitch (ADR-0056). They show what
+- **The microphone's field** has no title. The switches for echo suppression and voice isolation are in its top right
+  corner over the sound, which is blurred and dimmer behind them. It shows the sound now as bars that grow up and down from the middle, one for each pitch (ADR-0056). They show what
   the game gets, after the gate and the gain, so there is no line for the threshold in them.
-- **The noise gate's threshold** is a dial at the left. Its red line stays in the middle, with as many marks
-  above as below, and the number beside it has no unit. Two fingers that swipe up or down anywhere on the field
+- **The noise gate's threshold** is a dial at the left. Its red line stays in the middle of the field, with as many
+  marks above as below, and the number beside it has no unit. Two fingers that swipe up or down anywhere on the field
   turn it, up for a higher level also with natural scrolling. All the way down, the gate is off.
 - **Its number counts** like a mechanical counter: digits go down while it increases and up while it
   decreases. The view is the one of the guest disk branch, where the owner asked for the same.
@@ -1524,7 +1530,7 @@ guest's pointer is free. They are gone during mouse-look.
 fixed scale and through the bars of the sound; bars that grew from the bottom, and bars for the last seconds; a higher field; a ripple around the
 whole bar; a bar that became the field; a drop in the accent color, and then icons in it.
 
-**[V]** In the real sidebar with a moving picture in place of VRChat, 72 checks pass: opening, closing and changing
+**[V]** In the real sidebar with a moving picture in place of VRChat, 73 checks pass: opening, closing and changing
 fields by clicks, drags, keys and swipes, the camera, the dial in both directions, and the settings.
 VRChat itself, a person at the microphone and macOS 15 are still to be tested.
 

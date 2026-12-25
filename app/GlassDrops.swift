@@ -76,7 +76,9 @@ struct CornerDrops {
     struct Layout {
         /// Of the dots, which is that of the bar's first icon, from the top left of the game.
         let center: CGPoint
-        /// Of the dots, the bar and the button under it.
+        /// Of the dots, which is that of the circle around an icon.
+        let dotsWidth: CGFloat
+        /// Of the bar and the button under it.
         let width: CGFloat
         let barLength: CGFloat
         /// From one icon in the bar to the next.
@@ -90,7 +92,7 @@ struct CornerDrops {
 
     /// Pieces that are half as far from each other join. More than the gap, so that a neck lasts, but not by so much
     /// that pieces at rest change their shapes.
-    static let reach: CGFloat = 12
+    static let reach: CGFloat = 15
     private static let dotStep: CGFloat = 6
 
     let layout: Layout
@@ -117,7 +119,8 @@ struct CornerDrops {
 
     /// The dots' drop, or the bar.
     var bar: Drop {
-        let width = layout.width * size, length = width + (layout.barLength - layout.width) * stretched * size
+        let width = (layout.dotsWidth + (layout.width - layout.dotsWidth) * stretched) * size
+        let length = width + (layout.barLength - layout.width) * stretched * size
         return Drop(frame: CGRect(x: layout.center.x - width / 2, y: layout.center.y - width / 2, width: width, height: length),
                     radius: width / 2)
     }
@@ -125,7 +128,7 @@ struct CornerDrops {
     /// Something on its way out of the bar, from inside of it at an icon.
     private func out(of index: Int, to end: Drop, by part: Double) -> Drop {
         guard part > 0 else { return .none }
-        return Drop(center: icon(index), width: layout.width * 0.8, height: layout.width * 0.8).mixed(with: end, by: part)
+        return Drop(center: icon(index), width: layout.dotsWidth, height: layout.dotsWidth).mixed(with: end, by: part)
     }
 
     var opened: Drop { out(of: source, to: field, by: expanded) }
@@ -134,7 +137,7 @@ struct CornerDrops {
     /// Runs ahead of the bar's end.
     var info: Drop {
         guard split > 0 else { return .none }
-        let width = layout.width * size
+        let width = bar.frame.width
         return Drop(center: CGPoint(x: layout.center.x, y: layout.center.y + layout.info * split * size), width: width, height: width)
     }
 
