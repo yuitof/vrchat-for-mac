@@ -35,26 +35,32 @@ struct HostResources: Codable, Equatable {
 
     var cpuRange: ClosedRange<Int> { min(Self.minimumCPUs, logicalCores)...logicalCores }
 
-    /// Guest memory is a multiple of this, so that the choices are sizes memory comes in.
-    static let memoryStepGiB = 4
+    /// Sizes that memory usually comes in.
+    private static let memoryMilestonesGiB = [12, 16, 24, 32, 48, 64, 96, 128, 256, 512, 1024]
 
-    private static func wholeSteps(_ gib: Int) -> Int { gib / memoryStepGiB * memoryStepGiB }
-
-    var memoryRange: ClosedRange<Int> {
-        Self.minimumMemoryGiB...max(Self.minimumMemoryGiB, Self.wholeSteps(memoryGiB - Self.hostReserveGiB))
+    /// Settings offers the milestones that are multiples of this: fewer small ones on a larger Mac.
+    private var memoryStepGiB: Int {
+        switch memoryGiB {
+        case ...24: 4
+        case ...64: 8
+        case ...128: 16
+        default: 32
+        }
     }
 
-    /// The marks of the memory slider: at most nine steps of 4, 8, 16… GiB up to the Mac's memory.
-    var memoryMarks: [Int] {
-        var step = Self.memoryStepGiB
-        while memoryGiB / step > 9 { step *= 2 }
-        return [Self.minimumMemoryGiB] + stride(from: step, through: max(memoryGiB, step), by: step)
-            .filter { $0 > Self.minimumMemoryGiB }
+    /// The most guest memory that this Mac can spare.
+    var maximumMemoryGiB: Int { max(Self.minimumMemoryGiB, memoryGiB - Self.hostReserveGiB) }
+
+    /// The guest memory to choose from, ascending: the minimum, this Mac's milestones and the maximum.
+    var memoryChoices: [Int] {
+        guard maximumMemoryGiB > Self.minimumMemoryGiB else { return [Self.minimumMemoryGiB] }
+        let milestones = Self.memoryMilestonesGiB.filter { $0 % memoryStepGiB == 0 && $0 < maximumMemoryGiB }
+        return [Self.minimumMemoryGiB] + milestones + [maximumMemoryGiB]
     }
 
-    /// The nearest guest memory that this Mac allows.
+    /// The choice nearest to GIB, the larger one of two as near.
     func allowedMemory(_ gib: Int) -> Int {
-        memoryRange.clamp(Self.wholeSteps(gib + Self.memoryStepGiB / 2))
+        memoryChoices.reversed().min { abs($0 - gib) < abs($1 - gib) } ?? Self.minimumMemoryGiB
     }
 
     /// Two performance cores left to macOS and the GPU executor, between 6 and 8 vCPUs. VRChat is
@@ -63,10 +69,12 @@ struct HostResources: Codable, Equatable {
         cpuRange.clamp(min(8, max(Self.minimumCPUs, performanceCores - 2)))
     }
 
-    /// Everything but 8 GiB for macOS and Metal, between 8 and 24 GiB. The home world fits in 8 GiB with
-    /// compressed swap; busy instances have needed more than 12 GiB. Unused guest memory returns to macOS.
+    /// 24 GiB, or the choice after it, if that leaves 8 GiB for macOS and Metal. Otherwise the largest choice
+    /// that does. The home world fits in 8 GiB with compressed swap; busy instances have needed more than
+    /// 12 GiB. Unused guest memory returns to macOS.
     var defaultMemoryGiB: Int {
-        memoryRange.clamp(Self.wholeSteps(min(24, max(8, memoryGiB - 8))))
+        let choices = memoryChoices.filter { $0 <= memoryGiB - 8 }
+        return choices.first { $0 >= 24 } ?? choices.last ?? Self.minimumMemoryGiB
     }
 
     private static func sysctl(_ name: String) -> Int? {

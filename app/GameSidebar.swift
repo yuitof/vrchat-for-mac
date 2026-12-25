@@ -118,13 +118,21 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         model.tone.start(with: model.backdrop)
         model.presentsSettings = true
         overlay.isHidden = false
-        // Lay the settings out in the button's glass first, so that they grow with it.
-        overlay.layoutSubtreeIfNeeded()
         overlay.window?.makeFirstResponder(overlay)
-        DispatchQueue.main.async { [self] in
-            guard isOpen else { return }
-            model.buttonComes = false
-            withAnimation(animation(.spring(duration: 0.5, bounce: 0.24))) { model.expanded = true }
+        Task {
+            // The first time, the settings come with the launcher's reply. Without them the glass would grow to
+            // another height first.
+            let deadline = ContinuousClock.now + .milliseconds(200)
+            while model.draft == nil, model.loadError == nil, .now < deadline {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            // Lay the settings out in the button's glass first, so that they grow with it.
+            overlay.layoutSubtreeIfNeeded()
+            DispatchQueue.main.async { [self] in
+                guard isOpen else { return }
+                model.buttonComes = false
+                withAnimation(animation(.spring(duration: 0.5, bounce: 0.24))) { model.expanded = true }
+            }
         }
     }
 
@@ -205,23 +213,10 @@ private final class PanelTone: ObservableObject {
         return gray + (game - gray) * factor
     }
 
-    private var lighter: SIMD3<Double> { vivid(2) * 0.34 + 0.18 }
-
     /// Of a list on the sidebar: one step lighter, with more of the game's color.
-    var raised: Color { Self.color(lighter) }
+    var raised: Color { Self.color(vivid(2) * 0.34 + 0.18) }
 
-    /// 0 up to a medium game, 1 over a bright one.
-    private var glare: Double { min(max((luminance - 0.3) / 0.4, 0), 1) }
-
-    /// Of a round button: over a bright game as light as a list would be with the light of a press.
-    var button: Color { Self.color(lighter + (1 - lighter) * 0.44 * glare) }
-
-    var icon: Color { Self.color(game * 0.14 + 0.86) }
-
-    /// Behind the icon, which stays white on that light glass.
-    var iconShadow: Color { .black.opacity(0.45 * glare) }
-
-    /// How strong the light under the pointer is. A white icon needs it weaker on lighter glass.
+    /// How strong the light under the pointer is. A white icon needs it weaker over a bright game.
     var light: CGFloat { 1 - 0.6 * luminance }
 
     /// In steps, because the text is laid out again when it changes.
@@ -279,6 +274,8 @@ private extension EnvironmentValues {
 
 /// The corners of the window and of the sidebar and the round button share one center.
 private enum SidebarLayout {
+    /// Of the cards, the fields in them and the buttons beside the title.
+    static let fieldFill = Color.white.opacity(0.1)
     /// The corner radius of a window with a toolbar in macOS 26.
     static let windowCornerRadius: CGFloat = 26
     /// From the window to the sidebar.
@@ -838,7 +835,7 @@ private struct GlassCard<Content: View>: View {
                     }
                 }
             }
-            .background(.white.opacity(0.1), in: .rect(cornerRadius: SidebarLayout.cardCornerRadius))
+            .background(SidebarLayout.fieldFill, in: .rect(cornerRadius: SidebarLayout.cardCornerRadius))
         }
     }
 }
@@ -1194,7 +1191,8 @@ private struct CapacityRow: View {
 
     var body: some View {
         SliderRow(title: "Maximum data capacity", warning: draft.capacityWarning ?? draft.capacityCorrection) {
-            CapacityNumber(model: model, value: value, isEditable: draft.resizableDisk != nil)
+            CapacityNumber(model: model, value: value, isMaximum: value == draft.resizableDisk?.maximumCapacityGiB,
+                           isEditable: draft.resizableDisk != nil)
         } slider: {
             if let disk = draft.resizableDisk {
                 GlassSlider(title: "Maximum data capacity", unit: "GiB",
@@ -1211,40 +1209,31 @@ private struct CapacityRow: View {
     }
 }
 
-/// The guest's memory, in steps of 4 GiB. The marks go up to the Mac's memory, but macOS needs some of it.
+/// The guest's memory. The slider stops only at its marks, and the last one is the most this Mac can spare.
 @available(macOS 26.0, *)
 private struct MemoryRow: View {
     @ObservedObject var draft: SettingsDraft
     /// While the slider is held. The draft is saved as soon as it changes.
     @State private var dragged: Int?
-    @State private var correction: String?
 
     private var host: HostResources { draft.snapshot.host }
     private var value: Int { dragged ?? draft.configuration.memoryGiB }
-    private var warning: String? {
-        value > host.memoryRange.upperBound ? "macOS needs at least \(HostResources.hostReserveGiB) GB" : nil
-    }
 
     var body: some View {
-        SliderRow(title: "Guest memory", warning: warning ?? correction) {
+        SliderRow(title: "Guest memory", warning: nil) {
             Text("\(value) of \(host.memoryGiB) GB").modifier(RollingNumber(value: value))
                 .frame(height: ListLabel.height)
         } slider: {
             // A Mac with 8 GB has no choice.
-            if host.memoryMarks.count > 1 {
+            if host.memoryChoices.count > 1 {
                 GlassSlider(title: "Guest memory", unit: "GB", value: Binding { value } set: { dragged = $0 },
-                            scale: MarkedScale(marks: host.memoryMarks, fixedStep: HostResources.memoryStepGiB)) {
-                    correction = warning
+                            scale: MarkedScale(marks: host.memoryChoices, stopsBetweenMarks: false)) {
                     withAnimation(GlassTrack.settle) {
-                        draft.configuration.memoryGiB = host.allowedMemory(value)
+                        draft.configuration.memoryGiB = value
                         dragged = nil
                     }
                 }
             }
-        }
-        .task(id: correction) {
-            guard correction != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
-            correction = nil
         }
     }
 }
@@ -1315,6 +1304,8 @@ private struct WarningLabelStyle: LabelStyle {
 private struct CapacityNumber: View {
     @ObservedObject var model: SidebarModel
     let value: Int
+    /// VALUE is the slider's last mark.
+    let isMaximum: Bool
     let isEditable: Bool
     @State private var isHovered = false
     @FocusState private var isFocused: Bool
@@ -1341,7 +1332,7 @@ private struct CapacityNumber: View {
                     .onChange(of: isFocused) { if !isFocused { model.finishTyping() } }
                 Text("GiB")
             } else {
-                Text("\(value) GiB").modifier(RollingNumber(value: value))
+                Text(isMaximum ? "Max" : "\(value) GiB").modifier(RollingNumber(value: value))
             }
         }
         .padding(.horizontal, 11)
@@ -1363,11 +1354,12 @@ private struct CapacityNumber: View {
     }
 }
 
-/// Sizes on a track with its marks at equal distances. Between two marks they change evenly.
+/// Sizes on a track with its marks at equal distances. Between two marks they change evenly, or not at all.
 private struct MarkedScale {
     /// Ascending, at least two.
     let marks: [Int]
     var fixedStep: Int?
+    var stopsBetweenMarks = true
 
     private func clamp(_ value: Int) -> Int { min(max(value, marks[0]), marks[marks.count - 1]) }
 
@@ -1384,6 +1376,7 @@ private struct MarkedScale {
 
     func value(at part: CGFloat) -> Int {
         let place = min(max(part, 0), 1) * CGFloat(marks.count - 1)
+        guard stopsBetweenMarks else { return marks[Int(place.rounded())] }
         let index = min(Int(place), marks.count - 2)
         let (from, to) = (marks[index], marks[index + 1])
         let exact = CGFloat(from) + (place - CGFloat(index)) * CGFloat(to - from)
@@ -1393,6 +1386,9 @@ private struct MarkedScale {
 
     /// The next step from VALUE, up or down.
     func next(from value: Int, up: Bool) -> Int {
+        guard stopsBetweenMarks else {
+            return (up ? marks.first { $0 > value } : marks.last { $0 < value }) ?? clamp(value)
+        }
         let step = step(at: up ? value : value - 1)
         return clamp(up ? (value / step + 1) * step : (value - 1) / step * step)
     }
@@ -1599,7 +1595,7 @@ private struct ListField: View {
             .foregroundStyle(.white)
             // The list has the name until it is back in the field.
             .opacity(model.presentedList == picker.title ? 0 : 1)
-            .background(.white.opacity(0.1), in: Capsule())
+            .background(SidebarLayout.fieldFill, in: Capsule())
             .clipShape(Capsule())
             .contentShape(Capsule())
             .animation(reducesMotion ? nil : FieldList.resize, value: picker.selection)
@@ -1808,7 +1804,7 @@ private struct GlassIconStyle: LabelStyle {
     }
 }
 
-/// Reset and the website, joined in one piece of glass.
+/// Reset and the website, joined in one capsule.
 @available(macOS 26.0, *)
 private struct HeaderTools: View {
     @ObservedObject var model: SidebarModel
@@ -1847,29 +1843,25 @@ private struct HeaderTools: View {
             .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $resetPress))
             // The arrow turns once, because the changes can be out of sight.
             .symbolEffect(.rotate.counterClockwise, options: .speed(2.5), value: resets)
-            .foregroundStyle(tone.icon.opacity(draft.showsDefaults ? 0.4 : 1))
+            .opacity(draft.showsDefaults ? 0.4 : 1)
             .disabled(draft.showsDefaults)
             .help("Reset to this Mac’s recommended settings.")
             Rectangle()
-                .fill(tone.icon.opacity(0.3))
+                .fill(.white.opacity(0.3))
                 .frame(width: 1, height: 16)
                 .accessibilityHidden(true)
             Button("Website", systemImage: "info", action: model.openWebsite)
                 .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $websitePress))
-                .foregroundStyle(tone.icon)
                 .help("Open the website of VRChat for Mac")
         }
         .labelStyle(GlassIconStyle())
-        .shadow(color: tone.iconShadow, radius: 1.5, y: 0.5)
-        // The drop is over the edge and bends it too.
-        .overlay { GlassEdge(shape: Capsule()) }
         .modifier(PressDrop(x: drop, lift: isLifted ? 1 : 0))
         .onChange(of: press) { follow() }
         .modifier(PointerLight(shape: Capsule(), strength: tone.light, isOn: !press.isPressed) { [isReset = draft.showsDefaults] in
             // Reset has nothing to do.
             !isReset || $0.x > SidebarLayout.buttonSize
         })
-        .modifier(PanelGlass(tone: tone, shape: Capsule(), shadow: 6, hasEdge: false, isButton: true))
+        .background(SidebarLayout.fieldFill, in: Capsule())
         .modifier(PressStretch(press: press))
     }
 }
@@ -1884,12 +1876,12 @@ private struct CloseButton: View {
     var body: some View {
         // The shortcut works when no view has the keyboard. In the text field, Escape leaves that instead.
         Button("Close", systemImage: "xmark", action: model.saveAndClose)
-            .foregroundStyle(tone.icon)
             .labelStyle(GlassIconStyle())
-            .shadow(color: tone.iconShadow, radius: 1.5, y: 0.5)
             .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
             .modifier(PointerLight(shape: Circle(), strength: tone.light))
-            .modifier(ButtonGlass(tone: tone, press: press))
+            .modifier(PressLight(press: press, shape: Circle()))
+            .background(SidebarLayout.fieldFill, in: Circle())
+            .modifier(PressStretch(press: press))
             .keyboardShortcut(model.typedCapacity == nil ? .cancelAction : nil)
             .help("Close")
     }
@@ -1904,37 +1896,22 @@ private struct PanelGlass<Outline: InsettableShape>: ViewModifier {
     var shadowOpacity: CGFloat = 0.35
     /// Of the glass. A list in its field has only the field's own fill.
     var opacity: CGFloat = 1
-    var hasEdge = true
-    var isButton = false
 
     func body(content: Content) -> some View {
         content
-            .background { shape.fill((isButton ? tone.button : tone.raised).opacity(0.8)).opacity(opacity) }
+            .background { shape.fill(tone.raised.opacity(0.8)).opacity(opacity) }
             .background {
                 // It blurs what it covers. A dark one would make the color dull over a bright game.
                 shape.fill(.ultraThinMaterial).environment(\.colorScheme, .light).opacity(opacity)
             }
-            .overlay { if hasEdge { GlassEdge(shape: shape).opacity(opacity) } }
+            .overlay { GlassEdge(shape: shape).opacity(opacity) }
             .background {
                 GlassShadow(shape: shape, radius: shadow, opacity: shadowOpacity * (1 - 0.5 * tone.luminance))
             }
     }
 }
 
-/// A round button on the sidebar.
-private struct ButtonGlass: ViewModifier {
-    let tone: PanelTone
-    let press: LiquidPress
-
-    func body(content: Content) -> some View {
-        content
-            .modifier(PressLight(press: press, shape: Capsule()))
-            .modifier(PanelGlass(tone: tone, shape: Capsule(), shadow: 6, isButton: true))
-            .modifier(PressStretch(press: press))
-    }
-}
-
-/// Light in the glass of a button. It is brightest under the pointer and moves with it.
+/// Light in a button. It is brightest under the pointer and moves with it.
 private struct PointerLight<Outline: Shape>: ViewModifier {
     let shape: Outline
     /// Whether it is a soft shade, because nothing can be brighter than the light glass under it.
@@ -2318,6 +2295,9 @@ private final class SidebarOverlay: NSView {
         let content = Content(rootView: SidebarView(model: model))
         // The window sets the content's size, not the other way around.
         content.sizingOptions = []
+        // The sidebar covers the title bar's place. With that as a safe area, the settings would get an inset
+        // that changes while the glass grows, and be left scrolled by a few points.
+        content.safeAreaRegions = []
         content.autoresizingMask = [.width, .height]
         addSubview(content)
         setAccessibilityElement(true)

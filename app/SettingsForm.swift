@@ -341,7 +341,7 @@ struct VirtualMachineRows: View {
     }
 
     private var memoryHelp: String {
-        "Up to \(host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB."
+        "Up to \(host.maximumMemoryGiB) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB."
     }
 
     private var cpuHelp: String {
@@ -383,8 +383,15 @@ struct VirtualMachineRows: View {
             memoryControl(draft).help(memoryHelp)
         } else {
             LabeledContent {
-                CountStepper(title: "Guest memory", value: $draft.configuration.memoryGiB, range: host.memoryRange,
-                             step: HostResources.memoryStepGiB)
+                let memory = draft.configuration.memoryGiB
+                Stepper("Guest memory",
+                        onIncrement: host.memoryChoices.first { $0 > memory }.map { more in
+                            { draft.configuration.memoryGiB = more }
+                        },
+                        onDecrement: host.memoryChoices.last { $0 < memory }.map { less in
+                            { draft.configuration.memoryGiB = less }
+                        })
+                    .labelsHidden()
             } label: {
                 Text("Guest memory: \(draft.configuration.memoryGiB) of \(host.memoryGiB) GB").help(memoryHelp)
             }
@@ -582,7 +589,6 @@ struct CountStepper: View {
     let title: LocalizedStringKey
     @Binding var value: Int
     let range: ClosedRange<Int>
-    var step = 1
     @Environment(\.countControl) private var countControl
 
     var body: some View {
@@ -590,7 +596,7 @@ struct CountStepper: View {
     }
 
     var stepper: some View {
-        Stepper(title, value: $value, in: range, step: step).labelsHidden()
+        Stepper(title, value: $value, in: range).labelsHidden()
     }
 }
 

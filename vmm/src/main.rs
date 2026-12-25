@@ -346,10 +346,12 @@ impl Host {
         clamp(self.performance.saturating_sub(2).clamp(6, 8), self.cpus()) as u8
     }
 
-    /// Everything but 8 GiB for macOS and Metal, between 8 and 24 GiB, in steps of 4 GiB.
+    /// 24 GiB, or 32 on a Mac with more than 64 GB. Smaller Macs get 16 or 8 GiB, so that macOS and Metal
+    /// have 8 GiB, or what there is.
     fn default_ram_mib(&self) -> u32 {
         // VRChat in a busy instance uses 12 GB and more (the guest's OOM killer ended it at 16).
-        clamp(self.memory_mib.saturating_sub(8192).clamp(8192, 24576) / 4096 * 4096, self.ram_mib()) as u32
+        let most = if self.memory_mib > 65536 { 32768 } else { 24576 };
+        [most, 16384].into_iter().find(|&mib| mib + 8192 <= self.memory_mib).unwrap_or(8192) as u32
     }
 }
 
