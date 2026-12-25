@@ -242,7 +242,8 @@ keyboard or mouse input while the panel is open, and the panel takes on some of 
 The dots show
 whenever the pointer is free, and not during mouse-look.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
-window's display. Settings is also a window before the first launch and after a startup error.
+window's display. Settings is also a window before the first launch and after a startup error. On
+macOS 26 and later, the buttons at the bottom of that window are Liquid Glass.
 The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout
 adds the number of commits since the last release and the commit.
 The launcher's windows open on the desktop you are viewing.

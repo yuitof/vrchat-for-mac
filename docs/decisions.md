@@ -1637,3 +1637,21 @@ The bars in the microphone's field are pitches from low to high, and their heigh
 
 **[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
 through the whole chain, the shape followed the words and was flat in silence.
+
+## ADR-0057 — Liquid Glass buttons in the Settings window (requested by the project owner, 2026-12-25)
+
+On macOS 26 and later, the window that sets up the first launch has the system's Liquid Glass where Apple's
+[Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/materials) want it: on
+its controls and not on its content. **Reset**, **Quit** and **Launch VRChat** are glass over the form, which
+scrolls under them with the system's scroll edge effect in place of a divider. They have one size, and only
+**Launch VRChat** has the accent color. The same window opens after a startup error, with **Cancel** and
+**Apply**.
+
+- **The window itself is not glass.** The guidelines say not to use Liquid Glass in the content layer, such as
+  for an app's background. The first version did that and was dropped.
+- **macOS 15** and builds with an SDK older than macOS 26 keep the window as it was.
+- The splash, Steam sign-in and agreement windows are unchanged.
+
+**[V]** Seen in the light and the dark appearance on macOS 26.6, with enabled and disabled buttons, with
+sample data and without a VM. The white label of the default button was seen only on gray, because the last
+test did not take the keyboard. **[I]** On blue it is white too.

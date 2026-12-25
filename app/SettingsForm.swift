@@ -1186,11 +1186,30 @@ struct SettingsForm: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            form
-            Divider()
-            footer
+            formAndFooter
         }
         .onChange(of: snapshot) { _, new in draft.follow(new) }
+    }
+
+    /// From macOS 26, the buttons are Liquid Glass over the form, which scrolls under them (ADR-0057).
+    @ViewBuilder
+    private var formAndFooter: some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            form.safeAreaBar(edge: .bottom) { footer.controlSize(.large) }
+        } else {
+            formOverFooter
+        }
+        #else
+        formOverFooter
+        #endif
+    }
+
+    @ViewBuilder
+    private var formOverFooter: some View {
+        form
+        Divider()
+        footer
     }
 
     private var header: some View {
@@ -1264,18 +1283,21 @@ struct SettingsForm: View {
             }
             HStack {
                 Button("Reset") { draft.restoreDefaults(withAudio: true) }
+                    .modifier(FooterButton())
                     .disabled(draft.showsDefaults(withAudio: true))
                     .help("Use this Mac’s recommended settings. Apply saves them.")
                 Spacer()
                 if let launch {
-                    Button("Quit", action: close)
+                    Button("Quit", action: close).modifier(FooterButton())
                     Button("Launch VRChat") { Task { await draft.launch(launch) } }
+                        .modifier(FooterButton(isDefault: true))
                         .keyboardShortcut(draft.newDisk == nil ? .defaultAction : nil)
                         // The disk to use may not be ready.
                         .disabled(draft.newDisk != nil || draft.comingDisk != nil)
                 } else {
-                    Button("Cancel", action: close)
+                    Button("Cancel", action: close).modifier(FooterButton())
                     Button("Apply") { Task { _ = await draft.apply() } }
+                        .modifier(FooterButton(isDefault: true))
                         .disabled(!draft.hasChanges || draft.applying || draft.newDisk != nil)
                 }
             }
@@ -1294,5 +1316,30 @@ struct SettingsForm: View {
                 .opacity(visible ? 1 : 0)
                 .accessibilityHidden(!visible)
         }
+    }
+}
+
+/// Liquid Glass where the Mac has it, in the accent color for the default button.
+private struct FooterButton: ViewModifier {
+    var isDefault = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearsActive) private var appearsActive
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            if isDefault {
+                // The style's own label is light blue on blue. In an inactive window the button is gray.
+                content.buttonStyle(.glassProminent)
+                    .foregroundStyle(!isEnabled ? AnyShapeStyle(.secondary) : appearsActive ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            } else {
+                content.buttonStyle(.glass)
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
