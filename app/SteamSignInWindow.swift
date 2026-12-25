@@ -17,6 +17,7 @@ final class SteamSignInWindow: NSWindowController, NSWindowDelegate {
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: window)
         window.title = "Steam Sign-In — VRChat"
+        window.hideTitleBar()
         window.isReleasedWhenClosed = false
         // Open on the desktop in view instead of switching to another one.
         window.collectionBehavior = .moveToActiveSpace
@@ -324,11 +325,19 @@ private struct SteamSignInView: View {
     private static let headerSpacing: CGFloat = 20
     private static let verticalInset: CGFloat = logo == nil ? 28 : 20
 
+    /// Without the logo, a title takes the place of the title bar's (ADR-0057).
+    private static let titleHeight: CGFloat = {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), logo == nil { return 24 }
+        #endif
+        return 0
+    }()
+
     static var contentSize: NSSize {
         let options = formHeight + dividerHeight + qrHeight + 2 * sectionSpacing
         let attributionHeight: CGFloat = 40 // Three lines at the window's fixed width.
         let branding = logo == nil ? 0 : logoHeight + attributionHeight + 2 * headerSpacing
-        return NSSize(width: 410, height: options + branding + 2 * verticalInset)
+        return NSSize(width: 410, height: options + branding + titleHeight + 2 * verticalInset)
     }
 
     @Environment(\.colorScheme) private var colorScheme
@@ -356,7 +365,15 @@ private struct SteamSignInView: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, Self.verticalInset)
+        .padding(.top, Self.titleHeight)
         .frame(width: Self.contentSize.width, height: Self.contentSize.height)
+        .overlay(alignment: .top) {
+            if Self.titleHeight > 0 {
+                Text("Steam Sign-In").font(.headline).padding(.top, 18).accessibilityAddTraits(.isHeader)
+            }
+        }
+        // Beside the window's buttons. Before macOS 26, a title bar is above the content.
+        .ignoresSafeArea(.container, edges: .top)
     }
 
     private var signInContent: some View {
@@ -369,7 +386,7 @@ private struct SteamSignInView: View {
             case .unavailable:
                 VStack(spacing: 12) {
                     Text("Couldn’t connect to Steam sign-in.")
-                    Button("Try Again", action: model.retry)
+                    Button(action: model.retry) { DefaultLabel("Try Again") }.modifier(GlassButton(isDefault: true))
                 }
             case .approve:
                 VStack(spacing: 12) {
@@ -381,7 +398,8 @@ private struct SteamSignInView: View {
                     Text("Enter the Steam Guard code Steam requested.")
                     SecureField("Steam Guard code", text: $model.code)
                         .onSubmit(model.submitCode)
-                    Button("Verify", action: model.submitCode)
+                    Button(action: model.submitCode) { DefaultLabel("Verify") }
+                        .modifier(GlassButton(isDefault: true))
                         .disabled(model.code.isEmpty || model.submitting)
                     if model.signInError { signInError("Steam couldn’t verify that code. Try again.") }
                 }
@@ -402,8 +420,8 @@ private struct SteamSignInView: View {
                         .toggleStyle(.checkbox)
                         .disabled(!model.canRemember || model.submitting)
                     Spacer()
-                    Button("Sign In", action: model.submitPassword)
-                        .buttonStyle(.borderedProminent)
+                    Button(action: model.submitPassword) { DefaultLabel("Sign In") }
+                        .modifier(GlassButton(isDefault: true, fallsBackToProminent: true))
                         .disabled(model.username.isEmpty || model.password.isEmpty || model.submitting)
                 }
                 .padding(.top, 12)

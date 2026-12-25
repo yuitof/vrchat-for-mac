@@ -29,6 +29,7 @@ final class SteamAgreementWindow: NSWindowController, NSWindowDelegate {
                               backing: .buffered, defer: false)
         super.init(window: window)
         window.title = "VRChat Terms and Policies"
+        window.hideTitleBar()
         window.isReleasedWhenClosed = false
         // Open on the desktop in view instead of switching to another one.
         window.collectionBehavior = .moveToActiveSpace
@@ -68,8 +69,36 @@ private struct AgreementView: View {
     let failed: () -> Void
     @State private var documentTitle: String?
     @State private var submitting = false
+    /// Of the text, once it has loaded.
+    @State private var pageHeight: CGFloat = 400
 
     var body: some View {
+        content
+            .task {
+                do {
+                    try await Task.sleep(for: .seconds(30))
+                    if documentTitle == nil { failed() }
+                } catch { }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) { fullWindow } else { framed }
+        #else
+        framed
+        #endif
+    }
+
+    private func page(measured: ((CGFloat) -> Void)? = nil) -> some View {
+        AgreementPage(url: url, measured: measured, loaded: { documentTitle = $0 }, failed: failed)
+            .opacity(documentTitle == nil ? 0 : 1)
+            .accessibilityHidden(documentTitle == nil)
+            .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    private var framed: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(documentTitle ?? "License Agreement")
@@ -78,44 +107,80 @@ private struct AgreementView: View {
                 Text("Read the agreement and choose Agree to continue.")
                     .foregroundStyle(.secondary)
             }
-            AgreementPage(url: url, loaded: { documentTitle = $0 }, failed: failed)
-                .opacity(documentTitle == nil ? 0 : 1)
-                .accessibilityHidden(documentTitle == nil)
-                .background(Color(nsColor: .textBackgroundColor))
+            page()
                 .clipShape(.rect(cornerRadius: 6))
                 .overlay {
                     RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(Color(nsColor: .separatorColor))
                         .allowsHitTesting(false)
                 }
-                .overlay {
-                    if documentTitle == nil { ProgressView("Loading agreement…") }
-                }
-                .task {
-                    do {
-                        try await Task.sleep(for: .seconds(30))
-                        if documentTitle == nil { failed() }
-                    } catch { }
-                }
-            HStack {
-                if submitting { ProgressView("Confirming with Steam…").controlSize(.small) }
-                Spacer()
-                Button("Disagree", action: cancel)
-                    .keyboardShortcut(.cancelAction)
-                Button("Agree") {
-                    submitting = true
-                    agree()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(documentTitle == nil || submitting)
-            }
+                .overlay { loading }
+            buttons
         }
         .padding(22)
+    }
+
+    /// The text fills the window and scrolls under the title and the Liquid Glass buttons, blurred there (ADR-0057).
+    /// Only SwiftUI's own scroll views blur under bars, so the web page has its full height and does not scroll.
+    @available(macOS 26.0, *)
+    private var fullWindow: some View {
+        ScrollView {
+            page(measured: { pageHeight = $0 }).frame(height: pageHeight)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor))
+        .overlay { loading }
+        .safeAreaBar(edge: .top) {
+            VStack(spacing: 2) {
+                Text(documentTitle ?? "License Agreement")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Read the agreement and choose Agree to continue.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            // Clear of the window's buttons.
+            .padding(.horizontal, 92)
+            .padding(.top, 18)
+            // A line is faint before it reaches the text here.
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaBar(edge: .bottom) {
+            buttons.padding(.horizontal, 20).padding(.vertical, 12)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    @ViewBuilder
+    private var loading: some View {
+        if documentTitle == nil { ProgressView("Loading agreement…") }
+    }
+
+    private var buttons: some View {
+        HStack {
+            if submitting { ProgressView("Confirming with Steam…").controlSize(.small) }
+            Spacer()
+            Button("Disagree", action: cancel)
+                .modifier(GlassButton())
+                .keyboardShortcut(.cancelAction)
+            Button {
+                submitting = true
+                agree()
+            } label: {
+                DefaultLabel("Agree")
+            }
+            .modifier(GlassButton(isDefault: true, fallsBackToProminent: true))
+            .disabled(documentTitle == nil || submitting)
+        }
     }
 }
 
 private struct AgreementPage: NSViewRepresentable {
     let url: URL
+    /// Gets the height of the whole text, for a page that is in a scroll view and does not scroll by itself.
+    let measured: ((CGFloat) -> Void)?
     let loaded: (String) -> Void
     let failed: () -> Void
 
@@ -125,7 +190,9 @@ private struct AgreementPage: NSViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = measured == nil ? WKWebView(frame: .zero, configuration: config)
+            : FullHeightWebView(frame: .zero, configuration: config)
+        (webView as? FullHeightWebView)?.measured = measured
         webView.navigationDelegate = context.coordinator
         webView.load(URLRequest(url: url, timeoutInterval: 25))
         return webView
@@ -200,6 +267,11 @@ private struct AgreementPage: NSViewRepresentable {
                 guard let self else { return }
                 if let title = (try? result.get()) as? String {
                     self.page.loaded(title)
+                    if let webView = webView as? FullHeightWebView {
+                        webView.isLoaded = true
+                        // Page Down and the arrow keys scroll the text at once.
+                        webView.window?.makeFirstResponder(webView)
+                    }
                 } else {
                     self.page.failed()
                 }
@@ -213,5 +285,53 @@ private struct AgreementPage: NSViewRepresentable {
                      withError error: Error) { page.failed() }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { page.failed() }
+    }
+}
+
+/// A page as high as its text. The scroll view around it scrolls.
+private final class FullHeightWebView: WKWebView {
+    var measured: ((CGFloat) -> Void)?
+    var isLoaded = false { didSet { measure() } }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changes = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        if changes { measure() }
+    }
+
+    /// The text wraps at the width of the window.
+    private func measure() {
+        guard isLoaded else { return }
+        evaluateJavaScript("document.body.getBoundingClientRect().height", in: nil, in: .defaultClient) { [weak self] result in
+            // The page comes from the network. Nothing but a height in reason is used.
+            guard let height = (try? result.get()) as? Double, height.isFinite, height > 0 else { return }
+            self?.measured?(min(height.rounded(.up), 200_000))
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
+
+    /// SwiftUI's scroll view does not answer these keys.
+    override func keyDown(with event: NSEvent) {
+        guard let scrollView = enclosingScrollView, let key = event.specialKey else { return super.keyDown(with: event) }
+        let clip = scrollView.contentView
+        let page = clip.bounds.height - clip.contentInsets.top - clip.contentInsets.bottom - 40
+        let distance: CGFloat
+        switch key {
+        case .pageDown: distance = page
+        case .pageUp: distance = -page
+        case .downArrow: distance = 40
+        case .upArrow: distance = -40
+        case .end: distance = frame.height
+        case .home: distance = -frame.height
+        default: return super.keyDown(with: event)
+        }
+        let target = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: distance)).origin
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            clip.setBoundsOrigin(target)
+        } else {
+            clip.animator().setBoundsOrigin(target)
+        }
+        scrollView.reflectScrolledClipView(clip)
     }
 }

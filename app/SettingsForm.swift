@@ -1184,36 +1184,38 @@ struct SettingsForm: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            formAndFooter
-        }
-        .onChange(of: snapshot) { _, new in draft.follow(new) }
+        content.onChange(of: snapshot) { _, new in draft.follow(new) }
     }
 
-    /// From macOS 26, the buttons are Liquid Glass over the form, which scrolls under them (ADR-0057).
+    /// From macOS 26, the form scrolls under the header and the Liquid Glass buttons, and is blurred there (ADR-0057).
     @ViewBuilder
-    private var formAndFooter: some View {
+    private var content: some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            form.safeAreaBar(edge: .bottom) { footer.controlSize(.large) }
+            form
+                .safeAreaBar(edge: .top) { header(.center).padding(.bottom, 18) }
+                .safeAreaBar(edge: .bottom) { footer }
+                // The header is beside the window's buttons.
+                .ignoresSafeArea(.container, edges: .top)
         } else {
-            formOverFooter
+            stack
         }
         #else
-        formOverFooter
+        stack
         #endif
     }
 
-    @ViewBuilder
-    private var formOverFooter: some View {
-        form
-        Divider()
-        footer
+    private var stack: some View {
+        VStack(spacing: 0) {
+            header(.leading)
+            form
+            Divider()
+            footer
+        }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func header(_ alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
             Text("VRChat for Mac")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -1226,9 +1228,9 @@ struct SettingsForm: View {
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
         .padding(.horizontal, 20)
-        .padding(.top, 14)
+        .padding(.top, alignment == .center ? 18 : 14)
         .padding(.bottom, 2)
     }
 
@@ -1283,21 +1285,21 @@ struct SettingsForm: View {
             }
             HStack {
                 Button("Reset") { draft.restoreDefaults(withAudio: true) }
-                    .modifier(FooterButton())
+                    .modifier(GlassButton())
                     .disabled(draft.showsDefaults(withAudio: true))
                     .help("Use this Mac’s recommended settings. Apply saves them.")
                 Spacer()
                 if let launch {
-                    Button("Quit", action: close).modifier(FooterButton())
-                    Button("Launch VRChat") { Task { await draft.launch(launch) } }
-                        .modifier(FooterButton(isDefault: true))
+                    Button("Quit", action: close).modifier(GlassButton())
+                    Button { Task { await draft.launch(launch) } } label: { DefaultLabel("Launch VRChat") }
+                        .modifier(GlassButton(isDefault: true))
                         .keyboardShortcut(draft.newDisk == nil ? .defaultAction : nil)
                         // The disk to use may not be ready.
                         .disabled(draft.newDisk != nil || draft.comingDisk != nil)
                 } else {
-                    Button("Cancel", action: close).modifier(FooterButton())
-                    Button("Apply") { Task { _ = await draft.apply() } }
-                        .modifier(FooterButton(isDefault: true))
+                    Button("Cancel", action: close).modifier(GlassButton())
+                    Button { Task { _ = await draft.apply() } } label: { DefaultLabel("Apply") }
+                        .modifier(GlassButton(isDefault: true))
                         .disabled(!draft.hasChanges || draft.applying || draft.newDisk != nil)
                 }
             }
@@ -1319,27 +1321,48 @@ struct SettingsForm: View {
     }
 }
 
-/// Liquid Glass where the Mac has it, in the accent color for the default button.
-private struct FooterButton: ViewModifier {
+/// A button of the launcher's windows: Liquid Glass where the Mac has it, in the accent color for the default one.
+struct GlassButton: ViewModifier {
     var isDefault = false
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.appearsActive) private var appearsActive
+    /// Before macOS 26, a default button has the accent color too, and not only with the Return key.
+    var fallsBackToProminent = false
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            if isDefault {
-                // The style's own label is light blue on blue. In an inactive window the button is gray.
-                content.buttonStyle(.glassProminent)
-                    .foregroundStyle(!isEnabled ? AnyShapeStyle(.secondary) : appearsActive ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            } else {
-                content.buttonStyle(.glass)
+            Group {
+                if isDefault { content.buttonStyle(.glassProminent) } else { content.buttonStyle(.glass) }
             }
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
         } else {
-            content
+            fallback(content)
         }
         #else
-        content
+        fallback(content)
         #endif
+    }
+
+    @ViewBuilder
+    private func fallback(_ content: Content) -> some View {
+        if fallsBackToProminent { content.buttonStyle(.borderedProminent) } else { content }
+    }
+}
+
+/// The label of a default GlassButton. The system's own is light blue on the accent color, and only a color
+/// on the label itself changes it. In an inactive window or disabled, the button is gray and keeps the system's.
+struct DefaultLabel: View {
+    let title: LocalizedStringKey
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearsActive) private var appearsActive
+
+    init(_ title: LocalizedStringKey) { self.title = title }
+
+    var body: some View {
+        if #available(macOS 26.0, *), isEnabled, appearsActive {
+            Text(title).foregroundStyle(.white)
+        } else {
+            Text(title)
+        }
     }
 }

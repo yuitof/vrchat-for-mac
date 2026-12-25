@@ -243,7 +243,8 @@ The dots show
 whenever the pointer is free, and not during mouse-look.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
 window's display. Settings is also a window before the first launch and after a startup error. On
-macOS 26 and later, the buttons at the bottom of that window are Liquid Glass.
+macOS 26 and later, that window, Steam sign-in and the agreements have no title bar, Liquid Glass buttons and
+the game window's corners, and what scrolls under their titles and buttons is blurred.
 The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout
 adds the number of commits since the last release and the commit.
 The launcher's windows open on the desktop you are viewing.

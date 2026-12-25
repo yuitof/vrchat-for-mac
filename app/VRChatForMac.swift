@@ -528,6 +528,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                 backing: .buffered,
                 defer: false
             )
+            window.hideTitleBar()
             window.title = "VRChat Settings"
             window.isReleasedWhenClosed = false
             window.contentMinSize = NSSize(width: RuntimeSettings.width, height: 400)
@@ -2147,6 +2148,12 @@ struct StartupSplash: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var artworkIndex = 0
 
+    /// The game window's, which follows the splash (ADR-0057).
+    private static let cornerRadius: CGFloat = {
+        if #available(macOS 26.0, *) { return 26 }
+        return 0
+    }()
+
     private static let artwork = ["cover-art", "campfire", "treehouse"].compactMap { name in
         Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "SplashArtwork")
             .flatMap { NSImage(contentsOf: $0) }
@@ -2155,6 +2162,7 @@ struct StartupSplash: View {
     var body: some View {
         loadingView
         .frame(width: 660, height: 357)
+        .clipShape(.rect(cornerRadius: Self.cornerRadius))
         .background(SplashWindowBinding())
     }
 
@@ -2259,6 +2267,26 @@ struct RuntimeSettings: View {
     private var launch: SettingsForm.Launch? {
         guard runtime.firstRunSetup else { return nil }
         return { runtime.completeFirstRunSetup($0, cameraQuality: $1, audio: $2) }
+    }
+}
+
+extension NSWindow {
+    /// From macOS 26, the content fills the window, and only its buttons are left of the title bar (ADR-0057).
+    /// The title stays for the menus and VoiceOver.
+    func hideTitleBar() {
+        #if compiler(>=6.2)
+        guard #available(macOS 26.0, *) else { return }
+        styleMask.insert(.fullSizeContentView)
+        titlebarAppearsTransparent = true
+        titleVisibility = .hidden
+        titlebarSeparatorStyle = .none
+        // An empty toolbar gives the window the game window's larger corners (GameSidebar.swift).
+        let toolbar = NSToolbar()
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsDisplayModeCustomization = false
+        self.toolbar = toolbar
+        toolbarStyle = .unified
+        #endif
     }
 }
 

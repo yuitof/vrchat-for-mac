@@ -1638,20 +1638,27 @@ The bars in the microphone's field are pitches from low to high, and their heigh
 **[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
 through the whole chain, the shape followed the words and was flat in silence.
 
-## ADR-0057 — Liquid Glass buttons in the Settings window (requested by the project owner, 2026-12-25)
+## ADR-0057 — Liquid Glass in the launcher's windows (requested by the project owner, 2026-12-25)
 
-On macOS 26 and later, the window that sets up the first launch has the system's Liquid Glass where Apple's
-[Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/materials) want it: on
-its controls and not on its content. **Reset**, **Quit** and **Launch VRChat** are glass over the form, which
-scrolls under them with the system's scroll edge effect in place of a divider. They have one size, and only
-**Launch VRChat** has the accent color. The same window opens after a startup error, with **Cancel** and
-**Apply**.
+On macOS 26 and later, the windows before the game match the game window: Settings before the first launch
+(and after a startup error), Steam sign-in and the agreements. macOS 15 and builds with an SDK older than
+macOS 26 keep them as they were.
 
-- **The window itself is not glass.** The guidelines say not to use Liquid Glass in the content layer, such as
-  for an app's background. The first version did that and was dropped.
-- **macOS 15** and builds with an SDK older than macOS 26 keep the window as it was.
-- The splash, Steam sign-in and agreement windows are unchanged.
+- **Glass is on the controls and not on the content**, as Apple's
+  [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/materials) ask. The
+  buttons are the system's glass capsules, and only the default one has the accent color. A first version with
+  the whole window in glass was dropped, because the guidelines say not to use it for an app's background.
+- **No title bar.** The window's buttons stay, and the title stays for the menus and VoiceOver. In Settings, the
+  app's name, its version and the Mac are centered at the top, and in an agreement its title. Both are fixed.
+- **What scrolls under a title or the buttons is blurred** by the system's scroll edge effect. It works only for
+  SwiftUI's own scroll views and not for a web page, not even in SwiftUI's `WebView`. The agreement's page
+  therefore has the full height of its text, inside such a scroll view, and passes the scroll wheel and the
+  Page Up, Page Down, Home, End and arrow keys on to it. The height comes from the page, so it is limited.
+- **The game window's corners** (radius 26) come from an empty toolbar, as there. The splash has no frame and is
+  clipped to the same radius.
+- **The default button's label is white by a color on the label itself.** The system's is light blue on the accent
+  color, and a color on the button does not change it.
 
-**[V]** Seen in the light and the dark appearance on macOS 26.6, with enabled and disabled buttons, with
-sample data and without a VM. The white label of the default button was seen only on gray, because the last
-test did not take the keyboard. **[I]** On blue it is white too.
+**[V]** Seen in the light and the dark appearance on macOS 26.6 with sample data, without a VM or a real Steam
+sign-in. With VRChat's real terms (17,385 points high), scrolling, the keys and a change of the window's width
+worked. **[I]** macOS 15 was compiled for but not run.
