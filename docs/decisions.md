@@ -1264,9 +1264,9 @@ start an older system than the app expects.
 - **Guest disk** is a section of its own, apart from **Virtual machine** (requested by the project
   owner, 2026-12-25). **Disk to use** and the chosen disk's **Maximum data capacity** are rows in it. The
   list of disks shows each one's capacity.
-- The new disk is the disk to use at once (requested by the project owner, 2026-12-25). The row's title is
-  **Creating** until it is ready, a spinner takes the place of the disk's symbol, and there is no row for
-  the progress and no Cancel button. The trash button in the list, or **Delete…** in the Settings window,
+- The new disk is the disk to use at once (requested by the project owner, 2026-12-25). A spinner takes
+  the place of the disk's symbol until it is ready, and there is no row for the progress and no Cancel
+  button. The title stays **Disk to use**: **Creating**, which never changed, looked stuck to the owner. The trash button in the list, or **Delete…** in the Settings window,
   stops it without a question. The saved disk stays the old one until the new one is ready. Then the
   launcher saves the new one, unless the user has chosen another one in the meantime. If the launcher quits
   before that, it does so at the next start (`comingDisk` in its preferences). The first launch waits for

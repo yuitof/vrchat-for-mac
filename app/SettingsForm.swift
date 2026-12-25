@@ -508,7 +508,9 @@ struct GuestDiskRows: View {
     }
 
     private var chosenDiskHelp: String {
-        guard let coming = draft.comingDisk, case .running(let step) = coming.state else { return "" }
+        guard let coming = draft.comingDisk, case .running(let step) = coming.state else {
+            return "A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key."
+        }
         return "Creating “\(coming.name)”. \(step)…"
     }
 
@@ -565,17 +567,9 @@ struct GuestDiskRows: View {
         } label: {
             ZStack(alignment: .leading) {
                 if draft.newDisk == nil {
-                    ZStack(alignment: .leading) {
-                        if draft.comingDisk != nil {
-                            Text("Creating").help(chosenDiskHelp).transition(.blurReplace)
-                        } else {
-                            Text("Disk to use")
-                                .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
-                                .transition(.blurReplace)
-                        }
-                    }
-                    .animation(usesGlassControls ? .smooth(duration: 0.25) : nil, value: draft.comingDisk == nil)
-                    .changesInWater(usesGlassControls)
+                    Text("Disk to use")
+                        .help(chosenDiskHelp)
+                        .changesInWater(usesGlassControls)
                 } else {
                     ZStack(alignment: .leading) {
                         if let warning = draft.newDiskNameWarning {
