@@ -7,12 +7,13 @@
 import SwiftUI
 
 struct VMConfiguration: Codable, Equatable {
-    /// A folder in Application Support/VRChat for Mac/Instances with system.img and ssh/.
+    /// The guest disk: a folder in Application Support/VRChat for Mac/Instances with system.img and ssh/.
     var instance: String
     var cpus: Int
     var vcpuQoSEnabled: Bool
     var memoryGiB: Int
     var screenshotsFolder: String
+    /// What the files on the guest disk can take, or 0 for the disk's own size. Each disk has its own.
     var diskCapacityGiB: Int
 }
 
@@ -24,14 +25,31 @@ struct SettingsSnapshot: Codable, Equatable {
         static let defaultCapacityGiB = 64
 
         var name: String
+        /// The capacity that was chosen for it, or 0.
+        var savedCapacityGiB: Int
         /// What its files can take while no capacity is saved.
-        var capacityGiB: Int
+        var sizeGiB: Int
         /// What its files take, with some room.
         var neededCapacityGiB: Int
         /// What its files and the Mac's free space are together.
         var availableCapacityGiB: Int
         /// The size of the volume that holds the disk.
         var maximumCapacityGiB: Int
+
+        /// 0 when it is unknown.
+        var capacityGiB: Int { savedCapacityGiB > 0 ? savedCapacityGiB : sizeGiB }
+
+        /// 64 GiB, doubled until the files have room, then less in steps of 16 GiB until it fits on the Mac.
+        static func recommendedCapacityGiB(needed: Int, available: Int) -> Int {
+            var capacity = defaultCapacityGiB
+            while capacity < needed + 4 { capacity *= 2 }
+            while capacity > available, capacity > 16 { capacity -= 16 }
+            return max(capacity, needed)
+        }
+
+        var recommendedCapacityGiB: Int {
+            Self.recommendedCapacityGiB(needed: neededCapacityGiB, available: availableCapacityGiB)
+        }
 
         /// The sizes that Settings marks: the last one is the whole volume.
         var marks: [Int] { [16, 32, 48, 64, 128, 256].filter { $0 < maximumCapacityGiB } + [maximumCapacityGiB] }
@@ -47,7 +65,7 @@ struct SettingsSnapshot: Codable, Equatable {
                 return (neededCapacityGiB, "The minimum is \(neededCapacityGiB) GiB")
             }
             return capacity < neededCapacityGiB
-                ? (neededCapacityGiB, "The files need \(neededCapacityGiB) GiB") : (capacity, nil)
+                ? (neededCapacityGiB, "This disk’s files need \(neededCapacityGiB) GiB") : (capacity, nil)
         }
     }
 
@@ -74,7 +92,7 @@ struct SettingsSnapshot: Codable, Equatable {
     var saved: VMConfiguration
     var cameraQuality: String
     var audio: AudioSettings
-    /// The settings a new installation has on this Mac.
+    /// The settings a new installation has on this Mac, for the saved disk.
     var defaults: VMConfiguration
     var defaultCameraQuality: String
     /// The settings the running virtual machine started with.
@@ -91,22 +109,21 @@ struct SettingsSnapshot: Codable, Equatable {
 
     func disk(_ name: String) -> GuestDisk? { disks.first { $0.name == name } }
 
-    /// The capacity the form shows for CONFIGURATION, or an empty string when it is unknown.
-    func capacityText(for configuration: VMConfiguration) -> String {
-        let capacity = configuration.diskCapacityGiB > 0 ? configuration.diskCapacityGiB
-            : disk(configuration.instance)?.capacityGiB ?? 0
-        return capacity == 0 ? "" : String(capacity)
-    }
+    /// The capacity the form shows for the disk NAME, or an empty string when it is unknown.
+    func capacityText(of name: String) -> String { Self.text(disk(name)?.capacityGiB) }
 
-    /// The defaults without the capacity, which the form edits as text.
+    /// The capacity Reset fills in for the disk NAME.
+    func recommendedCapacityText(of name: String) -> String { Self.text(disk(name)?.recommendedCapacityGiB) }
+
+    private static func text(_ capacity: Int?) -> String { capacity.map { $0 > 0 ? String($0) : "" } ?? "" }
+
+    /// The defaults for the same disk, without its capacity, which the form edits as text.
     func restoringDefaults(in configuration: VMConfiguration) -> VMConfiguration {
         var restored = defaults
+        restored.instance = configuration.instance
         restored.diskCapacityGiB = configuration.diskCapacityGiB
         return restored
     }
-
-    /// The capacity Reset fills in, for the disk it chooses.
-    var defaultCapacityText: String { capacityText(for: defaults) }
 }
 
 /// What the form asks of the launcher. Messages are nil on success.
@@ -117,7 +134,7 @@ protocol SettingsActions: AnyObject {
     func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) async -> String?
     /// The folder the user chose, or nil to keep the current one.
     func chooseScreenshotsFolder(from current: String) async -> String?
-    /// Asks the user for a new disk's name and system. Returns when its dialog closes.
+    /// Asks the user for a new disk's name and capacity. Returns when its dialog closes.
     func addGuestDisk() async
     func cancelGuestDisk() async
     func showGuestDiskLog() async
@@ -136,7 +153,15 @@ enum SettingsConfirmation {
 @MainActor
 final class SettingsDraft: ObservableObject {
     @Published private(set) var snapshot: SettingsSnapshot
-    @Published var configuration: VMConfiguration { didSet { error = nil } }
+    @Published var configuration: VMConfiguration {
+        didSet {
+            error = nil
+            guard configuration.instance != oldValue.instance else { return }
+            // Each disk has its own capacity.
+            takeSavedCapacity()
+            capacityText = savedCapacityText
+        }
+    }
     @Published var capacityText: String {
         didSet {
             guard capacityText != oldValue else { return }
@@ -156,14 +181,21 @@ final class SettingsDraft: ObservableObject {
         self.snapshot = snapshot
         self.actions = actions
         configuration = snapshot.saved
-        capacityText = snapshot.capacityText(for: snapshot.saved)
+        capacityText = snapshot.capacityText(of: snapshot.saved.instance)
         cameraQuality = snapshot.cameraQuality
         audio = snapshot.audio
     }
 
-    private var savedCapacityText: String { snapshot.capacityText(for: snapshot.saved) }
+    /// Of the disk that is chosen here.
+    private var savedCapacityText: String { snapshot.capacityText(of: configuration.instance) }
 
     var capacityEdited: Bool { capacityText != savedCapacityText }
+
+    /// The edited one is only in capacityText.
+    private func takeSavedCapacity() {
+        let saved = snapshot.disk(configuration.instance)?.savedCapacityGiB ?? 0
+        if configuration.diskCapacityGiB != saved { configuration.diskCapacityGiB = saved }
+    }
 
     var hasChanges: Bool {
         configuration != snapshot.saved || capacityEdited || cameraQuality != snapshot.cameraQuality
@@ -171,14 +203,16 @@ final class SettingsDraft: ObservableObject {
     }
 
     var showsDefaults: Bool {
-        configuration == snapshot.restoringDefaults(in: configuration) && capacityText == snapshot.defaultCapacityText
+        configuration == snapshot.restoringDefaults(in: configuration)
+            && capacityText == snapshot.recommendedCapacityText(of: configuration.instance)
             && cameraQuality == snapshot.defaultCameraQuality && audio == AudioSettings()
     }
 
-    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
+    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them. The disk stays,
+    /// because another one has another Steam sign-in.
     func restoreDefaults() {
         configuration = snapshot.restoringDefaults(in: configuration)
-        capacityText = snapshot.defaultCapacityText
+        capacityText = snapshot.recommendedCapacityText(of: configuration.instance)
         cameraQuality = snapshot.defaultCameraQuality
         audio = AudioSettings()
     }
@@ -192,11 +226,12 @@ final class SettingsDraft: ObservableObject {
 
     /// Shows settings saved elsewhere and keeps what the user has edited here.
     func follow(_ new: SettingsSnapshot) {
-        let old = snapshot
+        let old = snapshot, keepsCapacity = capacityEdited
         guard new != old else { return }
         snapshot = new
         if configuration == old.saved { configuration = new.saved }
-        if capacityText == old.capacityText(for: old.saved) { capacityText = new.capacityText(for: new.saved) }
+        takeSavedCapacity()
+        if !keepsCapacity { capacityText = savedCapacityText }
         if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
         if audio == old.audio { audio = new.audio }
     }
@@ -207,7 +242,7 @@ final class SettingsDraft: ObservableObject {
 
     /// The disk, if its capacity can be changed.
     var resizableDisk: SettingsSnapshot.GuestDisk? {
-        guard let disk = snapshot.disk(configuration.instance), disk.capacityGiB > 0,
+        guard let disk = snapshot.disk(configuration.instance), disk.sizeGiB > 0,
               disk.maximumCapacityGiB > SettingsSnapshot.GuestDisk.minimumCapacityGiB else { return nil }
         return disk
     }
@@ -259,7 +294,7 @@ final class SettingsDraft: ObservableObject {
             return false
         }
         configuration = checked
-        capacityText = snapshot.capacityText(for: checked)
+        if capacityEdited { capacityText = String(checked.diskCapacityGiB) }
         return true
     }
 
@@ -289,7 +324,7 @@ final class SettingsDraft: ObservableObject {
             return false
         }
         // What was edited during the save stays, and is saved next.
-        configuration.diskCapacityGiB = snapshot.saved.diskCapacityGiB
+        takeSavedCapacity()
         if savesCapacity, capacityText == typed { capacityText = savedCapacityText }
         return true
     }
@@ -310,13 +345,14 @@ final class SettingsDraft: ObservableObject {
     func cancelGuestDisk() { Task { await actions.cancelGuestDisk() } }
     func showGuestDiskLog() { Task { await actions.showGuestDiskLog() } }
 
-    /// The virtual machine runs with another disk than the saved one.
-    var guestDiskChangePending: Bool { pending(\.instance) }
+    /// The virtual machine runs with another disk than the saved one, or with another capacity.
+    var guestDiskChangePending: Bool {
+        pending(\.instance) || (!capacityEdited && pending(\.diskCapacityGiB))
+    }
 
     /// The virtual machine runs with other settings than the saved ones.
     var virtualMachineChangesPending: Bool {
         pending(\.cpus) || pending(\.vcpuQoSEnabled) || pending(\.memoryGiB)
-            || (!capacityEdited && pending(\.diskCapacityGiB))
     }
 
     var screenshotChangesPending: Bool { pending(\.screenshotsFolder) }
@@ -330,17 +366,29 @@ final class SettingsDraft: ObservableObject {
 
 // MARK: - Rows shared by the window and the sidebar
 
-/// Which disk to use, and new ones. The capacity is not here, because all disks share it.
+/// Which disk to use, its capacity, and new ones.
 struct GuestDiskRows: View {
     @ObservedObject var draft: SettingsDraft
     @Environment(\.usesGlassControls) private var usesGlassControls
+    @Environment(\.capacityControl) private var capacityControl
 
     private var isAddingDisk: Bool { draft.snapshot.diskAddition?.isRunning == true }
+
+    private var disks: [ChoicePicker.Choice] {
+        draft.snapshot.disks.map { disk in
+            .init(id: disk.name, name: disk.name, detail: disk.capacityGiB > 0 ? "\(disk.capacityGiB) GiB" : nil)
+        }
+    }
+
+    private var capacityHelp: String {
+        let limits = draft.resizableDisk.map { " It can be from \($0.neededCapacityGiB) GiB to what fits on this Mac, now \($0.availableCapacityGiB) GiB." } ?? ""
+        return "How much the files on this disk can take. Each disk has its own capacity. They use space on this Mac only as they are written.\(limits)"
+    }
 
     var body: some View {
         LabeledContent {
             HStack {
-                ChoicePicker(title: "Disk to use", choices: draft.snapshot.disks.map { .init(id: $0.name, name: $0.name) },
+                ChoicePicker(title: "Disk to use", choices: disks,
                              symbol: "internaldrive",
                              add: isAddingDisk ? nil : .init(name: "New Disk…", perform: draft.addGuestDisk),
                              selection: $draft.configuration.instance)
@@ -354,6 +402,27 @@ struct GuestDiskRows: View {
             Text("Disk to use")
                 .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
         }
+        if let capacityControl {
+            capacityControl(draft).help(capacityHelp)
+        } else {
+            LabeledContent {
+                HStack {
+                    TextField("Maximum data capacity in GiB", text: $draft.capacityText)
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 72)
+                    Text("GiB")
+                }
+            } label: {
+                Text("Maximum data capacity")
+                    .help(capacityHelp)
+            }
+        }
+        if draft.snapshot.diskExpansionFailed {
+            Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
         if let addition = draft.snapshot.diskAddition { DiskAdditionRow(draft: draft, addition: addition) }
     }
 }
@@ -363,13 +432,7 @@ struct VirtualMachineRows: View {
 
     private var host: HostResources { draft.snapshot.host }
 
-    @Environment(\.capacityControl) private var capacityControl
     @Environment(\.memoryControl) private var memoryControl
-
-    private var capacityHelp: String {
-        let limits = draft.resizableDisk.map { " It can be from \(SettingsSnapshot.GuestDisk.minimumCapacityGiB) GiB to what fits on this Mac, now \($0.availableCapacityGiB) GiB." } ?? ""
-        return "How much the files on a guest disk can take, the same for every disk. They use space on this Mac only as they are written.\(limits)"
-    }
 
     private var memoryHelp: String {
         "Up to \(host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB."
@@ -402,27 +465,6 @@ struct VirtualMachineRows: View {
             } label: {
                 Text("Guest memory: \(draft.configuration.memoryGiB) of \(host.memoryGiB) GB").help(memoryHelp)
             }
-        }
-        if let capacityControl {
-            capacityControl(draft).help(capacityHelp)
-        } else {
-            LabeledContent {
-                HStack {
-                    TextField("Maximum data capacity in GiB", text: $draft.capacityText)
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 72)
-                    Text("GiB")
-                }
-            } label: {
-                Text("Maximum data capacity")
-                    .help(capacityHelp)
-            }
-        }
-        if draft.snapshot.diskExpansionFailed {
-            Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
 }

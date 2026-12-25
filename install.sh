@@ -25,6 +25,7 @@
 #                     (ADR-0049). That starts no virtual machine, so VRChat can stay open. For an
 #                     app built from source, it is the release that the source is based on, or the
 #                     latest one if the build did not know it.
+#   --capacity GIB    how large a new virtual disk is, 64 without this. An existing one keeps its size.
 #   --launcher-pid PID  the running app that started this update (ADR-0033); it does not
 #                     count as a running VRChat
 #
@@ -109,7 +110,7 @@ problem() {
 
 usage() {
     say "Usage: install.sh [--check] [--app PATH] [--press-kit DIR] [--version TAG] [--in-place]"
-    say "                  [--disk-only] [--launcher-pid PID] [--from-source]"
+    say "                  [--disk-only] [--capacity GIB] [--launcher-pid PID] [--from-source]"
     say "       curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | sh -s -- [options]"
 }
 
@@ -124,6 +125,13 @@ parse_arguments() {
             --check) check_only=yes ;;
             --in-place) ;;   # read above
             --disk-only) disk_only=yes ;;
+            --capacity)
+                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+                case $2 in ''|0*|*[!0-9]*|???????*) die "Invalid capacity: $2" ;; esac
+                # The files of Linux, Steam and VRChat need this much.
+                [ "$2" -ge 16 ] || die "The capacity is at least 16 GiB."
+                disk_capacity=${2}G
+                shift ;;
             --yes) ;;   # accepted for compatibility; nothing is installed with Homebrew
             --app)
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }

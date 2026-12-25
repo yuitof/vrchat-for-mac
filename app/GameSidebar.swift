@@ -1563,6 +1563,8 @@ private struct ListLabel: View {
     static let height: CGFloat = 28
     let title: String
     let symbol: String
+    /// At the other end of the row.
+    var detail: String?
     /// Shows a check mark in place of the symbol.
     var isChecked = false
     /// Never shortens the title.
@@ -1580,6 +1582,10 @@ private struct ListLabel: View {
             ZStack(alignment: .leading) {
                 Text(title).lineLimit(1).truncationMode(.middle).fixedSize(horizontal: isWhole, vertical: false)
                     .id(title).transition(.blurReplace)
+            }
+            if let detail {
+                Spacer(minLength: 4)
+                Text(detail).foregroundStyle(.secondary).fixedSize()
             }
         }
         .font(.system(size: 13))
@@ -1611,7 +1617,9 @@ private struct ListField: View {
             .gesture(FieldList.drag(model, field: picker.title, opens: true))
             .accessibilityRepresentation {
                 Menu(current?.name ?? picker.selection) {
-                    ForEach(picker.choices) { choice in Button(choice.name) { picker.selection = choice.id } }
+                    ForEach(picker.choices) { choice in
+                        Button(choice.detail.map { "\(choice.name), \($0)" } ?? choice.name) { picker.selection = choice.id }
+                    }
                     if let add = picker.add { Button(add.name, action: add.perform) }
                 }
             }
@@ -1663,8 +1671,10 @@ private struct FieldList: View {
 
     private var frame: CGRect {
         let height = rowHeight * rowCount + gap + 2 * Self.inset
-        // As wide as the field, but with room for the place to add a choice.
-        let width = min(max(control.width, 146), size.width - 2 * SidebarLayout.cardInset)
+        // As wide as the field, but with room for the details and the place to add a choice.
+        let hasDetails = picker.choices.contains { $0.detail != nil }
+        let width = min(hasDetails ? max(control.width + 60, 200) : max(control.width, 146),
+                        size.width - 2 * SidebarLayout.cardInset)
         let top = control.midY - Self.inset - (CGFloat(current) + 0.5) * rowHeight
         return CGRect(x: max(control.maxX - width, SidebarLayout.cardInset),
                       y: max(min(top, size.height - SidebarLayout.margin - height), SidebarLayout.margin),
@@ -1723,7 +1733,8 @@ private struct FieldList: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(picker.choices.enumerated()), id: \.element.id) { index, choice in
                 // The text stays where it is in the field.
-                ListLabel(title: choice.name, symbol: picker.symbol ?? "", isChecked: index == current && isGrown,
+                ListLabel(title: choice.name, symbol: picker.symbol ?? "", detail: choice.detail,
+                          isChecked: index == current && isGrown,
                           // On its way into a wider field, unless that has no room for it either.
                           isWhole: index == current && !isOpen && control.width < 270)
                     .padding(.horizontal, -Self.inset)

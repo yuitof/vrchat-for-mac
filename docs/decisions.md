@@ -856,9 +856,10 @@ than the Mac has.
   the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
   their help.
 - **Reset** in Settings (first named Restore Defaults) fills the form with this Mac's defaults:
-  vCPUs, vCPU QoS on, guest memory, the standard screenshots folder, the `default` guest disk
-  (when it exists), its default capacity (ADR-0051) and Balanced camera quality. Apply saves them
-  and Cancel discards them.
+  vCPUs, vCPU QoS on, guest memory, the standard screenshots folder, the chosen guest disk's default
+  capacity (ADR-0051) and Balanced camera quality. Apply saves them and Cancel discards them. It chose
+  the `default` disk too until each disk had its own capacity (2026-12-25). Then it would have changed
+  a disk that Settings did not show, and another disk has another Steam sign-in.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
   release) applies to it.
 - `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory minus
@@ -1231,8 +1232,8 @@ start an older system than the app expects.
 
 **Decision.**
 - **New Disk…** in the **Disk to use** list of the game window's panel (ADR-0048), or **New…** beside
-  the picker in the Settings window, asks only for a name and runs the app's
-  `install.sh --disk-only` with that `VFM_INSTANCE`. The mode leaves the app alone. Creating a disk starts no VM, so it works
+  the picker in the Settings window, asks for a name and a capacity (ADR-0051) and runs the app's
+  `install.sh --disk-only --capacity GIB` with that `VFM_INSTANCE`. The mode leaves the app alone. Creating a disk starts no VM, so it works
   while VRChat runs. The disk gets its own SSH key and appears in `Instances/` only when complete.
 - Every disk starts empty, with the Linux system downloaded from the app's own release and checked
   against `SHA256SUMS`. A build from source uses the last release before its commit, which
@@ -1240,8 +1241,9 @@ start an older system than the app expects.
   it (a shallow clone). Such a system lacks changes to the guest made since. The first version could
   copy a `system.img` instead, and a build from source offered nothing else. The project owner
   rejected that (2026-12-25): users create new disks and need not have an image.
-- The disk has its own section, **Guest disk**, apart from **Maximum data capacity** under **Virtual
-  machine** (requested by the project owner, 2026-12-25). The capacity is one setting for all disks.
+- **Guest disk** is a section of its own, apart from **Virtual machine** (requested by the project
+  owner, 2026-12-25). **Disk to use** and the chosen disk's **Maximum data capacity** are rows in it. The
+  list of disks shows each one's capacity.
 - Both forms of Settings share the row that shows the progress, with Cancel, and how it ended
   (`DiskAdditionRow` in `app/SettingsForm.swift`), so macOS 15 has the same feature as macOS 26. The
   Settings window selects the new disk, and Apply saves the choice. The panel saves every change at
@@ -1278,8 +1280,7 @@ disk in first-run Settings, the Settings window in place of a missing panel libr
 app. There, a disk recorded as 0.1.1 was updated when it was chosen, then booted,
 installed Steam and reached the Steam sign-in window.
 
-Signing in to Steam and starting VRChat on an added disk were not tested. **Maximum data capacity**
-stays one setting for all disks (ADR-0051): a disk smaller than it grows at its next launch.
+Signing in to Steam and starting VRChat on an added disk were not tested.
 
 ## ADR-0050 — Isolate the voice, gate and amplify the microphone with Apple's audio units (requested by the project owner, 2026-12-24)
 
@@ -1360,6 +1361,15 @@ of deleted files goes back to the Mac.
 - `install.sh` refuses a new installation on a Mac with less than 16 GB free, before it downloads
   anything. The Homebrew cask runs the same script. An update needs 5 GB, for the download and the
   unpacked system, so a Mac that filled up later still gets updates.
+- Each disk has its own limit (requested by the project owner, 2026-12-25), so that users can switch
+  between disks of different sizes. It is the number in `Instances/NAME/capacity`, next to the disk, so
+  it goes where the disk goes and is gone with it. Without that file the disk's own size counts. A new
+  disk is created at the size that the user gives it and needs no file. At first `diskCapacityGiB` in the
+  launcher's preferences was one limit for all disks, and a high one enlarged every disk that was
+  started. The launcher moves a saved one to the chosen disk.
+- A choice below what the files need shows a warning and becomes what they need, as a choice above
+  what fits becomes what fits (requested by the project owner, 2026-12-25). The image's size does not
+  count for that, because a limit below it is what this decision is for.
 - **Clear Cache** lowers the least. It trims the file system at once, because the image on the Mac does
   not shrink before that and Linux trims it only once a week. Each launch trims it in the background too.
 - VRChat limits its cache to 30 GB and accepts no lower limit **[R]**
@@ -1367,6 +1377,11 @@ of deleted files goes back to the Mac.
   fill the disk. When less than 3 GiB is free at launch, the launcher says so before Steam starts, and
   offers to clear the cache.
 - A version of the app without this script keeps the last limit, and can only raise the disk's size.
+
+**[V]** (2026-12-25, a picture in place of VRChat) A saved shared limit of 128 GiB moved to the chosen disk.
+Switching between disks of 128 and 32 GiB showed each one's limit. On a disk whose image took 20 GiB,
+16 GiB became 25 GiB with "This disk’s files need 25 GiB", and 926 GiB became 128 GiB with "Only 153 GiB
+fits on this Mac". A disk created with 32 GiB had an image of 32 GiB.
 
 **[V]** In a VM on a copy of the prebuilt image (64 GiB, 1.1 GiB used), a limit of 20 GiB left 18.9 GiB
 free in 82 ms, the image on the Mac stayed at 1.1 GiB after 3 GB were written and deleted, a limit below
