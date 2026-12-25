@@ -1293,7 +1293,20 @@ private struct GlassTrack: View, Animatable {
     }
 }
 
-/// Shows what is under a capsule through a lens, which SwiftUI's own glass cannot do on the sidebar.
+private struct LensShape: InsettableShape {
+    let isEllipse: Bool
+    var inset: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let rect = rect.insetBy(dx: inset, dy: inset)
+        return isEllipse ? Path(ellipseIn: rect) : Capsule().path(in: rect)
+    }
+
+    func inset(by amount: CGFloat) -> LensShape { LensShape(isEllipse: isEllipse, inset: inset + amount) }
+}
+
+/// Shows what is under a capsule or an ellipse through a lens, which SwiftUI's own glass cannot do on the
+/// sidebar.
 @available(macOS 26.0, *)
 private struct GlassLens: ViewModifier {
     /// Nil in a build without Metal's compiler: the lens then bends nothing.
@@ -1303,17 +1316,20 @@ private struct GlassLens: ViewModifier {
     let center: CGPoint
     let size: CGSize
     let strength: CGFloat
+    var isEllipse = false
 
     func body(content: Content) -> some View {
+        let shape = LensShape(isEllipse: isEllipse)
         Group {
             if let function = Self.function {
                 content.layerEffect(Shader(function: function, arguments: [
                     .float2(center), .float2(size.width / 2, size.height / 2), .float(strength),
+                    .float(isEllipse ? 1 : 0),
                 ]), maxSampleOffset: CGSize(width: 24, height: 24), isEnabled: strength > 0)
             } else {
                 content.overlay {
-                    GlassEdge(shape: Capsule())
-                        .background(Capsule().fill(.white.opacity(0.08)))
+                    GlassEdge(shape: shape)
+                        .background(shape.fill(.white.opacity(0.08)))
                         .opacity(strength)
                         .frame(width: size.width, height: size.height)
                         .position(center)
@@ -1321,7 +1337,7 @@ private struct GlassLens: ViewModifier {
             }
         }
         .background {
-            GlassShadow(shape: Capsule(), radius: 6, opacity: 0.4 * strength)
+            GlassShadow(shape: shape, radius: 6, opacity: 0.4 * strength)
                 .frame(width: size.width, height: size.height)
                 .position(center)
         }
@@ -1561,7 +1577,8 @@ private struct MarkedScale {
     }
 }
 
-/// A slider like the one in iOS, with marks. Held, its thumb is a lens over the track.
+/// A slider like the one in iOS, with marks. Its thumb grows out of the end of the bar under the pointer.
+/// Held, it is a lens over the track.
 @available(macOS 26.0, *)
 private struct GlassSlider: View {
     let title: LocalizedStringKey
@@ -1576,8 +1593,14 @@ private struct GlassSlider: View {
     @State private var grip: CGFloat = 0
     @State private var isLifted = false
     @State private var stretch: CGFloat = 0
+    @State private var isHovered = false
+    /// How much of the thumb has grown out of the bar.
+    @State private var presence: CGFloat = 0
     @GestureState private var isDragging = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var showsThumb: Bool { isEnabled && isHovered || held != nil }
 
     private var ends: ClosedRange<CGFloat> {
         let inset = GlassSliderTrack.thumb.width / 2
@@ -1596,9 +1619,15 @@ private struct GlassSlider: View {
 
     var body: some View {
         GlassSliderTrack(marks: scale.marks.map { position(of: $0) }, thumb: held ?? position(of: value),
-                         lift: isLifted ? 1 : 0, stretch: stretch)
+                         lift: isLifted ? 1 : 0, stretch: stretch, presence: presence)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .onChange(of: showsThumb) {
+            withAnimation(reducesMotion ? nil : .spring(response: 0.3, dampingFraction: showsThumb ? 0.7 : 0.9)) {
+                presence = showsThumb ? 1 : 0
+            }
+        }
         .gesture(drag)
         .onChange(of: isDragging) { if !isDragging, held != nil { release() } }
         .task(id: stretch) {
@@ -1661,6 +1690,8 @@ private struct GlassSlider: View {
 private struct GlassSliderTrack: View, Animatable {
     static let height: CGFloat = 26
     static let thumb = CGSize(width: 30, height: 18)
+    /// The height of the bar.
+    private static let bar: CGFloat = 6
     private static let room: CGFloat = 16
 
     /// Where the marks are.
@@ -1670,38 +1701,52 @@ private struct GlassSliderTrack: View, Animatable {
     /// 0 is a solid thumb, 1 is a lens.
     var lift: CGFloat
     var stretch: CGFloat
+    /// 0 is no thumb: it is as large as the round end of the bar, and inside it.
+    var presence: CGFloat
 
-    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
-        get { AnimatablePair(thumb, AnimatablePair(lift, stretch)) }
-        set { (thumb, lift, stretch) = (newValue.first, newValue.second.first, newValue.second.second) }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(AnimatablePair(thumb, presence), AnimatablePair(lift, stretch)) }
+        set {
+            (thumb, presence) = (newValue.first.first, newValue.first.second)
+            (lift, stretch) = (newValue.second.first, newValue.second.second)
+        }
+    }
+
+    /// Without a thumb, the bar fills the track at the last mark.
+    private var barWidth: CGFloat {
+        let rest = Self.thumb.width / 2 - Self.bar / 2
+        let reach = min(max(1 - ((marks.last ?? 0) - thumb) / rest, 0), 1)
+        return max(thumb + Self.bar / 2 + rest * reach * (1 - min(max(presence, 0), 1)), Self.bar)
     }
 
     var body: some View {
         let strength = min(max(lift, 0), 1)
-        let size = CGSize(width: (Self.thumb.width + 16 * lift) * (1 + stretch),
-                          height: (Self.thumb.height + 10 * lift) * (1 - stretch * 0.55))
+        let grown = max(presence, 0)
+        let size = CGSize(width: (Self.bar + (Self.thumb.width - Self.bar) * grown + 16 * lift) * (1 + stretch),
+                          height: (Self.bar + (Self.thumb.height - Self.bar) * grown + 10 * lift)
+                              * (1 - stretch * 0.55))
         // An overlay, because a thumb that springs past the end must not make the track wider: the end
         // would move with it, without end.
         Color.clear.frame(height: Self.height).overlay(alignment: .leading) {
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.18)).frame(height: 6)
-                Capsule().fill(Color.white.mix(with: GlassTrack.tint, by: strength)).frame(width: max(thumb, 6), height: 6)
+                Capsule().fill(.white.opacity(0.18)).frame(height: Self.bar)
+                Capsule().fill(.white).frame(width: barWidth, height: Self.bar)
                 ForEach(marks, id: \.self) { mark in
                     Capsule()
                         .fill(.white.opacity(mark <= thumb + 0.5 ? 0.9 : 0.4))
                         .frame(width: 2, height: 5)
                         .position(x: mark, y: Self.height / 2 + 10)
                 }
-                Capsule()
+                Ellipse()
                     .fill(.white.opacity(1 - strength))
-                    .shadow(color: .black.opacity(0.25 * (1 - strength)), radius: 3, y: 1)
+                    .shadow(color: .black.opacity(0.25 * (1 - strength) * min(grown, 1)), radius: 3, y: 1)
                     .frame(width: size.width, height: size.height)
                     .position(x: thumb, y: Self.height / 2)
             }
         }
         .padding(Self.room)
         .modifier(GlassLens(center: CGPoint(x: thumb + Self.room, y: Self.height / 2 + Self.room), size: size,
-                            strength: strength))
+                            strength: strength, isEllipse: true))
         .padding(-Self.room)
     }
 }

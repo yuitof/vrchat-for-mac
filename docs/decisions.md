@@ -1209,8 +1209,12 @@ becomes clear glass while it is used. **[R]** (Apple, WWDC25 sessions 284 and 32
 interactive glass works only on iOS **[R]**, and glass on the panel is almost black, so the app
 draws its own. The choices of camera quality other than the current one are dim, and nothing else marks
 it. A press lifts a lens from it, which is larger than the track and bends, magnifies and tints the
-names under it in the Mac's accent color, and is gone once it has arrived. The capacity's slider lifts
-the same lens, and less and more grow it under a press, which repeats faster the longer it lasts.
+names under it in the Mac's accent color, and is gone once it has arrived. Less and more grow the lens
+under a press, which repeats faster the longer it lasts. A slider at rest is only its bar and its marks.
+Under the pointer a white ellipse grows out of the end of the bar, and it shrinks back into it when the
+pointer leaves. Held, the ellipse is a lens, and the bar stays white (all requested by the project owner;
+at first the thumb was a capsule that always showed, and a held slider's bar took the accent color).
+Without a thumb the bar fills the track at the last mark.
 `app/GlassLens.metal` draws
 the lens over the control's own picture. A build without Metal's compiler has no
 `GlassLens.metallib`, and its lens bends nothing. Guest disk and the screenshots location are fields
