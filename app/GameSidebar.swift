@@ -291,6 +291,10 @@ private enum SidebarLayout {
     static let cardCornerRadius: CGFloat = 12
     static let rowInset: CGFloat = 16
     static let rowHeight: CGFloat = 46
+    /// Above and below a line of text in a row.
+    static let textInset: CGFloat = 14
+    /// Below the last line of the header.
+    static let headerInset: CGFloat = 8
     /// As high as the settings, which scroll in a window that is lower.
     static func size(in game: CGSize, settingsHeight: CGFloat) -> CGSize {
         CGSize(width: max(buttonSize, min(400, game.width - margin * 2)),
@@ -759,7 +763,7 @@ private struct GlassSettings: View {
             }
         }
         .padding([.top, .horizontal], SidebarLayout.buttonMargin)
-        .padding(.bottom, 8)
+        .padding(.bottom, SidebarLayout.headerInset)
         .background(ClickShield())
     }
 }
@@ -782,13 +786,33 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 
 /// Blurs a row more the further it has scrolled under the header.
 private struct BlurUnderBars: ViewModifier {
+    /// The space above and below what the row shows, which stays sharp until the header reaches it.
+    var inset: CGFloat = 0
     @Environment(\.headerHeight) private var headerHeight
 
     func body(content: Content) -> some View {
-        content.visualEffect { [headerHeight] effect, geometry in
-            let row = geometry.frame(in: .settings)
+        content.visualEffect { [headerHeight, inset] effect, geometry in
+            let row = geometry.frame(in: .settings).insetBy(dx: 0, dy: inset)
             let covered = headerHeight - row.minY
             return effect.blur(radius: 9 * min(max(covered / max(row.height, 1), 0), 1))
+        }
+    }
+}
+
+/// A light shape behind rows. It is clear under the header, where its edge would cut through the title.
+private struct RowFill<Outline: Shape>: View {
+    let color: Color
+    let outline: Outline
+    @Environment(\.headerHeight) private var headerHeight
+
+    var body: some View {
+        GeometryReader { geometry in
+            let header = headerHeight - geometry.frame(in: .settings).minY
+            let height = max(geometry.size.height, 1)
+            outline.fill(LinearGradient(
+                colors: [color.opacity(0), color],
+                startPoint: UnitPoint(x: 0.5, y: (header - SidebarLayout.headerInset) / height),
+                endPoint: UnitPoint(x: 0.5, y: (header + SidebarLayout.headerInset) / height)))
         }
     }
 }
@@ -829,19 +853,23 @@ private struct GlassCard<Content: View>: View {
                         row
                             .frame(maxWidth: .infinity, minHeight: SidebarLayout.rowHeight, alignment: .leading)
                             .padding(.horizontal, SidebarLayout.rowInset)
-                            .modifier(BlurUnderBars())
+                            .modifier(BlurUnderBars(inset: SidebarLayout.textInset))
                             .modifier(HoverLight(isFirst: row.id == rows.first?.id, isLast: row.id == rows.last?.id))
                         if row.id != rows.last?.id { Separator().padding(.horizontal, SidebarLayout.rowInset) }
                     }
                 }
             }
-            .background(SidebarLayout.fieldFill, in: .rect(cornerRadius: SidebarLayout.cardCornerRadius))
+            .background {
+                RowFill(color: SidebarLayout.fieldFill, outline: .rect(cornerRadius: SidebarLayout.cardCornerRadius))
+            }
         }
     }
 }
 
 private struct Separator: View {
-    var body: some View { Rectangle().fill(.white.opacity(0.12)).frame(height: 1).accessibilityHidden(true) }
+    var body: some View {
+        RowFill(color: .white.opacity(0.12), outline: Rectangle()).frame(height: 1).accessibilityHidden(true)
+    }
 }
 
 /// Makes a row a little brighter under the pointer.
@@ -858,7 +886,9 @@ private struct HoverLight: ViewModifier {
         let row = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
                                          bottomTrailingRadius: bottom, topTrailingRadius: top)
         content
-            .background(.white.opacity(isHovered && isEnabled ? 0.1 : 0), in: row)
+            .background {
+                RowFill(color: .white.opacity(0.1), outline: row).opacity(isHovered && isEnabled ? 1 : 0)
+            }
             .contentShape(Rectangle())
             .onHover { isHovered = $0 }
             .animation(.easeOut(duration: 0.15), value: isHovered)

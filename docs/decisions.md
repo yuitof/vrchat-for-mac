@@ -1178,7 +1178,8 @@ into it, and it uncovers the settings. It is as high as its settings, and they s
 window. The title, the version and the buttons then stay in place. The panel's view has no safe area: with the
 title bar as one, the settings got an inset that changed while the panel grew, which left them scrolled by
 up to 3 pt and sometimes drew a held slider 18 pt too low. **[V]** The system's scroll edge effect did
-not blur rows inside clear glass, so each row blurs and fades by how far it is under them.
+not blur rows inside clear glass, so each row blurs and fades by how far the header covers its text. The
+cards and the lines between rows are clear behind the header, or their edges cut through the version. **[V]**
 
 **Controls that turn into a lens** (requested by the project owner). In iOS 26 a control's thumb
 becomes clear glass while it is used. **[R]** (Apple, WWDC25 sessions 284 and 323.) SwiftUI's
