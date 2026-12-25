@@ -9,6 +9,7 @@
 //! SPDX-License-Identifier: MIT
 
 use crate::PERIOD_FRAMES;
+use crate::levels::{self, Levels, SILENCE};
 use crate::settings::{self, Settings};
 use crate::units::{PEAK_LIMITER, PRE_GAIN, Samples, Unit, from_pcm, to_pcm};
 use std::sync::{Mutex, PoisonError};
@@ -68,6 +69,7 @@ struct Chain {
     gain: f32,
     /// Periods until the gate closes.
     hold: u32,
+    levels: Levels,
     reported: bool,
 }
 
@@ -79,6 +81,7 @@ impl Voice {
     /// Creates the units that the current settings need. Loading the isolation model takes
     /// about 80 ms, so this must not run on the queue's thread.
     pub(super) fn prepare(&self) {
+        levels::prepare();
         let settings = settings::current();
         let chain = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let create = |name: &str, subtype, parameters: &[(u32, f32)]| {
@@ -148,10 +151,9 @@ impl Chain {
         if let Some(unit) = self.isolation.active(settings.isolation) {
             status = unit.run(samples, frames);
         }
+        let input = level_db(&samples[0][..frames]);
         if let Some(unit) = self.gate.active(settings.gate.is_some()) {
-            let above = settings
-                .gate
-                .is_some_and(|gate| level_db(&samples[0][..frames]) > gate);
+            let above = settings.gate.is_some_and(|gate| input > gate);
             self.hold = if above {
                 GATE_HOLD_PERIODS
             } else {
@@ -175,6 +177,7 @@ impl Chain {
             }
             status = status.min(unit.run(samples, frames));
         }
+        self.levels.update(input, level_db(&samples[0][..frames]));
         if status != 0 && !self.reported {
             self.reported = true;
             eprintln!("vfm-audio: microphone processing failed (OSStatus {status})");
@@ -185,7 +188,7 @@ impl Chain {
 /// RMS level relative to full scale.
 fn level_db(samples: &[f32]) -> f32 {
     let power = samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32;
-    10.0 * power.max(1e-12).log10()
+    (10.0 * power.log10()).max(SILENCE)
 }
 
 #[cfg(test)]

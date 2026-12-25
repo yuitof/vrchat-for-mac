@@ -565,7 +565,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 // moment, while the button appears, the picture around it.
 
 enum { kBackdropPixels = 128, kRipplePixels = 512 }; // on each side, at most
-enum { kTiles = 8, kTilePixels = kBackdropPixels / kTiles }; // of a larger place: a grid of samples
+enum { kTiles = 8 }; // across and down a larger place: a grid of samples
 
 // The average of 32-bit pixels, or NO for another format.
 static BOOL average_color(const uint32_t *pixels, size_t count, MTLPixelFormat format, CGFloat color[3]) {
@@ -653,14 +653,15 @@ static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place, BOO
     id<MTLCommandBuffer> commands = [queue commandBuffer];
     id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
     if (!buffer || !blit) return;
-    // The sidebar has far more pixels than its color needs: small tiles all over it are enough.
-    BOOL tiled = !ripple && width == kBackdropPixels && height == kBackdropPixels;
-    NSUInteger tiles = tiled ? kTiles : 1;
-    MTLSize size = tiled ? MTLSizeMake(kTilePixels, kTilePixels, 1) : MTLSizeMake(width, height, 1);
-    for (NSUInteger row = 0; row < tiles; ++row) {
-        for (NSUInteger column = 0; column < tiles; ++column) {
-            NSUInteger x = tiled ? ((NSUInteger)pixels.size.width - kTilePixels) * column / (kTiles - 1) : 0;
-            NSUInteger y = tiled ? ((NSUInteger)pixels.size.height - kTilePixels) * row / (kTiles - 1) : 0;
+    // The sidebar has far more pixels than its color needs: small tiles all over it are enough. The two
+    // buttons together are wide but low, so each direction has its own.
+    NSUInteger columns = !ripple && width == kBackdropPixels ? kTiles : 1;
+    NSUInteger rows = !ripple && height == kBackdropPixels ? kTiles : 1;
+    MTLSize size = MTLSizeMake(width / columns, height / rows, 1);
+    for (NSUInteger row = 0; row < rows; ++row) {
+        for (NSUInteger column = 0; column < columns; ++column) {
+            NSUInteger x = columns > 1 ? ((NSUInteger)pixels.size.width - size.width) * column / (columns - 1) : 0;
+            NSUInteger y = rows > 1 ? ((NSUInteger)pixels.size.height - size.height) * row / (rows - 1) : 0;
             [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0
                      sourceOrigin:MTLOriginMake((NSUInteger)pixels.origin.x + x, (NSUInteger)pixels.origin.y + y, 0)
                        sourceSize:size toBuffer:buffer

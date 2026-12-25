@@ -164,6 +164,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var vm: Process?
     private var cameraPermission: CameraPermission?
     private var audioFile: AudioSettingsFile?
+    var audioLevels: AudioLevels? { audioFile?.levels }
     /// Answers the game window's sidebar while the virtual machine runs.
     private var settingsServer: SettingsServer?
     private static let maximumScreenshotsFolders = 8
@@ -950,6 +951,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             })
             environment["VFM_VNC_PASSWORD"] = password
             environment["VFM_VCPU_QOS"] = launchConfiguration.vcpuQoSEnabled ? "1" : "0"
+            // The VMM writes the microphone's levels, and the game window's sidebar reads them.
+            environment["VFM_AUDIO_LEVELS"] = audioFile.levelsPath
             environment["VFM_WINDOW_CLOSE_EVENT"] = closeEvent
             environment["VFM_WINDOW_READY_EVENT"] = windowReadyEvent
             // The game window yields activation to this process when it opens Settings.
@@ -2115,6 +2118,7 @@ struct RuntimeSettings: View {
 
     var body: some View {
         SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime, close: runtime.closeSettings, launch: launch)
+            .environment(\.audioLevels, runtime.audioLevels)
             .frame(width: Self.width)
             .frame(minHeight: 400)
     }

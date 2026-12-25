@@ -503,25 +503,7 @@ struct SoundRows: View {
     var body: some View {
         LevelSlider(title: "Game volume",
                     help: "Makes the game louder or quieter on this Mac. The Mac’s output volume and other apps stay as they are.",
-                    value: $draft.audio.volume, marks: LevelSlider.gainMarks, isGain: true)
-    }
-}
-
-struct MicrophoneRows: View {
-    @ObservedObject var draft: SettingsDraft
-
-    var body: some View {
-        SwitchRow(title: "Voice isolation",
-                  help: "Removes background noise such as fans and typing, and makes distant voices quieter. Your voice reaches the game about 0.06 seconds later.",
-                  isOn: $draft.audio.isolation)
-        SwitchRow(title: "Noise gate", help: "Silences the microphone until you speak.", isOn: $draft.audio.gate)
-        LevelSlider(title: "Gate level",
-                    help: "Quieter sound is silenced. Raise it until people around you are no longer heard. Lower it if your own words are cut off.",
-                    value: $draft.audio.gateLevel, marks: LevelSlider.gateMarks)
-            .disabled(!draft.audio.gate)
-        LevelSlider(title: "Gain",
-                    help: "Makes your voice louder or quieter in the game only. The Mac’s input volume and other apps stay as they are.",
-                    value: $draft.audio.gain, marks: LevelSlider.gainMarks, isGain: true)
+                    value: $draft.audio.volume)
     }
 }
 
@@ -618,23 +600,18 @@ struct SwitchRow: View {
     }
 }
 
-/// A row for a sound level in whole dB. The sidebar draws it.
+/// A row for a change of a sound's level in whole dB. The sidebar draws it.
 struct LevelSlider: View {
-    static let gainMarks = Array(stride(from: AudioSettings.gainRange.lowerBound,
-                                        through: AudioSettings.gainRange.upperBound, by: 10))
-    static let gateMarks = Array(stride(from: AudioSettings.gateRange.lowerBound,
-                                        through: AudioSettings.gateRange.upperBound, by: 10))
+    /// From the least to the most. Only the sidebar shows them.
+    static let marks = Array(stride(from: AudioSettings.gainRange.lowerBound,
+                                    through: AudioSettings.gainRange.upperBound, by: 10))
 
     let title: LocalizedStringKey
     let help: LocalizedStringKey
     @Binding var value: Int
-    /// From the least to the most. Only the sidebar shows them.
-    let marks: [Int]
-    /// A change of a level, not a level.
-    var isGain = false
     @Environment(\.levelControl) private var levelControl
 
-    var text: String { "\(isGain && value > 0 ? "+" : "")\(value) dB" }
+    var text: String { AudioSettings.text(value, isChange: true) }
 
     var body: some View {
         if let levelControl { levelControl(self).help(help) } else { row.help(help) }
@@ -645,7 +622,9 @@ struct LevelSlider: View {
             HStack {
                 // Rounded here: a step would draw a tick mark for each decibel.
                 Slider(value: Binding { Double(value) } set: { value = Int($0.rounded()) },
-                       in: Double(marks[0])...Double(marks[marks.count - 1])) { Text(title) }
+                       in: Double(AudioSettings.gainRange.lowerBound)...Double(AudioSettings.gainRange.upperBound)) {
+                    Text(title)
+                }
                     .labelsHidden()
                     .accessibilityValue(text)
                 Text(text)
@@ -811,7 +790,7 @@ struct SettingsForm: View {
                 SoundRows(draft: draft)
             }
             Section("Microphone") {
-                MicrophoneRows(draft: draft)
+                MicrophoneRow(draft: draft)
             }
             Section("Webcam") {
                 WebcamRows(draft: draft)

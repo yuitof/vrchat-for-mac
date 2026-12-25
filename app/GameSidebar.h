@@ -12,8 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 NS_SWIFT_UI_ACTOR
 @protocol VfmGameSidebar <NSObject>
-// Adds the button that opens the sidebar to the top right corner of `gameView`. The sidebar covers
-// the right side of the view. `openChanged` runs after `open` changes.
+// Adds the buttons for Settings and for sound to the top right corner of `gameView`. Each opens as the
+// sidebar, which covers the right side of the view. `openChanged` runs after `open` changes.
 // `activateLauncher` hands the keyboard to the launcher, whose panel chooses a folder.
 - (instancetype)initWithWindow:(NSWindow *)window
                       gameView:(NSView *)gameView
@@ -23,13 +23,13 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, getter=isOpen) BOOL open;
 // A click beside the open sidebar closes it. It stays open if that changes a typed capacity, to say why.
 - (void)clickedBeside;
-// Grows the button from a point, with a ripple in the game around it, or shrinks it to one. The menu's
+// Grows the buttons from points, with a ripple in the game around them, or shrinks them. The menu's
 // Settings command works either way.
 @property(nonatomic) BOOL showsButton;
-// The button's place in the window, or empty while there is no button to click.
+// The place of the buttons in the window, or empty while there is none to click.
 @property(nonatomic, readonly) NSRect buttonFrame;
-// The place of the button in the window, also while it is hidden, or of the open sidebar. They take on
-// the game's color there.
+// The place of the buttons in the window, also while they are hidden, or of the open sidebar. They take
+// on the game's color there.
 @property(nonatomic, readonly) NSRect backdropFrame;
 // The average color of the game there, in sRGB.
 - (void)updateBackdropWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue;
