@@ -1157,6 +1157,17 @@ the second click of a double-click to the view of the first one without a hit te
 get it before the view does, so the button's action looks at when the press began. **[V]** Second clicks
 0.18 to 0.56 seconds after the first did nothing, and those after 0.59 seconds or more opened the website.
 
+**Two fingers that swipe to the right on the trackpad close it too** (requested by the project owner). The
+panel goes with the fingers. When they lift, it shrinks into its button if it would have come 40% of the
+way out, and springs back otherwise. This is the same close as with a click beside it. The swipe works
+anywhere in the window, and the way the fingers go counts, with natural scrolling or without. The
+settings' scroll view would get these events first, so a monitor in the app looks at them before it. It
+holds back a gesture's events until the fingers have gone 4 points. After that, a gesture that goes more
+up or down than sideways scrolls the settings and gets the held events, and the game gets nothing of a
+swipe, nor of the scrolling that it leaves behind. A mouse wheel has no gesture and is left alone.
+**[V]** With synthesized trackpad events over a stand-in game. **[I]** The 4 points and the 40% are
+estimates, not tuned on a real trackpad.
+
 **One center for each corner.** The window's corner, the panel's corner and the round button in it
 are circles around the same point (radius 26, 23 and 16). The website button takes the button's place,
 and Reset is in the same way in the panel's other upper corner. A window has the 26 pt corner of macOS 26

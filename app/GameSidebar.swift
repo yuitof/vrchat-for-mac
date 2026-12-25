@@ -47,6 +47,9 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         accessory.view = titlebarPassage
         accessory.layoutAttribute = .right
         window.addTitlebarAccessoryViewController(accessory)
+        NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            MainActor.assumeIsolated { self?.follow(event) == true } ? nil : event
+        }
         // The settings are then in the glass from the start when it first grows.
         model.load()
     }
@@ -120,7 +123,22 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         withAnimation(.easeInOut(duration: 0.35)) { model.backdrop = new }
     }
 
-    func clickedBeside() { model.clickedBeside() }
+    func clickedBeside() { model.dismiss() }
+
+    /// Whether the event is a part of a swipe on the sidebar, which nothing else gets.
+    private func follow(_ event: NSEvent) -> Bool {
+        let sidebar = SidebarLayout.frame(in: overlay.bounds, height: 0)
+        switch model.swipe.follow(event, in: isOpen ? overlay.window : nil, width: overlay.bounds.maxX - sidebar.minX) {
+        case .none:
+            return false
+        case .middle:
+            return true
+        case .end(let closes):
+            if closes { model.dismiss() }
+            if isOpen { withAnimation(animation(.spring(duration: 0.4, bounce: 0.25))) { model.swipe.distance = 0 } }
+            return true
+        }
+    }
 
     private func show(_ panel: SidebarPanel) {
         model.load()
@@ -157,6 +175,7 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         withAnimation(animation(.timingCurve(0.33, 1, 0.68, 1, duration: 0.24).delay(0.14))) { model.opened = nil }
         withAnimation(animation(.spring(duration: 0.36, bounce: 0.1))) {
             model.expanded = nil
+            model.swipe.distance = 0
         } completion: { [self] in
             guard !isOpen else { return }
             // Their keyboard shortcuts go too: the Escape key is the game's again.
@@ -398,6 +417,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     let mouse = MousePress()
     /// Its file is outside the folders that the sandbox closes.
     let levels = ProcessInfo.processInfo.environment["VFM_AUDIO_LEVELS"].flatMap(AudioLevels.init)
+    let swipe = SidebarSwipe()
     var open: (SidebarPanel) -> Void = { _ in }
     var close: () -> Void = {}
     /// Returns the keyboard from a text field to the sidebar, which closes with the Escape key.
@@ -548,7 +568,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     }
 
     /// Closes the sidebar, which saves. It stays open when that changes a typed capacity, to say why.
-    func clickedBeside() {
+    func dismiss() {
         finishTyping()
         if let corrected = correctedTyping, corrected.duration(to: .now) < .milliseconds(500) { return takesKeyboard() }
         close()
@@ -641,6 +661,7 @@ private struct PanelPiece: View {
                               isBright: model.backdrop.isBright && !expanded))
         .padding(.top, expanded ? SidebarLayout.margin : SidebarLayout.buttonInset + (button - drop) / 2)
         .padding(.trailing, expanded ? SidebarLayout.margin : trailing + (button - drop) / 2)
+        .modifier(SwipeOffset(swipe: model.swipe, isOn: model.presented.contains(panel)))
     }
 
     @ViewBuilder
@@ -694,6 +715,89 @@ private struct PanelPiece: View {
             ProgressView()
         }
     }
+}
+
+/// Two fingers that swipe to the right on the trackpad. The sidebar goes with them.
+@MainActor
+private final class SidebarSwipe: ObservableObject {
+    enum Part {
+        /// The event is not for the sidebar, or it scrolls the settings.
+        case none
+        case middle
+        case end(closes: Bool)
+    }
+
+    private enum Gesture {
+        case other
+        /// The fingers have not gone far enough to tell. Its events wait.
+        case new([NSEvent])
+        /// Also while the scrolling that it leaves behind goes on.
+        case swipe
+    }
+
+    /// How far the sidebar is from its place.
+    @Published var distance: CGFloat = 0
+    private var gesture = Gesture.other
+    private var travel = CGSize.zero
+    private var speed: CGFloat = 0
+    private var time = 0.0
+
+    /// WINDOW has the open sidebar, which is WIDTH wide, or is nil.
+    func follow(_ event: NSEvent, in window: NSWindow?, width: CGFloat) -> Part {
+        // A mouse wheel has no phases.
+        guard event.phase != [] || event.momentumPhase != [] else { return .none }
+        if event.phase.contains(.mayBegin) { gesture = .other }
+        if event.phase.contains(.began) {
+            gesture = window != nil && event.window === window ? .new([]) : .other
+            (travel, speed, time) = (.zero, 0, event.timestamp)
+        }
+        let hasEnded = event.phase.contains(.ended) || event.phase.contains(.cancelled)
+        var moves = [event]
+        switch gesture {
+        case .other:
+            return .none
+        case .new(let waiting):
+            travel.width += event.scrollingDeltaX
+            travel.height += event.scrollingDeltaY
+            guard hasEnded || max(abs(travel.width), abs(travel.height)) >= 4 else {
+                gesture = .new(waiting + [event])
+                return .middle
+            }
+            guard abs(travel.width) > abs(travel.height) else {
+                gesture = .other
+                waiting.forEach { $0.window?.sendEvent($0) }
+                return .none
+            }
+            gesture = .swipe
+            moves = waiting + moves
+        case .swipe:
+            break
+        }
+        guard window != nil, event.phase != [] else { return .middle }
+        for event in moves { move(with: event, to: width) }
+        guard hasEnded else { return .middle }
+        // It closes if it would come far enough by itself.
+        return .end(closes: event.phase.contains(.ended) && distance + 0.2 * speed > 0.4 * width)
+    }
+
+    private func move(with event: NSEvent, to end: CGFloat) {
+        // To where the fingers go, whichever way the Mac scrolls.
+        let step = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+        let interval = event.timestamp - time
+        if interval > 0.1 { speed = 0 }
+        guard step != 0 else { return }
+        if interval > 0 { speed = 0.4 * speed + 0.6 * step / interval }
+        time = event.timestamp
+        distance = min(max(distance + step, 0), end)
+    }
+}
+
+private struct SwipeOffset: ViewModifier {
+    @ObservedObject var swipe: SidebarSwipe
+    /// Not for the button beside the panel, which stays in its place.
+    let isOn: Bool
+
+    func body(content: Content) -> some View { content.offset(x: isOn ? swipe.distance : 0) }
 }
 
 /// The wave that the button sends through the game when it appears.
