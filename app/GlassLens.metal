@@ -82,8 +82,8 @@ static float capsule_distance(float2 p, float2 half_size) {
     // The rings have not reached the ends of the view at first.
     float arrived = smoothstep(0.0, 16.0, time * 4 * (bounds.z / 2 + 30) - d);
     float height = smoothstep(0.0, 0.16, time) * smoothstep(1.0, 0.5, time) * arrived;
-    float slope = sin(2 * M_PI_F * (d / 34 - 1.5 * time));
+    float slope = sin(2 * M_PI_F * (d / 100 - 1.1 * time));
     // They also lift what is on them a little, which is wider than it is high.
-    float2 bend = (p / max(d, 8.0) + float2(0, 0.5)) * 2.6 * height * slope;
+    float2 bend = (p / max(d, 20.0) + float2(0, 0.5)) * 1.9 * height * slope;
     return layer.sample(position + bend);
 }

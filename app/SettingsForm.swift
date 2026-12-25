@@ -1005,7 +1005,7 @@ private struct WaterTouch: ViewModifier, Animatable {
         // The phase moves these already. The transition's animation would make them lag behind it.
         content.animation(nil) { content in
             rings(content, time: time, isOn: moves)
-                .blur(radius: moves ? 4 * Self.step(0.06, 0.6, distance) : 0)
+                .blur(radius: moves ? 3 * Self.step(0.06, 0.6, distance) : 0)
                 // The old text only goes while the new one is there already.
                 .opacity(1 - Self.step(0.35, 0.8, distance))
         }
