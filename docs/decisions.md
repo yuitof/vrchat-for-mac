@@ -839,30 +839,54 @@ than the Mac has.
   (fewer only on a Mac with fewer). VRChat never reached a world with 4 vCPUs (0 of 3); it is
   limited by its main thread, so more than 6 did not raise the frame rate while the VMM used more of
   the Mac's CPU.
-- Guest memory: default = physical − 8 GiB, between 8 and 24 GiB; Settings allows 8 GiB up to
-  physical − 4 GiB, the memory kept for macOS, the GPU executor and Metal resources. Since 2026-12-24
-  every size is a multiple of 4 GiB (requested by the project owner), and the least is 8 GiB instead of
-  4: with 4, Linux ran out of memory and ended VRChat before it reached a world
+- Guest memory: any whole number of GiB from 8 to all of the Mac's memory. It is a limit, not what the
+  guest takes: an idle guest of 64 GiB took 1.4 GB of the Mac and one of 24 GiB 0.6 GB, and what a guest
+  frees goes back to macOS ([measurements](measurements/2026-12-25-guest-memory-limit.md)). Until 2026-12-25
+  the most was physical − 4 GiB, kept for macOS, the GPU executor and Metal resources; the project owner
+  asked for the whole. The slider in Settings stops only at sizes that memory usually comes in, and other
+  sizes are typed (both requested by the project owner). Its marks are 8 GiB, those of 12, 16, 24, 32, 48, 64,
+  96, 128, 256, 512 and 1024 GiB that are below the Mac's memory and a multiple of the Mac's step, and the
+  Mac's memory. The step is 4 GiB on a Mac with up to 24 GB, 8 up to 64 GB, 16 up to 128 GB and 32 above that.
+
+  | Mac | Marks in GiB | Default |
+  |---|---|---|
+  | 8 GB | 8 | 8 |
+  | 16 GB | 8, 12, 16 | 8 |
+  | 18 GB | 8, 12, 16, 18 | 8 |
+  | 24 GB | 8, 12, 16, 24 | 16 |
+  | 32 GB | 8, 16, 24, 32 | 24 |
+  | 36 GB | 8, 16, 24, 32, 36 | 24 |
+  | 48 GB | 8, 16, 24, 32, 48 | 24 |
+  | 64 GB | 8, 16, 24, 32, 48, 64 | 24 |
+  | 96 GB | 8, 16, 32, 48, 64, 96 | 32 |
+  | 128 GB | 8, 16, 32, 48, 64, 96, 128 | 32 |
+  | 192 GB | 8, 32, 64, 96, 128, 192 | 32 |
+  | 256 GB | 8, 32, 64, 96, 128, 256 | 32 |
+  | 512 GB | 8, 32, 64, 96, 128, 256, 512 | 32 |
+
+  The default is the first mark from 24 GiB on, or on a smaller Mac the largest one that leaves 8 GiB. In a
+  world that needs more than the Mac can spare, a guest at the default runs out by itself, and a guest with
+  all of the memory makes macOS swap **[I]**. The least is 8 GiB instead of 4: with 4, Linux ran out of
+  memory and ended VRChat before it reached a world
   ([measurements](measurements/2026-12-24-guest-memory.md)). A Mac with 8 GB has no choice and also gets
-  8 GiB. The guest's unused memory stays with macOS, but this is untested **[I]**. Free page
-  reporting returns unused guest memory, so a larger guest costs the Mac little until the game uses
-  it.
+  8 GiB, which is untested **[I]**.
 - Disk: from 16 GiB, or what its files need, to what fits on the Mac (ADR-0051). At first the only upper
   limit was the size of the volume. New disks stay 64 GiB (`install.sh`). The disk is sparse and other
   files can fill the Mac later under any limit, so the launcher warns before booting when the volume's
   free space is below both what the disk can still grow and 20 GiB (Continue or Quit; once per launcher
   session).
-- Saved values outside this Mac's limits load as the nearest allowed value. Settings labels show
-  the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
-  their help.
+- Saved values outside this Mac's limits load as the nearest allowed value. The label for the CPU cores
+  shows the Mac's total ("CPU cores: 6 of 10"). The one for memory did too, until the project owner asked
+  for the number alone (2026-12-25); the title of Settings has the Mac's memory. The recommended values are
+  in the help.
 - **Reset** in Settings (first named Restore Defaults) fills the form with this Mac's defaults:
   vCPUs, vCPU QoS on, guest memory, the standard screenshots folder, the `default` guest disk
   (when it exists), its default capacity (ADR-0051) and Balanced camera quality. Apply saves them
   and Cancel discards them.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
   release) applies to it.
-- `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory minus
-  4 GiB (or 8 GiB, if that is more); development guests may still be smaller than the app allows.
+- `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory (or 8 GiB, if
+  that is more); development guests may still be smaller than the app allows.
 - **vCPU QoS** in Settings defaults to on and applies at the next launch. When on, libkrun
   requests user-interactive QoS for vCPU threads so macOS prefers performance cores.
   When off, vCPU threads inherit their QoS (`patches/libkrun/0004` and `0005`). The project owner
@@ -877,7 +901,8 @@ than the Mac has.
 **Consequences.** **[V]** On the M1 Max (8P + 2E, 64 GB) the defaults are 6 vCPUs and 24 GiB
 ([measurements](measurements/2026-12-19-vm-resources.md)). Values already saved in Settings are
 kept, so existing users see a change only when theirs exceed the new limits. On an 8 GB Mac the
-guest gets 4 GiB, below anything measured; those Macs remain unsupported in practice (R-ENV-8).
+guest got 4 GiB at first and gets 8 GiB since 2026-12-24; those Macs remain unsupported in practice
+(R-ENV-8).
 Base chips with 4 performance cores get 6 vCPUs, so two run on efficiency cores. Not measured:
 busy instances, other Mac models and why 4 vCPUs fails.
 
@@ -1120,19 +1145,37 @@ ADR-0044. **[V]**
 **Changes save themselves** (requested by the project owner). There is no Apply button and no
 confirmation: the panel sends the draft 0.3 seconds after the last change, and when it closes.
 "Applies next launch" marks what the running session does not use yet. It is in the line of the
-section's title, so that nothing moves when it comes. The guest's memory (ADR-0038) is a slider with
-marks up to the Mac's memory, at most nine steps of 4, 8, 16… GiB: 4 GiB apart on a Mac with 24 GB and 16
-on one with 128 GB. Past what macOS can spare, a warning shows, and the slider returns to the most that
-fits. The disk's capacity (ADR-0051) is a
-slider with its marks at equal distances (requested by the project owner; at first each doubling took the
-same length), between which it changes evenly, and a number that a click turns into a text field. It is saved when the slider is let go or the field is left. A dragged
-choice is saved in the same way, not for each choice it passes. The Settings window keeps Apply and a
-field for the capacity. **[V]**
+section's title, so that nothing moves when it comes. The guest's memory (ADR-0038) is a slider that
+stops only at its marks. The last one is all of the Mac's memory. The disk's capacity (ADR-0051)
+is a slider with its marks at equal distances (requested by the project owner; at first each doubling
+took the same length), between which it changes evenly, and a number that a click turns into a text
+field. At its last mark the number is **Max**. It is saved when the slider is let go or the field is left.
+A dragged choice is saved in the same way, not for each choice it passes. The memory's number can be typed
+in the same way (requested by the project owner). The Settings window keeps Apply, with fields for both
+numbers. **[V]**
+
+**No Close button** (requested by the project owner, who chose it from three headers). A click beside the
+panel or the Escape key closes it, as does an accessibility client's cancel action. The panel stays open
+after a click beside it that changed a typed number, to say why. The website button is where the button
+was that opened the panel, so for the Mac's double-click time after that it ignores a press. AppKit sends
+the second click of a double-click to the view of the first one without a hit test, and SwiftUI's buttons
+get it before the view does, so the button's action looks at when the press began. **[V]** Second clicks
+0.18 to 0.56 seconds after the first did nothing, and those after 0.59 seconds or more opened the website.
+
+**Two fingers that swipe to the right on the trackpad close it too** (requested by the project owner). The
+panel goes with the fingers. When they lift, it shrinks into its button if it would have come 40% of the
+way out, and springs back otherwise. This is the same close as with a click beside it. The swipe works
+anywhere in the window, and the way the fingers go counts, with natural scrolling or without. The
+settings' scroll view would get these events first, so a monitor in the app looks at them before it. It
+holds back a gesture's events until the fingers have gone 4 points. After that, a gesture that goes more
+up or down than sideways scrolls the settings and gets the held events, and the game gets nothing of a
+swipe, nor of the scrolling that it leaves behind. A mouse wheel has no gesture and is left alone.
+**[V]** With synthesized trackpad events over a stand-in game. **[I]** The 4 points and the 40% are
+estimates, not tuned on a real trackpad.
 
 **One center for each corner.** The window's corner, the panel's corner and the round button in it
-are circles around the same point (radius 26, 23 and 16). The Close button takes the button's place,
-and Reset and the website button, which are joined, are in the same way in the panel's other upper
-corner. A window has the 26 pt corner of macOS 26
+are circles around the same point (radius 26, 23 and 16). The website button takes the button's place,
+and Reset is in the same way in the panel's other upper corner. A window has the 26 pt corner of macOS 26
 only with a toolbar, so the panel's library gives the game window an empty one. The red close button
 is then at that point of its own corner. **[V]** The cost is a title bar of 52 pt instead of 32 pt.
 The game's picture still fills the window, but a click in that strip belongs to the window. The
@@ -1141,32 +1184,37 @@ title bar passes clicks on the glass to the panel.
 **One system glass.** Only the button and the panel that it becomes are the system's glass. Glass
 cannot show what is under other glass. **[R]** (Apple, WWDC25 session 323: “glass can not sample
 other glass”.) On the panel, clear and regular glass were both almost black, also joined with
-`glassEffectUnion`. **[V]** What lies on the panel, its round buttons and its lists, therefore has
-the same look from a system material, an edge light and a shadow. The panel's glass is regular glass
+`glassEffectUnion`. **[V]** The panel's lists therefore have the same look from a system material, an edge
+light and a shadow. The panel's glass is regular glass
 with 12% white, without which it is almost black over a dark game, and the game around it is not
 shaded (both requested by the project owner). On it is 35% of a color that follows the average of the
 game behind the panel between a darkest and a lightest one, so that the panel suits the game and its text
 stays white (requested by the project owner). Over black, gray and white the panel is 36, 82 and 122 of
 255 and a card on it 57, 99 and 135, on which white text has a contrast of at least 3.5 to 1. **[V]**
 Its lists are one step lighter than the panel in its own color, at most 140 of 255 over a white game. Its
-round buttons are the same over a dark game and lighter over a bright one, at most 182 of 255, which is
-how they looked there while held (requested by the project owner). Their icons stay white, with a thin
-shadow behind them over a bright game. For a short time the round buttons turned light
-with a dark icon over a bright game, as the button that opens the panel still does. The project owner did
-not want that switch in an open panel. The panel's glass is AppKit's `NSGlassEffectView`, always dark:
+round buttons are plain, with the same 10% white as the cards and the fields in them (requested by the
+project owner, after they had looked like glass, lighter than the panel over a bright game). Their icons
+are always white. The panel's glass is AppKit's `NSGlassEffectView`, always dark:
 SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned
 light over a white game, under white text. **[V]** The panel does not fade in or out: the button grows
 into it, and it uncovers the settings. It is as high as its settings, and they scroll in a lower
-window. The title, the version and the buttons then stay in place. The system's scroll edge effect did
-not blur rows inside clear glass, so each row blurs and fades by how far it is under them.
+window. The title, the version and the buttons then stay in place. The panel's view has no safe area: with the
+title bar as one, the settings got an inset that changed while the panel grew, which left them scrolled by
+up to 3 pt and sometimes drew a held slider 18 pt too low. **[V]** The system's scroll edge effect did
+not blur rows inside clear glass, so each row blurs and fades by how far the header covers its text. The
+cards and the lines between rows are clear behind the header, or their edges cut through the version. **[V]**
 
 **Controls that turn into a lens** (requested by the project owner). In iOS 26 a control's thumb
 becomes clear glass while it is used. **[R]** (Apple, WWDC25 sessions 284 and 323.) SwiftUI's
 interactive glass works only on iOS **[R]**, and glass on the panel is almost black, so the app
 draws its own. The choices of camera quality other than the current one are dim, and nothing else marks
 it. A press lifts a lens from it, which is larger than the track and bends, magnifies and tints the
-names under it in the Mac's accent color, and is gone once it has arrived. The capacity's slider lifts
-the same lens, and less and more grow it under a press, which repeats faster the longer it lasts.
+names under it in the Mac's accent color, and is gone once it has arrived. Less and more grow the lens
+under a press, which repeats faster the longer it lasts. A slider at rest is only its bar and its marks.
+Under the pointer a white ellipse grows out of the end of the bar, and it shrinks back into it when the
+pointer leaves. Held, the ellipse is a lens, and the bar stays white (all requested by the project owner;
+at first the thumb was a capsule that always showed, and a held slider's bar took the accent color).
+Without a thumb the bar fills the track at the last mark.
 `app/GlassLens.metal` draws
 the lens over the control's own picture. A build without Metal's compiler has no
 `GlassLens.metallib`, and its lens bends nothing. Guest disk and the screenshots location are fields
@@ -1199,8 +1247,8 @@ display the stand-in picture kept 8.33 ms between frames at the 99th percentile.
 pacing during the ripple is unmeasured.
 
 **Light under the pointer** (requested by the project owner). The round buttons get a plain light that is
-brightest under the pointer and moves with it. While Reset or the website button is pressed, the light
-is a drop of glass instead, drawn by the lens.
+brightest under the pointer and moves with it. While Reset or the website button is pressed, it is a drop
+of glass instead, drawn by the lens.
 
 **A thumb must not size its track.** The slider's filled part was as wide as the thumb's place. A thumb
 that sprang past the end made the track wider, which moved the end and the thumb again: the window froze.

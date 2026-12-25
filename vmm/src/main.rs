@@ -194,8 +194,7 @@ fn parse_args() -> Args {
         exit(2)
     }
     if !host.ram_mib().contains(&(a.ram_mib as u64)) {
-        eprintln!("--ram-mib must be between {} and {} on this Mac ({} MiB, {} MiB kept for macOS)",
-            host.ram_mib().start(), host.ram_mib().end(), host.memory_mib, HOST_RESERVE_MIB);
+        eprintln!("--ram-mib must be between {} and {} on this Mac", host.ram_mib().start(), host.ram_mib().end());
         exit(2)
     }
     a
@@ -320,9 +319,6 @@ struct Host {
     memory_mib: u64,
 }
 
-/// Memory kept for macOS, the GPU executor and Metal resources, which live outside the guest.
-const HOST_RESERVE_MIB: u64 = 4096;
-
 impl Host {
     fn current() -> Host {
         let logical = sysctl_u64("hw.activecpu").or_else(|| sysctl_u64("hw.ncpu")).unwrap_or(4).max(1);
@@ -335,9 +331,10 @@ impl Host {
         1..=self.logical.min(u8::MAX as u64)
     }
 
-    /// Development runs may use tiny guests. The app's minimum is 8 GiB, also on a Mac with 8 GB.
+    /// Up to all of the Mac's memory: the guest takes what it uses, and free page reporting returns what it
+    /// frees. Development runs may use tiny guests. The app's minimum is 8 GiB, also on a Mac with 8 GB.
     fn ram_mib(&self) -> std::ops::RangeInclusive<u64> {
-        128..=self.memory_mib.saturating_sub(HOST_RESERVE_MIB).max(8192)
+        128..=self.memory_mib.max(8192)
     }
 
     /// Two performance cores left to macOS and the GPU executor, between 6 and 8 vCPUs
@@ -346,10 +343,12 @@ impl Host {
         clamp(self.performance.saturating_sub(2).clamp(6, 8), self.cpus()) as u8
     }
 
-    /// Everything but 8 GiB for macOS and Metal, between 8 and 24 GiB, in steps of 4 GiB.
+    /// 24 GiB, or 32 on a Mac with more than 64 GB. Smaller Macs get 16 or 8 GiB, so that macOS and Metal
+    /// have 8 GiB, or what there is.
     fn default_ram_mib(&self) -> u32 {
         // VRChat in a busy instance uses 12 GB and more (the guest's OOM killer ended it at 16).
-        clamp(self.memory_mib.saturating_sub(8192).clamp(8192, 24576) / 4096 * 4096, self.ram_mib()) as u32
+        let most = if self.memory_mib > 65536 { 32768 } else { 24576 };
+        [most, 16384].into_iter().find(|&mib| mib + 8192 <= self.memory_mib).unwrap_or(8192) as u32
     }
 }
 

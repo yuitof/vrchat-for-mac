@@ -1279,7 +1279,7 @@ static CGPoint cursor_location(void) {
 - (void)buttonDown:(uint16_t)button event:(NSEvent *)e {
     if (self.sidebar.isOpen) {
         // A click beside the sidebar returns to the game. The game does not get this click.
-        if (![self pointInWindowControls:e.locationInWindow]) self.sidebar.open = NO;
+        if (![self pointInWindowControls:e.locationInWindow]) [self.sidebar clickedBeside];
         return;
     }
     if (mission_control_state == MISSION_CONTROL_OPEN && self.window.isKeyWindow && NSApp.isActive)

@@ -21,6 +21,8 @@ NS_SWIFT_UI_ACTOR
                    openChanged:(void (^)(void))openChanged
               activateLauncher:(void (^)(void))activateLauncher;
 @property(nonatomic, getter=isOpen) BOOL open;
+// A click beside the open sidebar closes it. It stays open if that changes a typed capacity, to say why.
+- (void)clickedBeside;
 // Grows the button from a point, with a ripple in the game around it, or shrinks it to one. The menu's
 // Settings command works either way.
 @property(nonatomic) BOOL showsButton;

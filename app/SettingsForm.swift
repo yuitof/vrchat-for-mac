@@ -134,7 +134,14 @@ enum SettingsConfirmation {
 @MainActor
 final class SettingsDraft: ObservableObject {
     @Published private(set) var snapshot: SettingsSnapshot
-    @Published var configuration: VMConfiguration { didSet { error = nil } }
+    @Published var configuration: VMConfiguration {
+        didSet {
+            error = nil
+            if configuration.memoryGiB != oldValue.memoryGiB { memoryCorrection = nil }
+        }
+    }
+    /// Why the memory is not the one that was typed.
+    @Published var memoryCorrection: String?
     @Published var capacityText: String {
         didSet {
             guard capacityText != oldValue else { return }
@@ -188,15 +195,31 @@ final class SettingsDraft: ObservableObject {
         audio = snapshot.audio
     }
 
-    /// Shows settings saved elsewhere and keeps what the user has edited here.
-    func follow(_ new: SettingsSnapshot) {
+    typealias Settings = (configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings)
+
+    /// Shows settings saved elsewhere and keeps what the user has edited here. SENT is what was saved from
+    /// here just now: what differs from that was edited since, also if it is again as it was before.
+    func follow(_ new: SettingsSnapshot, sent: Settings? = nil) {
         let old = snapshot
         guard new != old else { return }
         snapshot = new
-        if configuration == old.saved { configuration = new.saved }
-        if capacityText == old.capacityText(for: old.saved) { capacityText = new.capacityText(for: new.saved) }
-        if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
-        if audio == old.audio { audio = new.audio }
+        let last = sent ?? (old.saved, old.cameraQuality, old.audio)
+        if configuration == last.configuration { configuration = new.saved }
+        if capacityText == old.capacityText(for: last.configuration) {
+            capacityText = new.capacityText(for: new.saved)
+        }
+        if cameraQuality == last.cameraQuality { cameraQuality = new.cameraQuality }
+        if audio == last.audio { audio = new.audio }
+    }
+
+    /// Takes GIB of guest memory, or the closest size that is possible. Returns whether GIB was.
+    @discardableResult
+    func chooseMemory(_ gib: Int) -> Bool {
+        let range = snapshot.host.memoryRange
+        configuration.memoryGiB = range.clamp(gib)
+        memoryCorrection = range.contains(gib) ? nil
+            : gib < range.lowerBound ? "The minimum is \(range.lowerBound) GB" : "This Mac has \(range.upperBound) GB"
+        return memoryCorrection == nil
     }
 
     private static let capacityError = "Enter the maximum data capacity as a whole number in GiB."
@@ -341,7 +364,7 @@ struct VirtualMachineRows: View {
     }
 
     private var memoryHelp: String {
-        "Up to \(host.memoryRange.upperBound) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB."
+        "The most that the virtual machine can take. macOS keeps what it does not use. Recommended: \(host.defaultMemoryGiB) GB, so that a busy world leaves enough for macOS and the game’s graphics."
     }
 
     private var cpuHelp: String {
@@ -383,10 +406,9 @@ struct VirtualMachineRows: View {
             memoryControl(draft).help(memoryHelp)
         } else {
             LabeledContent {
-                CountStepper(title: "Guest memory", value: $draft.configuration.memoryGiB, range: host.memoryRange,
-                             step: HostResources.memoryStepGiB)
+                MemoryField(memoryGiB: $draft.configuration.memoryGiB, host: host)
             } label: {
-                Text("Guest memory: \(draft.configuration.memoryGiB) of \(host.memoryGiB) GB").help(memoryHelp)
+                Text("Guest memory").help(memoryHelp)
             }
         }
         if let capacityControl {
@@ -410,6 +432,32 @@ struct VirtualMachineRows: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// The guest's memory in the window, to type or to step through its marks. The launcher checks it.
+private struct MemoryField: View {
+    /// 0 while the field has no number.
+    @Binding var memoryGiB: Int
+    let host: HostResources
+    @State private var text = ""
+
+    private var typed: Int { Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 }
+
+    var body: some View {
+        HStack {
+            TextField("Guest memory in GB", text: $text)
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .frame(width: 56)
+            Text("GB")
+            Stepper("Guest memory",
+                    onIncrement: host.memoryMarks.first { $0 > memoryGiB }.map { more in { memoryGiB = more } },
+                    onDecrement: host.memoryMarks.last { $0 < memoryGiB }.map { less in { memoryGiB = less } })
+                .labelsHidden()
+        }
+        .onChange(of: text) { memoryGiB = typed }
+        .onChange(of: memoryGiB, initial: true) { if typed != memoryGiB { text = String(memoryGiB) } }
     }
 }
 
@@ -582,7 +630,6 @@ struct CountStepper: View {
     let title: LocalizedStringKey
     @Binding var value: Int
     let range: ClosedRange<Int>
-    var step = 1
     @Environment(\.countControl) private var countControl
 
     var body: some View {
@@ -590,7 +637,7 @@ struct CountStepper: View {
     }
 
     var stepper: some View {
-        Stepper(title, value: $value, in: range, step: step).labelsHidden()
+        Stepper(title, value: $value, in: range).labelsHidden()
     }
 }
 

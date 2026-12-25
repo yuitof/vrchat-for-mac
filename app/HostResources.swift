@@ -24,8 +24,6 @@ struct HostResources: Codable, Equatable {
         self.memoryGiB = max(1, memoryGiB)
     }
 
-    /// Memory kept for macOS, the GPU executor and Metal resources, which live outside the guest.
-    static let hostReserveGiB = 4
     /// With 4 GiB, Linux ran out of memory and ended VRChat before it reached a world
     /// (docs/measurements/2026-12-24-guest-memory.md). A Mac with 8 GB also gets this much, and pages.
     static let minimumMemoryGiB = 8
@@ -35,26 +33,27 @@ struct HostResources: Codable, Equatable {
 
     var cpuRange: ClosedRange<Int> { min(Self.minimumCPUs, logicalCores)...logicalCores }
 
-    /// Guest memory is a multiple of this, so that the choices are sizes memory comes in.
-    static let memoryStepGiB = 4
+    /// Sizes that memory usually comes in.
+    private static let memoryMilestonesGiB = [12, 16, 24, 32, 48, 64, 96, 128, 256, 512, 1024]
 
-    private static func wholeSteps(_ gib: Int) -> Int { gib / memoryStepGiB * memoryStepGiB }
-
-    var memoryRange: ClosedRange<Int> {
-        Self.minimumMemoryGiB...max(Self.minimumMemoryGiB, Self.wholeSteps(memoryGiB - Self.hostReserveGiB))
+    /// Settings offers the milestones that are multiples of this: fewer small ones on a larger Mac.
+    private var memoryStepGiB: Int {
+        switch memoryGiB {
+        case ...24: 4
+        case ...64: 8
+        case ...128: 16
+        default: 32
+        }
     }
 
-    /// The marks of the memory slider: at most nine steps of 4, 8, 16… GiB up to the Mac's memory.
+    /// Up to all of the Mac's memory. It is a limit: macOS keeps what the guest does not use, and gets back
+    /// what it frees (docs/measurements/2026-12-25-guest-memory-limit.md).
+    var memoryRange: ClosedRange<Int> { Self.minimumMemoryGiB...max(Self.minimumMemoryGiB, memoryGiB) }
+
+    /// The guest memory that Settings marks, ascending: the minimum, this Mac's milestones and the maximum.
     var memoryMarks: [Int] {
-        var step = Self.memoryStepGiB
-        while memoryGiB / step > 9 { step *= 2 }
-        return [Self.minimumMemoryGiB] + stride(from: step, through: max(memoryGiB, step), by: step)
-            .filter { $0 > Self.minimumMemoryGiB }
-    }
-
-    /// The nearest guest memory that this Mac allows.
-    func allowedMemory(_ gib: Int) -> Int {
-        memoryRange.clamp(Self.wholeSteps(gib + Self.memoryStepGiB / 2))
+        let milestones = Self.memoryMilestonesGiB.filter { $0 % memoryStepGiB == 0 && $0 < memoryRange.upperBound }
+        return [memoryRange.lowerBound] + milestones + (memoryRange.count > 1 ? [memoryRange.upperBound] : [])
     }
 
     /// Two performance cores left to macOS and the GPU executor, between 6 and 8 vCPUs. VRChat is
@@ -63,10 +62,12 @@ struct HostResources: Codable, Equatable {
         cpuRange.clamp(min(8, max(Self.minimumCPUs, performanceCores - 2)))
     }
 
-    /// Everything but 8 GiB for macOS and Metal, between 8 and 24 GiB. The home world fits in 8 GiB with
-    /// compressed swap; busy instances have needed more than 12 GiB. Unused guest memory returns to macOS.
+    /// 24 GiB, or the mark after it, if that leaves 8 GiB for macOS and Metal. Otherwise the largest mark
+    /// that does. The home world fits in 8 GiB with compressed swap; busy instances have needed more than
+    /// 12 GiB. Unused guest memory returns to macOS.
     var defaultMemoryGiB: Int {
-        memoryRange.clamp(Self.wholeSteps(min(24, max(8, memoryGiB - 8))))
+        let marks = memoryMarks.filter { $0 <= memoryGiB - 8 }
+        return marks.first { $0 >= 24 } ?? marks.last ?? Self.minimumMemoryGiB
     }
 
     private static func sysctl(_ name: String) -> Int? {

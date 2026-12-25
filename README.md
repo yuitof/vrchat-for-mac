@@ -218,20 +218,21 @@ On macOS 26 and later, Settings opens inside the game window. Click the glass bu
 top right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows
 into a Liquid Glass panel over the right side of the game. Changes are saved as you make them.
 **Applies next launch** beside a section's title marks what the running session does not use yet. To
-close the panel, click the close button, which is in the same place, press Escape or click beside the
-panel. Click a camera quality or drag to it. Press the guest disk or the screenshots location for a
-list of the others, and drag to one or click it. **Add Disk…** and **Add Location…** are at the end
-of the lists. Hold **−** or **+** to change the number of CPU cores faster and faster. Drag a slider to change the
-guest's memory or the disk's maximum capacity. Memory goes in steps of 4 GB, from 8 GB to what macOS can
-spare. Capacity has marks at 16, 32, 48, 64, 128 and 256 GiB and at the size of the Mac's volume.
-A slider is saved when you let go. For an exact capacity, click the number, type and press Return. If the Mac
-does not have the space, a warning says how much fits, and the largest mark that fits is used. The
-arrow in the top left corner (**Reset**) returns to this
-Mac's recommended settings at once, and **i** opens the website. The game gets no keyboard or mouse
-input while the panel is open, and the panel takes on some of the game's color. The button that opens it
-is light or dark to suit the game behind it. It hides
-during mouse-look. In VRChat's menus it shows while you move the pointer and goes away two seconds
-after you stop.
+close the panel, click beside it, press Escape, or swipe to the right with two fingers on the
+trackpad. Click a camera quality or drag to it. Press the
+guest disk or the screenshots location for a list of the others, and drag to one or click it. **Add
+Disk…** and **Add Location…** are at the end of the lists. Hold **−** or **+** to change the number
+of CPU cores faster and faster. Drag a slider to change the guest's memory or the disk's maximum
+capacity. The one for memory stops at common sizes from 8 GB up to all of the Mac's memory. That is a
+limit: the VM takes only what VRChat uses, and macOS gets back what it frees. Capacity
+has marks at 16, 32, 48, 64, 128 and 256 GiB, as far as the Mac's volume is larger, and at **Max**,
+the size of the volume. A slider is saved when you let go. For any other size, click the number,
+type and press Return. If the Mac does not have the space, a warning says how much fits, and the
+largest mark that fits is used. The arrow in the top left corner (**Reset**) returns to this Mac's
+recommended settings at once, and **i** in the top right corner opens the website. The game gets no
+keyboard or mouse input while the panel is open, and the panel takes on some of the game's color.
+The button that opens it is light or dark to suit the game behind it. It hides during mouse-look. In
+VRChat's menus it shows while you move the pointer and goes away two seconds after you stop.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
 window's display. Settings is also a window before the first launch and after a startup error.
 The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout
