@@ -10,7 +10,7 @@ import Foundation
 struct SettingsRequest: Codable {
     enum Action: String, Codable {
         case load, check, apply, chooseScreenshotsFolder, openWebsite
-        case addGuestDisk, cancelGuestDisk, showGuestDiskLog, deleteGuestDisk
+        case addGuestDisk, cancelGuestDisk, chooseComingDisk, showGuestDiskLog, deleteGuestDisk
 
         /// The user can take any time in the launcher's dialog. The launcher answers the rest at once.
         var opensDialog: Bool { self == .chooseScreenshotsFolder || self == .deleteGuestDisk }
@@ -26,6 +26,8 @@ struct SettingsRequest: Codable {
     var newDisk: NewGuestDisk?
     /// The name of the disk to delete.
     var disk: String?
+    /// Whether the disk that is being created becomes the disk to use.
+    var isChosen: Bool?
 }
 
 struct SettingsReply: Codable {

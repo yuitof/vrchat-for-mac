@@ -1180,10 +1180,9 @@ Reduce Motion nothing lifts, stretches, ripples or counts.
 
 **The disk to use turns into the new disk's name as if something touched water** (requested by the
 project owner). The list closes first. Then rings run from the middle of the title and of the field to
-their ends, for 0.35 seconds. They bend and blur the old ones while the new ones come out of the blur, so
-there is always something in the row. They add no color. Escape does the same the other way round. The
-rings are a
-third shader in `app/GlassLens.metal`. A shader cannot draw AppKit's text field, so it draws a picture
+their ends, for 0.35 seconds. They bend the old ones, which blur at once, while the new ones come out of
+the blur, so there is always something in the row. They add no color. Escape does the same the other way
+round. The rings are a third shader in `app/GlassLens.metal`. A shader cannot draw AppKit's text field, so it draws a picture
 of the field, and the text field shows its text there once the water is still. It takes what is typed
 before that too. Without Metal's compiler the texts only blur. SwiftUI animated the shader's values a
 second time, so the rings lagged behind the blur and were never seen; the modifier turns that off.
@@ -1265,16 +1264,19 @@ start an older system than the app expects.
 - **Guest disk** is a section of its own, apart from **Virtual machine** (requested by the project
   owner, 2026-12-25). **Disk to use** and the chosen disk's **Maximum data capacity** are rows in it. The
   list of disks shows each one's capacity.
-- Both forms of Settings share the row that shows the progress, with Cancel, and how it ended
-  (`DiskAdditionRow` in `app/SettingsForm.swift`), so macOS 15 has the same feature as macOS 26. The
-  Settings window selects the new disk, and Apply saves the choice. The panel saves every change at
-  once, so there the row offers **Use It** instead. The next launch uses the disk.
+- The new disk is the disk to use at once (requested by the project owner, 2026-12-25). The row's title is
+  **Creating** until it is ready, a spinner takes the place of the disk's symbol, and there is no row for
+  the progress and no Cancel button. The trash button in the list, or **Delete…** in the Settings window,
+  stops it without a question. The saved disk stays the old one until the new one is ready. Then the
+  launcher saves the new one, unless the user has chosen another one in the meantime. If the launcher quits
+  before that, it does so at the next start (`comingDisk` in its preferences). The first launch waits for
+  the disk. Only a failure adds a row, which says why and shows the log. macOS 15 has the same.
 - The panel's process handles guest data and cannot open the user's files, so the launcher does the
   work and checks what the panel sends. `addGuestDisk` carries a name and a capacity. The name can only
   have the characters of `scripts/guest-disk.sh`, at most 32, and must be free, so it cannot lead out of
   `Instances/`. The capacity must fit on the Mac, and only one disk is created at a time. A panel under
   a guest's control could thus create empty disks, but not reach other files or disks. While a
-  disk is being added, the open panel asks the launcher for the progress once a second.
+  disk is being created, the open panel asks the launcher once a second whether it is ready.
 - The installer writes to `app-add-disk.log`, and the launcher follows that file. Closing the game
   quits the launcher, and the installer then finishes the disk by itself.
 - `install.sh` records the release of a disk's system in `Instances/NAME/system-version`, or
@@ -1298,10 +1300,11 @@ start an older system than the app expects.
 moving or plain picture in place of VRChat:
 
 - **Panel**, in the real window code, sandbox and launcher: creating a disk by download, with the
-  button and the Return key, **Use It**, Cancel and Escape, and the refusal of a taken name and of a
-  capacity that does not fit. Nothing was left behind after Cancel. Deleting a disk, also the chosen one,
+  button and the Return key, Escape, and the refusal of a taken name and of a capacity that does not fit.
+  The new disk became the disk to use, also with the panel closed and after quitting partway, but not after
+  choosing another one meanwhile. Nothing was left of a disk that was stopped in the list. Deleting a disk, also the chosen one,
   cancelling that, the refusal of a disk that another program had open, and quitting while the alert was open.
-- **Settings window**, which macOS 15 uses: creating a disk, its progress, Apply, and deleting the new
+- **Settings window**, which macOS 15 uses: creating a disk, stopping that, a failed download, and deleting the new
   disk and `default`. macOS 15 itself is untested.
 - `install.sh` chose the saved disk only when `default` was missing and the saved one existed.
 - **Installer** of a build from source: it created a 64 GiB disk with the system of v0.1.3 in 69 seconds.

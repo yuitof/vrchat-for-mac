@@ -292,7 +292,21 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         super.init()
         adoptSharedCapacity()
         savedConfiguration.diskCapacityGiB = savedCapacityGiB(configuration.instance)
+        // The installer finished it after the launcher had quit.
+        if let coming = preferences.string(forKey: Self.comingDiskKey), Self.validInstanceName(coming),
+           isDisk(diskURL(coming)) { useDisk(coming) }
         launchConfiguration = savedConfiguration
+        guestDisks.useDisk = { [weak self] in self?.useDisk($0) }
+    }
+
+    /// The disk that is being created, if it is to be used when it is ready.
+    private static let comingDiskKey = "comingDisk"
+
+    private func useDisk(_ name: String) {
+        UserDefaults.standard.removeObject(forKey: Self.comingDiskKey)
+        UserDefaults.standard.set(name, forKey: "instance")
+        savedConfiguration.instance = name
+        savedConfiguration.diskCapacityGiB = savedCapacityGiB(name)
     }
 
     /// Earlier versions saved one capacity for all disks. The chosen disk keeps it.
@@ -478,6 +492,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         }
         if configuration.instance != savedConfiguration.instance {
             store("instance", configuration.instance, default: Self.defaultInstance)
+            preferences.removeObject(forKey: Self.comingDiskKey)
         }
         if configuration.cpus != savedConfiguration.cpus {
             store("cpus", configuration.cpus, default: host.defaultCPUs)
@@ -492,7 +507,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             store("screenshotsFolder", configuration.screenshotsFolder, default: Self.defaultScreenshotsFolder)
         }
         savedConfiguration = configuration
-        guestDisks.forget(configuration.instance)
         return nil
     }
 
@@ -606,6 +620,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             return "\(warning). Choose another maximum data capacity."
         }
         guestDisks.add(disk)
+        chooseComingDisk(true)
         return nil
     }
 
@@ -636,7 +651,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         }
         // After a failed start, Retry uses this.
         if launchConfiguration.instance == name { launchConfiguration = savedConfiguration }
-        guestDisks.forget(name)
         // The list of disks comes from their folders.
         objectWillChange.send()
         return nil
@@ -676,7 +690,18 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         }
     }
 
-    func cancelGuestDisk() async { guestDisks.cancel() }
+    func cancelGuestDisk() async {
+        chooseComingDisk(false)
+        guestDisks.cancel()
+    }
+
+    func chooseComingDisk(_ isChosen: Bool) {
+        guestDisks.choose(isChosen)
+        guard isChosen, let coming = guestDisks.addition, coming.isRunning else {
+            return UserDefaults.standard.removeObject(forKey: Self.comingDiskKey)
+        }
+        UserDefaults.standard.set(coming.name, forKey: Self.comingDiskKey)
+    }
 
     func showGuestDiskLog() async { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
 
@@ -686,6 +711,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     /// The only page that the game window can open.
     private static let website = URL(string: "https://yuitof.github.io/vrchat-for-mac/")!
 
+    /// The disk to use in the last reply to the panel.
+    private var shownInstance: String?
+
     private func answer(_ request: SettingsRequest) async -> SettingsReply {
         var error: String?
         var folder: String?
@@ -693,9 +721,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         case .load:
             break
         case .check, .apply:
-            guard let configuration = request.configuration else {
+            guard var configuration = request.configuration else {
                 error = "The settings are incomplete."
                 break
+            }
+            // The panel does not know yet that a new disk has become the disk to use.
+            if savedConfiguration.instance != shownInstance, configuration.instance == shownInstance {
+                configuration.instance = savedConfiguration.instance
+                configuration.diskCapacityGiB = savedConfiguration.diskCapacityGiB
             }
             if !screenshotsFolders.contains(configuration.screenshotsFolder) {
                 error = "Choose the screenshots folder again."
@@ -712,6 +745,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             error = request.newDisk.map(addGuestDisk) ?? "The new disk’s name and capacity are missing."
         case .cancelGuestDisk:
             await cancelGuestDisk()
+        case .chooseComingDisk:
+            chooseComingDisk(request.isChosen ?? false)
         case .showGuestDiskLog:
             await showGuestDiskLog()
         case .deleteGuestDisk:
@@ -721,6 +756,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         case .openWebsite:
             NSWorkspace.shared.open(Self.website)
         }
+        shownInstance = savedConfiguration.instance
         return SettingsReply(snapshot: settingsSnapshot, error: error, screenshotsFolder: folder)
     }
 

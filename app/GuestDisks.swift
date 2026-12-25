@@ -7,11 +7,13 @@ import Foundation
 
 @MainActor
 final class GuestDisks: ObservableObject {
-    /// Nil also after a cancelled addition, and once the new disk is chosen.
+    /// Nil also after a cancelled addition, and once the new disk is ready.
     @Published private(set) var addition: SettingsSnapshot.DiskAddition?
     var isAdding: Bool { addition?.isRunning == true }
 
     let log: URL
+    /// A new disk that is to be used is ready.
+    var useDisk: (String) -> Void = { _ in }
     private var installer: Process?
     private var cancelled = false
 
@@ -33,10 +35,10 @@ final class GuestDisks: ObservableObject {
             try process.run()
             try? writer.close()
             installer = process
-            addition = .init(name: name, state: .running(step: "Preparing"))
+            addition = .init(name: name, capacityGiB: disk.capacityGiB, state: .running(step: "Preparing"))
             Task { await follow(process, reader, adding: name) }
         } catch {
-            addition = .init(name: name, state: .failed(
+            addition = .init(name: name, capacityGiB: disk.capacityGiB, state: .failed(
                 reason: "The installer did not start. \(error.localizedDescription)"))
         }
     }
@@ -47,16 +49,15 @@ final class GuestDisks: ObservableObject {
         installer.terminate()
     }
 
-    /// The disk NAME is chosen or deleted, so there is nothing more to say about adding it.
-    func forget(_ name: String) {
-        if addition == .init(name: name, state: .added) { addition = nil }
+    func choose(_ isChosen: Bool) {
+        if isAdding { addition?.isChosen = isChosen }
     }
 
     private func follow(_ process: Process, _ reader: FileHandle, adding name: String) async {
         let output = InstallerOutput()
         while process.isRunning {
             if let step = output.append((try? reader.readToEnd()) ?? Data()) {
-                addition = .init(name: name, state: .running(step: step))
+                addition?.state = .running(step: step)
             }
             try? await Task.sleep(for: .milliseconds(300))
         }
@@ -64,11 +65,13 @@ final class GuestDisks: ObservableObject {
         try? reader.close()
         let reason = output.finish()
         if process.terminationReason == .exit, process.terminationStatus == 0 {
-            addition = .init(name: name, state: .added)
+            let isChosen = addition?.isChosen == true
+            addition = nil
+            if isChosen { useDisk(name) }
         } else if cancelled {
             addition = nil
         } else {
-            addition = .init(name: name, state: .failed(reason: reason.isEmpty ? "The installer stopped." : reason))
+            addition?.state = .failed(reason: reason.isEmpty ? "The installer stopped." : reason)
         }
         installer = nil
     }

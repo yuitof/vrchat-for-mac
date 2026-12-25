@@ -428,6 +428,10 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 
     func cancelGuestDisk() async { await send(SettingsRequest(action: .cancelGuestDisk)) }
 
+    func chooseComingDisk(_ isChosen: Bool) async {
+        await send(SettingsRequest(action: .chooseComingDisk, isChosen: isChosen))
+    }
+
     func showGuestDiskLog() async {
         activateLauncher()
         await send(SettingsRequest(action: .showGuestDiskLog))
@@ -1216,7 +1220,7 @@ private struct CapacityRow: View {
 
     var body: some View {
         SliderRow(title: "Maximum data capacity", warning: draft.capacityWarning ?? draft.shownCapacityCorrection) {
-            CapacityNumber(model: model, value: value, isEditable: draft.shownDisk != nil)
+            CapacityNumber(model: model, value: value, isEditable: draft.shownDisk != nil && draft.comingDisk == nil)
         } slider: {
             if let disk = draft.shownDisk {
                 GlassSlider(title: "Maximum data capacity", unit: "GiB",
@@ -1224,6 +1228,8 @@ private struct CapacityRow: View {
                             scale: MarkedScale(marks: disk.marks)) {
                     model.chooseCapacity()
                 }
+                .disabled(draft.comingDisk != nil)
+                .opacity(draft.comingDisk != nil ? 0.4 : 1)
             }
         }
         .task(id: draft.shownCapacityCorrection) {
@@ -1689,6 +1695,8 @@ private struct ListLabel: View {
     var removal: Removal?
     /// Shows a check mark in place of the symbol.
     var isChecked = false
+    /// Shows a spinner in place of both.
+    var isComing = false
     /// Never shortens the title.
     var isWhole = false
 
@@ -1696,9 +1704,11 @@ private struct ListLabel: View {
         HStack(spacing: 7) {
             // A symbol effect would not follow the row while it moves.
             ZStack {
-                Image(systemName: symbol).opacity(isChecked ? 0 : 1).scaleEffect(isChecked ? 0.5 : 1)
-                Image(systemName: "checkmark").opacity(isChecked ? 1 : 0).scaleEffect(isChecked ? 1 : 0.5)
+                Image(systemName: symbol).opacity(isChecked || isComing ? 0 : 1).scaleEffect(isChecked ? 0.5 : 1)
+                Image(systemName: "checkmark").opacity(isChecked && !isComing ? 1 : 0).scaleEffect(isChecked ? 1 : 0.5)
+                if isComing { Spinner().transition(.opacity) }
             }
+            .animation(.smooth(duration: 0.25), value: isComing)
             .font(.system(size: 12))
             .frame(width: 16)
             ZStack(alignment: .leading) {
@@ -1734,7 +1744,7 @@ private struct ListField: View {
 
     var body: some View {
         let current = picker.choices.first { $0.id == picker.selection }
-        ListLabel(title: current?.name ?? picker.selection, symbol: picker.symbol ?? "")
+        ListLabel(title: current?.name ?? picker.selection, symbol: picker.symbol ?? "", isComing: current?.isComing == true)
             .foregroundStyle(.white)
             // The list has the name until it is back in the field.
             .opacity(model.presentedList == picker.title ? 0 : 1)
@@ -1891,7 +1901,7 @@ private struct FieldList: View {
             ForEach(Array(picker.choices.enumerated()), id: \.element.id) { index, choice in
                 // The text stays where it is in the field.
                 ListLabel(title: choice.name, symbol: picker.symbol ?? "", detail: choice.detail,
-                          removal: removal(index), isChecked: index == current && isGrown,
+                          removal: removal(index), isChecked: index == current && isGrown, isComing: choice.isComing,
                           // On its way into a wider field, unless that has no room for it either.
                           isWhole: index == current && !isOpen && control.width < 270)
                     .padding(.horizontal, -Self.inset)
