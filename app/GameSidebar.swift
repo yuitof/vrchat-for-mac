@@ -371,10 +371,12 @@ private enum SidebarLayout {
     static let buttonSize = (cornerRadius - buttonMargin) * 2
     /// From the window's corner. The sidebar's button for the website takes the place of the one that opens it.
     static let buttonInset = margin + buttonMargin
-    /// Between the buttons, and from them to the sliders.
+    /// Between the buttons, and from them to the glass around the sliders.
     static let buttonGap: CGFloat = 8
     static let sliderHeight: CGFloat = 170
-    /// Under the sliders, for a number.
+    /// Above and below the sliders.
+    static let sliderInset: CGFloat = 14
+    /// Under the glass, for a number.
     static let numberHeight: CGFloat = 22
 
     static let cardInset: CGFloat = 13
@@ -416,16 +418,16 @@ private enum SidebarLayout {
                      sidebar: Drop(frame: sidebar, radius: cornerRadius))
     }
 
-    /// The same for the sliders, from the top left.
-    static func sliders(in game: CGRect) -> CGRect {
+    /// The same for the glass around the sliders, from the top left.
+    static func sound(in game: CGRect) -> CGRect {
         let frame = soundFrame(in: game)
         return CGRect(x: frame.minX, y: game.height - frame.maxY, width: frame.width, height: frame.height)
     }
 
-    /// Around the sliders, each under its button.
+    /// The glass around the sliders, each under its button.
     static func soundFrame(in game: NSRect) -> NSRect {
         let buttons = buttonsFrame(in: game)
-        let height = max(0, min(sliderHeight, buttons.minY - buttonGap - game.minY - numberHeight))
+        let height = max(0, min(sliderHeight + 2 * sliderInset, buttons.minY - buttonGap - game.minY - numberHeight))
         return NSRect(x: buttons.minX, y: buttons.minY - buttonGap - height, width: buttons.width, height: height)
     }
 }
@@ -682,7 +684,7 @@ private struct SidebarView: View {
                     SoundButtons(model: model, drops: drops, press: $press, soundPress: $soundPress)
                     DropRim(drops: pieces, isBright: isBright)
                     if model.presentsSound, let draft = model.draft {
-                        SoundSliders(model: model, draft: draft, shown: drops.sliders, frame: SidebarLayout.sliders(in: game))
+                        SoundSliders(model: model, draft: draft, shown: drops.sliders, frame: SidebarLayout.sound(in: game))
                     }
                 }
             }
@@ -981,14 +983,20 @@ private struct SoundSliders: View {
     let frame: CGRect
 
     var body: some View {
-        HStack(spacing: SidebarLayout.buttonGap) {
-            column { VolumeSlider(audio: $draft.audio) }
-            column { MicrophoneSlider(audio: $draft.audio) }
+        let glass = [Drop(frame: frame, radius: SidebarLayout.buttonSize / 2)]
+        ZStack(alignment: .topLeading) {
+            DropGlass(drops: glass, isBright: false).accessibilityHidden(true)
+            DropRim(drops: glass, isBright: false)
+            HStack(spacing: SidebarLayout.buttonGap) {
+                column { VolumeSlider(audio: $draft.audio) }
+                column { MicrophoneSlider(audio: $draft.audio) }
+            }
+            .padding(.vertical, SidebarLayout.sliderInset)
+            .frame(width: frame.width, height: frame.height)
+            .blur(radius: 6 * (1 - shown))
+            .position(x: frame.midX, y: frame.midY)
         }
-        .frame(width: frame.width, height: frame.height)
-        .blur(radius: 6 * (1 - shown))
         .opacity(shown)
-        .position(x: frame.midX, y: frame.midY)
         .foregroundStyle(.white)
         .environment(\.usesGlassControls, true)
         .environment(\.audioLevels, model.levels)
@@ -996,12 +1004,10 @@ private struct SoundSliders: View {
         .onChange(of: draft.audio) { model.saveSoon() }
     }
 
-    /// Under its button. The track is too thin to show anything of real glass.
+    /// Under its button. The track is like those in the settings: there is no glass on glass.
     private func column(@ViewBuilder _ slider: () -> some View) -> some View {
         slider()
-            .background {
-                Capsule().fill(.black.opacity(0.42)).overlay { Capsule().strokeBorder(.white.opacity(0.4), lineWidth: 0.5) }
-            }
+            .background { Capsule().fill(.white.opacity(0.22)) }
             .frame(width: SidebarLayout.buttonSize)
     }
 }
@@ -1230,8 +1236,6 @@ private struct GlassSettings: View {
                 GlassCard(title: "Screenshots", appliesNextLaunch: draft.screenshotChangesPending) {
                     ScreenshotRows(draft: draft)
                 }
-                GlassCard(title: "Sound") { SoundRows(draft: draft) }
-                GlassCard(title: "Microphone") { MicrophoneRow(draft: draft) }
                 GlassCard(title: "Webcam") { WebcamRows(draft: draft) }
             }
             .buttonStyle(RowButtonStyle(mouse: model.mouse))
@@ -1257,8 +1261,6 @@ private struct GlassSettings: View {
             AnyView(CapacityRow(model: model, draft: draft))
         }
         .environment(\.memoryControl) { AnyView(MemoryRow(draft: $0)) }
-        .environment(\.levelControl) { AnyView(LevelRow(level: $0)) }
-        .environment(\.audioLevels, model.levels)
         .environment(\.countControl) { AnyView(GlassStepper(counter: $0)) }
         .environment(\.choiceControl) { picker in
             picker.symbol == nil ? AnyView(GlassChoices(picker: picker)) : AnyView(ListField(model: model, picker: picker))
@@ -1272,7 +1274,6 @@ private struct GlassSettings: View {
         }
         .onChange(of: draft.configuration) { model.saveSoon() }
         .onChange(of: draft.cameraQuality) { model.saveSoon() }
-        .onChange(of: draft.audio) { model.saveSoon() }
         .task(id: draft.snapshot.diskAddition?.isRunning) { await model.followDiskAddition() }
     }
 
@@ -1776,25 +1777,6 @@ private struct MemoryRow: View {
     }
 }
 
-/// A sound level. It is saved whenever the pointer rests, also while the slider is held, so that it can be
-/// set by ear.
-@available(macOS 26.0, *)
-private struct LevelRow: View {
-    let level: LevelSlider
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        SliderRow(title: level.title, warning: nil) {
-            Text(level.text).modifier(RollingNumber(value: level.value)).frame(height: ListLabel.height)
-        } slider: {
-            GlassSlider(title: level.title, unit: "dB", value: level.$value,
-                        scale: MarkedScale(marks: LevelSlider.marks, fixedStep: 1)) {}
-        }
-        .opacity(isEnabled ? 1 : 0.4)
-        .animation(.smooth(duration: 0.2), value: isEnabled)
-    }
-}
-
 /// A title and a number over a slider. A warning takes the title's place, so that nothing moves.
 @available(macOS 26.0, *)
 private struct SliderRow<Number: View, Slider: View>: View {
@@ -1896,7 +1878,6 @@ private struct CapacityNumber: View {
 private struct MarkedScale {
     /// Ascending, at least two.
     let marks: [Int]
-    var fixedStep: Int?
     var stopsBetweenMarks = true
 
     private func clamp(_ value: Int) -> Int { min(max(value, marks[0]), marks[marks.count - 1]) }
@@ -1909,8 +1890,8 @@ private struct MarkedScale {
         return (CGFloat(next - 1) + CGFloat(value - from) / CGFloat(to - from)) / CGFloat(marks.count - 1)
     }
 
-    /// Without a fixed one: 1 GiB up to 32 GiB, 4 GiB from 64 GiB, 16 GiB from 256 GiB.
-    func step(at value: Int) -> Int { fixedStep ?? max(1, 1 << (Int(log2(Double(max(value, 1)))) - 4)) }
+    /// 1 GiB up to 32 GiB, 4 GiB from 64 GiB, 16 GiB from 256 GiB.
+    func step(at value: Int) -> Int { max(1, 1 << (Int(log2(Double(max(value, 1)))) - 4)) }
 
     func value(at part: CGFloat) -> Int {
         let place = min(max(part, 0), 1) * CGFloat(marks.count - 1)
@@ -2355,12 +2336,12 @@ private struct HeaderButtons: View {
         HStack {
             Button("Reset", systemImage: "arrow.counterclockwise") {
                 resets += 1
-                withAnimation(reducesMotion ? nil : GlassTrack.settle) { draft.restoreDefaults() }
+                withAnimation(reducesMotion ? nil : GlassTrack.settle) { draft.restoreDefaults(withAudio: false) }
                 Task { await model.save(withCapacity: true) }
             }
             // The arrow turns once, because the changes can be out of sight.
             .symbolEffect(.rotate.counterClockwise, options: .speed(2.5), value: resets)
-            .disabled(draft.showsDefaults)
+            .disabled(draft.showsDefaults(withAudio: false))
             .help("Reset to this Mac’s recommended settings.")
             Spacer()
             Button("Website", systemImage: "info", action: model.openWebsite)

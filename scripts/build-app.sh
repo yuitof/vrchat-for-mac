@@ -121,7 +121,7 @@ swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     "$root/app/Installer.swift" "$root/app/GuestDisks.swift" \
     "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" "$root/app/SettingsServer.swift" \
     "$root/app/CameraPermission.swift" "$root/app/AudioSettings.swift" "$root/app/AudioLevels.swift" \
-    "$root/app/SoundControls.swift" "$root/app/GlassLens.swift" "$root/app/MissionControlObserver.swift" \
+    "$root/app/SoundControls.swift" "$root/app/MissionControlObserver.swift" \
     "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
     -o "$macos/VRChatForMac"

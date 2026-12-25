@@ -15,8 +15,9 @@ on the Mac's GPU in a native window (Direct3D 11 through DXMT and our own remoti
 VRChat's sound plays on the Mac. The development app starts the VM and VRChat and opens a
 native Steam sign-in window when needed. The microphone needs macOS permission for the app that starts the VM (System Settings →
 Privacy & Security → Microphone). The game's sound from the Mac's speakers is cancelled from the
-microphone, so other players do not hear it back; other apps' audio is left as it is. Settings has
-the game's volume, and voice isolation, a noise gate and gain for the microphone.
+microphone, so other players do not hear it back; other apps' audio is left as it is. The game's
+volume, and voice isolation, a noise gate and gain for the microphone, are under the speaker button beside the
+one for Settings in the game window. On macOS 15 they are in Settings.
 Start with the [documentation index](docs/README.md).
 
 ## Installing

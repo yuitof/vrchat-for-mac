@@ -168,17 +168,18 @@ final class SettingsDraft: ObservableObject {
             || audio != snapshot.audio
     }
 
-    var showsDefaults: Bool {
+    func showsDefaults(withAudio: Bool) -> Bool {
         configuration == snapshot.restoringDefaults(in: configuration) && capacityText == snapshot.defaultCapacityText
-            && cameraQuality == snapshot.defaultCameraQuality && audio == AudioSettings()
+            && cameraQuality == snapshot.defaultCameraQuality && (!withAudio || audio == AudioSettings())
     }
 
-    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
-    func restoreDefaults() {
+    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them. The sidebar does not
+    /// show the sound's settings, so it leaves them as they are.
+    func restoreDefaults(withAudio: Bool) {
         configuration = snapshot.restoringDefaults(in: configuration)
         capacityText = snapshot.defaultCapacityText
         cameraQuality = snapshot.defaultCameraQuality
-        audio = AudioSettings()
+        if withAudio { audio = AudioSettings() }
     }
 
     func discardChanges() {
@@ -497,7 +498,8 @@ struct ScreenshotRows: View {
     }
 }
 
-struct SoundRows: View {
+/// The game window has this and the microphone's settings beside its sound button, not in the sidebar.
+private struct SoundRows: View {
     @ObservedObject var draft: SettingsDraft
 
     var body: some View {
@@ -600,24 +602,14 @@ struct SwitchRow: View {
     }
 }
 
-/// A row for a change of a sound's level in whole dB. The sidebar draws it.
-struct LevelSlider: View {
-    /// From the least to the most. Only the sidebar shows them.
-    static let marks = Array(stride(from: AudioSettings.gainRange.lowerBound,
-                                    through: AudioSettings.gainRange.upperBound, by: 10))
-
+/// A row for a change of a sound's level in whole dB.
+private struct LevelSlider: View {
     let title: LocalizedStringKey
     let help: LocalizedStringKey
     @Binding var value: Int
-    @Environment(\.levelControl) private var levelControl
-
-    var text: String { AudioSettings.text(value, isChange: true) }
 
     var body: some View {
-        if let levelControl { levelControl(self).help(help) } else { row.help(help) }
-    }
-
-    private var row: some View {
+        let text = AudioSettings.text(value, isChange: true)
         LabeledContent(title) {
             HStack {
                 // Rounded here: a step would draw a tick mark for each decibel.
@@ -633,6 +625,7 @@ struct LevelSlider: View {
             }
             .frame(width: 280)
         }
+        .help(help)
     }
 }
 
@@ -658,10 +651,6 @@ private struct CountControlKey: EnvironmentKey {
     static let defaultValue: ((CountStepper) -> AnyView)? = nil
 }
 
-private struct LevelControlKey: EnvironmentKey {
-    static let defaultValue: ((LevelSlider) -> AnyView)? = nil
-}
-
 private struct CapacityControlKey: EnvironmentKey {
     static let defaultValue: ((SettingsDraft) -> AnyView)? = nil
 }
@@ -685,12 +674,6 @@ extension EnvironmentValues {
     var countControl: ((CountStepper) -> AnyView)? {
         get { self[CountControlKey.self] }
         set { self[CountControlKey.self] = newValue }
-    }
-
-    /// Draws a LevelSlider's row in place of the Mac's slider.
-    var levelControl: ((LevelSlider) -> AnyView)? {
-        get { self[LevelControlKey.self] }
-        set { self[LevelControlKey.self] = newValue }
     }
 
     /// Draws the row of the disk's capacity in place of a text field.
@@ -808,8 +791,8 @@ struct SettingsForm: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             HStack {
-                Button("Reset", action: draft.restoreDefaults)
-                    .disabled(draft.showsDefaults)
+                Button("Reset") { draft.restoreDefaults(withAudio: true) }
+                    .disabled(draft.showsDefaults(withAudio: true))
                     .help("Use this Mac’s recommended settings. Apply saves them.")
                 Spacer()
                 if let launch {

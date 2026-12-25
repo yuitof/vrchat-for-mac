@@ -1414,8 +1414,8 @@ not known.
 ## ADR-0053 — Sound controls in the game window that come out like water (requested by the project owner, 2026-12-25)
 
 The project owner wants to see and change the sound during play without opening Settings: two buttons and two
-vertical sliders under them, in the style of Liquid Glass, without a panel behind them and without a second
-row of buttons.
+vertical sliders under them, in the style of Liquid Glass and without a second row of buttons. The sliders
+first had no panel behind them. The owner then asked for a field of glass there, with no glass on that glass.
 
 **Decision.** A sound button is left of the one for Settings, with the Mac's usual speaker icon.
 
@@ -1427,19 +1427,23 @@ row of buttons.
   game's volume, voice isolation over the gain. On is blue with a white icon, and off is clear glass with a
   line through the icon. A click beside them or the Escape key closes them. Nothing flows then: the sliders fade, and each
   button gets its other icon where it is.
-  The Settings menu command works meanwhile. The noise gate's switch is in Settings only.
+  The Settings menu command works meanwhile. The noise gate is off while its bar
+  is at the bottom.
 - **The game** is a little darker and softer around them, but can still be seen well.
 - **The sliders** are 8 points wide and can be taken from 12 points beside them. The bright fill is the setting,
   from −20 to +20 dB, with a mark beside it every 10 dB. The sound now is a dimmer fill over it, up to a sharp
   edge of its own. Across the microphone's
   is the noise gate's level, as a bar as wide as the slider and on the scale of the sound, −80 to 0 dBFS. While
   the gate holds the microphone back, its sound is fainter.
-- **One round thumb** shows on what the pointer is close to, the setting or the bar. It is white, and clear
-  glass while it moves. All sliders share it, so there are never two.
+- **One field of glass** is behind both sliders. Nothing on it is glass: the tracks are like those in the
+  panel, and the thumb is a plain circle.
+- **One round thumb** shows on what the pointer is close to, the setting or the bar. It is white, and can be
+  seen through while it is held. It does not travel between the two: one fades out and the other one in.
 - **Echo suppression has a switch**, because the button needs one. It was always on before, and
   is still on by default.
-- **Settings** has the same slider beside the three switches, in the game window's panel and in the ordinary
-  window, where it has the Mac's accent color. The window without Liquid Glass thus sets all of it too.
+- **Settings** has the sound only in the ordinary window: the game's volume, and the same slider in the Mac's
+  accent color beside three switches. The game window's panel no longer has it, because it is beside the
+  panel's own button (requested by the project owner). Reset in the panel leaves the sound as it is.
 
 **The glass** of all pieces is in one `NSGlassEffectContainerView`, which joins pieces that are close
 (`app/GlassDrops.swift`). They join at half its `spacing`, as if their distances were blended over it **[V]**
