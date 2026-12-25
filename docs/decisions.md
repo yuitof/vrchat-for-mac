@@ -1420,22 +1420,25 @@ first had no panel behind them. The owner then asked for a field of glass there,
 **Decision.** A sound button is left of the one for Settings, with the Mac's usual speaker icon.
 
 - **It comes off the Settings button like a drop of water.** The neck between them holds it back, breaks, and
-  lets it swing. One ripple runs through the game, around both drops. The second drop starts 0.08 seconds
-  after the first and bends the ripple into an oval. All of it is over in half a second.
+  lets it swing. The second drop starts to leave almost as soon as the first is there, and their icons come
+  together. One ripple runs through the game around both drops, narrower in the middle than at its two ends.
+  All of it takes 0.7 seconds.
 - **A click** sends another drop out of it, which runs into the Settings button and takes its place. The sliders
   do not move: they go from clear and blurred to sharp. The two icons become switches, each over its slider: echo suppression over the
-  game's volume, voice isolation over the gain. On is blue with a white icon, and off is clear glass with a
+  game's volume, voice isolation over the gain. On is white with a blue icon, and off is clear glass with a
   line through the icon. A click beside them or the Escape key closes them. Nothing flows then: the sliders fade, and each
   button gets its other icon where it is.
   The Settings menu command works meanwhile. The noise gate is off while its bar
   is at the bottom.
 - **The game** is a little darker and softer around them, but can still be seen well.
-- **The sliders** are 8 points wide and can be taken from 12 points beside them. The bright fill is the setting,
+- **The sliders** are 4 points wide, as in the macOS display for volume and brightness, and can be taken from 12 points beside them. The bright fill is the setting,
   from −20 to +20 dB, with a mark beside it every 10 dB. The sound now is a dimmer fill over it, up to a sharp
   edge of its own. Across the microphone's
   is the noise gate's level, as a bar as wide as the slider and on the scale of the sound, −80 to 0 dBFS. While
   the gate holds the microphone back, its sound is fainter.
-- **One field of glass** is behind both sliders. Nothing on it is glass: the tracks are like those in the
+- **One field of clear glass** is behind both sliders, and the buttons are of clear glass too, as in Control
+  Center. Clear glass makes the game lighter, so a shader puts a little black on it under white icons and
+  sliders. The icons take about 40% of a button's width, as in macOS. Nothing on it is glass: the tracks are like those in the
   panel, and the thumb is a plain circle.
 - **One round thumb** shows on what the pointer is close to, the setting or the bar. It is white, and can be
   seen through while it is held. It does not travel between the two: one fades out and the other one in.
@@ -1455,10 +1458,11 @@ specks on the screen where glass moved over it **[V]**, so the system's material
 frames of a hands-on video (youtube.com/shorts/6jRGRLQ1Z6Y) a dot grows for about 0.12 seconds, then stretches
 to one side into a capsule in about 0.15 more. A single oval wave goes out around the whole shape, is
 stronger on the side that it stretches to, and is gone about 0.4 seconds after the start of the stretch.
-Our shader blends the distances to two circles, the second one later, so that there is only one crest.
+Our shader blends the distances to two circles, so that there is only one crest. The owner wants our wave
+slower than the camera's, and with a waist.
 
 **Tried before:** three waves, one from each drop and one from the breaking neck, which looked like two
-ripples and came too late; sliders that ran down from the buttons; the sound now brighter than the setting; one icon for all settings like the status icon of iPhone Duo, two more buttons between the
+ripples and came too late; the camera's own times and oval, which looked cheap; sliders that ran down from the buttons; the sound now brighter than the setting; one icon for all settings like the status icon of iPhone Duo, two more buttons between the
 icons and the sliders, wide sliders as in Control Center, and the live levels as a soft green glow. The owner
 found the dimming too strong and the glow bad.
 

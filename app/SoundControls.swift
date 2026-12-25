@@ -46,17 +46,17 @@ struct MicrophoneEffectSymbol: View {
     var body: some View {
         switch effect {
         case .echoSuppression:
-            HStack(spacing: 1.6) {
-                bars([6, 14, 9])
-                bars([4, 9, 5.5]).opacity(0.5)
+            HStack(spacing: 1.4) {
+                bars([5, 12, 7.5])
+                bars([3.5, 7.5, 4.5]).opacity(0.5)
             }
-        case .voiceIsolation: Image(systemName: "person.wave.2.fill").font(.system(size: 14, weight: .semibold))
+        case .voiceIsolation: Image(systemName: "person.wave.2.fill").font(.system(size: 12, weight: .semibold))
         case .noiseGate: Image(systemName: "door.left.hand.closed")
         }
     }
 
     private func bars(_ heights: [CGFloat]) -> some View {
-        ForEach(heights, id: \.self) { Capsule().frame(width: 2, height: $0) }
+        ForEach(heights, id: \.self) { Capsule().frame(width: 1.7, height: $0) }
     }
 }
 
@@ -68,16 +68,16 @@ struct Slash: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay { Line().trim(from: 0, to: part).stroke(style: .init(lineWidth: 4.4, lineCap: .butt)).blendMode(.destinationOut) }
+            .overlay { Line().trim(from: 0, to: part).stroke(style: .init(lineWidth: 4, lineCap: .butt)).blendMode(.destinationOut) }
             .compositingGroup()
-            .overlay { Line().trim(from: 0, to: part).stroke(style: .init(lineWidth: 1.4, lineCap: .round)).opacity(part > 0 ? 1 : 0) }
+            .overlay { Line().trim(from: 0, to: part).stroke(style: .init(lineWidth: 1.3, lineCap: .round)).opacity(part > 0 ? 1 : 0) }
     }
 
     private struct Line: Shape {
         func path(in rect: CGRect) -> Path {
             Path {
-                $0.move(to: CGPoint(x: rect.midX - 7.5, y: rect.midY - 7.5))
-                $0.addLine(to: CGPoint(x: rect.midX + 7.5, y: rect.midY + 7.5))
+                $0.move(to: CGPoint(x: rect.midX - 6.5, y: rect.midY - 6.5))
+                $0.addLine(to: CGPoint(x: rect.midX + 6.5, y: rect.midY + 6.5))
             }
         }
     }
@@ -187,7 +187,8 @@ struct SoundSlider: View {
         }
     }
 
-    static let width: CGFloat = 8
+    /// As thick as in the macOS display for volume and brightness.
+    static let width: CGFloat = 4
     /// How far beside the slider the pointer can take it.
     private static let reach: CGFloat = 12
 

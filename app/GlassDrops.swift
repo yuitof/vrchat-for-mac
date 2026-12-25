@@ -32,8 +32,6 @@ struct Drop: Equatable {
 
     var frame: CGRect
     var radius: CGFloat
-    /// Clear glass, which shows more of the game.
-    var isClear = false
 
     init(frame: CGRect, radius: CGFloat) {
         (self.frame, self.radius) = (frame, radius)
@@ -191,12 +189,14 @@ struct CornerDrops {
 @available(macOS 26.0, *)
 struct DropGlass: NSViewRepresentable {
     let drops: [Drop]
+    /// It shows more of the game, as in Control Center. Clear pieces join only clear ones.
+    let isClear: Bool
     /// Whether it is light, for a dark icon.
     let isBright: Bool
 
     func makeNSView(context: Context) -> Host { Host() }
 
-    func updateNSView(_ view: Host, context: Context) { view.show(drops, isBright: isBright) }
+    func updateNSView(_ view: Host, context: Context) { view.show(drops, isClear: isClear, isBright: isBright) }
 
     final class Host: NSView {
         private final class Pieces: NSView {
@@ -205,6 +205,7 @@ struct DropGlass: NSViewRepresentable {
 
         private let container = NSGlassEffectContainerView()
         private let pieces = Pieces()
+        private var isClear: Bool?
         private var isBright: Bool?
 
         init() {
@@ -220,7 +221,7 @@ struct DropGlass: NSViewRepresentable {
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        func show(_ drops: [Drop], isBright: Bool) {
+        func show(_ drops: [Drop], isClear: Bool, isBright: Bool) {
             while pieces.subviews.count < drops.count {
                 let glass = NSGlassEffectView()
                 glass.style = .regular
@@ -240,15 +241,14 @@ struct DropGlass: NSViewRepresentable {
                 let frame = drop.frame.offsetBy(dx: -place.minX, dy: -place.minY)
                 if glass.frame != frame { glass.frame = frame }
                 if glass.cornerRadius != drop.radius { glass.cornerRadius = drop.radius }
-                let style = drop.isClear ? NSGlassEffectView.Style.clear : .regular
-                if glass.style != style { glass.style = style }
-                if self.isBright != isBright {
+                if self.isBright != isBright || self.isClear != isClear {
+                    glass.style = isClear ? .clear : .regular
                     glass.appearance = container.appearance
-                    // Without a tint, dark glass is almost black over a dark game.
-                    glass.tintColor = isBright ? nil : NSColor(white: 1, alpha: 0.12)
+                    // Without a tint, regular dark glass is almost black over a dark game.
+                    glass.tintColor = isBright || isClear ? nil : NSColor(white: 1, alpha: 0.12)
                 }
             }
-            self.isBright = isBright
+            (self.isBright, self.isClear) = (isBright, isClear)
         }
     }
 }
@@ -261,6 +261,9 @@ struct DropRim: View {
 
     let drops: [Drop]
     let isBright: Bool
+    /// Clear glass makes the game lighter. As much black as this in place of the edge makes what is white on it easy to
+    /// see. As a tint of the glass, it would turn small pieces light gray over a dark game.
+    var shade = 0.0
 
     /// Around all of them, with room for the shapes between them and for the dark line.
     static func place(of drops: [Drop]) -> CGRect {
@@ -280,14 +283,16 @@ struct DropRim: View {
                 Rectangle()
                     .fill(.white)
                     .colorEffect(Shader(function: function, arguments: [
-                        .floatArray(numbers), .float(CornerDrops.reach), .float(isBright ? 1 : 0),
+                        .floatArray(numbers), .float(CornerDrops.reach), .float(isBright ? 1 : 0), .float(shade),
                     ]))
                     .frame(width: place.width, height: place.height)
                     .offset(x: place.minX, y: place.minY)
             } else {
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, drop in
-                    RoundedRectangle(cornerRadius: drop.radius, style: .circular)
-                        .strokeBorder(.white.opacity(0.45), lineWidth: 1)
+                    let shape = RoundedRectangle(cornerRadius: drop.radius, style: .circular)
+                    ZStack {
+                        if shade > 0 { shape.fill(.black.opacity(shade)) } else { shape.strokeBorder(.white.opacity(0.45), lineWidth: 1) }
+                    }
                         .frame(width: drop.frame.width, height: drop.frame.height)
                         .offset(x: drop.frame.minX, y: drop.frame.minY)
                 }

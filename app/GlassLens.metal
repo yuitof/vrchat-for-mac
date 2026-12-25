@@ -46,41 +46,40 @@ static float capsule_distance(float2 p, float2 half_size) {
 }
 
 // LAYER with one wave on its way out from two drops, and clear where it is not. The drops are at FIRST and SECOND.
-// Each pushes a circle ahead, OUT and LATE from its center, and the wave is around both: the second drop, which
-// comes a little later, bends the first one's circle into an oval. HEIGHT is 1 at most. Like water, the wave bends
+// Each pushes a circle ahead, OUT and LATE from its center, and the wave is around both, narrower in the middle than
+// at the two ends. HEIGHT is 1 at most. Like water, the wave bends
 // what is under it, parts its colors a little and catches the light.
 [[ stitchable ]] half4 glass_ripple(float2 position, SwiftUI::Layer layer, float2 size, float2 first, float2 second,
                                     float radius, float out, float late, float width, float height) {
     float2 a = position - first, b = position - second;
     float da = length(a) - out, db = length(b) - late;
-    // Blended over more the further the drops are apart, so that no waist is left between them.
-    float reach = max(min(2.4 * radius, 1.4 * distance(first, second)), 1e-3);
+    // Blended just enough that the waist between them is round.
+    float reach = max(min(radius, 0.5 * distance(first, second)), 1e-3);
     float h = saturate(0.5 + 0.5 * (da - db) / reach);
     float d = mix(da, db, h) - reach * h * (1 - h);
     float2 away = normalize(mix(normalize(a + 1e-4), normalize(b + 1e-4), h) + 1e-4);
 
     float x = d / width;
     float crest = exp(-x * x), trough = exp(-(x + 1.7) * (x + 1.7));
-    // Higher where the second drop pushes it.
-    float strength = height * mix(0.8, 1.15, h);
-    half cover = half(smoothstep(0.01, 0.5, max(crest, trough)) * smoothstep(0.0, 0.3, strength));
+    half cover = half(smoothstep(0.01, 0.5, max(crest, trough)) * smoothstep(0.0, 0.3, height));
     if (cover <= 0) return half4(0);
 
     // The slope of the wave bends it.
-    float2 bend = away * radius * 0.85 * strength * (x * crest - 0.6 * (x + 1.7) * trough);
+    float2 bend = away * radius * 0.85 * height * (x * crest - 0.6 * (x + 1.7) * trough);
     float2 low = float2(0.5), high = size - 0.5;
     half4 color = layer.sample(clamp(position + bend, low, high));
     half red = layer.sample(clamp(position + bend * 0.8, low, high)).r;
     half blue = layer.sample(clamp(position + bend * 1.2, low, high)).b;
     color = half4(red, color.g, blue, 1);
-    color.rgb += half(strength * (0.12 * crest - 0.08 * trough));
+    color.rgb += half(height * (0.11 * crest - 0.08 * trough));
     return half4(saturate(color.rgb), 1) * cover;
 }
 
 // The edge of pieces of glass that join when they are close, as AppKit's glass container joins them: their
 // distances are blended over REACH. DROPS has five numbers for each: center, half its size, corner radius.
+// With a SHADE, it is only that much black all over them.
 [[ stitchable ]] half4 glass_rim(float2 position, half4 color, device const float *drops, int count, float reach,
-                                 float bright) {
+                                 float bright, float shade) {
     float d = 1e6, light = 0;
     for (int i = 0; i + 4 < count; i += 5) {
         float2 half_size = float2(drops[i + 2], drops[i + 3]), p = position - float2(drops[i], drops[i + 1]);
@@ -94,6 +93,7 @@ static float capsule_distance(float2 p, float2 half_size) {
         light = mix(light, glint, h);
         d = mix(d, one, h) - reach * h * (1 - h);
     }
+    if (shade > 0) return half4(0, 0, 0, half(shade * saturate(0.5 - 2 * d))) * color.a;
     float inside = saturate(0.5 - 2 * d) * saturate(2 * (d + 1) + 0.5);
     float outside = saturate(0.5 + 2 * d) * exp(-max(d, 0.0) / 0.9) * mix(0.28, 0.34, bright);
     // The dark line is under the light one.
