@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The glass in the corner of the game window, which moves like water (ADR-0053). The sound's button is a drop that
-// comes off the Settings button. When it is pressed, another drop comes off it and runs into
-// the Settings button. AppKit's glass container joins pieces that are close.
+// comes off the Settings button. AppKit's glass container joins pieces that are close.
 #if compiler(>=6.2)
 import AppKit
 import SwiftUI
@@ -77,21 +76,9 @@ enum Flow {
         return wave * wave
     }
 
-    /// When a drop's neck breaks.
-    static let breaks = 0.6
-
-    /// A drop on its way out of another: the neck holds it back, and without it the drop goes too far and swings.
-    static func tear(_ time: Double) -> Double {
-        let before = 0.94
-        guard time > breaks else { return before * pow(max(time, 0) / breaks, 1.7) }
-        let rest = 1 - breaks, after = min(time - breaks, rest), left = 1 - pow(after / rest, 2)
-        return 1 + left * exp(-7 * after) * (0.19 * sin(13 * after) - (1 - before) * cos(13 * after))
-    }
-
-    /// The swing of its shape after that.
-    static func wobble(_ time: Double, from start: Double, to end: Double) -> Double {
-        let part = part(time, start, end)
-        return part <= 0 ? 0 : (1 - part) * exp(-2.2 * part) * sin(3.2 * .pi * part)
+    /// A drop on its way out of another: soon under way, and then slower and slower until it is there.
+    static func leave(_ time: Double) -> Double {
+        1 - pow(1 - pow(min(max(time, 0), 1), 1.3), 3)
     }
 }
 
@@ -117,70 +104,38 @@ struct CornerDrops {
     let split: Double
     /// The sound's controls are out.
     let opened: Double
-    /// They have come out, and go without a drop on its way back: the buttons only change their icons.
-    let staysInPlace: Bool
     /// The Settings button is the sidebar.
     let expanded: Double
 
     private var radius: CGFloat { layout.buttonSize / 2 }
     private var step: CGFloat { layout.buttonSize + layout.gap }
-    /// The time of the drop on its way to the Settings button.
-    private var flowed: Double { staysInPlace ? 1 : opened }
 
     // MARK: The buttons
 
     var settings: Drop {
-        // It is larger while it has the sound's water, and swells when the microphone's drop runs into it.
+        // It is larger while it has the sound's water.
         let size = layout.buttonSize * grown * (1 + 0.1 * (1 - Flow.ease(split, 0.15, 0.7)) * (1 - expanded))
-            + 2.6 * Flow.wobble(flowed, from: Self.docked - 0.04, to: 1)
-        let push = 1.5 * Flow.swell(flowed, Self.docked - 0.04, Self.docked + 0.2)
-        return Drop(center: CGPoint(x: layout.center.x + push, y: layout.center.y), width: size, height: size)
+        return Drop(center: layout.center, width: size, height: size)
             .mixed(with: layout.sidebar, by: expanded)
     }
 
     var sound: Drop {
         guard split > 0 else { return .none }
-        let swing = Flow.wobble(split, from: Flow.breaks, to: 1)
-        let stretch = 0.16 * Flow.swell(split, 0.1, 0.75) + 0.06 * swing
-        // It gives some of its water to the microphone's drop, which pushes it away.
-        let given = Flow.swell(flowed, 0.02, 0.5)
-        let size = layout.buttonSize * (0.3 + 0.7 * Flow.ease(split, 0, Flow.breaks)) - 3 * given
-        return Drop(center: CGPoint(x: layout.center.x - step * Flow.tear(split) - 2 * given, y: layout.center.y),
+        let stretch = 0.16 * Flow.swell(split, 0.05, 0.9)
+        // Both drops grow, and go, together.
+        let size = layout.buttonSize * (0.3 + 0.7 * Flow.ease(split, 0, 0.75)) * min(1, 1.6 * grown)
+        return Drop(center: CGPoint(x: layout.center.x - step * Flow.leave(split), y: layout.center.y),
                     width: size * (1 + stretch), height: size * (1 - stretch / 2))
-    }
-
-    /// When the microphone's drop has reached the Settings button.
-    private static let docked = 0.42
-
-    /// It has the icon for voice isolation in it. At its end it is inside the Settings button and adds nothing.
-    var microphone: Drop {
-        guard flowed > 0, flowed < 1 else { return .none }
-        let size = (10 + 13 * Flow.ease(flowed, 0, 0.2)) * (1 - Flow.ease(flowed, Self.docked, 0.7))
-        let stretch = 0.2 * Flow.swell(flowed, 0.05, Self.docked)
-        return Drop(center: microphoneCenter, width: size * (1 + stretch), height: size * (1 - stretch / 2))
-    }
-
-    var microphoneCenter: CGPoint {
-        CGPoint(x: layout.center.x - step * (1 - Flow.ease(flowed, 0.03, Self.docked)), y: layout.center.y)
     }
 
     // MARK: What is in the glass
 
-    var soundIcon: Double { Flow.ease(split, 0.4, 0.8) }
-    var microphoneIcon: Double { turned(0.02, 0.2) }
-    var microphoneIconScale: Double { 0.5 + 0.5 * Flow.ease(flowed, 0.05, Self.docked + 0.05) }
-    /// The Settings icon gives way to the one for voice isolation.
-    var settingsIcon: Double { 1 - turned(0.26, Self.docked + 0.02) }
-    /// The sound's icon has become the one for echo suppression.
-    var echoIcon: Double { turned(0.05, 0.4) }
-    var soundTint: Double { turned(0, 0.35) }
-    var microphoneTint: Double { turned(Self.docked, 0.75) }
-    /// All at once in place, or each when the drop is there.
-    private func turned(_ start: Double, _ end: Double) -> Double {
-        staysInPlace ? Flow.ease(opened, 0, 1) : Flow.ease(opened, start, end)
-    }
-
-    /// The sliders do not move. They only become clear and sharp.
+    var soundIcon: Double { Flow.ease(split, 0.22, 0.7) }
+    /// The last of the glass fades out, because it gets smaller only slowly.
+    var glass: Double { Flow.ease(grown, 0, 0.3) }
+    /// The buttons have become the switches. Nothing moves.
+    var switches: Double { Flow.ease(opened, 0, 1) }
+    /// The sliders do not move either. They only become clear and sharp.
     var sliders: Double { Flow.ease(opened, 0.3, 0.95) }
 }
 
@@ -191,12 +146,10 @@ struct DropGlass: NSViewRepresentable {
     let drops: [Drop]
     /// It shows more of the game, as in Control Center. Clear pieces join only clear ones.
     let isClear: Bool
-    /// Whether it is light, for a dark icon.
-    let isBright: Bool
 
     func makeNSView(context: Context) -> Host { Host() }
 
-    func updateNSView(_ view: Host, context: Context) { view.show(drops, isClear: isClear, isBright: isBright) }
+    func updateNSView(_ view: Host, context: Context) { view.show(drops, isClear: isClear) }
 
     final class Host: NSView {
         private final class Pieces: NSView {
@@ -206,11 +159,12 @@ struct DropGlass: NSViewRepresentable {
         private let container = NSGlassEffectContainerView()
         private let pieces = Pieces()
         private var isClear: Bool?
-        private var isBright: Bool?
 
         init() {
             super.init(frame: .zero)
             container.spacing = CornerDrops.reach
+            // It does not turn light over a bright game: what is on it is white.
+            container.appearance = NSAppearance(named: .darkAqua)
             container.contentView = pieces
             addSubview(container)
         }
@@ -221,16 +175,14 @@ struct DropGlass: NSViewRepresentable {
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        func show(_ drops: [Drop], isClear: Bool, isBright: Bool) {
+        func show(_ drops: [Drop], isClear: Bool) {
             while pieces.subviews.count < drops.count {
                 let glass = NSGlassEffectView()
                 glass.style = .regular
+                glass.appearance = container.appearance
                 pieces.addSubview(glass)
-                self.isBright = nil
+                self.isClear = nil
             }
-            // The container does not follow a change in the appearance of only a piece, nor a hidden piece one of only
-            // the container.
-            if self.isBright != isBright { container.appearance = NSAppearance(named: isBright ? .aqua : .darkAqua) }
             // Only as large as it has to be, because the game is drawn again behind all of it.
             let place = DropRim.place(of: drops)
             if container.frame != place { container.frame = place }
@@ -241,14 +193,13 @@ struct DropGlass: NSViewRepresentable {
                 let frame = drop.frame.offsetBy(dx: -place.minX, dy: -place.minY)
                 if glass.frame != frame { glass.frame = frame }
                 if glass.cornerRadius != drop.radius { glass.cornerRadius = drop.radius }
-                if self.isBright != isBright || self.isClear != isClear {
+                if self.isClear != isClear {
                     glass.style = isClear ? .clear : .regular
-                    glass.appearance = container.appearance
                     // Without a tint, regular dark glass is almost black over a dark game.
-                    glass.tintColor = isBright || isClear ? nil : NSColor(white: 1, alpha: 0.12)
+                    glass.tintColor = isClear ? nil : NSColor(white: 1, alpha: 0.12)
                 }
             }
-            (self.isBright, self.isClear) = (isBright, isClear)
+            self.isClear = isClear
         }
     }
 }
@@ -260,7 +211,6 @@ struct DropRim: View {
     private static let function = GlassShader.function("glass_rim")
 
     let drops: [Drop]
-    let isBright: Bool
     /// Clear glass makes the game lighter. As much black as this in place of the edge makes what is white on it easy to
     /// see. As a tint of the glass, it would turn small pieces light gray over a dark game.
     var shade = 0.0
@@ -283,7 +233,7 @@ struct DropRim: View {
                 Rectangle()
                     .fill(.white)
                     .colorEffect(Shader(function: function, arguments: [
-                        .floatArray(numbers), .float(CornerDrops.reach), .float(isBright ? 1 : 0), .float(shade),
+                        .floatArray(numbers), .float(CornerDrops.reach), .float(shade),
                     ]))
                     .frame(width: place.width, height: place.height)
                     .offset(x: place.minX, y: place.minY)

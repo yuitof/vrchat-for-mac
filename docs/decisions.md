@@ -1229,10 +1229,11 @@ Metal's compiler there is no wave. **[V]** Its colors were within 8 of 255 of th
 **The button and the panel suit the game behind them.** The executor reads the
 color. Four times a second, also while the button is hidden, it copies the pixels at the button's
 place, or 64 small tiles from all over the open panel's place, from a frame that is on the display and
-gives their average to the panel's library. The icon turns dark
-and the button light above 60% brightness, and back below 50%. The guest chooses the size and format
+gives their average to the panel's library. The icon turned dark
+and the button light above 60% brightness, and back below 50%, until ADR-0053: the icon is now always white.
+The guest chooses the size and format
 of its frames: the copy is clipped to the frame, at most 128 by 128 pixels, and other than 32-bit
-formats are not read, which leaves the light icon. No pixels leave the executor, and those of the
+formats are not read, which leaves the color as it was. No pixels leave the executor, and those of the
 ripple go only back to the same window. **[V]** On a 120 Hz
 display the stand-in picture kept 8.33 ms between frames at the 99th percentile. **[I]** The frame
 pacing during the ripple is unmeasured.
@@ -1419,15 +1420,15 @@ first had no panel behind them. The owner then asked for a field of glass there,
 
 **Decision.** A sound button is left of the one for Settings, with the Mac's usual speaker icon.
 
-- **It comes off the Settings button like a drop of water.** The neck between them holds it back, breaks, and
-  lets it swing. The second drop starts to leave almost as soon as the first is there, and their icons come
-  together. One ripple runs through the game around both drops, narrower in the middle than at its two ends.
-  All of it takes 0.7 seconds.
-- **A click** sends another drop out of it, which runs into the Settings button and takes its place. The sliders
-  do not move: they go from clear and blurred to sharp. The two icons become switches, each over its slider: echo suppression over the
-  game's volume, voice isolation over the gain. On is white with a blue icon, and off is clear glass with a
-  line through the icon. A click beside them or the Escape key closes them. Nothing flows then: the sliders fade, and each
-  button gets its other icon where it is.
+- **It comes off the Settings button like a drop of water.** Both grow at the same time, joined by a
+  neck that gets thinner and breaks, and both slow down softly until they are there. Going, they run together
+  the same way, and the last of the glass fades out. One ripple runs through the game around both drops, narrower in the middle than at its two ends.
+  All of it takes 0.8 seconds.
+- **A click** turns the two buttons into switches where they are, each over its slider: echo suppression over
+  the game's volume, voice isolation over the gain. Nothing moves, also when they close: the icons change, and
+  the sliders go from clear and blurred to sharp. On is white with a blue icon, and off is clear glass with a
+  line through the icon. A click beside them or the Escape key closes them.
+- **The Settings and sound icons are always white** on that glass, and do not turn dark over a bright game.
   The Settings menu command works meanwhile. The noise gate is off while its bar
   is at the bottom.
 - **The game** is a little darker and softer around them, but can still be seen well.
@@ -1461,7 +1462,8 @@ stronger on the side that it stretches to, and is gone about 0.4 seconds after t
 Our shader blends the distances to two circles, so that there is only one crest. The owner wants our wave
 slower than the camera's, and with a waist.
 
-**Tried before:** three waves, one from each drop and one from the breaking neck, which looked like two
+**Tried before:** a drop that ran from the sound's button into the one for Settings on a click; a second drop
+that came only after the first had its size; three waves, one from each drop and one from the breaking neck, which looked like two
 ripples and came too late; the camera's own times and oval, which looked cheap; sliders that ran down from the buttons; the sound now brighter than the setting; one icon for all settings like the status icon of iPhone Duo, two more buttons between the
 icons and the sliders, wide sliders as in Control Center, and the live levels as a soft green glow. The owner
 found the dimming too strong and the glow bad.

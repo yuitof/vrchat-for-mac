@@ -231,7 +231,7 @@ type and press Return. If the Mac does not have the space, a warning says how mu
 largest mark that fits is used. The arrow in the top left corner (**Reset**) returns to this Mac's
 recommended settings at once, and **i** in the top right corner opens the website. The game gets no
 keyboard or mouse input while the panel is open, and the panel takes on some of the game's color.
-The button that opens it is light or dark to suit the game behind it. It shows
+The button that opens it shows
 while the pointer is close to it, and not during mouse-look.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
 window's display. Settings is also a window before the first launch and after a startup error.
