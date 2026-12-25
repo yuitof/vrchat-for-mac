@@ -678,6 +678,9 @@ private struct GlassSettings: View {
                         .padding(.horizontal, SidebarLayout.rowInset)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
+                GlassCard(title: "Guest disk", appliesNextLaunch: draft.guestDiskChangePending) {
+                    GuestDiskRows(draft: draft)
+                }
                 GlassCard(title: "Virtual machine", appliesNextLaunch: draft.virtualMachineChangesPending) {
                     VirtualMachineRows(draft: draft)
                 }

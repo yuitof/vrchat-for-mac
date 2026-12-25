@@ -167,11 +167,11 @@ image, GRUB, or development tools at runtime.
             └── id_ed25519.pub public key authorized in the guest
 ```
 
-Other folders in `Instances/` with the same layout are further guest disks. **Guest disk** in
+Other folders in `Instances/` with the same layout are further guest disks. **Disk to use** in
 Settings lists those whose names `scripts/guest-disk.sh` accepts and that contain `system.img`.
 The launcher boots the chosen one at the next launch and passes its name to the helper scripts in
-`VFM_INSTANCE`, so SSH uses that instance's key. **Add…** in Settings creates such a folder with
-`install.sh --disk-only`, from the app's release or from a copy of a `system.img` (ADR-0049).
+`VFM_INSTANCE`, so SSH uses that instance's key. **New…** in Settings creates such a folder with
+`install.sh --disk-only` and the Linux system of the app's release (ADR-0049).
 
 The image is created sparse and grows on demand. Nothing is preallocated. TRIM in the guest becomes
 discard on the host (`krun_block_device_*` handles discards **[V]**). Reclaim and compaction policy

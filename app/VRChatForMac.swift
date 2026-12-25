@@ -490,7 +490,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             }
         } else {
             window = LauncherSettingsWindow(
-                contentRect: NSRect(x: 0, y: 0, width: RuntimeSettings.width, height: 560),
+                contentRect: NSRect(x: 0, y: 0, width: RuntimeSettings.width, height: 616),
                 styleMask: [.titled, .closable, .resizable],
                 backing: .buffered,
                 defer: false
@@ -575,12 +575,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return folder
     }
 
-    /// The disk starts to be added when the dialog closes, and VRChat keeps running.
+    /// The disk is created after the dialog closes, and VRChat keeps running.
     func addGuestDisk() async {
         guard !guestDisks.isAdding else { return }
         let parent = settingsWindow?.isVisible == true ? settingsWindow : nil
-        if let disk = await guestDiskDialog.run(over: parent, existing: availableInstances) {
-            guestDisks.add(disk.name, system: disk.system)
+        if let name = await guestDiskDialog.run(over: parent, existing: availableInstances) {
+            guestDisks.add(name)
         }
     }
 

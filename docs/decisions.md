@@ -438,9 +438,9 @@ Migration supports both earlier disk locations and preserves the existing keys.
 **Consequences.** A guest can keep its matching identity across checkout and app updates.
 The current launcher and loopback endpoints serve one running instance.
 
-**Amendment (2026-12-19).** **Guest disk** in Settings chooses which instance the launcher boots,
-from the next launch. The launcher passes the name to its helper scripts in `VFM_INSTANCE`.
-One instance still runs at a time.
+**Amendment (2026-12-19).** **Disk to use** in Settings (at first **Guest disk**) chooses which
+instance the launcher boots, from the next launch. The launcher passes the name to its helper scripts
+in `VFM_INSTANCE`. One instance still runs at a time.
 
 ## ADR-0025: Register proton-dxmt before Steam starts (requested by the project owner, 2026-12-15)
 
@@ -1172,7 +1172,7 @@ names under it in the Mac's accent color, and is gone once it has arrived. The c
 the same lens, and less and more grow it under a press, which repeats faster the longer it lasts.
 `app/GlassLens.metal` draws
 the lens over the control's own picture. A build without Metal's compiler has no
-`GlassLens.metallib`, and its lens bends nothing. Guest disk and the screenshots location are fields
+`GlassLens.metallib`, and its lens bends nothing. The disk to use and the screenshots location are fields
 that grow into a list of the field's width around the current choice, for a click or a drag. The list
 shrinks into the field at the width of the new name, and its glass thins out only at the end. With
 Reduce Motion nothing lifts, stretches or ripples.
@@ -1223,21 +1223,25 @@ itself, where its glass blurred the live world. **[I]** The frame pacing over VR
 A test build must be outside the home folder: the executor's sandbox cannot read the app there, and
 Metal then fails to start.
 
-## ADR-0049 — Add guest disks from Settings (requested by the project owner, 2026-12-24)
+## ADR-0049 — Create guest disks from Settings (requested by the project owner, 2026-12-24)
 
-**Context.** **Guest disk** in Settings switches between instances (ADR-0024), but creating one
-needed a terminal. The app update also changes only the selected disk (ADR-0033), so with several
-disks, switching could start an older system than the app expects.
+**Context.** Settings switches between instances (ADR-0024), but creating one needed a terminal. The
+app update also changes only the selected disk (ADR-0033), so with several disks, switching could
+start an older system than the app expects.
 
 **Decision.**
-- **Add Disk…** in the **Guest disk** list of the game window's panel (ADR-0048), or **Add…** beside
-  the picker in the Settings window, asks for a name and runs the app's `install.sh --disk-only` with
-  that `VFM_INSTANCE`. The mode leaves the app alone. Creating a disk starts no VM, so it works
+- **New Disk…** in the **Disk to use** list of the game window's panel (ADR-0048), or **New…** beside
+  the picker in the Settings window, asks only for a name and runs the app's
+  `install.sh --disk-only` with that `VFM_INSTANCE`. The mode leaves the app alone. Creating a disk starts no VM, so it works
   while VRChat runs. The disk gets its own SSH key and appears in `Instances/` only when complete.
-- The Linux system is the download of the app's own release, checked against `SHA256SUMS`, or a
-  copy of a `system.img` (`--system-image`). The copy is an APFS clone on the same volume. The
-  image must be an ext4 file system labelled `vfm-root` that no process has open. Builds from
-  source have no matching release, so they offer only the copy.
+- Every disk starts empty, with the Linux system downloaded from the app's own release and checked
+  against `SHA256SUMS`. A build from source uses the last release before its commit, which
+  `scripts/build-app.sh` records as `VFMSystemRelease`, or the latest release if the build did not know
+  it (a shallow clone). Such a system lacks changes to the guest made since. The first version could
+  copy a `system.img` instead, and a build from source offered nothing else. The project owner
+  rejected that (2026-12-25): users create new disks and need not have an image.
+- The disk has its own section, **Guest disk**, apart from **Maximum data capacity** under **Virtual
+  machine** (requested by the project owner, 2026-12-25). The capacity is one setting for all disks.
 - Both forms of Settings share the row that shows the progress, with Cancel, and how it ended
   (`DiskAdditionRow` in `app/SettingsForm.swift`), so macOS 15 has the same feature as macOS 26. The
   Settings window selects the new disk, and Apply saves the choice. The panel saves every change at
@@ -1249,29 +1253,30 @@ disks, switching could start an older system than the app expects.
 - The installer writes to `app-add-disk.log`, and the launcher follows that file. Closing the game
   quits the launcher, and the installer then finishes the disk by itself.
 - `install.sh` records the release of a disk's system in `Instances/NAME/system-version`, or
-  `unknown` for a copied image. A release build compares it with its own version before it starts
+  `unknown` for the latest one. A release build compares it with its own version before it starts
   a disk and runs `install.sh --disk-only` when they differ, which updates the disk as an app
   update does. A disk without a record gets the app's version: until now, updates always went to
   the disk that the app starts.
 - Settings does not delete disks. A disk holds a Steam sign-in and a VRChat installation, and its
   folder can be deleted in Finder.
 
-**Consequences.** **[V]** On the M1 Max (2026-12-24, macOS 26), with a separate home folder and other
-ports because a VM was running:
+**Consequences.** **[V]** On the M1 Max (2026-12-25, macOS 26), with a separate home folder and a
+moving or plain picture in place of VRChat:
 
-- **Panel**, in the real window code, sandbox and launcher with a moving picture in place of VRChat:
-  adding a disk, **Use It**, switching back, Cancel, the refusal of taken and invalid names, a failure with
-  its log, and quitting with the dialog open. Nothing was left behind after Cancel, and the panel asked
-  for the progress only while a disk was being added.
-- **Settings window**, which macOS 15 uses: adding a disk in a sheet, its progress, Apply, Cancel, the
-  refusal of a file that is not a system image, and quitting with the sheet open. In first-run Settings,
-  Launch VRChat saved the new disk. Without the panel's library the game window asked for this window.
-  macOS 15 itself is untested.
-- **Installer:** a disk by download and by copy, also when the launcher quit meanwhile. A sparse
-  10 GB image copied from another volume stayed sparse. In a copy with the test's home folder
-  and port, `--in-place` created and updated a disk.
-- **Whole app:** a disk recorded as 0.1.1 was updated when it was chosen, then booted, installed Steam and
-  reached the Steam sign-in window. A current disk started directly.
+- **Panel**, in the real window code, sandbox and launcher: creating a disk by download, **Use It**,
+  Cancel and the refusal of a taken name. Nothing was left behind after Cancel.
+- **Settings window**, which macOS 15 uses: creating a disk in a sheet, its progress, and Apply. macOS
+  15 itself is untested.
+- **Installer** of a build from source: it created a 64 GiB disk with the system of v0.1.3 in 69 seconds.
+  A build that did not know its release got the latest one, recorded as `unknown`. A release that does not
+  exist and stopping partway left no disk. In a copy with the test's home folder and port, `--in-place`
+  created a disk and updated it when it was recorded as 0.1.1, which starts the new disk once.
+
+**[V]** With the first version (2026-12-24), whose dialog could also copy an image, and not repeated:
+quitting with the dialog open or while a disk was being added, a failure with its log, saving a new
+disk in first-run Settings, the Settings window in place of a missing panel library, and the whole
+app. There, a disk recorded as 0.1.1 was updated when it was chosen, then booted,
+installed Steam and reached the Steam sign-in window.
 
 Signing in to Steam and starting VRChat on an added disk were not tested. **Maximum data capacity**
 stays one setting for all disks (ADR-0051): a disk smaller than it grows at its next launch.

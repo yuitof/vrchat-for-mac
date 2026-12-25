@@ -125,7 +125,9 @@ protocol SettingsActions: AnyObject {
 
 /// Asked before saving settings that the running session does not use yet.
 enum SettingsConfirmation {
-    static let message = "Changes to the virtual machine or screenshot folder take effect the next time you open VRChat."
+    static let message = """
+        Changes to the guest disk, virtual machine or screenshot folder take effect the next time you open VRChat.
+        """
     static let permit = "Permit"
     static let keepEditing = "Keep Editing"
 }
@@ -308,9 +310,12 @@ final class SettingsDraft: ObservableObject {
     func cancelGuestDisk() { Task { await actions.cancelGuestDisk() } }
     func showGuestDiskLog() { Task { await actions.showGuestDiskLog() } }
 
+    /// The virtual machine runs with another disk than the saved one.
+    var guestDiskChangePending: Bool { pending(\.instance) }
+
     /// The virtual machine runs with other settings than the saved ones.
     var virtualMachineChangesPending: Bool {
-        pending(\.instance) || pending(\.cpus) || pending(\.vcpuQoSEnabled) || pending(\.memoryGiB)
+        pending(\.cpus) || pending(\.vcpuQoSEnabled) || pending(\.memoryGiB)
             || (!capacityEdited && pending(\.diskCapacityGiB))
     }
 
@@ -325,19 +330,45 @@ final class SettingsDraft: ObservableObject {
 
 // MARK: - Rows shared by the window and the sidebar
 
-struct VirtualMachineRows: View {
+/// Which disk to use, and new ones. The capacity is not here, because all disks share it.
+struct GuestDiskRows: View {
     @ObservedObject var draft: SettingsDraft
     @Environment(\.usesGlassControls) private var usesGlassControls
 
-    private var host: HostResources { draft.snapshot.host }
     private var isAddingDisk: Bool { draft.snapshot.diskAddition?.isRunning == true }
+
+    var body: some View {
+        LabeledContent {
+            HStack {
+                ChoicePicker(title: "Disk to use", choices: draft.snapshot.disks.map { .init(id: $0.name, name: $0.name) },
+                             symbol: "internaldrive",
+                             add: isAddingDisk ? nil : .init(name: "New Disk…", perform: draft.addGuestDisk),
+                             selection: $draft.configuration.instance)
+                if !usesGlassControls {
+                    Button("New…", action: draft.addGuestDisk)
+                        .disabled(isAddingDisk)
+                        .help("Create an empty disk with its own Steam sign-in and VRChat installation.")
+                }
+            }
+        } label: {
+            Text("Disk to use")
+                .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
+        }
+        if let addition = draft.snapshot.diskAddition { DiskAdditionRow(draft: draft, addition: addition) }
+    }
+}
+
+struct VirtualMachineRows: View {
+    @ObservedObject var draft: SettingsDraft
+
+    private var host: HostResources { draft.snapshot.host }
 
     @Environment(\.capacityControl) private var capacityControl
     @Environment(\.memoryControl) private var memoryControl
 
     private var capacityHelp: String {
         let limits = draft.resizableDisk.map { " It can be from \(SettingsSnapshot.GuestDisk.minimumCapacityGiB) GiB to what fits on this Mac, now \($0.availableCapacityGiB) GiB." } ?? ""
-        return "How much the files on the disk can take. They use space on this Mac only as they are written.\(limits)"
+        return "How much the files on a guest disk can take, the same for every disk. They use space on this Mac only as they are written.\(limits)"
     }
 
     private var memoryHelp: String {
@@ -353,23 +384,6 @@ struct VirtualMachineRows: View {
     }
 
     var body: some View {
-        LabeledContent {
-            HStack {
-                ChoicePicker(title: "Guest disk", choices: draft.snapshot.disks.map { .init(id: $0.name, name: $0.name) },
-                             symbol: "internaldrive",
-                             add: isAddingDisk ? nil : .init(name: "Add Disk…", perform: draft.addGuestDisk),
-                             selection: $draft.configuration.instance)
-                if !usesGlassControls {
-                    Button("Add…", action: draft.addGuestDisk)
-                        .disabled(isAddingDisk)
-                        .help("Add a disk with its own Steam sign-in and VRChat installation.")
-                }
-            }
-        } label: {
-            Text("Guest disk")
-                .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
-        }
-        if let addition = draft.snapshot.diskAddition { DiskAdditionRow(draft: draft, addition: addition) }
         LabeledContent {
             CountStepper(title: "CPU cores", value: $draft.configuration.cpus, range: host.cpuRange)
         } label: {
@@ -434,7 +448,7 @@ private struct DiskAdditionRow: View {
                     Button("Cancel", action: draft.cancelGuestDisk)
                 }
             } label: {
-                Text("Adding “\(addition.name)”")
+                Text("Creating “\(addition.name)”")
                 Text("\(step)…").accessibilityAddTraits(.updatesFrequently)
             }
         case .added:
@@ -449,7 +463,7 @@ private struct DiskAdditionRow: View {
             LabeledContent {
                 Button("Show Log", action: draft.showGuestDiskLog)
             } label: {
-                Text("Could not add “\(addition.name)”")
+                Text("Could not create “\(addition.name)”")
                 Text(reason)
             }
         }
@@ -786,6 +800,13 @@ struct SettingsForm: View {
                 Section {
                     Text("Review these settings before VRChat starts for the first time. You can change them later in Settings.")
                 }
+            }
+            Section {
+                GuestDiskRows(draft: draft)
+            } header: {
+                Text("Guest disk")
+            } footer: {
+                nextLaunchNote(visible: draft.guestDiskChangePending)
             }
             Section {
                 VirtualMachineRows(draft: draft)

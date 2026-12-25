@@ -153,6 +153,16 @@ fi
 if [ -n "$build_version" ]; then
     plutil -insert VFMBuildVersion -string "$build_version" "$plist"
 fi
+# The release whose Linux system Settings gives new guest disks (ADR-0049): this one, or the last
+# one before a checkout's commit. Without it, for example in a shallow clone, it is the latest.
+if [ -n "${VFM_VERSION:-}" ]; then
+    system_release=v$VFM_VERSION
+else
+    system_release=$(git -C "$root" describe --tags --match 'v*' --abbrev=0 2>/dev/null) || system_release=
+fi
+if [ -n "$system_release" ]; then
+    plutil -insert VFMSystemRelease -string "$system_release" "$plist"
+fi
 # Release builds also name the repository whose releases update them at launch
 # (VFM_UPDATE_REPOSITORY, owner/name; ADR-0033). Builds without it never update themselves.
 if [ -n "${VFM_UPDATE_REPOSITORY:-}" ]; then

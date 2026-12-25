@@ -24,7 +24,7 @@ In VRChat, go to **Settings → Tracking & IK → Change Webcam Device**, select
 prompts. To revisit a denial, use **System Settings → Privacy & Security → Camera**.
 
 Choose the capture quality in **VRChat → Settings → Webcam** on the Mac and click **Apply**.
-If you also edited the virtual machine or screenshot folder, click **Permit** to save the
+If you also edited the guest disk, virtual machine or screenshot folder, click **Permit** to save the
 changes together. The new quality takes effect during the current session. The game keeps
 the selected webcam open while the Mac restarts capture, which can briefly pause the picture.
 
