@@ -2,7 +2,7 @@
 //
 // Settings as a Liquid Glass sidebar over the right side of the game window (ADR-0048). One piece
 // of glass is the button in the window's corner and grows into the sidebar. A second button beside it shows
-// how the sound is set, and has its controls under it (ADR-0052).
+// how the sound is set, and has its controls under it (ADR-0053).
 // scripts/build-app.sh builds this with SettingsForm.swift into libvfm_sidebar.dylib. A build with an
 // SDK older than macOS 26 has no sidebar, and the game keeps the Settings window.
 #if compiler(>=6.2)
@@ -794,6 +794,7 @@ private struct SoundCorner: View {
                 }
             }
             .foregroundStyle(.white)
+            .environment(\.usesGlassControls, true)
             .environment(\.audioLevels, model.levels)
             .onChange(of: draft.audio) { model.saveSoon() }
         }

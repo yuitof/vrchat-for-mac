@@ -3,7 +3,7 @@
 import Darwin
 
 /// The microphone's and the game's levels while they are used, from a page that the VMM writes
-/// (audio/src/levels.rs). The launcher's Settings window and the game window's sidebar read it (ADR-0052).
+/// (audio/src/levels.rs). The launcher's Settings window and the game window's sidebar read it (ADR-0053).
 final class AudioLevels {
     /// In dBFS: before and after what the sliders do to the sound.
     struct Meter {

@@ -1349,7 +1349,8 @@ built-in microphone, and in recordings made inside the VM
 ([measurement](measurements/2026-12-24-voice-isolation.md)). A person at the microphone and VRChat are
 still to be tested.
 
-**In Settings with and without Liquid Glass** (requested by the project owner). The rows are in the
+**In Settings with and without Liquid Glass** (requested by the project owner; ADR-0053 later gave the
+microphone a slider of its own). The rows are in the
 form that the Settings window and the panel in the game window share (ADR-0048). The window, also on
 macOS 15, draws the Mac's sliders, and Apply saves them. The panel draws its own slider with marks
 10 dB apart and saves a level when the pointer rests, also while the slider is held, so that it can be set
@@ -1408,3 +1409,40 @@ image to 40.2 GiB in 2 s. Clear Cache brought the files to 9.5 GiB and, after a 
 10.0 GiB. With a limit of 12 GiB the launcher warned about 2.4 GiB of free space, and VRChat started
 after **Clear Cache** in the warning. **[I]** What VRChat does when its cache fills the disk during play is
 not known.
+
+## ADR-0053 — A sound button with Control Center's controls in the game window (requested by the project owner, 2026-12-25)
+
+The project owner wants to see and change the sound during play without opening Settings. They asked for one
+icon that tells everything at a glance, like the status icon of iPhone Duo, and for two buttons and two
+vertical sliders under it, in the style of Liquid Glass, without a panel behind them.
+
+**Decision.** A second glass button is left of the one for Settings.
+
+- **The icon** is one circle, with another kind of shape for each thing. The ring is the game's volume, the
+  microphone in it fills with the gain, and three dots close the ring: echo suppression, voice isolation
+  and the noise gate, lit when they are on. On iPhone Duo these are the battery, Wi-Fi and the cellular
+  signal **[R]** (https://interfacelineage.com/iphone-duo-circular-status-indicator).
+- **Under it** are a round button each for echo suppression and voice isolation, white when on, and a slider
+  each for the microphone and the game's volume, which fill as in Control Center. The game is dark and
+  blurred around them, so they look the same over any world. Each is its own glass. A click beside them, the
+  Escape key or the button closes them. The noise gate's switch is in Settings only.
+- **The microphone's slider** sets two things. The fill is the gain, from −20 to +20 dB. A thin line across
+  it is the noise gate's level, which is dragged by itself.
+- **Live levels** are a soft glow in the sliders, without an edge, so that the only sharp edges are what the
+  player sets. One reaches the level that comes in and one the level that goes out. They share the line's
+  scale, from −80 to 0 dBFS: the microphone's is gray while it is below the line, where the gate holds it
+  back, and green above it.
+- **Echo suppression has a switch**, because the icon and the button need one. It was always on before, and
+  is still on by default.
+- **Settings** has the same slider beside the three switches, in the game window's panel and in the ordinary
+  window, where it has the Mac's accent color. The window without Liquid Glass thus sets all of it too.
+
+**The levels' way.** The VMM writes them 100 times a second, and the socket to the launcher answers with all
+settings each time, so they go through a small file that all map (`docs/audio.md`). Only the VMM writes it.
+The executor's sandbox allows writes in the temporary folder, but not in this file's folder: truncating a
+mapped file would crash the VMM and the launcher. Readers check the numbers.
+
+**[V]** In the real sidebar and launcher and a similar sandbox, with a moving picture in place of VRChat, every
+control changed the file that the VMM reads, and the launcher refused values out of range. Through a
+loopback device, a gain of +6 dB put the outgoing level 5.9 dB over the incoming one, and a volume of
+−12 dB put it 12.0 dB under. VRChat itself, a person at the microphone and macOS 15 are still to be tested.

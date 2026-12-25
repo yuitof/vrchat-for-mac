@@ -32,6 +32,7 @@ vrchat-for-mac/
 │   └── buildroot/               configuration and boot probe for the minimal guest [M16]
 ├── app/                         SwiftUI launcher; Updater.swift checks for releases (ADR-0033) [M15]
 │                                GameSidebar.swift is the game window's Settings panel (ADR-0048)
+│                                SoundControls.swift has the sound's sliders and buttons (ADR-0053)
 ├── site/                        project website and install guide, static HTML/CSS/JS (ADR-0027) [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]

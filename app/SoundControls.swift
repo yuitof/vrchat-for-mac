@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// The sound's vertical sliders with its levels in them, and the microphone's settings (ADR-0050, ADR-0052).
+// The sound's vertical sliders with its levels in them, and the microphone's settings (ADR-0050, ADR-0053).
 // The game window has the sliders under its buttons, and Settings has the microphone's beside its switches.
 
 import SwiftUI
@@ -167,6 +167,8 @@ struct SoundSlider: View {
     @State private var grip: CGFloat = 0
     @State private var hovered: Part?
     @GestureState private var isDragging = false
+    /// White on glass, and like the other sliders in the Settings window.
+    @Environment(\.usesGlassControls) private var usesGlassControls
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     private static let range = AudioSettings.gainRange
@@ -180,7 +182,7 @@ struct SoundSlider: View {
             let height = geometry.size.height
             ZStack(alignment: .bottom) {
                 Color.clear
-                Rectangle().fill(.white.opacity(0.94)).frame(height: Self.part(value) * height)
+                Rectangle().fill(usesGlassControls ? .white.opacity(0.94) : Color.accentColor).frame(height: Self.part(value) * height)
                 sound(height: height)
                 foot(height: height)
             }
@@ -254,12 +256,12 @@ struct SoundSlider: View {
             LinearGradient(colors: [color.opacity(0), color], startPoint: .top, endPoint: .bottom).frame(height: fade)
             color
         }
-        .opacity(0.32)
+        .opacity(0.25)
         .frame(height: height + fade / 2, alignment: .top)
         .opacity(height > 0 ? 1 : 0)
     }
 
-    /// The symbol, or the number while the pointer is on the slider. It is dark on the fill.
+    /// The symbol, or the number while the pointer is on the slider. On the fill it has another color.
     private func foot(height: CGFloat) -> some View {
         let covered = min(Self.part(value) * height, Self.foot)
         let showsNumber = held == .fill || (held == nil && hovered == .fill)
@@ -274,7 +276,7 @@ struct SoundSlider: View {
         return content
             .mask(alignment: .top) { Rectangle().frame(height: Self.foot - covered) }
             .overlay {
-                content.foregroundStyle(.black.opacity(0.7))
+                content.foregroundStyle(usesGlassControls ? .black.opacity(0.7) : .white)
                     .mask(alignment: .bottom) { Rectangle().frame(height: covered) }
             }
     }
@@ -282,10 +284,10 @@ struct SoundSlider: View {
     private func line(_ gate: Gate) -> some View {
         let isUsed = gate.isOn && (held == .line || (held == nil && hovered == .line))
         return Capsule()
-            .fill(.white.opacity(!gate.isOn ? 0.25 : isUsed ? 1 : 0.7))
+            .fill((usesGlassControls ? Color.white : .primary).opacity(!gate.isOn ? 0.25 : isUsed ? 1 : 0.7))
             .frame(width: Self.width + 2 * Self.overhang, height: isUsed ? 2.5 : 1.5)
-            // On the fill, which is as light.
-            .shadow(color: .black.opacity(gate.isOn ? 0.55 : 0.2), radius: 1)
+            // On white, which is as light.
+            .shadow(color: .black.opacity(!usesGlassControls ? 0 : gate.isOn ? 0.55 : 0.2), radius: 1)
             .frame(height: 20)
             .overlay(alignment: .leading) {
                 label(gate).alignmentGuide(.leading) { $0[.trailing] + 6 }.opacity(gate.isLabeled || isUsed ? 1 : 0)

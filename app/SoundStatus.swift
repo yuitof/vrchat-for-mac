@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// The icon of the game window's sound button (ADR-0052). Like the status icon of iPhone Duo, it is one
+// The icon of the game window's sound button (ADR-0053). Like the status icon of iPhone Duo, it is one
 // circle with a different shape for each thing: the ring is the game's volume, the microphone in it fills
 // with the gain, and the dots that close the ring are lit for the microphone's effects that are on.
 

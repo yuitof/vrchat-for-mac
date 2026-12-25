@@ -92,7 +92,8 @@ run through the VM and VRChat, are in the [2026-12-23 measurement](measurements/
 
 ## Game volume (ADR-0050)
 
-Settings has a volume for the game, from −20 to +20 dB, in its window and in the game window's panel. `audio/src/volume.rs` applies it to every
+Settings has a volume for the game, from −20 to +20 dB, in its window and in the game window's panel.
+The game window also has it under its sound button (ADR-0053). `audio/src/volume.rs` applies it to every
 Mac output queue with a stereo `AUPeakLimiter`, so a boost does not clip and keeps the balance
 between the channels. The Mac's output volume and other apps stay as they are. At 0 dB nothing is
 processed. The limiter is created at the first other volume, adds 2 ms, and then stays until the
@@ -118,8 +119,26 @@ input volume.
 
 The launcher writes these settings and the game's volume to a private file, given to the VMM as
 `--audio-settings`, and the audio service reads it every 100 ms. Changes apply to devices in use.
-The file has four lines: `volume DB`, `isolation on|off`, `gate DB|off` and `gain DB`. The
-launcher log reports each change.
+The file has five lines: `volume DB`, `echo on|off`, `isolation on|off`, `gate DB|off` and `gain DB`.
+The launcher log reports each change.
+
+## Echo suppression's switch and live levels (ADR-0053)
+
+`echo off` leaves the microphone as it is and gives the canceller no reference. It keeps what it learned,
+and works again as soon as it is turned on. `VFM_ECHO_CANCELLATION=0` still removes it for a whole run.
+
+`audio/src/levels.rs` writes levels to a 32-byte file that the launcher creates and names in
+`VFM_AUDIO_LEVELS`. All its readers and its writer map it. It holds two meters, first the microphone's and
+then the game's, and no sound:
+
+| Offset | Type  | Microphone                                                     | Game (from offset 16)  |
+| ------ | ----- | -------------------------------------------------------------- | ---------------------- |
+| 0      | `f32` | dBFS after isolation, which the gate compares with its level   | dBFS from the guest    |
+| 4      | `f32` | dBFS after gate and gain, which the guest gets                 | dBFS after the volume  |
+| 8      | `u64` | when they were written, in ns of `CLOCK_UPTIME_RAW`            | the same               |
+
+A level rises at once and falls by 30 dB a second. Readers ignore a meter that is older than 0.3 s, as it
+is while the guest does not record or play.
 
 VRChat has a noise suppressor and an activation threshold of its own. Both still work, after
 this processing. Results are in the
