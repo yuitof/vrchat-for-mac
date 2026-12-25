@@ -1677,7 +1677,7 @@ private struct ListFields: PreferenceKey {
 
 /// A choice, or the place to add one.
 private struct ListLabel: View {
-    enum Removal { case impossible, possible, highlighted }
+    enum Removal { case possible, highlighted }
 
     static let height: CGFloat = 28
     static let removalWidth: CGFloat = 16
@@ -1685,7 +1685,7 @@ private struct ListLabel: View {
     let symbol: String
     /// At the other end of the row.
     var detail: String?
-    /// After the detail. Nil leaves no space for a Delete button.
+    /// The Delete button, in the place of the detail.
     var removal: Removal?
     /// Shows a check mark in place of the symbol.
     var isChecked = false
@@ -1705,17 +1705,17 @@ private struct ListLabel: View {
                 Text(title).lineLimit(1).truncationMode(.middle).fixedSize(horizontal: isWhole, vertical: false)
                     .id(title).transition(.blurReplace)
             }
-            if let detail {
+            if detail != nil || removal != nil {
                 Spacer(minLength: 4)
-                Text(detail).foregroundStyle(.secondary).fixedSize()
-            }
-            if let removal {
-                if detail == nil { Spacer(minLength: 4) }
-                Image(systemName: "trash")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(removal == .highlighted ? 1 : 0.55))
-                    .opacity(removal == .impossible ? 0 : 1)
-                    .frame(width: Self.removalWidth)
+                ZStack(alignment: .trailing) {
+                    if let detail { Text(detail).foregroundStyle(.secondary).fixedSize().opacity(removal == nil ? 1 : 0) }
+                    Image(systemName: "trash")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(removal == .highlighted ? 1 : 0.55))
+                        .opacity(removal == nil ? 0 : 1)
+                        .frame(width: Self.removalWidth)
+                }
+                .animation(.easeOut(duration: 0.12), value: removal)
             }
         }
         .font(.system(size: 13))
@@ -1840,9 +1840,8 @@ private struct FieldList: View {
     }
 
     private func removal(_ index: Int) -> ListLabel.Removal? {
-        guard removes else { return nil }
-        guard picker.choices[index].isRemovable else { return .impossible }
-        return model.highlightedRow == index && model.highlightsRemoval ? .highlighted : .possible
+        guard removes, picker.choices[index].isRemovable, model.highlightedRow == index else { return nil }
+        return model.highlightsRemoval ? .highlighted : .possible
     }
 
     var body: some View {

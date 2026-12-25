@@ -1283,7 +1283,8 @@ start an older system than the app expects.
   update does. A disk without a record gets the app's version: until now, updates always went to
   the disk that the app starts.
 - Settings deletes disks (requested by the project owner, 2026-12-25): with a trash button in the panel's
-  list, or **Delete…** beside the picker in the Settings window. The launcher asks first, in its own alert,
+  list, which takes the place of the size on the row under the pointer, or **Delete…** beside the picker
+  in the Settings window. The launcher asks first, in its own alert,
   so the panel's process cannot delete a disk by itself. The folder goes to the Trash, because
   a disk holds a Steam sign-in and a VRChat installation, and a mistake can be undone until the Trash
   is emptied. The disk of the running virtual machine, one that another program has open and the
