@@ -1,6 +1,6 @@
 // What the sidebar bends itself (app/GameSidebar.swift): the names under the lens that its segmented
-// control lifts its thumb into, and the game around its button when that appears. SwiftUI's own glass
-// can do neither: it does not show other glass, and has no waves.
+// control lifts its thumb into, and the game around its buttons when they appear. SwiftUI's own glass
+// can do neither: it does not show other glass, and has no waves. It also draws the edge of the buttons' glass.
 //
 // SPDX-License-Identifier: MIT
 #include <metal_stdlib>
@@ -54,30 +54,56 @@ static float ellipse_distance(float2 p, float2 half_size) {
     return mix(outside, color, half(saturate(0.5 - d)));
 }
 
-// LAYER with a wave on its way out from a drop of RADIUS at CENTER, and clear where the wave is not.
-// PROGRESS goes from 0 to 1. Like water, the wave bends what is under it, parts its colors a little and
-// catches the light.
-[[ stitchable ]] half4 glass_ripple(float2 position, SwiftUI::Layer layer, float2 size, float2 center,
-                                    float radius, float progress) {
-    float2 p = position - center;
-    float d = length(p);
-    float crest = radius * (0.9 + 3.6 * progress);
-    float width = radius * (0.42 + 0.5 * progress);
-    float x = (d - crest) / width;
-    float height = exp(-x * x);
-    float trough = exp(-(x + 1.7) * (x + 1.7));
-    float strength = smoothstep(0.0, 0.12, progress) * pow(1 - progress, 1.3);
-    half cover = half(smoothstep(0.01, 0.5, max(height, trough)) * smoothstep(0.0, 0.3, strength));
+// LAYER with one round wave on its way OUT from CENTER, and clear where it is not. HEIGHT is 1 at most.
+// Like water, the wave bends what is under it, parts its colors a little and catches the light.
+[[ stitchable ]] half4 glass_ripple(float2 position, SwiftUI::Layer layer, float2 size, float2 center, float out,
+                                    float radius, float width, float height) {
+    float2 from = position - center;
+    float d = length(from) - out;
+    float2 away = normalize(from + 1e-4);
+
+    float x = d / width;
+    float crest = exp(-x * x), trough = exp(-(x + 1.7) * (x + 1.7));
+    half cover = half(smoothstep(0.01, 0.5, max(crest, trough)) * smoothstep(0.0, 0.3, height));
     if (cover <= 0) return half4(0);
 
     // The slope of the wave bends it.
-    float2 away = p / max(d, 1e-3);
-    float bend = radius * 0.85 * strength * (x * height - 0.6 * (x + 1.7) * trough);
+    float2 bend = away * radius * 0.85 * height * (x * crest - 0.6 * (x + 1.7) * trough);
     float2 low = float2(0.5), high = size - 0.5;
-    half4 color = layer.sample(clamp(position + away * bend, low, high));
-    half red = layer.sample(clamp(position + away * bend * 0.8, low, high)).r;
-    half blue = layer.sample(clamp(position + away * bend * 1.2, low, high)).b;
+    half4 color = layer.sample(clamp(position + bend, low, high));
+    half red = layer.sample(clamp(position + bend * 0.8, low, high)).r;
+    half blue = layer.sample(clamp(position + bend * 1.2, low, high)).b;
     color = half4(red, color.g, blue, 1);
-    color.rgb += half(strength * (0.11 * height - 0.08 * trough));
+    color.rgb += half(height * (0.11 * crest - 0.08 * trough));
     return half4(saturate(color.rgb), 1) * cover;
+}
+
+// The edge of pieces of glass that join when they are close, as AppKit's glass container joins them: their
+// distances are blended over REACH. DROPS has five numbers for each: center, half its size, corner radius.
+// With a SHADE, it is only that much black all over them.
+[[ stitchable ]] half4 glass_rim(float2 position, half4 color, device const float *drops, int count, float reach,
+                                 float shade) {
+    float d = 1e6, light = 0, size = 0;
+    for (int i = 0; i + 4 < count; i += 5) {
+        float2 half_size = float2(drops[i + 2], drops[i + 3]), p = position - float2(drops[i], drops[i + 1]);
+        float radius = drops[i + 4];
+        float2 q = abs(p) - half_size + radius;
+        float one = length(max(q, 0)) + min(max(q.x, q.y), 0.0) - radius;
+        // From the piece's top left corner to the other one. The light goes in there and comes out here.
+        float along = saturate(dot(p + half_size, half_size) / (2 * dot(half_size, half_size)));
+        float glint = mix(0.3, 0.9, 1 - smoothstep(0.0, 0.34, along)) + 0.35 * smoothstep(0.66, 1.0, along);
+        float h = saturate(0.5 + 0.5 * (d - one) / reach);
+        light = mix(light, glint, h);
+        d = mix(d, one, h) - reach * h * (1 - h);
+        size = max(size, drops[i + 3]);
+    }
+    if (shade > 0) return half4(0, 0, 0, half(shade * saturate(0.5 - 2 * d))) * color.a;
+    float inside = saturate(0.5 - 2 * d) * saturate(2 * (d + 1) + 0.5);
+    float outside = saturate(0.5 + 2 * d) * exp(-max(d, 0.0) / 0.9) * 0.31;
+    // On something tiny, a line as strong as on a button would be all that can be seen.
+    light *= saturate(size / 9);
+    outside *= saturate(size / 9);
+    // The dark line is under the light one.
+    half white = half(inside * light);
+    return half4(half3(white), white + half(outside) * (1 - white)) * color.a;
 }

@@ -2,14 +2,18 @@
 //!
 //! Three of Apple's effect units run in order on each captured period, after the echo
 //! canceller: AUSoundIsolation keeps voices and removes other sound, AUDynamicsProcessor's
-//! expander is the gate, and AUPeakLimiter applies the gain without clipping. Each can be
+//! expander is the gate, and AUPeakLimiter applies the gain without clipping. The gain is
+//! fixed, or follows how loud the voice is (see `loudness`, ADR-0055). Each can be
 //! off, and all can change while a microphone is in use. The units own no audio device, so
 //! unlike Apple's voice-processing I/O unit they do not change other apps' audio.
 //!
 //! SPDX-License-Identifier: MIT
 
 use crate::PERIOD_FRAMES;
+use crate::levels::{self, Levels, Source, level_db};
+use crate::loudness::Loudness;
 use crate::settings::{self, Settings};
+use crate::spectrum::{self, Spectrum};
 use crate::units::{PEAK_LIMITER, PRE_GAIN, Samples, Unit, from_pcm, to_pcm};
 use std::sync::{Mutex, PoisonError};
 
@@ -66,8 +70,11 @@ struct Chain {
     /// What the gate's and limiter's units were last set to.
     threshold: f32,
     gain: f32,
+    loudness: Loudness,
     /// Periods until the gate closes.
     hold: u32,
+    levels: Levels,
+    spectrum: Spectrum,
     reported: bool,
 }
 
@@ -79,6 +86,8 @@ impl Voice {
     /// Creates the units that the current settings need. Loading the isolation model takes
     /// about 80 ms, so this must not run on the queue's thread.
     pub(super) fn prepare(&self) {
+        levels::prepare();
+        spectrum::prepare();
         let settings = settings::current();
         let chain = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let create = |name: &str, subtype, parameters: &[(u32, f32)]| {
@@ -110,14 +119,11 @@ impl Voice {
             let mut chain = chain();
             (chain.gate, chain.threshold) = (step, GATE_CLOSED);
         }
-        if settings.gain != 0.0 && chain().limiter.unused() {
-            let step = create(
-                "microphone gain",
-                PEAK_LIMITER,
-                &[(PRE_GAIN, settings.gain)],
-            );
+        if settings.gain != Some(0.0) && chain().limiter.unused() {
+            let gain = settings.gain.unwrap_or(0.0);
+            let step = create("microphone gain", PEAK_LIMITER, &[(PRE_GAIN, gain)]);
             let mut chain = chain();
-            (chain.limiter, chain.gain) = (step, settings.gain);
+            (chain.limiter, chain.gain) = (step, gain);
         }
     }
 
@@ -148,10 +154,9 @@ impl Chain {
         if let Some(unit) = self.isolation.active(settings.isolation) {
             status = unit.run(samples, frames);
         }
+        let input = level_db(&samples[0][..frames]);
         if let Some(unit) = self.gate.active(settings.gate.is_some()) {
-            let above = settings
-                .gate
-                .is_some_and(|gate| level_db(&samples[0][..frames]) > gate);
+            let above = settings.gate.is_some_and(|gate| input > gate);
             self.hold = if above {
                 GATE_HOLD_PERIODS
             } else {
@@ -168,24 +173,25 @@ impl Chain {
             }
             status = status.min(unit.run(samples, frames));
         }
-        if let Some(unit) = self.limiter.active(settings.gain != 0.0) {
-            if settings.gain != self.gain {
-                unit.set(PRE_GAIN, settings.gain);
-                self.gain = settings.gain;
+        // Also while the gain is fixed, so that it is right as soon as it follows the voice.
+        let followed = self.loudness.follow(input, settings.gate);
+        if let Some(unit) = self.limiter.active(settings.gain != Some(0.0)) {
+            let gain = settings.gain.unwrap_or(followed);
+            if gain != self.gain {
+                unit.set(PRE_GAIN, gain);
+                self.gain = gain;
             }
             status = status.min(unit.run(samples, frames));
         }
+        let output = level_db(&samples[0][..frames]);
+        self.spectrum.follow(&samples[0][..frames]);
+        levels::show(&self.spectrum.bands);
+        self.levels.update(Source::Microphone, input, output);
         if status != 0 && !self.reported {
             self.reported = true;
             eprintln!("vfm-audio: microphone processing failed (OSStatus {status})");
         }
     }
-}
-
-/// RMS level relative to full scale.
-fn level_db(samples: &[f32]) -> f32 {
-    let power = samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32;
-    10.0 * power.max(1e-12).log10()
 }
 
 #[cfg(test)]
@@ -348,7 +354,7 @@ mod tests {
     fn gain_changes_the_level_without_clipping_or_moving_the_gate() {
         let boost = Settings {
             gate: Some(-40.0),
-            gain: 12.0,
+            gain: Some(12.0),
             ..OFF
         };
         with(boost, |voice| {
@@ -360,10 +366,37 @@ mod tests {
             let (quiet, _) = play(voice, 50, tone(-46.0));
             assert!(quiet[40] < -90.0, "{quiet:?}");
             // Changes while the microphone is in use.
-            change(voice, Settings { gain: -10.0, ..OFF });
+            change(
+                voice,
+                Settings {
+                    gain: Some(-10.0),
+                    ..OFF
+                },
+            );
             let (levels, _) = play(voice, 50, tone(-30.0));
             assert!((levels[40] + 40.0).abs() < 0.5, "{levels:?}");
         });
+    }
+
+    #[test]
+    fn automatic_gain_evens_out_voices_without_clipping() {
+        let loudest = |level: f32| {
+            let settings = Settings {
+                isolation: true,
+                gate: Some(-50.0),
+                gain: None,
+                ..OFF
+            };
+            with(settings, |voice| {
+                let (levels, peak) = play(voice, 2000, voice_like(level));
+                assert!(peak < i16::MAX);
+                levels[1700..].iter().copied().fold(f32::MIN, f32::max)
+            })
+        };
+        // Made with the same signal, 12 dB apart.
+        let (quiet, loud) = (loudest(-26.0), loudest(-14.0));
+        eprintln!("quiet {quiet:.1} dBFS, loud {loud:.1} dBFS");
+        assert!((quiet - loud).abs() < 2.0, "{quiet:.1} {loud:.1}");
     }
 
     #[test]
@@ -385,6 +418,7 @@ mod tests {
 
     /// Runs a recording (mono, signed 16-bit, 48 kHz, no header) through the chain, for
     /// tuning. `VFM_VOICE_SETTINGS` is a settings file; `VFM_VOICE_IN` and `_OUT` are PCM.
+    /// With `VFM_AUDIO_LEVELS` it takes as long as the recording, to watch the levels.
     #[test]
     #[ignore = "needs a recording"]
     fn process_a_recording() {
@@ -398,6 +432,11 @@ mod tests {
                 let t = std::time::Instant::now();
                 voice.process(period);
                 slowest = slowest.max(t.elapsed());
+                if std::env::var_os("VFM_AUDIO_LEVELS").is_some() {
+                    std::thread::sleep(
+                        std::time::Duration::from_millis(10).saturating_sub(t.elapsed()),
+                    );
+                }
             }
             let audio = pcm.len() as f64 / 2.0 / f64::from(RATE);
             eprintln!(

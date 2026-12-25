@@ -175,17 +175,18 @@ final class SettingsDraft: ObservableObject {
             || audio != snapshot.audio
     }
 
-    var showsDefaults: Bool {
+    func showsDefaults(withAudio: Bool) -> Bool {
         configuration == snapshot.restoringDefaults(in: configuration) && capacityText == snapshot.defaultCapacityText
-            && cameraQuality == snapshot.defaultCameraQuality && audio == AudioSettings()
+            && cameraQuality == snapshot.defaultCameraQuality && (!withAudio || audio == AudioSettings())
     }
 
-    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them.
-    func restoreDefaults() {
+    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them. The sidebar does not
+    /// show the sound's settings, so it leaves them as they are.
+    func restoreDefaults(withAudio: Bool) {
         configuration = snapshot.restoringDefaults(in: configuration)
         capacityText = snapshot.defaultCapacityText
         cameraQuality = snapshot.defaultCameraQuality
-        audio = AudioSettings()
+        if withAudio { audio = AudioSettings() }
     }
 
     func discardChanges() {
@@ -538,53 +539,29 @@ struct ScreenshotRows: View {
     }
 }
 
-struct SoundRows: View {
+/// The game window has this and the microphone's settings beside its sound button, not in the sidebar.
+private struct SoundRows: View {
     @ObservedObject var draft: SettingsDraft
 
     var body: some View {
         LevelSlider(title: "Game volume",
                     help: "Makes the game louder or quieter on this Mac. The Mac’s output volume and other apps stay as they are.",
-                    value: $draft.audio.volume, marks: LevelSlider.gainMarks, isGain: true)
-    }
-}
-
-struct MicrophoneRows: View {
-    @ObservedObject var draft: SettingsDraft
-
-    var body: some View {
-        SwitchRow(title: "Voice isolation",
-                  help: "Removes background noise such as fans and typing, and makes distant voices quieter. Your voice reaches the game about 0.06 seconds later.",
-                  isOn: $draft.audio.isolation)
-        SwitchRow(title: "Noise gate", help: "Silences the microphone until you speak.", isOn: $draft.audio.gate)
-        LevelSlider(title: "Gate level",
-                    help: "Quieter sound is silenced. Raise it until people around you are no longer heard. Lower it if your own words are cut off.",
-                    value: $draft.audio.gateLevel, marks: LevelSlider.gateMarks)
-            .disabled(!draft.audio.gate)
-        LevelSlider(title: "Gain",
-                    help: "Makes your voice louder or quieter in the game only. The Mac’s input volume and other apps stay as they are.",
-                    value: $draft.audio.gain, marks: LevelSlider.gainMarks, isGain: true)
+                    value: $draft.audio.volume)
     }
 }
 
 struct WebcamRows: View {
-    private static let qualities: [ChoicePicker.Choice] = [
+    static let qualities: [ChoicePicker.Choice] = [
         .init(id: "low", name: "Low", detail: "240 × 180, 10 fps"),
         .init(id: "balanced", name: "Balanced", detail: "320 × 240, 15 fps"),
         .init(id: "high", name: "High", detail: "400 × 300, 15 fps"),
     ]
 
     @ObservedObject var draft: SettingsDraft
-    @Environment(\.usesGlassControls) private var usesGlassControls
 
     var body: some View {
-        LabeledContent {
+        LabeledContent("Camera quality") {
             ChoicePicker(title: "Camera quality", choices: Self.qualities, selection: $draft.cameraQuality)
-        } label: {
-            Text("Camera quality")
-            // The sidebar's control has room only for the names.
-            if usesGlassControls, let detail = Self.qualities.first(where: { $0.id == draft.cameraQuality })?.detail {
-                Text(detail)
-            }
         }
     }
 }
@@ -659,34 +636,21 @@ struct SwitchRow: View {
     }
 }
 
-/// A row for a sound level in whole dB. The sidebar draws it.
-struct LevelSlider: View {
-    static let gainMarks = Array(stride(from: AudioSettings.gainRange.lowerBound,
-                                        through: AudioSettings.gainRange.upperBound, by: 10))
-    static let gateMarks = Array(stride(from: AudioSettings.gateRange.lowerBound,
-                                        through: AudioSettings.gateRange.upperBound, by: 10))
-
+/// A row for a change of a sound's level in whole dB.
+private struct LevelSlider: View {
     let title: LocalizedStringKey
     let help: LocalizedStringKey
     @Binding var value: Int
-    /// From the least to the most. Only the sidebar shows them.
-    let marks: [Int]
-    /// A change of a level, not a level.
-    var isGain = false
-    @Environment(\.levelControl) private var levelControl
-
-    var text: String { "\(isGain && value > 0 ? "+" : "")\(value) dB" }
 
     var body: some View {
-        if let levelControl { levelControl(self).help(help) } else { row.help(help) }
-    }
-
-    private var row: some View {
+        let text = AudioSettings.text(value, isChange: true)
         LabeledContent(title) {
             HStack {
                 // Rounded here: a step would draw a tick mark for each decibel.
                 Slider(value: Binding { Double(value) } set: { value = Int($0.rounded()) },
-                       in: Double(marks[0])...Double(marks[marks.count - 1])) { Text(title) }
+                       in: Double(AudioSettings.gainRange.lowerBound)...Double(AudioSettings.gainRange.upperBound)) {
+                    Text(title)
+                }
                     .labelsHidden()
                     .accessibilityValue(text)
                 Text(text)
@@ -695,6 +659,7 @@ struct LevelSlider: View {
             }
             .frame(width: 280)
         }
+        .help(help)
     }
 }
 
@@ -720,10 +685,6 @@ private struct CountControlKey: EnvironmentKey {
     static let defaultValue: ((CountStepper) -> AnyView)? = nil
 }
 
-private struct LevelControlKey: EnvironmentKey {
-    static let defaultValue: ((LevelSlider) -> AnyView)? = nil
-}
-
 private struct CapacityControlKey: EnvironmentKey {
     static let defaultValue: ((SettingsDraft) -> AnyView)? = nil
 }
@@ -747,12 +708,6 @@ extension EnvironmentValues {
     var countControl: ((CountStepper) -> AnyView)? {
         get { self[CountControlKey.self] }
         set { self[CountControlKey.self] = newValue }
-    }
-
-    /// Draws a LevelSlider's row in place of the Mac's slider.
-    var levelControl: ((LevelSlider) -> AnyView)? {
-        get { self[LevelControlKey.self] }
-        set { self[LevelControlKey.self] = newValue }
     }
 
     /// Draws the row of the disk's capacity in place of a text field.
@@ -852,7 +807,7 @@ struct SettingsForm: View {
                 SoundRows(draft: draft)
             }
             Section("Microphone") {
-                MicrophoneRows(draft: draft)
+                MicrophoneRow(draft: draft)
             }
             Section("Webcam") {
                 WebcamRows(draft: draft)
@@ -870,8 +825,8 @@ struct SettingsForm: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             HStack {
-                Button("Reset", action: draft.restoreDefaults)
-                    .disabled(draft.showsDefaults)
+                Button("Reset") { draft.restoreDefaults(withAudio: true) }
+                    .disabled(draft.showsDefaults(withAudio: true))
                     .help("Use this Mac’s recommended settings. Apply saves them.")
                 Spacer()
                 if let launch {

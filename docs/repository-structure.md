@@ -32,6 +32,10 @@ vrchat-for-mac/
 │   └── buildroot/               configuration and boot probe for the minimal guest [M16]
 ├── app/                         SwiftUI launcher; Updater.swift checks for releases (ADR-0033) [M15]
 │                                GameSidebar.swift is the game window's Settings panel (ADR-0048)
+│                                SoundField.swift is its field for the microphone, Counter.swift the
+│                                numbers that roll, GlassDrops.swift the shape of the bar's glass, and
+│                                GlassLens.* the clear glass that bends what is under it (ADR-0054)
+│                                SoundControls.swift has the microphone's settings in the Settings window
 ├── site/                        project website and install guide, static HTML/CSS/JS (ADR-0027) [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]

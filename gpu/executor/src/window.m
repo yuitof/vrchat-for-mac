@@ -526,8 +526,7 @@ static const struct {
 @property(nonatomic) NSUInteger clipboardCopySequence;
 @property(nonatomic, copy) NSDictionary *savedWindowState;
 @property(nonatomic, strong) id<VfmGameSidebar> sidebar; // nil without Liquid Glass
-@property(nonatomic) NSTimeInterval gamePointerTime; // last motion of the pointer that the game draws
-@property(nonatomic, strong) NSTimer *sidebarButtonTimer;
+@property(nonatomic, strong) NSTimer *sidebarButtonTimer; // shrinks the bar
 @property(atomic) BOOL samplesBackdrop;   // set once, with the sidebar
 @property(atomic) CGRect backdropPlace;   // in the frame, 0 to 1 from its top left; empty until asked for
 @property(nonatomic) double lastBackdrop; // executor thread only
@@ -565,7 +564,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
 // moment, while the button appears, the picture around it.
 
 enum { kBackdropPixels = 128, kRipplePixels = 512 }; // on each side, at most
-enum { kTiles = 8, kTilePixels = kBackdropPixels / kTiles }; // of a larger place: a grid of samples
+enum { kTiles = 8 }; // across and down a larger place: a grid of samples
 
 // The average of 32-bit pixels, or NO for another format.
 static BOOL average_color(const uint32_t *pixels, size_t count, MTLPixelFormat format, CGFloat color[3]) {
@@ -653,14 +652,15 @@ static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place, BOO
     id<MTLCommandBuffer> commands = [queue commandBuffer];
     id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
     if (!buffer || !blit) return;
-    // The sidebar has far more pixels than its color needs: small tiles all over it are enough.
-    BOOL tiled = !ripple && width == kBackdropPixels && height == kBackdropPixels;
-    NSUInteger tiles = tiled ? kTiles : 1;
-    MTLSize size = tiled ? MTLSizeMake(kTilePixels, kTilePixels, 1) : MTLSizeMake(width, height, 1);
-    for (NSUInteger row = 0; row < tiles; ++row) {
-        for (NSUInteger column = 0; column < tiles; ++column) {
-            NSUInteger x = tiled ? ((NSUInteger)pixels.size.width - kTilePixels) * column / (kTiles - 1) : 0;
-            NSUInteger y = tiled ? ((NSUInteger)pixels.size.height - kTilePixels) * row / (kTiles - 1) : 0;
+    // The sidebar has far more pixels than its color needs: small tiles all over it are enough. The two
+    // buttons together are wide but low, so each direction has its own.
+    NSUInteger columns = !ripple && width == kBackdropPixels ? kTiles : 1;
+    NSUInteger rows = !ripple && height == kBackdropPixels ? kTiles : 1;
+    MTLSize size = MTLSizeMake(width / columns, height / rows, 1);
+    for (NSUInteger row = 0; row < rows; ++row) {
+        for (NSUInteger column = 0; column < columns; ++column) {
+            NSUInteger x = columns > 1 ? ((NSUInteger)pixels.size.width - size.width) * column / (columns - 1) : 0;
+            NSUInteger y = rows > 1 ? ((NSUInteger)pixels.size.height - size.height) * row / (rows - 1) : 0;
             [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0
                      sourceOrigin:MTLOriginMake((NSUInteger)pixels.origin.x + x, (NSUInteger)pixels.origin.y + y, 0)
                        sourceSize:size toBuffer:buffer
@@ -987,24 +987,49 @@ static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
     [self updateSidebarButton];
 }
 
-// The sidebar's button stays out of the way of play. It shows with the Mac's pointer, and for a
-// moment after the pointer that the game draws in its menus moves. Mouse-look hides it.
+- (BOOL)pointerNearSidebarButtons {
+    if (self.relativeMouse || !self.window.isKeyWindow || !NSApp.isActive) return NO;
+    NSPoint point = self.window.mouseLocationOutsideOfEventStream;
+    if (!NSPointInRect([self convertPoint:point fromView:nil], self.bounds)) return NO;
+    // The bar stays for a little further than it comes, so that it does not flicker at the limit.
+    CGFloat reach = self.sidebar.expandsButton ? 60 : 40;
+    return NSPointInRect(point, NSInsetRect(self.sidebar.backdropFrame, -reach, -reach));
+}
+
+// The sidebar's three dots show while the game has its pointer free, as in its menus, and mouse-look hides them. While
+// the game does not say, they stay as they are.
+- (BOOL)wantsSidebarButton {
+    if (self.relativeMouse || !self.window.isKeyWindow || !NSApp.isActive) return NO;
+    uint8_t mode = self.guestCursor & (CURSOR_LOCKED | CURSOR_FREE);
+    return mode == CURSOR_FREE || (!mode && self.sidebar.showsButton);
+}
+
+// They are a bar with the buttons while the pointer is close, also the one that the game draws, and until a moment
+// after it has left. With the Mac's pointer out of a game that wants it, that is the only way to them.
 - (void)updateSidebarButton {
-    if (!self.sidebar) return;
-    BOOL gamePointer = self.hidesImageCursor && [self pointerInsideImage];
-    NSTimeInterval left = self.gamePointerTime + 2 - NSProcessInfo.processInfo.systemUptime;
-    BOOL show = !self.relativeMouse && (!gamePointer || left > 0);
-    if (show && gamePointer && !self.sidebarButtonTimer) {
+    // An open sidebar has their place. They are looked at again when it closes.
+    if (!self.sidebar || self.sidebar.isOpen) return;
+    BOOL near = [self pointerNearSidebarButtons];
+    if (near || self.relativeMouse || !self.sidebar.expandsButton) {
+        [self.sidebarButtonTimer invalidate];
+        self.sidebarButtonTimer = nil;
+        [self showSidebarButton:near || [self wantsSidebarButton] expanded:near];
+    } else if (!self.sidebarButtonTimer) {
         __weak VfmView *weak = self;
-        self.sidebarButtonTimer = [NSTimer scheduledTimerWithTimeInterval:left repeats:NO block:^(NSTimer *timer) {
+        self.sidebarButtonTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:NO block:^(NSTimer *timer) {
             (void)timer;
             VfmView *v = weak;
             v.sidebarButtonTimer = nil;
-            [v updateSidebarButton];
+            if (v && !v.sidebar.isOpen && ![v pointerNearSidebarButtons])
+                [v showSidebarButton:[v wantsSidebarButton] expanded:NO];
         }];
     }
-    if (show == self.sidebar.showsButton) return;
+}
+
+- (void)showSidebarButton:(BOOL)show expanded:(BOOL)expanded {
+    if (show == self.sidebar.showsButton && expanded == self.sidebar.expandsButton) return;
     self.sidebar.showsButton = show;
+    self.sidebar.expandsButton = expanded;
     if (self.samplesBackdrop) self.ripplePlace = place_in_frame(self, self.sidebar.rippleFrame);
     [self.window invalidateCursorRectsForView:self];
 }
@@ -1233,13 +1258,12 @@ static CGPoint cursor_location(void) {
 }
 
 - (void)motion:(NSEvent *)e {
+    [self updateSidebarButton];
     if (![self acceptsGameInput]) return;
     NSPoint point = [self convertPoint:e.locationInWindow fromView:nil];
     self.pointerInWindow = NSPointInRect(point, self.bounds);
     if ([self releaseMouseAtWindowControls:e.locationInWindow]) return;
     if (self.guestCursor & CURSOR_FREE) {
-        self.gamePointerTime = NSProcessInfo.processInfo.systemUptime;
-        [self updateSidebarButton];
         [self position:e];
         return;
     }
@@ -1520,6 +1544,7 @@ static void add_sidebar(NSWindow *window, VfmView *view) {
                 NSEvent *event = NSApp.currentEvent;
                 v.releaseShortcutHeld = event.type == NSEventTypeKeyDown && event.keyCode == kVK_Escape;
                 [v startCursorUpdates];  // mouse-look resumes if the game had it
+                [v updateSidebarButton];
             }
         }
         activateLauncher:^{ activate_launcher(); }];

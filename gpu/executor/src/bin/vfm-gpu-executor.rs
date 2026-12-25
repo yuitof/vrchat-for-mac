@@ -278,7 +278,8 @@ fn start(blobs: &LinkBlobs, wake_w: i32) -> Option<Context<LinkBlobs>> {
 /// - the user's files: nothing in the home folder (documents, keychains, this
 ///   repository with the VM's disk image and Steam login) except preferences and
 ///   fonts AppKit reads, its own binaries and DXMT, the shader cache and window state;
-/// - writes outside the shader cache, window state and the system's temporary/cache folders;
+/// - writes outside the shader cache, window state and the system's temporary/cache folders, and in the
+///   folder there that the launcher and the VMM share for the sound's settings and levels;
 /// - starting programs, and the network, except the input port on loopback.
 ///
 /// VFM_GPU_NO_SANDBOX=1 runs without it (debugging).
@@ -313,6 +314,11 @@ fn enter_sandbox() {
         .map(|p| canon(p.into()))
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| exe_dir.clone());
+    // The sidebar reads the levels. Truncating the file would crash the processes that map it.
+    let audio_rule = std::env::var_os("VFM_AUDIO_LEVELS")
+        .map(|p| canon(p.into()))
+        .and_then(|p| p.parent().map(|d| format!("(deny file-write* (subpath {}))", q(d))))
+        .unwrap_or_default();
     let cache = home.join("Library/Caches/vfm");
     let _ = std::fs::create_dir_all(&cache);
     let profile = format!(
@@ -324,6 +330,7 @@ fn enter_sandbox() {
 (deny file-write* (subpath "/"))
 (allow file-write* (subpath {cache}) (subpath "/private/var/folders") (literal "/dev/null"))
 {window_state_rule}
+{audio_rule}
 (deny process-exec* process-fork)
 (deny network*)
 (allow network-outbound (remote unix-socket))

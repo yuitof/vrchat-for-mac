@@ -1238,10 +1238,11 @@ Metal's compiler there is no wave. **[V]** Its colors were within 8 of 255 of th
 **The button and the panel suit the game behind them.** The executor reads the
 color. Four times a second, also while the button is hidden, it copies the pixels at the button's
 place, or 64 small tiles from all over the open panel's place, from a frame that is on the display and
-gives their average to the panel's library. The icon turns dark
-and the button light above 60% brightness, and back below 50%. The guest chooses the size and format
+gives their average to the panel's library. The icon turned dark
+and the button light above 60% brightness, and back below 50%, until ADR-0053: the icon is now always white.
+The guest chooses the size and format
 of its frames: the copy is clipped to the frame, at most 128 by 128 pixels, and other than 32-bit
-formats are not read, which leaves the light icon. No pixels leave the executor, and those of the
+formats are not read, which leaves the color as it was. No pixels leave the executor, and those of the
 ripple go only back to the same window. **[V]** On a 120 Hz
 display the stand-in picture kept 8.33 ms between frames at the 99th percentile. **[I]** The frame
 pacing during the ripple is unmeasured.
@@ -1257,8 +1258,9 @@ end froze commit 4e866c6, also at the next start. Clicks at both ends, throws pa
 openings with the largest capacity saved do not freeze this version.
 
 **The button stays out of the way of play.** It hides while the Mac's pointer is locked for
-mouse-look. While VRChat draws its own pointer, in its menus, the button shows as that pointer moves
-and goes away after two seconds. Otherwise it shows. It is part of the game view, so it keeps its
+mouse-look. Otherwise it shows only while the pointer is within 80 points of it, also when VRChat draws the
+pointer in its menus, and goes half a second after the pointer is 120 points away (requested by the project
+owner on 2026-12-25; before, it showed wherever the pointer was). It is part of the game view, so it keeps its
 place in fullscreen, which hides the title bar and the toolbar.
 
 **[V]** marks checks with the real `window.m`, launcher and sandbox profile on macOS 26.6, with a
@@ -1358,7 +1360,8 @@ built-in microphone, and in recordings made inside the VM
 ([measurement](measurements/2026-12-24-voice-isolation.md)). A person at the microphone and VRChat are
 still to be tested.
 
-**In Settings with and without Liquid Glass** (requested by the project owner). The rows are in the
+**In Settings with and without Liquid Glass** (requested by the project owner; ADR-0053 later gave the
+microphone a slider of its own). The rows are in the
 form that the Settings window and the panel in the game window share (ADR-0048). The window, also on
 macOS 15, draws the Mac's sliders, and Apply saves them. The panel draws its own slider with marks
 10 dB apart and saves a level when the pointer rests, also while the slider is held, so that it can be set
@@ -1417,3 +1420,159 @@ image to 40.2 GiB in 2 s. Clear Cache brought the files to 9.5 GiB and, after a 
 10.0 GiB. With a limit of 12 GiB the launcher warned about 2.4 GiB of free space, and VRChat started
 after **Clear Cache** in the warning. **[I]** What VRChat does when its cache fills the disk during play is
 not known.
+
+## ADR-0053 — Sound controls in the game window that come out like water (requested by the project owner, 2026-12-25)
+
+ADR-0054 replaces the buttons and sliders of this decision. The way of the levels, the switch for echo
+suppression, the shaders and what was learned about the glass still apply.
+
+The project owner wants to see and change the sound during play without opening Settings: two buttons and two
+vertical sliders under them, in the style of Liquid Glass and without a second row of buttons. The sliders
+first had no panel behind them. The owner then asked for a field of glass there, with no glass on that glass.
+
+**Decision.** A sound button is left of the one for Settings, with the Mac's usual speaker icon.
+
+- **It comes off the Settings button like a drop of water.** As with the camera of iPhone Duo, a
+  dot becomes a capsule, which gets its height before its length. Then its middle gets thin and breaks. Both
+  drops and both icons have the same size at every moment, and take the same time. Going, the same happens the
+  other way round with a sharper start and end, until the size is zero: nothing fades. One ripple runs through the game around both drops, narrower in the middle than at its two ends.
+  All of it takes 0.8 seconds.
+- **A click** turns the two buttons into switches where they are, each over its slider: echo suppression over
+  the game's volume, voice isolation over the gain. Nothing moves, also when they close: the icons change, and
+  the sliders go from clear and blurred to sharp. On is white with a blue icon, and off is clear glass with a
+  line through the icon. A click beside them or the Escape key closes them.
+- **The Settings and sound icons are always white** on that glass, and do not turn dark over a bright game.
+  The Settings menu command works meanwhile. The noise gate is off while its bar
+  is at the bottom.
+- **The game** is a little darker and softer around them, but can still be seen well.
+- **The sliders** are 4 points wide, as in the macOS display for volume and brightness, and can be taken from 12 points beside them. The bright fill is the setting,
+  from −20 to +20 dB, with a mark beside it every 10 dB. The sound now is a dimmer fill over it, up to a sharp
+  edge of its own. Across the microphone's
+  is the noise gate's level, as a bar as wide as the slider and on the scale of the sound, −80 to 0 dBFS. While
+  the gate holds the microphone back, its sound is fainter.
+- **One field of clear glass** is behind both sliders, and the buttons are of clear glass too, as in Control
+  Center. Clear glass makes the game lighter, so a shader puts a little black on it under white icons and
+  sliders. The icons take about 40% of a button's width, as in macOS. Nothing on it is glass: the tracks are like those in the
+  panel, and the thumb is a plain circle.
+- **One round thumb** shows on what the pointer is close to, the setting or the bar. It is white, and can be
+  seen through while it is held. It does not travel between the two: one fades out and the other one in.
+- **Echo suppression has a switch**, because the button needs one. It was always on before, and
+  is still on by default.
+- **Settings** has the sound only in the ordinary window: the game's volume, and the same slider in the Mac's
+  accent color beside three switches. The game window's panel no longer has it, because it is beside the
+  panel's own button (requested by the project owner). Reset in the panel leaves the sound as it is.
+
+**The glass** of all pieces is in one `NSGlassEffectContainerView`, which joins pieces that are close
+(`app/GlassDrops.swift`). They join at half its `spacing`, as if their distances were blended over it **[V]**
+(measured in captures with a spacing from 0 to 45 points). Our edge around the glass blends them the same way,
+so that it also follows the necks. A small blur of the game by Core Image was tried first. It left black
+specks on the screen where glass moved over it **[V]**, so the system's material is used, weakly.
+
+**The ripple's model** is the camera under iPhone Duo's inner display, at the owner's request. **[R]** In the
+frames of a hands-on video (youtube.com/shorts/6jRGRLQ1Z6Y) a dot grows for about 0.12 seconds, then stretches
+to one side into a capsule in about 0.15 more. A single oval wave goes out around the whole shape, is
+stronger on the side that it stretches to, and is gone about 0.4 seconds after the start of the stretch.
+When the camera goes, its capsule gets shorter and lower at once: 40% of the extra length is left at 72% of
+the height. From a circle it shrinks to nothing in about 0.25 seconds, without fading. Our drops have these
+proportions until they part.
+Our shader blends the distances to two circles, so that there is only one crest. The owner wants our wave
+slower than the camera's, and with a waist.
+
+**Clear glass has two tones. [V]** The system measures the brightness behind it and changes slowly between a
+darker one, with more of the game's color, and a grayer one. Over a medium blue it took either. White icons can
+be read on both, and there is no public way to choose.
+
+**Tried before:** a drop that ran from the sound's button into the one for Settings on a click; a second drop
+that came only after the first had its size; three waves, one from each drop and one from the breaking neck, which looked like two
+ripples and came too late; the camera's own times and oval, which looked cheap; sliders that ran down from the buttons; the sound now brighter than the setting; one icon for all settings like the status icon of iPhone Duo, two more buttons between the
+icons and the sliders, wide sliders as in Control Center, and the live levels as a soft green glow. The owner
+found the dimming too strong and the glow bad.
+
+**The levels' way.** The VMM writes them 100 times a second, and the socket to the launcher answers with all
+settings each time, so they go through a small file that all map (`docs/audio.md`). Only the VMM writes it.
+The executor's sandbox allows writes in the temporary folder, but not in this file's folder: truncating a
+mapped file would crash the VMM and the launcher. Readers check the numbers.
+
+**[V]** In the real sidebar and launcher and a similar sandbox, with a moving picture in place of VRChat, every
+control changed the file that the VMM reads, and the launcher refused values out of range. Through a
+loopback device, a gain of +6 dB put the outgoing level 5.9 dB over the incoming one, and a volume of
+−12 dB put it 12.0 dB under. VRChat itself, a person at the microphone and macOS 15 are still to be tested.
+
+## ADR-0054 — A bar beside the game window's fields (requested by the project owner, 2026-12-25)
+
+The project owner wants the buttons in one vertical bar, without glass of their own, and the camera out of the
+settings.
+
+**Decision.** Three dots, side by side in a circle of clear glass, are in the top right corner while the
+guest's pointer is free. They are gone during mouse-look.
+
+- **The dots** come with one round ripple through the game. When the pointer is within 40 points of them they
+  grow into a bar with a gear, a speaker and a camera, and a round button for the website comes off its lower
+  end like a drop. That has no ripple. Nothing fades: what goes shrinks.
+- **The gear and the speaker** each open a field of glass. The open one has a circle around its icon, and the icon
+  is filled. So is the one under the pointer. All icons are white and none takes the accent color.
+- **Everything is on one grid.** Circles are 32 points wide and 7 from each other and from the ends of what they are
+  in. Three of them make the bar 124 high, which is the height of the sound's field beside it and of the
+  camera's qualities, each level with an icon. The bar is 40 wide, with less space beside its circles than at
+  its ends. All glass is 10 points from the window and from other glass.
+- **The settings' field goes to the window's edge, under the bar.** Its rows have the whole width, and the bar
+  covers a little of their corner. Until the pointer is over it the bar is only the three dots, in a plain circle
+  without glass of its own on the field's. As a bar it has glass, like the list of guest disks, because it is
+  over the field and not in it. There is no button for the website there.
+- **A press opens a field at once,** not its release. While the button is held, its circle is a larger drop of clear
+  glass that bends the icons under it. It goes with the pointer up and down the bar, over all three icons, and what
+  is beside the bar changes with it. A click on the open one closes it, on the release.
+- **The camera** has no field. While the bar is held there, a second bar beside it has the qualities. Up and down left of
+  the bar moves through them and leaves the icon. The one that the pointer is on is white in a pale capsule, the
+  others are slightly dimmed, and letting go takes it. On the bar itself, letting go changes nothing.
+- **The microphone's field** has no title. The switches for echo suppression and voice isolation are in its top right
+  corner over the sound, which is blurred and dimmer behind them. It shows the sound now as bars that grow up and down from the middle, one for each pitch (ADR-0056). They show what
+  the game gets, after the gate and the gain, so there is no line for the threshold in them.
+- **The noise gate's threshold** is a dial at the left. Its red line stays in the middle of the field, with as many
+  marks above as below, and the number beside it has no unit. Two fingers that swipe up or down anywhere on the field
+  turn it, up for a higher level also with natural scrolling. All the way down, the gate is off.
+- **Its number counts** like a mechanical counter: digits go down while it increases and up while it
+  decreases. The view is the one of the guest disk branch, where the owner asked for the same.
+- **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
+  macOS 26. The gain is automatic by default (ADR-0055).
+
+**Tried before:** a field of its own for the camera; dots one above the other; a threshold line that moved along a
+fixed scale and through the bars of the sound; bars that grew from the bottom, and bars for the last seconds; a higher field; a ripple around the
+whole bar; a bar that became the field; a drop in the accent color, and then icons in it.
+
+**[V]** In the real sidebar with a moving picture in place of VRChat, 73 checks pass: opening, closing and changing
+fields by clicks, drags, keys and swipes, the camera, the dial in both directions, and the settings.
+VRChat itself, a person at the microphone and macOS 15 are still to be tested.
+
+## ADR-0055 — Let the microphone's gain follow the voice (requested by the project owner, 2026-12-25)
+
+The game window no longer has a gain, and the owner wants the app to set it.
+
+**Decision.** Our own small rule sets the gain of Apple's limiter, which ADR-0050 already uses
+(`audio/src/loudness.rs`, numbers in `docs/audio.md`). It is on by default. The Settings window can turn it off for a
+fixed gain.
+
+- Apple's automatic gain is a part of its voice-processing I/O unit, which was rejected because it makes other apps
+  quieter (ADR-0050).
+- The gate and voice isolation decide what is a voice, so noise does not raise the gain. Where neither is on, steady
+  noise over −50 dBFS does **[I]**.
+- The microphone's own volume in macOS is not touched: other apps use it too.
+
+**[V]** In unit tests, the same voice-like signal at two levels 12 dB apart came out equally loud, at −13.7 dBFS at
+most, without clipping. In recordings of synthetic speech, a fan and a keyboard stayed silent, and people 15 dB
+quieter than the player got the player's gain of 4 dB and no more. A real voice is still to be tested.
+
+## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
+
+The bars in the microphone's field are pitches from low to high, and their heights are how loud each one is now.
+
+**Decision.** The VMM works them out from what the guest gets, with Accelerate's Fourier transform
+(`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
+
+- 40 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
+  than the transform can tell apart, so neighbours there look alike.
+- The window adds 3 dB for each octave over 1 kHz and takes as much off below it, because voices have less of the high pitches.
+- The file still has no samples. It is in a private folder, and the guest cannot read it.
+
+**[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
+through the whole chain, the shape followed the words and was flat in silence.

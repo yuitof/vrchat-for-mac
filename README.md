@@ -15,8 +15,10 @@ on the Mac's GPU in a native window (Direct3D 11 through DXMT and our own remoti
 VRChat's sound plays on the Mac. The development app starts the VM and VRChat and opens a
 native Steam sign-in window when needed. The microphone needs macOS permission for the app that starts the VM (System Settings →
 Privacy & Security → Microphone). The game's sound from the Mac's speakers is cancelled from the
-microphone, so other players do not hear it back; other apps' audio is left as it is. Settings has
-the game's volume, and voice isolation, a noise gate and gain for the microphone.
+microphone, so other players do not hear it back; other apps' audio is left as it is. The
+microphone's gain follows how loud you speak. Its noise gate, voice isolation and echo suppression are under the
+speaker button in the game window. The Settings window, which opens before the game does and on macOS 15,
+also has the game's volume and a fixed gain.
 Start with the [documentation index](docs/README.md).
 
 ## Installing
@@ -214,12 +216,15 @@ starting, and Settings appears again at the next launch. The app records the com
 Click the game in the Dock to bring its window forward.
 The first game window opens at 16:9, about 80% of the display, centered on the splash's display.
 After that, the game window remembers its size, position, and fullscreen mode between launches.
-On macOS 26 and later, Settings opens inside the game window. Click the glass button in the window's
-top right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows
-into a Liquid Glass panel over the right side of the game. Changes are saved as you make them.
+On macOS 26 and later, Settings opens inside the game window. The three dots in the window's top right
+corner become a bar with buttons when the pointer comes close. Click the gear there, or choose **Settings…** in the
+game's app menu (Command-comma). A Liquid Glass panel opens under the bar, which is three dots again until
+the pointer is over it. Changes are saved as you make them.
 **Applies next launch** beside a section's title marks what the running session does not use yet. To
-close the panel, click beside it, press Escape, or swipe to the right with two fingers on the
-trackpad. Click a camera quality or drag to it. Press the
+close the panel, click the gear again or beside the panel, press Escape, or swipe to the right with two fingers on the
+trackpad. Drag from the gear to the speaker, or back, to change between their panels. For the camera's quality,
+hold the camera button, slide to the left, then up or down to a quality, and let go. For the noise gate, swipe up or down with two
+fingers while the speaker's panel is open. All the way down, the gate is off. Press the
 guest disk or the screenshots location for a list of the others, and drag to one or click it. **Add
 Disk…** and **Add Location…** are at the end of the lists. Hold **−** or **+** to change the number
 of CPU cores faster and faster. Drag a slider to change the guest's memory or the disk's maximum
@@ -229,10 +234,10 @@ has marks at 16, 32, 48, 64, 128 and 256 GiB, as far as the Mac's volume is larg
 the size of the volume. A slider is saved when you let go. For any other size, click the number,
 type and press Return. If the Mac does not have the space, a warning says how much fits, and the
 largest mark that fits is used. The arrow in the top left corner (**Reset**) returns to this Mac's
-recommended settings at once, and **i** in the top right corner opens the website. The game gets no
+recommended settings at once, and **i** under the bar opens the website. The game gets no
 keyboard or mouse input while the panel is open, and the panel takes on some of the game's color.
-The button that opens it is light or dark to suit the game behind it. It hides during mouse-look. In
-VRChat's menus it shows while you move the pointer and goes away two seconds after you stop.
+The dots show
+whenever the pointer is free, and not during mouse-look.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
 window's display. Settings is also a window before the first launch and after a startup error.
 The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout

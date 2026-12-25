@@ -6,9 +6,12 @@
 //! between the two itself, so the devices need not be the defaults or a pair. Nothing
 //! else in the Mac's audio changes; other apps are not ducked.
 //!
+//! The player can turn it off during play. Both directions then pass by the canceller, which
+//! keeps what it has learned of the room for when it is turned on again.
+//!
 //! SPDX-License-Identifier: MIT
 
-use crate::{PERIOD_FRAMES, RATE};
+use crate::{PERIOD_FRAMES, RATE, settings};
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -94,7 +97,7 @@ fn report(what: &str, status: i32) {
 /// Skipped while no microphone is cancelled.
 pub(super) fn render(_claim: &Claim, played: &[u8]) {
     let Some(aec) = canceller() else { return };
-    if CAPTURE.load(Ordering::Acquire) == 0 {
+    if CAPTURE.load(Ordering::Acquire) == 0 || !settings::current().echo {
         return;
     }
     let mut frame = [0i16; PERIOD_FRAMES * RENDER_CHANNELS];
@@ -112,6 +115,9 @@ pub(super) fn render(_claim: &Claim, played: &[u8]) {
 /// periods. A trailing partial period passes through.
 pub(super) fn capture(_claim: &Claim, captured: &mut [u8]) {
     let Some(aec) = canceller() else { return };
+    if !settings::current().echo {
+        return;
+    }
     let mut frame = [0i16; PERIOD_FRAMES * CAPTURE_CHANNELS];
     for period in captured.chunks_exact_mut(frame.len() * 2) {
         for (sample, bytes) in frame.iter_mut().zip(period.as_chunks::<2>().0) {
@@ -129,6 +135,7 @@ pub(super) fn capture(_claim: &Claim, captured: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::{Settings, tests::OFF};
 
     /// A periodic noise burst, standing in for the game's sound.
     fn game(period: usize) -> [i16; PERIOD_FRAMES] {
@@ -148,36 +155,57 @@ mod tests {
             .sum()
     }
 
-    #[test]
-    fn the_canceller_removes_a_delayed_echo_of_the_reference() {
-        let render_claim = Claim::new(true, 1).expect("render");
-        let capture_claim = Claim::new(false, 2).expect("capture");
-        assert!(Claim::new(false, 3).is_none(), "one microphone at a time");
-        // The microphone hears the speaker 60 ms later at half the level.
+    /// Plays the game for PERIODS from FIRST, and returns the energy of its echo in the last 200 before
+    /// and after the canceller. The microphone hears the speaker 60 ms later at half the level.
+    fn cancel(claims: &(Claim, Claim), first: usize, periods: usize) -> (f64, f64) {
         const DELAY: usize = 6;
         let (mut before, mut after) = (0.0, 0.0);
-        for period in 0..1000 {
+        for period in first..first + periods {
             let played: Vec<u8> = game(period)
                 .iter()
                 .flat_map(|s| [s.to_le_bytes(), s.to_le_bytes()].concat())
                 .collect();
-            render(&render_claim, &played);
+            render(&claims.0, &played);
             let mut heard: Vec<u8> = match period.checked_sub(DELAY) {
                 Some(p) => game(p).iter().flat_map(|s| (s / 2).to_le_bytes()).collect(),
                 None => vec![0; PERIOD_FRAMES * 2],
             };
-            if period >= 800 {
+            let counts = period >= first + periods - 200;
+            if counts {
                 before += energy(&heard);
             }
-            capture(&capture_claim, &mut heard);
-            if period >= 800 {
+            capture(&claims.1, &mut heard);
+            if counts {
                 after += energy(&heard);
             }
         }
-        let db = 10.0 * (after / before).log10();
-        eprintln!("echo reduced by {:.1} dB", -db);
-        assert!(db < -20.0, "echo reduced by only {:.1} dB", -db);
-        drop(capture_claim);
-        assert!(Claim::new(false, 3).is_some(), "released");
+        (before, after)
+    }
+
+    #[test]
+    fn the_canceller_removes_a_delayed_echo_of_the_reference() {
+        let on = Settings { echo: true, ..OFF };
+        settings::tests::with(on, || {
+            let claims = (
+                Claim::new(true, 1).expect("render"),
+                Claim::new(false, 2).expect("capture"),
+            );
+            assert!(Claim::new(false, 3).is_none(), "one microphone at a time");
+            let reduction = |(before, after): (f64, f64)| -10.0 * (after / before).log10();
+            let first = reduction(cancel(&claims, 0, 1000));
+            assert!(first > 20.0, "echo reduced by only {first:.1} dB");
+
+            settings::tests::change(OFF);
+            let (before, after) = cancel(&claims, 1000, 200);
+            assert_eq!(before, after, "turned off, it changes nothing");
+
+            // Turned on again, it soon works as before.
+            settings::tests::change(on);
+            let again = reduction(cancel(&claims, 1200, 400));
+            eprintln!("echo reduced by {first:.1} dB, and by {again:.1} dB when turned on again");
+            assert!(again > 20.0, "echo reduced by only {again:.1} dB");
+            drop(claims.1);
+            assert!(Claim::new(false, 3).is_some(), "released");
+        });
     }
 }
