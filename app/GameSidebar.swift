@@ -113,11 +113,14 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         withAnimation(.easeInOut(duration: 0.35)) { model.backdrop = new }
     }
 
+    func clickedBeside() { model.clickedBeside() }
+
     private func show() {
         model.load()
         model.tone.start(with: model.backdrop)
         model.presentsSettings = true
         overlay.isHidden = false
+        overlay.openedAt = ProcessInfo.processInfo.systemUptime
         overlay.window?.makeFirstResponder(overlay)
         Task {
             // The first time, the settings come with the launcher's reply. Without them the glass would grow to
@@ -284,7 +287,7 @@ private enum SidebarLayout {
     /// From the sidebar to its round buttons.
     static let buttonMargin: CGFloat = 7
     static let buttonSize = (cornerRadius - buttonMargin) * 2
-    /// From the window's corner. The sidebar's Close button takes the place of the button.
+    /// From the window's corner. The sidebar's button for the website takes the place of the one that opens it.
     static let buttonInset = margin + buttonMargin
 
     static let cardInset: CGFloat = 13
@@ -439,7 +442,12 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         }
     }
 
+    /// Whether the press under way ends a double-click on the button that opened the sidebar. The one for the
+    /// website has taken its place.
+    var endsDoubleClick = false
+
     func openWebsite() {
+        guard !endsDoubleClick else { return }
         Task { await send(SettingsRequest(action: .openWebsite)) }
     }
 
@@ -472,7 +480,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         return await task.value
     }
 
-    /// When a typed capacity was corrected. The click that took the keyboard from it may be on Close.
+    /// When a typed capacity was corrected. The click that took the keyboard from it may be beside the sidebar.
     private var correctedTyping: ContinuousClock.Instant?
 
     /// Closes the text field with the typed capacity. Returns whether that was possible.
@@ -497,13 +505,18 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         return !corrected
     }
 
-    /// Closing saves. It stays open when that changes a typed capacity, to say why.
-    func saveAndClose() {
+    /// The Escape key closes what is open: a list, or the sidebar, which saves.
+    func escape() {
         guard openList == nil else { return openList = nil }
-        finishTyping()
-        if let corrected = correctedTyping, corrected.duration(to: .now) < .milliseconds(500) { return }
         guard draft?.capacityEdited == true else { return close() }
         Task { if await save(withCapacity: true) { close() } }
+    }
+
+    /// Closes the sidebar, which saves. It stays open when that changes a typed capacity, to say why.
+    func clickedBeside() {
+        finishTyping()
+        if let corrected = correctedTyping, corrected.duration(to: .now) < .milliseconds(500) { return takesKeyboard() }
+        close()
     }
 }
 
@@ -539,13 +552,13 @@ private struct SidebarView: View {
         let drop = isShown ? button : 0
         // The glass grows around the button's place, and what is in it stays where it is.
         let shift = SidebarLayout.buttonMargin
-        let closeButton = UnitPoint(x: 1 - (shift + button / 2) / size.width, y: (shift + button / 2) / size.height)
+        let center = UnitPoint(x: 1 - (shift + button / 2) / size.width, y: (shift + button / 2) / size.height)
         return ZStack(alignment: .topTrailing) {
             if model.presentsSettings {
                 settings
                     .modifier(ToneText(tone: model.tone))
                     .frame(width: size.width, height: size.height)
-                    .scaleEffect(expanded ? 1 : 0.6, anchor: closeButton)
+                    .scaleEffect(expanded ? 1 : 0.6, anchor: center)
                     .blur(radius: expanded ? 0 : 16)
                     // The growing glass uncovers the settings. They give way to the icon at its size.
                     .animation(expanded ? .easeOut(duration: 0.08) : .easeIn(duration: 0.1).delay(0.16)) {
@@ -756,11 +769,7 @@ private struct GlassSettings: View {
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
             }
-            HStack(alignment: .top) {
-                HeaderTools(model: model, draft: draft, tone: model.tone)
-                Spacer()
-                CloseButton(model: model, tone: model.tone)
-            }
+            HeaderButtons(model: model, draft: draft)
         }
         .padding([.top, .horizontal], SidebarLayout.buttonMargin)
         .padding(.bottom, SidebarLayout.headerInset)
@@ -1834,86 +1843,62 @@ private struct GlassIconStyle: LabelStyle {
     }
 }
 
-/// Reset and the website, joined in one capsule.
+/// Reset and the website, in the sidebar's upper corners.
 @available(macOS 26.0, *)
-private struct HeaderTools: View {
-    @ObservedObject var model: SidebarModel
+private struct HeaderButtons: View {
+    let model: SidebarModel
     @ObservedObject var draft: SettingsDraft
-    @ObservedObject var tone: PanelTone
-    @State private var resetPress = LiquidPress()
-    @State private var websitePress = LiquidPress()
     @State private var resets = 0
-    /// The center of the glass under a press.
-    @State private var drop: CGFloat = 0
-    @State private var isLifted = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
-    private var press: LiquidPress { resetPress.isPressed ? resetPress : websitePress }
-
-    /// The light of the pointer becomes a drop of glass, which leans with the drag.
-    private func follow() {
-        guard press.isPressed else {
-            return withAnimation(reducesMotion ? nil : GlassTrack.settle) { isLifted = false }
-        }
-        let center = SidebarLayout.buttonSize * (resetPress.isPressed ? 0.5 : 1.5) + 1
-        if !isLifted { drop = center }
-        withAnimation(reducesMotion ? nil : GlassTrack.lift) {
-            isLifted = true
-            drop = center + 6 * tanh(press.drag.width / 30)
-        }
-    }
-
     var body: some View {
-        HStack(spacing: 0) {
+        HStack {
             Button("Reset", systemImage: "arrow.counterclockwise") {
                 resets += 1
                 withAnimation(reducesMotion ? nil : GlassTrack.settle) { draft.restoreDefaults() }
                 Task { await model.save(withCapacity: true) }
             }
-            .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $resetPress))
             // The arrow turns once, because the changes can be out of sight.
             .symbolEffect(.rotate.counterClockwise, options: .speed(2.5), value: resets)
-            .opacity(draft.showsDefaults ? 0.4 : 1)
             .disabled(draft.showsDefaults)
             .help("Reset to this Mac’s recommended settings.")
-            Rectangle()
-                .fill(.white.opacity(0.3))
-                .frame(width: 1, height: 16)
-                .accessibilityHidden(true)
+            Spacer()
             Button("Website", systemImage: "info", action: model.openWebsite)
-                .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $websitePress))
                 .help("Open the website of VRChat for Mac")
         }
         .labelStyle(GlassIconStyle())
-        .modifier(PressDrop(x: drop, lift: isLifted ? 1 : 0))
-        .onChange(of: press) { follow() }
-        .modifier(PointerLight(shape: Capsule(), strength: tone.light, isOn: !press.isPressed) { [isReset = draft.showsDefaults] in
-            // Reset has nothing to do.
-            !isReset || $0.x > SidebarLayout.buttonSize
-        })
-        .background(SidebarLayout.fieldFill, in: Capsule())
-        .modifier(PressStretch(press: press))
+        .buttonStyle(CornerButtonStyle(mouse: model.mouse, tone: model.tone))
     }
 }
 
-/// The sidebar's Close button, in the place of the button that opened it.
+/// A round button on the sidebar. Under a press it is a drop of glass, not a plain circle with light in it.
 @available(macOS 26.0, *)
-private struct CloseButton: View {
-    @ObservedObject var model: SidebarModel
-    @ObservedObject var tone: PanelTone
-    @State private var press = LiquidPress()
+private struct CornerButtonStyle: ButtonStyle {
+    let mouse: MousePress
+    let tone: PanelTone
 
-    var body: some View {
-        // The shortcut works when no view has the keyboard. In the text field, Escape leaves that instead.
-        Button("Close", systemImage: "xmark", action: model.saveAndClose)
-            .labelStyle(GlassIconStyle())
-            .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-            .modifier(PointerLight(shape: Circle(), strength: tone.light))
-            .modifier(PressLight(press: press, shape: Circle()))
-            .background(SidebarLayout.fieldFill, in: Circle())
-            .modifier(PressStretch(press: press))
-            .keyboardShortcut(model.typedCapacity == nil ? .cancelAction : nil)
-            .help("Close")
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration: configuration, mouse: mouse, tone: tone)
+    }
+
+    private struct Button: View {
+        let configuration: Configuration
+        let mouse: MousePress
+        @ObservedObject var tone: PanelTone
+        @State private var press = LiquidPress()
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+        var body: some View {
+            LiquidPressReader(mouse: mouse, press: $press).makeBody(configuration: configuration)
+                .opacity(isEnabled ? 1 : 0.4)
+                .background(SidebarLayout.fieldFill, in: Circle())
+                .modifier(PressDrop(lift: press.isPressed ? 1 : 0))
+                .animation(reducesMotion ? nil : press.isPressed ? GlassTrack.lift : GlassTrack.settle,
+                           value: press.isPressed)
+                .modifier(PointerLight(shape: Circle(), strength: tone.light, isOn: isEnabled && !press.isPressed))
+                .modifier(PressStretch(press: press))
+        }
     }
 }
 
@@ -1948,14 +1933,12 @@ private struct PointerLight<Outline: Shape>: ViewModifier {
     var isShade = false
     var strength: CGFloat = 1
     var isOn = true
-    /// Whether what is under the pointer reacts to it.
-    var reacts: (CGPoint) -> Bool = { _ in true }
     @State private var pointer: CGPoint?
     /// Where the light goes out.
     @State private var last = CGPoint.zero
 
     func body(content: Content) -> some View {
-        let isLit = isOn && pointer.map(reacts) == true
+        let isLit = isOn && pointer != nil
         content
             .background {
                 let color = isShade ? Color.black : .white, strength = isShade ? 0.4 : strength
@@ -1981,28 +1964,27 @@ private struct PointerLight<Outline: Shape>: ViewModifier {
     }
 }
 
-/// A round drop of glass that grows under a press and bends what it covers.
+/// Turns a round button into a drop of glass, which bends what is on it.
 @available(macOS 26.0, *)
 private struct PressDrop: ViewModifier, Animatable {
-    /// Around the buttons, for the drop.
+    /// Around the button, for the drop.
     private static let room: CGFloat = 12
-    /// The center of the drop.
-    var x: CGFloat
     /// 0 is no glass.
     var lift: CGFloat
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(x, lift) }
-        set { (x, lift) = (newValue.first, newValue.second) }
+    var animatableData: CGFloat {
+        get { lift }
+        set { lift = newValue }
     }
 
     func body(content: Content) -> some View {
-        let button = SidebarLayout.buttonSize
-        let diameter = (button + 6) * max(lift, 0)
+        let center = SidebarLayout.buttonSize / 2 + Self.room
+        let diameter = SidebarLayout.buttonSize + 2 * lift
         content
             .padding(Self.room)
-            .modifier(GlassLens(center: CGPoint(x: x + Self.room, y: button / 2 + Self.room),
-                                size: CGSize(width: diameter, height: diameter), strength: min(max(lift * 4, 0), 1)))
+            // The rim of a stronger lens of this size would smear the icon.
+            .modifier(GlassLens(center: CGPoint(x: center, y: center),
+                                size: CGSize(width: diameter, height: diameter), strength: 0.7 * min(max(lift, 0), 1)))
             .padding(-Self.room)
     }
 }
@@ -2293,29 +2275,33 @@ private final class TitlebarPassage: NSView {
 private final class SidebarOverlay: NSView {
     private final class Content: NSHostingView<SidebarView> {
         /// The button leaves the keyboard to the game.
-        override var acceptsFirstResponder: Bool { rootView.model.expanded && super.acceptsFirstResponder }
+        override var acceptsFirstResponder: Bool { model.expanded && super.acceptsFirstResponder }
 
-        private var mouse: MousePress { rootView.model.mouse }
+        private var model: SidebarModel { rootView.model }
 
         override func mouseDown(with event: NSEvent) {
             // A click in the text field goes to that instead.
-            rootView.model.finishTyping()
-            mouse.down(at: convert(event.locationInWindow, from: nil))
+            model.finishTyping()
+            model.endsDoubleClick = (superview as? SidebarOverlay)?.endsDoubleClick(event) == true
+            if !model.endsDoubleClick { model.mouse.down(at: convert(event.locationInWindow, from: nil)) }
             super.mouseDown(with: event)
         }
 
         override func mouseDragged(with event: NSEvent) {
-            mouse.dragged(to: convert(event.locationInWindow, from: nil))
+            model.mouse.dragged(to: convert(event.locationInWindow, from: nil))
             super.mouseDragged(with: event)
         }
 
         override func mouseUp(with event: NSEvent) {
-            mouse.up()
+            model.mouse.up()
             super.mouseUp(with: event)
+            model.endsDoubleClick = false
         }
     }
 
     private let model: SidebarModel
+    /// The system's uptime when the sidebar opened.
+    var openedAt = -TimeInterval.infinity
 
     init(model: SidebarModel) {
         self.model = model
@@ -2344,10 +2330,20 @@ private final class SidebarOverlay: NSView {
         return glass.contains(convert(point, from: superview)) ? super.hitTest(point) : nil
     }
 
+    private func endsDoubleClick(_ event: NSEvent) -> Bool {
+        model.expanded && event.timestamp < openedAt + NSEvent.doubleClickInterval
+            && SidebarLayout.buttonFrame(in: bounds).contains(convert(event.locationInWindow, from: nil))
+    }
+
     override var acceptsFirstResponder: Bool { true }
-    override func cancelOperation(_ sender: Any?) { model.saveAndClose() }
+    override func cancelOperation(_ sender: Any?) { model.escape() }
+    /// There is no button that closes the sidebar.
+    override func accessibilityPerformCancel() -> Bool {
+        model.escape()
+        return true
+    }
     override func keyDown(with event: NSEvent) {
-        if event.charactersIgnoringModifiers == "\u{1b}" { model.saveAndClose() }
+        if event.charactersIgnoringModifiers == "\u{1b}" { model.escape() }
     }
     override func keyUp(with event: NSEvent) {}
     override func flagsChanged(with event: NSEvent) {}

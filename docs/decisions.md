@@ -1149,10 +1149,17 @@ field. At its last mark the number is **Max**. It is saved when the slider is le
 A dragged choice is saved in the same way, not for each choice it passes. The Settings window keeps Apply and a
 field for the capacity. **[V]**
 
+**No Close button** (requested by the project owner, who chose it from three headers). A click beside the
+panel or the Escape key closes it, as does an accessibility client's cancel action. The panel stays open
+after a click beside it that changed a typed capacity, to say why. The website button is where the button
+was that opened the panel, so for the Mac's double-click time after that it ignores a press. AppKit sends
+the second click of a double-click to the view of the first one without a hit test, and SwiftUI's buttons
+get it before the view does, so the button's action looks at when the press began. **[V]** Second clicks
+0.18 to 0.56 seconds after the first did nothing, and those after 0.59 seconds or more opened the website.
+
 **One center for each corner.** The window's corner, the panel's corner and the round button in it
-are circles around the same point (radius 26, 23 and 16). The Close button takes the button's place,
-and Reset and the website button, which are joined, are in the same way in the panel's other upper
-corner. A window has the 26 pt corner of macOS 26
+are circles around the same point (radius 26, 23 and 16). The website button takes the button's place,
+and Reset is in the same way in the panel's other upper corner. A window has the 26 pt corner of macOS 26
 only with a toolbar, so the panel's library gives the game window an empty one. The red close button
 is then at that point of its own corner. **[V]** The cost is a title bar of 52 pt instead of 32 pt.
 The game's picture still fills the window, but a click in that strip belongs to the window. The
@@ -1220,8 +1227,8 @@ display the stand-in picture kept 8.33 ms between frames at the 99th percentile.
 pacing during the ripple is unmeasured.
 
 **Light under the pointer** (requested by the project owner). The round buttons get a plain light that is
-brightest under the pointer and moves with it. While Reset or the website button is pressed, the light
-is a drop of glass instead, drawn by the lens.
+brightest under the pointer and moves with it. While Reset or the website button is pressed, it is a drop
+of glass instead, drawn by the lens.
 
 **A thumb must not size its track.** The slider's filled part was as wide as the thumb's place. A thumb
 that sprang past the end made the track wider, which moved the end and the thumb again: the window froze.
