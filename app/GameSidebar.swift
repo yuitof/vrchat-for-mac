@@ -1381,8 +1381,8 @@ private struct MemoryRow: View {
         // A Mac with 8 GB has no choice.
         let isEditable = host.memoryMarks.count > 1
         SliderRow(title: "Guest memory", warning: dragged == nil ? draft.memoryCorrection : nil) {
-            TypedNumber(model: model, field: .memory, title: "Guest memory", value: value,
-                        unit: "of \(host.memoryGiB) GB", isEditable: isEditable)
+            TypedNumber(model: model, field: .memory, title: "Guest memory", value: value, unit: "GB",
+                        isEditable: isEditable)
         } slider: {
             if isEditable {
                 GlassSlider(title: "Guest memory", unit: "GB", value: Binding { value } set: { dragged = $0 },

@@ -40,6 +40,8 @@ A session of 52 minutes with 24 GiB, in use by the project owner:
 - The file cache does not grow with the guest: `vfm-cache-trim` keeps it at 4 GiB.
 - In the home world the footprint was the same with 8, 12 and 24 GiB
   ([2026-12-19](2026-12-19-vm-resources.md)).
+- A later session with 60 GiB, whose addresses end above 64 GiB, reached a world and shut down normally after
+  13 minutes. Its footprint was not measured.
 
 ## What a larger limit changes
 
@@ -47,4 +49,5 @@ It matters only when a world needs more than the limit was. With 24 GiB, Linux t
 in the end stops a program. With all of the Mac's memory, macOS compresses and swaps instead, which slows the
 whole Mac but does not end VRChat **[I]**. The recommended size therefore still leaves 8 GiB.
 
-Not measured: VRChat with more than 24 GiB, a world that needs it, and Macs with less memory.
+Not measured: the footprint of VRChat with more than 24 GiB, VRChat with 64 GiB, a world that needs more than
+24 GiB, and Macs with less memory.

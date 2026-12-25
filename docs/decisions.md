@@ -875,9 +875,10 @@ than the Mac has.
   files can fill the Mac later under any limit, so the launcher warns before booting when the volume's
   free space is below both what the disk can still grow and 20 GiB (Continue or Quit; once per launcher
   session).
-- Saved values outside this Mac's limits load as the nearest allowed value. Settings labels show
-  the Mac's totals ("CPU cores: 6 of 10", "Guest memory: 24 of 64 GB") with the recommended value in
-  their help.
+- Saved values outside this Mac's limits load as the nearest allowed value. The label for the CPU cores
+  shows the Mac's total ("CPU cores: 6 of 10"). The one for memory did too, until the project owner asked
+  for the number alone (2026-12-25); the title of Settings has the Mac's memory. The recommended values are
+  in the help.
 - **Reset** in Settings (first named Restore Defaults) fills the form with this Mac's defaults:
   vCPUs, vCPU QoS on, guest memory, the standard screenshots folder, the `default` guest disk
   (when it exists), its default capacity (ADR-0051) and Balanced camera quality. Apply saves them

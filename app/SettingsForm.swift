@@ -450,7 +450,7 @@ private struct MemoryField: View {
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
                 .frame(width: 56)
-            Text("of \(host.memoryGiB) GB")
+            Text("GB")
             Stepper("Guest memory",
                     onIncrement: host.memoryMarks.first { $0 > memoryGiB }.map { more in { memoryGiB = more } },
                     onDecrement: host.memoryMarks.last { $0 < memoryGiB }.map { less in { memoryGiB = less } })
