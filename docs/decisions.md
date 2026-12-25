@@ -1176,7 +1176,21 @@ the lens over the control's own picture. A build without Metal's compiler has no
 `GlassLens.metallib`, and its lens bends nothing. The disk to use and the screenshots location are fields
 that grow into a list of the field's width around the current choice, for a click or a drag. The list
 shrinks into the field at the width of the new name, and its glass thins out only at the end. With
-Reduce Motion nothing lifts, stretches or ripples.
+Reduce Motion nothing lifts, stretches, ripples or counts.
+
+**The disk to use turns into the new disk's name as if something touched water** (requested by the
+project owner). The list closes first. Then rings run from the middle of the title and of the field to
+their ends, for 0.7 seconds. They bend and blur the old ones until they are gone, and the new ones come
+out of the blur while the water calms down. Cancel does the same the other way round. The rings are a
+third shader in `app/GlassLens.metal`. A shader cannot draw AppKit's text field, so it draws a picture
+of the field, and the text field shows its text there once the water is still. It takes what is typed
+before that too. Without Metal's compiler the texts only blur. SwiftUI animated the shader's values a
+second time, so the rings lagged behind the blur and were never seen; the modifier turns that off.
+
+**The numbers of the sliders are counters** (requested by the project owner). A number passes all
+numbers on its way to the new one, on wheels like those of a mechanical counter: tens turn while the
+ones go from 9 to 0. The digits flow down while the number increases and up while it decreases, also
+below 0 dB, where they get smaller as the level increases. The Settings window has neither effect.
 
 **Website.** The panel's website button sends a request without an address. The launcher opens the
 one page it knows, so the sandboxed process cannot open others.

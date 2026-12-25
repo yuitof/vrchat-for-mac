@@ -453,6 +453,9 @@ struct GuestDiskRows: View {
     @ObservedObject var draft: SettingsDraft
     @Environment(\.usesGlassControls) private var usesGlassControls
     @Environment(\.capacityControl) private var capacityControl
+    @FocusState private var isNaming: Bool
+    /// The water of the new disk's name is still.
+    @State private var isStill = false
 
     private var isAddingDisk: Bool { draft.snapshot.diskAddition?.isRunning == true }
 
@@ -466,12 +469,7 @@ struct GuestDiskRows: View {
     private func delete(_ name: String) { Task { await draft.deleteDisk(name) } }
 
     private func nameNewDisk() {
-        guard usesGlassControls else { return draft.nameNewDisk() }
-        Task {
-            // The list shrinks into the field first.
-            try? await Task.sleep(for: .milliseconds(200))
-            withAnimation(.smooth(duration: 0.25)) { draft.nameNewDisk() }
-        }
+        withAnimation(usesGlassControls ? .smooth(duration: 0.25) : nil) { draft.nameNewDisk() }
     }
 
     private var capacityHelp: String {
@@ -480,30 +478,62 @@ struct GuestDiskRows: View {
     }
 
     private var chosenDisk: some View {
-        LabeledContent {
-            HStack {
-                ChoicePicker(title: "Disk to use", choices: disks,
-                             symbol: "internaldrive",
-                             add: isAddingDisk ? nil : .init(name: "New Disk…", perform: nameNewDisk),
-                             remove: delete,
-                             selection: $draft.configuration.instance)
-                if !usesGlassControls {
-                    Button("New…", action: nameNewDisk)
-                        .disabled(isAddingDisk)
-                        .help("Create an empty disk with its own Steam sign-in and VRChat installation.")
-                    Button("Delete…") { delete(draft.configuration.instance) }
-                        .disabled(!draft.snapshot.canDelete(draft.configuration.instance))
-                        .help("Move this disk to the Trash. The disk that VRChat is running with and the only disk can’t be deleted.")
-                }
+        HStack {
+            ChoicePicker(title: "Disk to use", choices: disks,
+                         symbol: "internaldrive",
+                         add: isAddingDisk ? nil : .init(name: "New Disk…", changesField: true, perform: nameNewDisk),
+                         remove: delete,
+                         selection: $draft.configuration.instance)
+            if !usesGlassControls {
+                Button("New…", action: nameNewDisk)
+                    .disabled(isAddingDisk)
+                    .help("Create an empty disk with its own Steam sign-in and VRChat installation.")
+                Button("Delete…") { delete(draft.configuration.instance) }
+                    .disabled(!draft.snapshot.canDelete(draft.configuration.instance))
+                    .help("Move this disk to the Trash. The disk that VRChat is running with and the only disk can’t be deleted.")
             }
-        } label: {
-            Text("Disk to use")
-                .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
         }
     }
 
     var body: some View {
-        if draft.newDisk == nil { chosenDisk } else { NewDiskNameRow(draft: draft) }
+        // One row, so that it stays in its place while it changes.
+        LabeledContent {
+            ZStack(alignment: .trailing) {
+                if draft.newDisk == nil {
+                    chosenDisk.changesInWater(usesGlassControls)
+                } else {
+                    if usesGlassControls {
+                        NameFieldPicture(draft: draft, isFocused: isNaming, showsText: !isStill).changesInWater(true)
+                    }
+                    NewDiskNameField(draft: draft, isFocused: $isNaming)
+                        .opacity(usesGlassControls && !isStill ? 0 : 1)
+                        .transition(.identity)
+                        .task {
+                            guard (try? await Task.sleep(for: .seconds(WaterTransition.duration))) != nil else { return }
+                            isStill = true
+                        }
+                        .onDisappear { isStill = false }
+                }
+            }
+        } label: {
+            ZStack(alignment: .leading) {
+                if draft.newDisk == nil {
+                    Text("Disk to use")
+                        .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
+                        .changesInWater(usesGlassControls)
+                } else {
+                    ZStack(alignment: .leading) {
+                        if usesGlassControls, let warning = draft.newDiskNameWarning {
+                            WarningLabel(warning).transition(.blurReplace)
+                        } else {
+                            Text("Disk name").transition(.blurReplace)
+                        }
+                    }
+                    .animation(usesGlassControls ? .smooth(duration: 0.25) : nil, value: draft.newDiskNameWarning)
+                    .changesInWater(usesGlassControls)
+                }
+            }
+        }
         if let capacityControl {
             capacityControl(draft).help(capacityHelp)
         } else {
@@ -534,10 +564,12 @@ struct GuestDiskRows: View {
 }
 
 /// In the place of the disk to use.
-private struct NewDiskNameRow: View {
+private struct NewDiskNameField: View {
+    static let example = "second-account"
+
     @ObservedObject var draft: SettingsDraft
+    @FocusState.Binding var isFocused: Bool
     @Environment(\.usesGlassControls) private var usesGlassControls
-    @FocusState private var isFocused: Bool
 
     /// SwiftUI also sets the text while it takes the field away.
     private var name: Binding<String> {
@@ -550,40 +582,61 @@ private struct NewDiskNameRow: View {
     }
 
     var body: some View {
-        LabeledContent {
-            field
-                .focused($isFocused)
-                .onAppear { isFocused = true }
-                // Not in the binding: the field would go on showing what was typed.
-                .onChange(of: name.wrappedValue) { _, typed in
-                    if draft.newDisk != nil, folderName(typed) != typed { draft.newDisk?.name = folderName(typed) }
-                }
-        } label: {
-            if usesGlassControls, let warning = draft.newDiskNameWarning {
-                WarningLabel(warning)
-            } else {
-                Text("Disk name")
+        field
+            .focused($isFocused)
+            .onAppear { isFocused = true }
+            // Not in the binding: the field would go on showing what was typed.
+            .onChange(of: name.wrappedValue) { _, typed in
+                if draft.newDisk != nil, folderName(typed) != typed { draft.newDisk?.name = folderName(typed) }
             }
-        }
     }
 
     @ViewBuilder
     private var field: some View {
-        let field = TextField("Disk name", text: name, prompt: Text("second-account")).labelsHidden()
+        let field = TextField("Disk name", text: name, prompt: Text(Self.example)).labelsHidden()
         if usesGlassControls {
             field
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 11)
-                .frame(width: 164, height: 28)
-                .background(.white.opacity(0.2), in: Capsule())
-                .overlay { Capsule().strokeBorder(Color(nsColor: .controlAccentColor), lineWidth: 1.5).opacity(isFocused ? 1 : 0) }
+                .modifier(NameFieldLayout())
                 .onSubmit { Task { await draft.createDisk() } }
                 .onExitCommand { withAnimation(.smooth(duration: 0.25)) { draft.newDisk = nil } }
         } else {
             field.multilineTextAlignment(.trailing).frame(width: 220)
         }
+    }
+}
+
+private struct NameFieldLayout: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 13))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, 11)
+            .frame(width: 164, height: 28, alignment: .leading)
+    }
+}
+
+/// The sidebar's name field, without AppKit's text field, which a shader cannot draw. The water moves
+/// this, and the text field shows its text here once the water is still.
+private struct NameFieldPicture: View {
+    @ObservedObject var draft: SettingsDraft
+    let isFocused: Bool
+    let showsText: Bool
+    /// Also while the field goes.
+    @State private var name = ""
+
+    var body: some View {
+        Text(name.isEmpty ? NewDiskNameField.example : name)
+            .foregroundStyle(name.isEmpty ? Color(nsColor: .placeholderTextColor) : .white)
+            .opacity(showsText || draft.newDisk == nil ? 1 : 0)
+            .modifier(NameFieldLayout())
+            .background(.white.opacity(0.2), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(Color(nsColor: .controlAccentColor), lineWidth: 1.5).opacity(isFocused ? 1 : 0)
+            }
+            .onChange(of: draft.newDisk?.name, initial: true) { _, new in if let new { name = new } }
+            .accessibilityHidden(true)
     }
 }
 
@@ -815,6 +868,8 @@ struct ChoicePicker: View {
 
     struct Addition {
         let name: String
+        /// Something else takes the place of the field, so the sidebar's list has to be gone first.
+        var changesField = false
         let perform: () -> Void
     }
 
@@ -914,6 +969,69 @@ struct LevelSlider: View {
             }
             .frame(width: 280)
         }
+    }
+}
+
+/// A row of the sidebar changes as if something touched the water that it is on. Rings run over what was
+/// there, which blurs until it is gone. The new text and field come out of the blur, and the water is
+/// still again.
+struct WaterTransition: Transition {
+    static let duration = 0.7
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.modifier(WaterTouch(phase: phase.value))
+    }
+}
+
+private struct WaterTouch: ViewModifier, Animatable {
+    /// Nil in a build without Metal's compiler: the text then only blurs.
+    private static let function = Bundle.main.url(forResource: "GlassLens", withExtension: "metallib")
+        .map { ShaderFunction(library: ShaderLibrary(url: $0), name: "water_touch") }
+
+    /// -1 before the text comes, 0 while it is there and 1 when it is gone.
+    var phase: Double
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var animatableData: Double {
+        get { phase }
+        set { phase = newValue }
+    }
+
+    private static func step(_ low: Double, _ high: Double, _ value: Double) -> Double {
+        let x = min(max((value - low) / (high - low), 0), 1)
+        return x * x * (3 - 2 * x)
+    }
+
+    func body(content: Content) -> some View {
+        let distance = abs(phase)
+        // Both texts are in the same water.
+        let time = phase < 0 ? 1 + phase : phase
+        let moves = !reducesMotion && distance > 0
+        // The phase moves these already. The transition's animation would make them lag behind it.
+        content.animation(nil) { content in
+            rings(content, time: time, isOn: moves)
+                .blur(radius: moves ? 7 * Self.step(0.06, 0.5, distance) : 0)
+                // The old text is almost gone when the new one comes.
+                .opacity(1 - Self.step(0.3, 0.56, distance))
+        }
+    }
+
+    @ViewBuilder
+    private func rings(_ content: some View, time: Double, isOn: Bool) -> some View {
+        if let function = Self.function {
+            content.layerEffect(Shader(function: function, arguments: [.boundingRect, .float(time)]),
+                                maxSampleOffset: CGSize(width: 8, height: 8), isEnabled: isOn)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// Only the sidebar has water. A shader draws the view meanwhile, so nothing in it can be AppKit's.
+    func changesInWater(_ isWater: Bool) -> some View {
+        transition(isWater ? AnyTransition(WaterTransition()
+            .animation(.linear(duration: WaterTransition.duration))) : .identity)
     }
 }
 
