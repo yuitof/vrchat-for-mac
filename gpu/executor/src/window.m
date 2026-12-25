@@ -526,8 +526,7 @@ static const struct {
 @property(nonatomic) NSUInteger clipboardCopySequence;
 @property(nonatomic, copy) NSDictionary *savedWindowState;
 @property(nonatomic, strong) id<VfmGameSidebar> sidebar; // nil without Liquid Glass
-@property(nonatomic) NSTimeInterval gamePointerTime; // last motion of the pointer that the game draws
-@property(nonatomic, strong) NSTimer *sidebarButtonTimer;
+@property(nonatomic, strong) NSTimer *sidebarButtonTimer; // hides the buttons
 @property(atomic) BOOL samplesBackdrop;   // set once, with the sidebar
 @property(atomic) CGRect backdropPlace;   // in the frame, 0 to 1 from its top left; empty until asked for
 @property(nonatomic) double lastBackdrop; // executor thread only
@@ -988,22 +987,37 @@ static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
     [self updateSidebarButton];
 }
 
-// The sidebar's button stays out of the way of play. It shows with the Mac's pointer, and for a
-// moment after the pointer that the game draws in its menus moves. Mouse-look hides it.
+- (BOOL)pointerNearSidebarButtons {
+    if (self.relativeMouse || !self.window.isKeyWindow || !NSApp.isActive) return NO;
+    NSPoint point = self.window.mouseLocationOutsideOfEventStream;
+    if (!NSPointInRect([self convertPoint:point fromView:nil], self.bounds)) return NO;
+    // They stay for a little further than they come, so that they do not flicker at the limit.
+    CGFloat reach = self.sidebar.showsButton ? 120 : 80;
+    return NSPointInRect(point, NSInsetRect(self.sidebar.backdropFrame, -reach, -reach));
+}
+
+// The sidebar's buttons stay out of the way of play. They show while the pointer is close to them, also
+// the one that the game draws in its menus, and go a moment after it has left. Mouse-look hides them at once.
 - (void)updateSidebarButton {
-    if (!self.sidebar) return;
-    BOOL gamePointer = self.hidesImageCursor && [self pointerInsideImage];
-    NSTimeInterval left = self.gamePointerTime + 2 - NSProcessInfo.processInfo.systemUptime;
-    BOOL show = !self.relativeMouse && (!gamePointer || left > 0);
-    if (show && gamePointer && !self.sidebarButtonTimer) {
+    // An open sidebar has the buttons' place. They are looked at again when it closes.
+    if (!self.sidebar || self.sidebar.isOpen) return;
+    BOOL near = [self pointerNearSidebarButtons];
+    if (near || self.relativeMouse || !self.sidebar.showsButton) {
+        [self.sidebarButtonTimer invalidate];
+        self.sidebarButtonTimer = nil;
+        [self showSidebarButtons:near];
+    } else if (!self.sidebarButtonTimer) {
         __weak VfmView *weak = self;
-        self.sidebarButtonTimer = [NSTimer scheduledTimerWithTimeInterval:left repeats:NO block:^(NSTimer *timer) {
+        self.sidebarButtonTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:NO block:^(NSTimer *timer) {
             (void)timer;
             VfmView *v = weak;
             v.sidebarButtonTimer = nil;
-            [v updateSidebarButton];
+            if (v && !v.sidebar.isOpen && ![v pointerNearSidebarButtons]) [v showSidebarButtons:NO];
         }];
     }
+}
+
+- (void)showSidebarButtons:(BOOL)show {
     if (show == self.sidebar.showsButton) return;
     self.sidebar.showsButton = show;
     if (self.samplesBackdrop) self.ripplePlace = place_in_frame(self, self.sidebar.rippleFrame);
@@ -1234,13 +1248,12 @@ static CGPoint cursor_location(void) {
 }
 
 - (void)motion:(NSEvent *)e {
+    [self updateSidebarButton];
     if (![self acceptsGameInput]) return;
     NSPoint point = [self convertPoint:e.locationInWindow fromView:nil];
     self.pointerInWindow = NSPointInRect(point, self.bounds);
     if ([self releaseMouseAtWindowControls:e.locationInWindow]) return;
     if (self.guestCursor & CURSOR_FREE) {
-        self.gamePointerTime = NSProcessInfo.processInfo.systemUptime;
-        [self updateSidebarButton];
         [self position:e];
         return;
     }
@@ -1521,6 +1534,7 @@ static void add_sidebar(NSWindow *window, VfmView *view) {
                 NSEvent *event = NSApp.currentEvent;
                 v.releaseShortcutHeld = event.type == NSEventTypeKeyDown && event.keyCode == kVK_Escape;
                 [v startCursorUpdates];  // mouse-look resumes if the game had it
+                [v updateSidebarButton];
             }
         }
         activateLauncher:^{ activate_launcher(); }];

@@ -45,38 +45,36 @@ static float capsule_distance(float2 p, float2 half_size) {
     return mix(outside, color, half(saturate(0.5 - d)));
 }
 
-// LAYER with waves on their way out from drops, and clear where they are not. SOURCES has five numbers for each
-// wave: its drop's center and radius, when it began and how high it is. Each takes DURATION. Like water, a wave
-// bends what is under it, parts its colors a little and catches the light, and waves that meet add up.
-[[ stitchable ]] half4 glass_ripple(float2 position, SwiftUI::Layer layer, float2 size, device const float *sources,
-                                    int count, float time, float duration) {
-    float2 bend = 0;
-    float light = 0, cover = 0;
-    for (int i = 0; i + 4 < count; i += 5) {
-        float progress = (time - sources[i + 3]) / duration;
-        if (progress <= 0 || progress >= 1) continue;
-        float2 p = position - float2(sources[i], sources[i + 1]);
-        float radius = sources[i + 2], d = length(p);
-        float crest = radius * (0.9 + 3.6 * progress);
-        float width = radius * (0.42 + 0.5 * progress);
-        float x = (d - crest) / width;
-        float height = exp(-x * x);
-        float trough = exp(-(x + 1.7) * (x + 1.7));
-        float strength = smoothstep(0.0, 0.12, progress) * pow(1 - progress, 1.3) * sources[i + 4];
-        // The slope of the wave bends it.
-        bend += p / max(d, 1e-3) * radius * 0.85 * strength * (x * height - 0.6 * (x + 1.7) * trough);
-        light += strength * (0.11 * height - 0.08 * trough);
-        cover = max(cover, smoothstep(0.01, 0.5, max(height, trough)) * smoothstep(0.0, 0.3, strength));
-    }
+// LAYER with one wave on its way out from two drops, and clear where it is not. The drops are at FIRST and SECOND.
+// Each pushes a circle ahead, OUT and LATE from its center, and the wave is around both: the second drop, which
+// comes a little later, bends the first one's circle into an oval. HEIGHT is 1 at most. Like water, the wave bends
+// what is under it, parts its colors a little and catches the light.
+[[ stitchable ]] half4 glass_ripple(float2 position, SwiftUI::Layer layer, float2 size, float2 first, float2 second,
+                                    float radius, float out, float late, float width, float height) {
+    float2 a = position - first, b = position - second;
+    float da = length(a) - out, db = length(b) - late;
+    // Blended over more the further the drops are apart, so that no waist is left between them.
+    float reach = max(min(2.4 * radius, 1.4 * distance(first, second)), 1e-3);
+    float h = saturate(0.5 + 0.5 * (da - db) / reach);
+    float d = mix(da, db, h) - reach * h * (1 - h);
+    float2 away = normalize(mix(normalize(a + 1e-4), normalize(b + 1e-4), h) + 1e-4);
+
+    float x = d / width;
+    float crest = exp(-x * x), trough = exp(-(x + 1.7) * (x + 1.7));
+    // Higher where the second drop pushes it.
+    float strength = height * mix(0.8, 1.15, h);
+    half cover = half(smoothstep(0.01, 0.5, max(crest, trough)) * smoothstep(0.0, 0.3, strength));
     if (cover <= 0) return half4(0);
 
+    // The slope of the wave bends it.
+    float2 bend = away * radius * 0.85 * strength * (x * crest - 0.6 * (x + 1.7) * trough);
     float2 low = float2(0.5), high = size - 0.5;
     half4 color = layer.sample(clamp(position + bend, low, high));
     half red = layer.sample(clamp(position + bend * 0.8, low, high)).r;
     half blue = layer.sample(clamp(position + bend * 1.2, low, high)).b;
     color = half4(red, color.g, blue, 1);
-    color.rgb += half(light);
-    return half4(saturate(color.rgb), 1) * half(cover);
+    color.rgb += half(strength * (0.12 * crest - 0.08 * trough));
+    return half4(saturate(color.rgb), 1) * cover;
 }
 
 // The edge of pieces of glass that join when they are close, as AppKit's glass container joins them: their

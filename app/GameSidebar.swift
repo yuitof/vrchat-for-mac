@@ -38,6 +38,7 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         }
         overlay.frame = gameView.bounds
         gameView.addSubview(overlay)
+        overlay.isHidden = true
         // An empty toolbar gives the window the larger corners, and puts the close button in the
         // center of its corner as the glass button is in this one.
         let toolbar = NSToolbar()
@@ -89,7 +90,7 @@ final class GameSidebar: NSObject, VfmGameSidebar {
             // As the camera under the display of iPhone Duo: a solid drop grows from a point, and its icon
             // comes last. The sound's drop then comes off it. They go the other way, without a ripple.
             model.buttonComes = newValue
-            withAnimation(animation(.linear(duration: 0.4))) { model.showsButton = newValue }
+            withAnimation(animation(.linear(duration: 0.3))) { model.showsButton = newValue }
             // The drops have their own times (DropFlow).
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { [weak self] in self?.hideUnusedOverlay() }
             if newValue, !isOpen, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { startRipple() }
@@ -199,16 +200,19 @@ final class GameSidebar: NSObject, VfmGameSidebar {
                 guard open == .sound else { return }
                 // The sidebar says what is wrong.
                 guard model.draft != nil else { return open = .settings }
-                withAnimation(animation(.linear(duration: 0.62))) { model.soundOut = true }
+                withAnimation(animation(.linear(duration: 0.45))) { model.soundOut = true } completion: { [model] in
+                    if model.soundOut { model.soundStays = true }
+                }
             }
         }
     }
 
     private func hideSound() {
         Task { await model.save(withCapacity: false) }
-        withAnimation(animation(.linear(duration: 0.4))) { model.soundOut = false } completion: { [self] in
+        withAnimation(animation(.linear(duration: 0.28))) { model.soundOut = false } completion: { [self] in
             guard open != .sound else { return }
             model.presentsSound = false
+            model.soundStays = false
             hideUnusedOverlay()
         }
     }
@@ -409,8 +413,13 @@ private enum SidebarLayout {
         let size = size(in: game.size, settingsHeight: settingsHeight), center = buttonInset + buttonSize / 2
         let sidebar = CGRect(x: game.width - margin - size.width, y: margin, width: size.width, height: size.height)
         return .init(center: CGPoint(x: game.width - center, y: center), buttonSize: buttonSize, gap: buttonGap,
-                     sidebar: Drop(frame: sidebar, radius: cornerRadius),
-                     sliderSize: CGSize(width: SoundSlider.width, height: soundFrame(in: game).height))
+                     sidebar: Drop(frame: sidebar, radius: cornerRadius))
+    }
+
+    /// The same for the sliders, from the top left.
+    static func sliders(in game: CGRect) -> CGRect {
+        let frame = soundFrame(in: game)
+        return CGRect(x: frame.minX, y: game.height - frame.maxY, width: frame.width, height: frame.height)
     }
 
     /// Around the sliders, each under its button.
@@ -433,6 +442,8 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     @Published var expanded = false
     /// The sound's controls are out: the microphone's button has taken the place of the one for the settings.
     @Published var soundOut = false
+    /// They have come out. Nothing flows when they go (CornerDrops).
+    @Published var soundStays = false
     @Published var presentsSound = false
     /// The title of the field whose list is open.
     @Published var openList: String?
@@ -453,7 +464,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         var isOver: Bool
     }
 
-    @Published var showsButton = true
+    @Published var showsButton = false
     /// The button grows from a point, not from the sidebar.
     var buttonComes = false
     @Published var ripple: Ripple?
@@ -670,7 +681,9 @@ private struct SidebarView: View {
                 DropFlow(model: model, game: game, press: press, soundPress: soundPress) { drops, pieces in
                     SoundButtons(model: model, drops: drops, press: $press, soundPress: $soundPress)
                     DropRim(drops: pieces, isBright: isBright)
-                    if model.presentsSound, let draft = model.draft { SoundSliders(model: model, draft: draft, drops: drops) }
+                    if model.presentsSound, let draft = model.draft {
+                        SoundSliders(model: model, draft: draft, shown: drops.sliders, frame: SidebarLayout.sliders(in: game))
+                    }
                 }
             }
         }
@@ -710,11 +723,11 @@ private struct SidebarView: View {
                 .help("Settings (⌘,)")
                 .blur(radius: expanded ? 8 : 0)
                 .animation(expanded ? .easeOut(duration: 0.08)
-                                    : !isShown ? .easeIn(duration: 0.1).delay(0.24)
-                                    : .easeOut(duration: 0.12).delay(model.buttonComes ? 0.24 : 0.16)) {
+                                    : !isShown ? .easeIn(duration: 0.1).delay(0.12)
+                                    : .easeOut(duration: 0.12).delay(model.buttonComes ? 0.12 : 0.16)) {
                     $0.opacity(expanded || !isShown ? 0 : 1)
                 }
-                .modifier(GivesWay(isOver: model.soundOut))
+                .modifier(GivesWay(isOver: model.soundOut, staysInPlace: model.soundStays))
                 .offset(x: expanded ? -shift : 0, y: expanded ? shift : 0)
                 .allowsHitTesting(!expanded && !model.soundOut)
                 .accessibilityHidden(expanded || model.soundOut)
@@ -731,10 +744,12 @@ private struct SidebarView: View {
     /// The Settings icon goes when the microphone's comes into its glass.
     private struct GivesWay: ViewModifier {
         let isOver: Bool
+        let staysInPlace: Bool
 
         func body(content: Content) -> some View {
             Animated(isOver ? 1.0 : 0) { opened in
-                let shown = CornerDrops.settingsIcon(opened)
+                let shown = CornerDrops(layout: SidebarLayout.drops(in: .zero, settingsHeight: 0), grown: 1, split: 1, opened: opened,
+                                        staysInPlace: staysInPlace, expanded: 0).settingsIcon
                 content.opacity(shown).blur(radius: 6 * (1 - shown))
             }
         }
@@ -775,11 +790,11 @@ private struct DropFlow<Content: View>: View {
                     Animated(model.hasSoundDrop ? 1.0 : 0) { split in
                         Animated(model.soundOut ? 1.0 : 0) { opened in
                             let drops = CornerDrops(layout: SidebarLayout.drops(in: game, settingsHeight: height), grown: grown,
-                                                    split: split, opened: opened, expanded: expanded)
+                                                    split: split, opened: opened, staysInPlace: model.soundStays,
+                                                    expanded: expanded)
                             pressed(model.expanded ? LiquidPress() : press) { settings in
                                 pressed(soundPress) { sound in
-                                    content(drops, [settings(drops.settings), sound(drops.sound), drops.microphone,
-                                                    drops.slider(.volume), drops.slider(.microphone)])
+                                    content(drops, [settings(drops.settings), sound(drops.sound), drops.microphone])
                                 }
                             }
                         }
@@ -793,15 +808,15 @@ private struct DropFlow<Content: View>: View {
     }
 
     private var growAnimation: Animation? {
-        reducesMotion ? nil : model.hasDrop ? .timingCurve(0.33, 1, 0.68, 1, duration: 0.3)
-            : .timingCurve(0.33, 0, 0.68, 1, duration: 0.3).delay(0.26)
+        reducesMotion ? nil : model.hasDrop ? .timingCurve(0.33, 1, 0.68, 1, duration: Ripple.growDuration)
+            : .timingCurve(0.33, 0, 0.68, 1, duration: 0.24).delay(0.14)
     }
 
     private var splitAnimation: Animation? {
         if reducesMotion { return nil }
         if model.hasSoundDrop { return .linear(duration: Ripple.splitDuration).delay(model.buttonComes ? Ripple.splitDelay : 0.22) }
         // The sidebar grows over it.
-        return model.expanded ? .linear(duration: 0.14) : .linear(duration: 0.3)
+        return model.expanded ? .linear(duration: 0.14) : .linear(duration: 0.2)
     }
 
     private func pressed(_ press: LiquidPress, @ViewBuilder _ content: @escaping (@escaping (Drop) -> Drop) -> some View) -> some View {
@@ -887,6 +902,7 @@ private struct SoundButtons: View {
                     toggle(.voiceIsolation)
                 } icon: {
                     MicrophoneEffectSymbol(effect: .voiceIsolation).scaleEffect(drops.microphoneIconScale)
+                        .blur(radius: drops.staysInPlace ? 5 * (1 - drops.microphoneIcon) : 0)
                 }
                 .help(help(.voiceIsolation))
                 .accessibilityLabel(MicrophoneEffect.voiceIsolation.title)
@@ -924,7 +940,7 @@ private struct SoundIcon: View {
     }
 }
 
-/// What is in the glass of a round button. As a switch, it is white with a blue icon while it is on. While it is off,
+/// What is in the glass of a round button. As a switch, it is blue with a white icon while it is on. While it is off,
 /// there is only the glass, and a line through the icon.
 @available(macOS 26.0, *)
 private struct DropButton<Icon: View>: View {
@@ -945,9 +961,9 @@ private struct DropButton<Icon: View>: View {
                 .contentShape(Circle())
         }
         .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-        .foregroundStyle(game.label.mix(with: .blue, by: isOn ? turned : 0))
-        .modifier(PointerLight(shape: Circle(), isShade: game.isBright || isOn && turned == 1))
-        .background { Circle().fill(.white).opacity(isOn ? 0.96 * turned : 0) }
+        .foregroundStyle(game.label.mix(with: .white, by: isOn ? turned : 0))
+        .modifier(PointerLight(shape: Circle(), isShade: game.isBright && turned < 1))
+        .background { Circle().fill(.blue).opacity(isOn ? turned : 0) }
         .animation(.easeOut(duration: 0.2), value: isOn)
         .modifier(PressLight(press: press, shape: Circle()))
         .modifier(PressStretch(press: press))
@@ -960,13 +976,19 @@ private struct DropButton<Icon: View>: View {
 private struct SoundSliders: View {
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
-    let drops: CornerDrops
+    /// From 0 to 1.
+    let shown: Double
+    let frame: CGRect
 
     var body: some View {
-        Group {
-            slider(.volume) { VolumeSlider(audio: $draft.audio) }
-            slider(.microphone) { MicrophoneSlider(audio: $draft.audio) }
+        HStack(spacing: SidebarLayout.buttonGap) {
+            column { VolumeSlider(audio: $draft.audio) }
+            column { MicrophoneSlider(audio: $draft.audio) }
         }
+        .frame(width: frame.width, height: frame.height)
+        .blur(radius: 6 * (1 - shown))
+        .opacity(shown)
+        .position(x: frame.midX, y: frame.midY)
         .foregroundStyle(.white)
         .environment(\.usesGlassControls, true)
         .environment(\.audioLevels, model.levels)
@@ -974,12 +996,13 @@ private struct SoundSliders: View {
         .onChange(of: draft.audio) { model.saveSoon() }
     }
 
-    private func slider(_ column: CornerDrops.Column, @ViewBuilder _ slider: () -> some View) -> some View {
-        let place = drops.place(column)
-        return slider()
-            .frame(height: place.height)
-            .opacity(drops.content(column))
-            .position(x: place.midX, y: place.midY)
+    /// Under its button. The track is too thin to show anything of real glass.
+    private func column(@ViewBuilder _ slider: () -> some View) -> some View {
+        slider()
+            .background {
+                Capsule().fill(.black.opacity(0.42)).overlay { Capsule().strokeBorder(.white.opacity(0.4), lineWidth: 0.5) }
+            }
+            .frame(width: SidebarLayout.buttonSize)
     }
 }
 
@@ -1098,30 +1121,35 @@ private struct SwipeOffset: ViewModifier {
     func body(content: Content) -> some View { content.offset(x: swipe.distance) }
 }
 
-/// The waves that the buttons send through the game when they appear.
+/// The wave that the buttons send through the game when they appear. As with the camera of iPhone Duo, there is one
+/// around both drops, and the second drop, which comes a little later, bends it into an oval. Its times are those of
+/// the camera (ADR-0053).
 private final class Ripple: ObservableObject {
-    /// Of the drop that comes off the first one.
-    static let splitDelay = 0.14
-    static let splitDuration = 0.46
-    /// How far a wave goes from its drop, in the drop's radius.
-    static let reach: CGFloat = 4.5
-    static let duration = 0.42
+    /// Of the first drop.
+    static let growDuration = 0.18
+    /// Of the second one, on its way out of the first.
+    static let splitDelay = 0.08
+    static let splitDuration = 0.32
+    private static let start = 0.09, duration = 0.4, lag = 0.07
+    static let end = start + duration
+    /// How far the wave can be seen from a drop, in the drop's radius.
+    static let reach: CGFloat = 4.2
 
-    /// One wave comes from the first drop. The second one pushes a small one ahead on its way, and sends another when
-    /// its neck breaks.
-    private static let waves: [(time: Double, height: Float, split: Double?)] =
-        [(0.1, 1, nil)] + [(0.42, 0.35), (Flow.breaks, 0.85)].map { split, height in
-            (splitDelay + split * splitDuration, Float(height), split)
+    /// For the shader at TIME.
+    static func arguments(_ layout: CornerDrops.Layout, from origin: CGPoint, time: Double) -> [Shader.Argument] {
+        let split = Flow.part(time, splitDelay, splitDelay + splitDuration)
+        let sound = CornerDrops(layout: layout, grown: 1, split: split, opened: 0, staysInPlace: false,
+                                expanded: 0).sound.frame
+        let radius = layout.buttonSize / 2, part = Flow.part(time, start, end)
+        // Fast at first, as in water.
+        func out(_ time: Double) -> CGFloat {
+            let left = 1 - Flow.part(time, start, end)
+            return radius * (0.9 + 2.1 * (1 - left * left))
         }
-    static let end = duration + (waves.map(\.time).max() ?? 0)
-
-    /// For the shader: where each starts, and its drop's radius, time and height.
-    static func sources(_ layout: CornerDrops.Layout, from origin: CGPoint) -> [Float] {
-        waves.flatMap { wave in
-            let drops = CornerDrops(layout: layout, grown: 1, split: wave.split ?? 0, opened: 0, expanded: 0)
-            let center = wave.split == nil ? layout.center : CGPoint(x: drops.sound.frame.midX, y: drops.sound.frame.midY)
-            return [Float(center.x - origin.x), Float(center.y - origin.y), Float(layout.buttonSize / 2), Float(wave.time), wave.height]
-        }
+        let second = CGPoint(x: split > 0 ? sound.midX : layout.center.x, y: layout.center.y)
+        return [.float2(layout.center.x - origin.x, layout.center.y - origin.y), .float2(second.x - origin.x, second.y - origin.y),
+                .float(radius), .float(out(time)), .float(out(time - lag)), .float(radius * (0.42 + 0.3 * part)),
+                .float(Flow.ease(part, 0, 0.18) * pow(1 - part, 1.1))]
     }
 
     /// The game around the buttons, from the top left of the sidebar's view.
@@ -1143,7 +1171,7 @@ private struct RippleView: View {
     @State private var time = 0.0
 
     var body: some View {
-        Waves(picture: ripple.picture, layout: layout, time: time)
+        Wave(picture: ripple.picture, layout: layout, time: time)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear {
@@ -1151,8 +1179,8 @@ private struct RippleView: View {
             }
     }
 
-    /// It is there before the first picture, so that the picture joins waves under way.
-    private struct Waves: View, Animatable {
+    /// It is there before the first picture, so that the picture joins a wave under way.
+    private struct Wave: View, Animatable {
         let picture: Ripple.Picture?
         let layout: CornerDrops.Layout
         var time: Double
@@ -1171,9 +1199,8 @@ private struct RippleView: View {
                         .resizable()
                         .frame(width: frame.width, height: frame.height)
                         .layerEffect(Shader(function: function, arguments: [
-                            .float2(frame.size), .floatArray(Ripple.sources(layout, from: frame.origin)),
-                            .float(time), .float(Ripple.duration),
-                        ]), maxSampleOffset: CGSize(width: layout.buttonSize, height: layout.buttonSize))
+                            .float2(frame.size),
+                        ] + Ripple.arguments(layout, from: frame.origin, time: time)), maxSampleOffset: CGSize(width: layout.buttonSize, height: layout.buttonSize))
                         .offset(x: frame.minX, y: frame.minY)
                 }
             }

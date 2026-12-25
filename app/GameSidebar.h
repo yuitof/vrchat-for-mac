@@ -23,7 +23,7 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, getter=isOpen) BOOL open;
 // A click beside the open sidebar closes it. It stays open if that changes a typed capacity, to say why.
 - (void)clickedBeside;
-// Grows the buttons from points, with a ripple in the game around them, or shrinks them. The menu's
+// They are hidden at first. This grows the buttons from points, with a ripple in the game around them, or shrinks them. The menu's
 // Settings command works either way.
 @property(nonatomic) BOOL showsButton;
 // The place of the buttons in the window, or empty while there is none to click.

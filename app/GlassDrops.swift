@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // The glass in the corner of the game window, which moves like water (ADR-0053). The sound's button is a drop that
-// comes off the Settings button. When it is pressed, the microphone's drop comes off it and runs into the
-// Settings button, and the sliders run down from both. AppKit's glass container joins pieces that are close.
+// comes off the Settings button. When it is pressed, another drop comes off it and runs into
+// the Settings button. AppKit's glass container joins pieces that are close.
 #if compiler(>=6.2)
 import AppKit
 import SwiftUI
@@ -95,12 +95,6 @@ enum Flow {
         let part = part(time, start, end)
         return part <= 0 ? 0 : (1 - part) * exp(-2.2 * part) * sin(3.2 * .pi * part)
     }
-
-    /// Fast at first, and a little too far.
-    static func drip(_ part: Double) -> Double {
-        let rest = part - 1
-        return 1 + 1.9 * rest * rest * rest + 0.9 * rest * rest
-    }
 }
 
 /// All glass in the corner at one moment.
@@ -112,7 +106,6 @@ struct CornerDrops {
         let gap: CGFloat
         /// The open sidebar.
         let sidebar: Drop
-        let sliderSize: CGSize
     }
 
     /// Pieces that are half as far from each other join. More than the gap, so that a neck lasts, but not by so much
@@ -126,19 +119,23 @@ struct CornerDrops {
     let split: Double
     /// The sound's controls are out.
     let opened: Double
+    /// They have come out, and go without a drop on its way back: the buttons only change their icons.
+    let staysInPlace: Bool
     /// The Settings button is the sidebar.
     let expanded: Double
 
     private var radius: CGFloat { layout.buttonSize / 2 }
     private var step: CGFloat { layout.buttonSize + layout.gap }
+    /// The time of the drop on its way to the Settings button.
+    private var flowed: Double { staysInPlace ? 1 : opened }
 
     // MARK: The buttons
 
     var settings: Drop {
         // It is larger while it has the sound's water, and swells when the microphone's drop runs into it.
         let size = layout.buttonSize * grown * (1 + 0.1 * (1 - Flow.ease(split, 0.15, 0.7)) * (1 - expanded))
-            + 2.6 * Flow.wobble(opened, from: Self.docked - 0.04, to: 1)
-        let push = 1.5 * Flow.swell(opened, Self.docked - 0.04, Self.docked + 0.2)
+            + 2.6 * Flow.wobble(flowed, from: Self.docked - 0.04, to: 1)
+        let push = 1.5 * Flow.swell(flowed, Self.docked - 0.04, Self.docked + 0.2)
         return Drop(center: CGPoint(x: layout.center.x + push, y: layout.center.y), width: size, height: size)
             .mixed(with: layout.sidebar, by: expanded)
     }
@@ -148,7 +145,7 @@ struct CornerDrops {
         let swing = Flow.wobble(split, from: Flow.breaks, to: 1)
         let stretch = 0.16 * Flow.swell(split, 0.1, 0.75) + 0.06 * swing
         // It gives some of its water to the microphone's drop, which pushes it away.
-        let given = Flow.swell(opened, 0.02, 0.5)
+        let given = Flow.swell(flowed, 0.02, 0.5)
         let size = layout.buttonSize * (0.3 + 0.7 * Flow.ease(split, 0, Flow.breaks)) - 3 * given
         return Drop(center: CGPoint(x: layout.center.x - step * Flow.tear(split) - 2 * given, y: layout.center.y),
                     width: size * (1 + stretch), height: size * (1 - stretch / 2))
@@ -159,52 +156,34 @@ struct CornerDrops {
 
     /// It has the icon for voice isolation in it. At its end it is inside the Settings button and adds nothing.
     var microphone: Drop {
-        guard opened > 0, opened < 1 else { return .none }
-        let size = (10 + 13 * Flow.ease(opened, 0, 0.2)) * (1 - Flow.ease(opened, Self.docked, 0.7))
-        let stretch = 0.2 * Flow.swell(opened, 0.05, Self.docked)
+        guard flowed > 0, flowed < 1 else { return .none }
+        let size = (10 + 13 * Flow.ease(flowed, 0, 0.2)) * (1 - Flow.ease(flowed, Self.docked, 0.7))
+        let stretch = 0.2 * Flow.swell(flowed, 0.05, Self.docked)
         return Drop(center: microphoneCenter, width: size * (1 + stretch), height: size * (1 - stretch / 2))
     }
 
     var microphoneCenter: CGPoint {
-        CGPoint(x: layout.center.x - step * (1 - Flow.ease(opened, 0.03, Self.docked)), y: layout.center.y)
-    }
-
-    // MARK: The sliders
-
-    enum Column { case volume, microphone }
-
-    private func time(_ column: Column) -> Double {
-        column == .volume ? Flow.part(opened, 0.16, 0.86) : Flow.part(opened, Self.docked - 0.08, 1)
-    }
-
-    /// Its place when it is out.
-    func place(_ column: Column) -> CGRect {
-        CGRect(origin: CGPoint(x: layout.center.x - (column == .volume ? step : 0) - layout.sliderSize.width / 2,
-                               y: layout.center.y + radius + layout.gap), size: layout.sliderSize)
-    }
-
-    /// It runs down from the middle of its button, and comes off it last.
-    func slider(_ column: Column) -> Drop {
-        let time = time(column), place = place(column)
-        guard time > 0, place.height > 0 else { return .none }
-        let width = place.width * (0.5 + 0.5 * Flow.ease(time, 0, 0.5))
-        let start = layout.center.y, top = start + (place.minY - start) * Flow.ease(time, 0.3, 0.85)
-        let bottom = max(top + width, start + (place.maxY - start) * Flow.drip(time))
-        return Drop(center: CGPoint(x: place.midX, y: (top + bottom) / 2), width: width, height: bottom - top)
+        CGPoint(x: layout.center.x - step * (1 - Flow.ease(flowed, 0.03, Self.docked)), y: layout.center.y)
     }
 
     // MARK: What is in the glass
 
-    var soundIcon: Double { Flow.ease(split, 0.5, 0.9) }
-    var microphoneIcon: Double { Flow.ease(opened, 0.02, 0.2) }
-    var microphoneIconScale: Double { 0.5 + 0.5 * Flow.ease(opened, 0.05, Self.docked + 0.05) }
+    var soundIcon: Double { Flow.ease(split, 0.4, 0.8) }
+    var microphoneIcon: Double { turned(0.02, 0.2) }
+    var microphoneIconScale: Double { 0.5 + 0.5 * Flow.ease(flowed, 0.05, Self.docked + 0.05) }
     /// The Settings icon gives way to the one for voice isolation.
-    static func settingsIcon(_ opened: Double) -> Double { 1 - Flow.ease(opened, 0.26, docked + 0.02) }
+    var settingsIcon: Double { 1 - turned(0.26, Self.docked + 0.02) }
     /// The sound's icon has become the one for echo suppression.
-    var echoIcon: Double { Flow.ease(opened, 0.05, 0.4) }
-    var soundTint: Double { Flow.ease(opened, 0, 0.35) }
-    var microphoneTint: Double { Flow.ease(opened, Self.docked, 0.75) }
-    func content(_ column: Column) -> Double { Flow.ease(time(column), 0.62, 1) }
+    var echoIcon: Double { turned(0.05, 0.4) }
+    var soundTint: Double { turned(0, 0.35) }
+    var microphoneTint: Double { turned(Self.docked, 0.75) }
+    /// All at once in place, or each when the drop is there.
+    private func turned(_ start: Double, _ end: Double) -> Double {
+        staysInPlace ? Flow.ease(opened, 0, 1) : Flow.ease(opened, start, end)
+    }
+
+    /// The sliders do not move. They only become clear and sharp.
+    var sliders: Double { Flow.ease(opened, 0.3, 0.95) }
 }
 
 /// The glass of all pieces. SwiftUI's kept a displaced copy of the game in it after it grew quickly, and turned

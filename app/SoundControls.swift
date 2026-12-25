@@ -39,20 +39,24 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
     }
 }
 
-/// Its symbol, from sound in front of a wall or from a voice, as large as the game window's other icons.
+/// Its symbol, a sound with its fading echo or a voice, as large as the game window's other icons.
 struct MicrophoneEffectSymbol: View {
     let effect: MicrophoneEffect
 
     var body: some View {
         switch effect {
         case .echoSuppression:
-            HStack(spacing: 1.5) {
-                Image(systemName: "wave.3.right").font(.system(size: 13, weight: .semibold))
-                Capsule().frame(width: 2, height: 15)
+            HStack(spacing: 1.6) {
+                bars([6, 14, 9])
+                bars([4, 9, 5.5]).opacity(0.5)
             }
         case .voiceIsolation: Image(systemName: "person.wave.2.fill").font(.system(size: 14, weight: .semibold))
         case .noiseGate: Image(systemName: "door.left.hand.closed")
         }
+    }
+
+    private func bars(_ heights: [CGFloat]) -> some View {
+        ForEach(heights, id: \.self) { Capsule().frame(width: 2, height: $0) }
     }
 }
 
@@ -141,7 +145,7 @@ struct MicrophoneSlider: View {
 
     var body: some View {
         SoundSlider(title: "Gain",
-                    help: "Microphone gain: makes your voice louder or quieter in the game only.\n\nThe brightest part is your voice now. It is dimmer below the line, where the noise gate keeps the microphone silent. Raise the line until people around you are no longer heard. Lower it if your own words are cut off.",
+                    help: "Microphone gain: makes your voice louder or quieter in the game only.\n\nThe bright part is the gain. The dimmer one is your voice now, and is fainter below the line, where the noise gate keeps the microphone silent. Raise the line until people around you are no longer heard. Lower it if your own words are cut off.",
                     value: $audio.gain, gate: .init(level: $audio.gateLevel, isOn: audio.gate, isLabeled: isLabeled),
                     isLive: levels != nil) { levels?.microphone.map(\.input) }
     }
@@ -153,13 +157,13 @@ struct VolumeSlider: View {
 
     var body: some View {
         SoundSlider(title: "Game volume",
-                    help: "Game volume: makes the game louder or quieter on this Mac. The Mac’s output volume and other apps stay as they are.\n\nThe brightest part is the game’s sound now.",
+                    help: "Game volume: makes the game louder or quieter on this Mac. The Mac’s output volume and other apps stay as they are.\n\nThe bright part is the volume. The dimmer one is the game’s sound now.",
                     value: $audio.volume, isLive: levels != nil) { levels?.game.map(\.output) }
     }
 }
 
 /// A vertical slider for a change of level in whole dB, which fills like those in Control Center. The sound now fills
-/// it too, up to a sharp edge of its own, and is brighter than the setting. A noise gate's level is a thin line
+/// it too, up to a sharp edge of its own, and is dimmer than the setting. A noise gate's level is a thin line
 /// across it, on the scale of the sound. The one that the pointer is close to has a round white thumb, which turns into
 /// clear glass while it moves. Whoever uses it gives it its height and the empty capsule behind it.
 struct SoundSlider: View {
@@ -198,6 +202,8 @@ struct SoundSlider: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     private static let range = AudioSettings.gainRange
+    /// Beside the slider, in dB.
+    private static let marks = Array(stride(from: range.lowerBound, through: range.upperBound, by: 10))
     /// Of the sound, in dBFS.
     private static let scale = -80.0...0
 
@@ -206,10 +212,11 @@ struct SoundSlider: View {
             let height = geometry.size.height
             ZStack(alignment: .bottom) {
                 Color.clear
-                Rectangle().fill(color.opacity(0.42)).frame(height: Self.part(value) * height)
+                Rectangle().fill(color.opacity(0.96)).frame(height: Self.part(value) * height)
                 sound(height: height)
             }
             .clipShape(Capsule())
+            .overlay(alignment: .top) { marks(height: height) }
             .overlay(alignment: .top) {
                 if let gate { line(gate).offset(y: y(level: gate.level, height) - 10) }
             }
@@ -263,6 +270,21 @@ struct SoundSlider: View {
     private func y(value: Int, _ height: CGFloat) -> CGFloat { (1 - Self.part(value)) * height }
     private func y(level: Int, _ height: CGFloat) -> CGFloat { (1 - Self.part(Double(level))) * height }
 
+    /// Like those of the other sliders on glass: brighter up to the setting.
+    private func marks(height: CGFloat) -> some View {
+        ZStack {
+            ForEach(Self.marks, id: \.self) { mark in
+                Capsule()
+                    .fill((usesGlassControls ? Color.white : .primary).opacity(mark <= value ? 0.9 : 0.4))
+                    .frame(width: 5, height: 2)
+                    // Those at the ends stay beside the slider.
+                    .position(x: Self.width / 2 + 10, y: min(max(y(value: mark, height), 1), height - 1))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     /// White on glass, and like the other sliders in the Settings window.
     private var color: Color { usesGlassControls ? .white : .accentColor }
 
@@ -272,10 +294,10 @@ struct SoundSlider: View {
             let now = level()
             let isHeard = gate.map { !$0.isOn || Double($0.level) < now ?? 0 } ?? true
             let top = height * (now.map(Self.part) ?? 0), covered = min(top, Self.part(value) * height)
-            // The setting's edge can be seen through it.
+            // Dimmer than the setting, whose edge can be seen through it.
             VStack(spacing: 0) {
-                Rectangle().fill(color.opacity(isHeard ? 0.62 : 0.26)).frame(height: top - covered)
-                Rectangle().fill(color.opacity(isHeard ? 1 : 0.42)).frame(height: covered)
+                Rectangle().fill(color.opacity(isHeard ? 0.3 : 0.15)).frame(height: top - covered)
+                Rectangle().fill(.black.opacity(isHeard ? 0.22 : 0.1)).frame(height: covered)
             }
         }
         .accessibilityHidden(true)
@@ -369,20 +391,20 @@ struct SoundSlider: View {
         switch held {
         case .fill:
             let steps = (min(max(part, 0), 1) * CGFloat(Self.range.count - 1)).rounded()
-            move($value, to: Self.range.lowerBound + Int(steps), mark: 0)
+            move($value, to: Self.range.lowerBound + Int(steps), marks: Self.marks)
         case .line:
             let level = Int((Self.scale.lowerBound + part * (Self.scale.upperBound - Self.scale.lowerBound)).rounded())
             let range = AudioSettings.gateRange
-            if let gate { move(gate.$level, to: min(max(level, range.lowerBound), range.upperBound), mark: AudioSettings().gateLevel) }
+            if let gate { move(gate.$level, to: min(max(level, range.lowerBound), range.upperBound), marks: [AudioSettings().gateLevel]) }
         case nil:
             break
         }
     }
 
-    private func move(_ setting: Binding<Int>, to new: Int, mark: Int) {
+    private func move(_ setting: Binding<Int>, to new: Int, marks: [Int]) {
         guard new != setting.wrappedValue else { return }
         setting.wrappedValue = new
-        if new == mark { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        if marks.contains(new) { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     }
 
     private func representation(_ title: String, value: Binding<Int>, range: ClosedRange<Int>, isChange: Bool) -> some View {

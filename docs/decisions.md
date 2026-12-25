@@ -1248,8 +1248,9 @@ end froze commit 4e866c6, also at the next start. Clicks at both ends, throws pa
 openings with the largest capacity saved do not freeze this version.
 
 **The button stays out of the way of play.** It hides while the Mac's pointer is locked for
-mouse-look. While VRChat draws its own pointer, in its menus, the button shows as that pointer moves
-and goes away after two seconds. Otherwise it shows. It is part of the game view, so it keeps its
+mouse-look. Otherwise it shows only while the pointer is within 80 points of it, also when VRChat draws the
+pointer in its menus, and goes half a second after the pointer is 120 points away (requested by the project
+owner on 2026-12-25; before, it showed wherever the pointer was). It is part of the game view, so it keeps its
 place in fullscreen, which hides the title bar and the toolbar.
 
 **[V]** marks checks with the real `window.m`, launcher and sandbox profile on macOS 26.6, with a
@@ -1419,18 +1420,20 @@ row of buttons.
 **Decision.** A sound button is left of the one for Settings, with the Mac's usual speaker icon.
 
 - **It comes off the Settings button like a drop of water.** The neck between them holds it back, breaks, and
-  lets it swing. The ripple in the game follows: one wave from the first drop, a small one ahead of the
-  second, and one from there when the neck breaks. Where they meet, they add up.
+  lets it swing. One ripple runs through the game, around both drops. The second drop starts 0.08 seconds
+  after the first and bends the ripple into an oval. All of it is over in half a second.
 - **A click** sends another drop out of it, which runs into the Settings button and takes its place. The sliders
-  then run down from both. The two icons become switches, each over its slider: echo suppression over the
-  game's volume, voice isolation over the gain. On is white with a blue icon, and off is clear glass with a
-  line through the icon. A click beside them or the Escape key closes them, and all of it flows back.
+  do not move: they go from clear and blurred to sharp. The two icons become switches, each over its slider: echo suppression over the
+  game's volume, voice isolation over the gain. On is blue with a white icon, and off is clear glass with a
+  line through the icon. A click beside them or the Escape key closes them. Nothing flows then: the sliders fade, and each
+  button gets its other icon where it is.
   The Settings menu command works meanwhile. The noise gate's switch is in Settings only.
 - **The game** is a little darker and softer around them, but can still be seen well.
-- **The sliders** are 8 points wide and can be taken from 12 points beside them. The dim fill is the setting,
-  from −20 to +20 dB. The bright one is the sound now, up to a sharp edge of its own. Across the microphone's
+- **The sliders** are 8 points wide and can be taken from 12 points beside them. The bright fill is the setting,
+  from −20 to +20 dB, with a mark beside it every 10 dB. The sound now is a dimmer fill over it, up to a sharp
+  edge of its own. Across the microphone's
   is the noise gate's level, as a bar as wide as the slider and on the scale of the sound, −80 to 0 dBFS. While
-  the gate holds the microphone back, its sound is dimmer.
+  the gate holds the microphone back, its sound is fainter.
 - **One round thumb** shows on what the pointer is close to, the setting or the bar. It is white, and clear
   glass while it moves. All sliders share it, so there are never two.
 - **Echo suppression has a switch**, because the button needs one. It was always on before, and
@@ -1444,7 +1447,14 @@ row of buttons.
 so that it also follows the necks. A small blur of the game by Core Image was tried first. It left black
 specks on the screen where glass moved over it **[V]**, so the system's material is used, weakly.
 
-**Tried before:** one icon for all settings like the status icon of iPhone Duo, two more buttons between the
+**The ripple's model** is the camera under iPhone Duo's inner display, at the owner's request. **[R]** In the
+frames of a hands-on video (youtube.com/shorts/6jRGRLQ1Z6Y) a dot grows for about 0.12 seconds, then stretches
+to one side into a capsule in about 0.15 more. A single oval wave goes out around the whole shape, is
+stronger on the side that it stretches to, and is gone about 0.4 seconds after the start of the stretch.
+Our shader blends the distances to two circles, the second one later, so that there is only one crest.
+
+**Tried before:** three waves, one from each drop and one from the breaking neck, which looked like two
+ripples and came too late; sliders that ran down from the buttons; the sound now brighter than the setting; one icon for all settings like the status icon of iPhone Duo, two more buttons between the
 icons and the sliders, wide sliders as in Control Center, and the live levels as a soft green glow. The owner
 found the dimming too strong and the glow bad.
 
