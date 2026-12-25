@@ -1155,7 +1155,10 @@ shadow behind them over a bright game. For a short time the round buttons turned
 with a dark icon over a bright game, as the button that opens the panel still does. The project owner did
 not want that switch in an open panel. The panel's glass is AppKit's `NSGlassEffectView`, always dark:
 SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned
-light over a white game, under white text. **[V]** The panel does not fade in or out: the button grows
+light over a white game, under white text. AppKit's also stayed light, about every second time, when
+the button over a bright game changed its appearance to dark and grew: the panel was then 213 instead
+of 132 of 255 in sRGB, 147 even over black, and the lists on it looked like dark slabs. New glass of
+the right appearance therefore replaces it, and the old one fades out over it in 0.18 seconds. **[V]** The panel does not fade in or out: the button grows
 into it, and it uncovers the settings. It is as high as its settings, and they scroll in a lower
 window. The title, the version and the buttons then stay in place. The system's scroll edge effect did
 not blur rows inside clear glass, so each row blurs and fades by how far it is under them.

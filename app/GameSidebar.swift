@@ -2192,24 +2192,45 @@ private struct RegularGlass: View, Animatable {
         let radius: CGFloat
         let isBright: Bool
 
-        func makeNSView(context: Context) -> NSGlassEffectView {
-            let view = NSGlassEffectView()
-            view.style = .regular
-            return view
-        }
+        func makeNSView(context: Context) -> GlassView { GlassView() }
 
         /// By itself it would not get smaller than a few points.
-        func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSGlassEffectView, context: Context) -> CGSize? {
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: GlassView, context: Context) -> CGSize? {
             proposal.replacingUnspecifiedDimensions()
         }
 
-        func updateNSView(_ view: NSGlassEffectView, context: Context) {
-            if view.cornerRadius != radius { view.cornerRadius = radius }
-            let name: NSAppearance.Name = isBright ? .aqua : .darkAqua
-            guard view.appearance?.name != name else { return }
-            view.appearance = NSAppearance(named: name)
-            // Without a tint, dark glass is almost black over a dark game.
-            view.tintColor = isBright ? nil : NSColor(white: 1, alpha: 0.12)
+        func updateNSView(_ view: GlassView, context: Context) { view.show(radius: radius, isBright: isBright) }
+    }
+
+    /// Turns light or dark by fading out over new glass. When the button over a bright game grew into the
+    /// sidebar, glass whose appearance changed stayed light about every second time, under white text.
+    private final class GlassView: NSView {
+        private var glass: NSGlassEffectView?
+        private var isBright = false
+
+        func show(radius: CGFloat, isBright: Bool) {
+            if glass == nil || isBright != self.isBright {
+                let new = NSGlassEffectView(frame: bounds)
+                new.style = .regular
+                new.appearance = NSAppearance(named: isBright ? .aqua : .darkAqua)
+                // Without a tint, dark glass is almost black over a dark game.
+                new.tintColor = isBright ? nil : NSColor(white: 1, alpha: 0.12)
+                new.autoresizingMask = [.width, .height]
+                if let old = glass {
+                    addSubview(new, positioned: .below, relativeTo: old)
+                    NSAnimationContext.runAnimationGroup {
+                        $0.duration = 0.18
+                        old.animator().alphaValue = 0
+                    } completionHandler: {
+                        old.removeFromSuperview()
+                    }
+                } else {
+                    addSubview(new)
+                }
+                glass = new
+                self.isBright = isBright
+            }
+            if let glass, glass.cornerRadius != radius { glass.cornerRadius = radius }
         }
     }
 }
