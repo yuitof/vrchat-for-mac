@@ -1180,8 +1180,9 @@ Reduce Motion nothing lifts, stretches, ripples or counts.
 
 **The disk to use turns into the new disk's name as if something touched water** (requested by the
 project owner). The list closes first. Then rings run from the middle of the title and of the field to
-their ends, for 0.7 seconds. They bend and blur the old ones until they are gone, and the new ones come
-out of the blur while the water calms down. Cancel does the same the other way round. The rings are a
+their ends, for 0.35 seconds. They bend and blur the old ones while the new ones come out of the blur, so
+there is always something in the row. They add no color. Escape does the same the other way round. The
+rings are a
 third shader in `app/GlassLens.metal`. A shader cannot draw AppKit's text field, so it draws a picture
 of the field, and the text field shows its text there once the water is still. It takes what is typed
 before that too. Without Metal's compiler the texts only blur. SwiftUI animated the shader's values a
@@ -1247,10 +1248,12 @@ start an older system than the app expects.
 **Decision.**
 - **New Disk…** is in the **Disk to use** list of the game window's panel (ADR-0048), and **New…** beside
   the picker in the Settings window. The row **Disk to use** then becomes the field for the new disk's
-  name, the row below sets its capacity (ADR-0051), and **Create** and **Cancel** are under them. The project
-  owner asked for this in place of a separate dialog (2026-12-25). Capital letters, spaces and underscores
+  name, and the row below sets its capacity (ADR-0051). Return or the button at the end of the field
+  creates the disk, Escape goes back, and a warning takes the place of a row's title, so the section keeps
+  its size. The project owner asked for this in place of a separate dialog, without a row of buttons
+  (2026-12-25). Capital letters, spaces and underscores
   become what folder names allow while the user types.
-- **Create** runs the app's `install.sh --disk-only --capacity GIB` with that `VFM_INSTANCE`. The mode
+- Creating runs the app's `install.sh --disk-only --capacity GIB` with that `VFM_INSTANCE`. The mode
   leaves the app alone. Creating a disk starts no VM, so it works while VRChat runs. The disk gets its
   own SSH key and appears in `Instances/` only when complete.
 - Every disk starts empty, with the Linux system downloaded from the app's own release and checked

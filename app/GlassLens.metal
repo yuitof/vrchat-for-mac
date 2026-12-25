@@ -75,22 +75,15 @@ static float capsule_distance(float2 p, float2 half_size) {
 }
 
 // LAYER, a view with BOUNDS, while rings run over it from a touch in its middle. TIME goes from 0 to 1. The
-// rings are highest in between, so the view is still at both ends.
+// rings are highest in between, so the view is still at both ends. They only bend it, and add no color.
 [[ stitchable ]] half4 water_touch(float2 position, SwiftUI::Layer layer, float4 bounds, float time) {
     float2 p = position - bounds.xy - bounds.zw / 2;
     float d = length(p);
     // The rings have not reached the ends of the view at first.
     float arrived = smoothstep(0.0, 16.0, time * 4 * (bounds.z / 2 + 30) - d);
     float height = smoothstep(0.0, 0.16, time) * smoothstep(1.0, 0.5, time) * arrived;
-    float angle = 2 * M_PI_F * (d / 34 - 2.2 * time);
-    float slope = sin(angle), crest = cos(angle);
+    float slope = sin(2 * M_PI_F * (d / 34 - 1.5 * time));
     // They also lift what is on them a little, which is wider than it is high.
     float2 bend = (p / max(d, 8.0) + float2(0, 0.5)) * 2.6 * height * slope;
-    half4 color = layer.sample(position + bend);
-    // Colors part a little, as in the wave around the button.
-    half red = layer.sample(position + bend * 0.9).r, blue = layer.sample(position + bend * 1.1).b;
-    half3 bent = min(half3(red, color.g, blue), half3(color.a));
-    // The crests catch the light, and the troughs are a little darker.
-    half light = half(height * (crest > 0 ? 0.5 * pow(crest, 3.0) : 0.12 * crest)) * color.a;
-    return half4(clamp(bent + light, half3(0), half3(color.a)), color.a);
+    return layer.sample(position + bend);
 }

@@ -523,7 +523,7 @@ struct GuestDiskRows: View {
                         .changesInWater(usesGlassControls)
                 } else {
                     ZStack(alignment: .leading) {
-                        if usesGlassControls, let warning = draft.newDiskNameWarning {
+                        if let warning = draft.newDiskNameWarning {
                             WarningLabel(warning).transition(.blurReplace)
                         } else {
                             Text("Disk name").transition(.blurReplace)
@@ -546,13 +546,14 @@ struct GuestDiskRows: View {
                     Text("GiB")
                 }
             } label: {
-                Text("Maximum data capacity")
-                    .help(capacityHelp)
+                if draft.newDisk != nil, let warning = draft.capacityWarning {
+                    WarningLabel(warning)
+                } else {
+                    Text("Maximum data capacity").help(capacityHelp)
+                }
             }
         }
-        if draft.newDisk != nil {
-            NewDiskButtonsRow(draft: draft)
-        } else {
+        if draft.newDisk == nil {
             if draft.snapshot.diskExpansionFailed {
                 Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
                     .font(.footnote)
@@ -563,9 +564,10 @@ struct GuestDiskRows: View {
     }
 }
 
-/// In the place of the disk to use.
+/// In the place of the disk to use. Return or its button creates the disk, and Escape goes back.
 private struct NewDiskNameField: View {
     static let example = "second-account"
+    private static let help = "Create an empty disk with its own Steam sign-in and VRChat installation. This downloads about 260 MB, and VRChat can keep running."
 
     @ObservedObject var draft: SettingsDraft
     @FocusState.Binding var isFocused: Bool
@@ -591,17 +593,34 @@ private struct NewDiskNameField: View {
             }
     }
 
+    private func create() { Task { await draft.createDisk() } }
+
     @ViewBuilder
     private var field: some View {
-        let field = TextField("Disk name", text: name, prompt: Text(Self.example)).labelsHidden()
+        let field = TextField("Disk name", text: name, prompt: Text(Self.example))
+            .labelsHidden()
+            .onExitCommand { withAnimation(usesGlassControls ? .smooth(duration: 0.25) : nil) { draft.newDisk = nil } }
         if usesGlassControls {
             field
                 .textFieldStyle(.plain)
                 .modifier(NameFieldLayout())
-                .onSubmit { Task { await draft.createDisk() } }
-                .onExitCommand { withAnimation(.smooth(duration: 0.25)) { draft.newDisk = nil } }
+                .onSubmit(create)
+                .overlay(alignment: .trailing) {
+                    // The picture of the field shows its symbol.
+                    Button(action: create) { Color.clear.frame(width: 30, height: 28).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .disabled(!draft.canCreateDisk)
+                        .help(Self.help)
+                        .accessibilityLabel("Create disk")
+                }
         } else {
-            field.multilineTextAlignment(.trailing).frame(width: 220)
+            HStack {
+                field.multilineTextAlignment(.trailing).frame(width: 220)
+                Button("Create", action: create)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!draft.canCreateDisk)
+                    .help(Self.help)
+            }
         }
     }
 }
@@ -612,8 +631,9 @@ private struct NameFieldLayout: ViewModifier {
             .font(.system(size: 13))
             .foregroundStyle(.white)
             .lineLimit(1)
-            .padding(.horizontal, 11)
-            .frame(width: 164, height: 28, alignment: .leading)
+            .padding(.leading, 11)
+            .padding(.trailing, 30)
+            .frame(width: 160, height: 28, alignment: .leading)
     }
 }
 
@@ -632,41 +652,17 @@ private struct NameFieldPicture: View {
             .opacity(showsText || draft.newDisk == nil ? 1 : 0)
             .modifier(NameFieldLayout())
             .background(.white.opacity(0.2), in: Capsule())
+            .overlay(alignment: .trailing) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(.white.opacity(draft.canCreateDisk ? 1 : 0.3))
+                    .padding(.trailing, 7)
+            }
             .overlay {
                 Capsule().strokeBorder(Color(nsColor: .controlAccentColor), lineWidth: 1.5).opacity(isFocused ? 1 : 0)
             }
             .onChange(of: draft.newDisk?.name, initial: true) { _, new in if let new { name = new } }
             .accessibilityHidden(true)
-    }
-}
-
-private struct NewDiskButtonsRow: View {
-    @ObservedObject var draft: SettingsDraft
-    @Environment(\.usesGlassControls) private var usesGlassControls
-
-    /// The sidebar shows these in the rows that they are about.
-    private var problem: String? {
-        usesGlassControls ? nil : (draft.newDiskNameWarning ?? draft.capacityWarning).map { "\($0)." }
-    }
-
-    var body: some View {
-        LabeledContent {
-            HStack {
-                Button("Cancel") { withAnimation(usesGlassControls ? .smooth(duration: 0.25) : nil) { draft.newDisk = nil } }
-                    .keyboardShortcut(usesGlassControls ? nil : .cancelAction)
-                Button("Create") { Task { await draft.createDisk() } }
-                    .keyboardShortcut(usesGlassControls ? nil : .defaultAction)
-                    .disabled(!draft.canCreateDisk)
-            }
-        } label: {
-            if let problem {
-                Text(problem).foregroundStyle(.red)
-            } else {
-                Text("Downloads about 260 MB")
-                    .foregroundStyle(.secondary)
-                    .help("The Linux system for the disk. The disk starts empty, with its own Steam sign-in and VRChat installation, and VRChat can keep running.")
-            }
-        }
     }
 }
 
@@ -973,10 +969,9 @@ struct LevelSlider: View {
 }
 
 /// A row of the sidebar changes as if something touched the water that it is on. Rings run over what was
-/// there, which blurs until it is gone. The new text and field come out of the blur, and the water is
-/// still again.
+/// there, which blurs while the new text and field come out of the blur. The place is never empty.
 struct WaterTransition: Transition {
-    static let duration = 0.7
+    static let duration = 0.35
 
     func body(content: Content, phase: TransitionPhase) -> some View {
         content.modifier(WaterTouch(phase: phase.value))
@@ -1010,9 +1005,9 @@ private struct WaterTouch: ViewModifier, Animatable {
         // The phase moves these already. The transition's animation would make them lag behind it.
         content.animation(nil) { content in
             rings(content, time: time, isOn: moves)
-                .blur(radius: moves ? 7 * Self.step(0.06, 0.5, distance) : 0)
-                // The old text is almost gone when the new one comes.
-                .opacity(1 - Self.step(0.3, 0.56, distance))
+                .blur(radius: moves ? 4 * Self.step(0.06, 0.6, distance) : 0)
+                // The old text only goes while the new one is there already.
+                .opacity(1 - Self.step(0.35, 0.8, distance))
         }
     }
 

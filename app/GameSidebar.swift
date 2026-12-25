@@ -1950,7 +1950,7 @@ private struct FieldList: View {
     /// The list shrinks into the field, which then has its name again before it changes.
     private func leave(then change: @escaping () -> Void) {
         Task {
-            try? await Task.sleep(for: .milliseconds(reducesMotion ? 150 : 300))
+            try? await Task.sleep(for: .milliseconds(reducesMotion ? 150 : 200))
             var atOnce = Transaction()
             atOnce.disablesAnimations = true
             withTransaction(atOnce) {

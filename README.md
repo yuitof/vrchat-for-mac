@@ -138,7 +138,7 @@ and the SSH key pair in `ssh/`. `build-rootfs.sh` generates the key pair on a fr
 Other folders in `Instances/` hold more disks, each with its own Steam sign-in and VRChat
 installation. To create one, use **New Disk…** in the **Disk to use** list in the game window's
 Settings, or **New…** beside it in the Settings window. The rows then ask for the new disk's name
-and capacity. VRChat can keep running while the Linux system is downloaded. Choose the disk as
+and capacity: press Return to create it, or Escape to go back. VRChat can keep running while the Linux system is downloaded. Choose the disk as
 **Disk to use**, or click **Use It** when it is ready; it is used from the next launch. A release
 updates a disk with another version's system before starting it. To delete a disk, click the trash
 button beside it in the list, or **Delete…** in the Settings window. After you confirm, its folder
