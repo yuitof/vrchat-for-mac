@@ -1410,32 +1410,43 @@ image to 40.2 GiB in 2 s. Clear Cache brought the files to 9.5 GiB and, after a 
 after **Clear Cache** in the warning. **[I]** What VRChat does when its cache fills the disk during play is
 not known.
 
-## ADR-0053 — A sound button with Control Center's controls in the game window (requested by the project owner, 2026-12-25)
+## ADR-0053 — Sound controls in the game window that come out like water (requested by the project owner, 2026-12-25)
 
-The project owner wants to see and change the sound during play without opening Settings. They asked for one
-icon that tells everything at a glance, like the status icon of iPhone Duo, and for two buttons and two
-vertical sliders under it, in the style of Liquid Glass, without a panel behind them.
+The project owner wants to see and change the sound during play without opening Settings: two buttons and two
+vertical sliders under them, in the style of Liquid Glass, without a panel behind them and without a second
+row of buttons.
 
-**Decision.** A second glass button is left of the one for Settings.
+**Decision.** A sound button is left of the one for Settings, with the Mac's usual speaker icon.
 
-- **The icon** is one circle, with another kind of shape for each thing. The ring is the game's volume, the
-  microphone in it fills with the gain, and three dots close the ring: echo suppression, voice isolation
-  and the noise gate, lit when they are on. On iPhone Duo these are the battery, Wi-Fi and the cellular
-  signal **[R]** (https://interfacelineage.com/iphone-duo-circular-status-indicator).
-- **Under it** are a round button each for echo suppression and voice isolation, white when on, and a slider
-  each for the microphone and the game's volume, which fill as in Control Center. The game is dark and
-  blurred around them, so they look the same over any world. Each is its own glass. A click beside them, the
-  Escape key or the button closes them. The noise gate's switch is in Settings only.
-- **The microphone's slider** sets two things. The fill is the gain, from −20 to +20 dB. A thin line across
-  it is the noise gate's level, which is dragged by itself.
-- **Live levels** are a soft glow in the sliders, without an edge, so that the only sharp edges are what the
-  player sets. One reaches the level that comes in and one the level that goes out. They share the line's
-  scale, from −80 to 0 dBFS: the microphone's is gray while it is below the line, where the gate holds it
-  back, and green above it.
-- **Echo suppression has a switch**, because the icon and the button need one. It was always on before, and
+- **It comes off the Settings button like a drop of water.** The neck between them holds it back, breaks, and
+  lets it swing. The ripple in the game follows: one wave from the first drop, a small one ahead of the
+  second, and one from there when the neck breaks. Where they meet, they add up.
+- **A click** sends another drop out of it, which runs into the Settings button and takes its place. The sliders
+  then run down from both. The two icons become switches, each over its slider: echo suppression over the
+  game's volume, voice isolation over the gain. On is white with a blue icon, and off is clear glass with a
+  line through the icon. A click beside them or the Escape key closes them, and all of it flows back.
+  The Settings menu command works meanwhile. The noise gate's switch is in Settings only.
+- **The game** is a little darker and softer around them, but can still be seen well.
+- **The sliders** are 8 points wide and can be taken from 12 points beside them. The dim fill is the setting,
+  from −20 to +20 dB. The bright one is the sound now, up to a sharp edge of its own. Across the microphone's
+  is the noise gate's level, as a bar as wide as the slider and on the scale of the sound, −80 to 0 dBFS. While
+  the gate holds the microphone back, its sound is dimmer.
+- **One round thumb** shows on what the pointer is close to, the setting or the bar. It is white, and clear
+  glass while it moves. All sliders share it, so there are never two.
+- **Echo suppression has a switch**, because the button needs one. It was always on before, and
   is still on by default.
 - **Settings** has the same slider beside the three switches, in the game window's panel and in the ordinary
   window, where it has the Mac's accent color. The window without Liquid Glass thus sets all of it too.
+
+**The glass** of all pieces is in one `NSGlassEffectContainerView`, which joins pieces that are close
+(`app/GlassDrops.swift`). They join at half its `spacing`, as if their distances were blended over it **[V]**
+(measured in captures with a spacing from 0 to 45 points). Our edge around the glass blends them the same way,
+so that it also follows the necks. A small blur of the game by Core Image was tried first. It left black
+specks on the screen where glass moved over it **[V]**, so the system's material is used, weakly.
+
+**Tried before:** one icon for all settings like the status icon of iPhone Duo, two more buttons between the
+icons and the sliders, wide sliders as in Control Center, and the live levels as a soft green glow. The owner
+found the dimming too strong and the glow bad.
 
 **The levels' way.** The VMM writes them 100 times a second, and the socket to the launcher answers with all
 settings each time, so they go through a small file that all map (`docs/audio.md`). Only the VMM writes it.

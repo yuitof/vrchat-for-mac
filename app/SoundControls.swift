@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// What the VMM can do to the microphone's sound, in the order of the dots in the game window's sound button.
+/// What the VMM can do to the microphone's sound, in the order of Settings.
 enum MicrophoneEffect: CaseIterable, Identifiable {
     case echoSuppression, voiceIsolation, noiseGate
 
@@ -39,7 +39,7 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
     }
 }
 
-/// Its symbol, from sound in front of a wall or from a voice.
+/// Its symbol, from sound in front of a wall or from a voice, as large as the game window's other icons.
 struct MicrophoneEffectSymbol: View {
     let effect: MicrophoneEffect
 
@@ -47,11 +47,34 @@ struct MicrophoneEffectSymbol: View {
         switch effect {
         case .echoSuppression:
             HStack(spacing: 1.5) {
-                Image(systemName: "wave.3.right").font(.system(size: 14, weight: .semibold))
-                Capsule().frame(width: 2, height: 16)
+                Image(systemName: "wave.3.right").font(.system(size: 13, weight: .semibold))
+                Capsule().frame(width: 2, height: 15)
             }
-        case .voiceIsolation: Image(systemName: "person.wave.2.fill").font(.system(size: 16, weight: .medium))
-        case .noiseGate: Image(systemName: "door.left.hand.closed").font(.system(size: 16, weight: .medium))
+        case .voiceIsolation: Image(systemName: "person.wave.2.fill").font(.system(size: 14, weight: .semibold))
+        case .noiseGate: Image(systemName: "door.left.hand.closed")
+        }
+    }
+}
+
+/// The line through a symbol for something that is off, from the top left. As in SF Symbols, the symbol is cut away on
+/// both sides of it, which leaves a small gap.
+struct Slash: ViewModifier {
+    /// How much of it is there, from 0 to 1.
+    let part: Double
+
+    func body(content: Content) -> some View {
+        content
+            .overlay { Line().trim(from: 0, to: part).stroke(style: .init(lineWidth: 4.4, lineCap: .butt)).blendMode(.destinationOut) }
+            .compositingGroup()
+            .overlay { Line().trim(from: 0, to: part).stroke(style: .init(lineWidth: 1.4, lineCap: .round)).opacity(part > 0 ? 1 : 0) }
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path {
+                $0.move(to: CGPoint(x: rect.midX - 7.5, y: rect.midY - 7.5))
+                $0.addLine(to: CGPoint(x: rect.midX + 7.5, y: rect.midY + 7.5))
+            }
         }
     }
 }
@@ -63,7 +86,7 @@ struct MicrophoneRow: View {
     var body: some View {
         HStack(spacing: 20) {
             VStack(spacing: 6) {
-                MicrophoneSlider(audio: $draft.audio, showsGateLevel: true)
+                MicrophoneSlider(audio: $draft.audio, isLabeled: true)
                     .frame(height: 150)
                     .background(.primary.opacity(0.12), in: Capsule())
                 HStack(spacing: 4) {
@@ -112,15 +135,15 @@ private struct MicrophoneSwitch: View {
 /// The gain, crossed by the noise gate's level.
 struct MicrophoneSlider: View {
     @Binding var audio: AudioSettings
-    /// Always, not only while the pointer is on the line.
-    var showsGateLevel = false
+    /// With room beside it for the gate's level, and its own text for the gain.
+    var isLabeled = false
     @Environment(\.audioLevels) private var levels
 
     var body: some View {
-        SoundSlider(title: "Gain", symbol: "mic.fill",
-                    help: "Microphone gain: makes your voice louder or quieter in the game only.\n\nThe color shows your voice now. It is gray below the line, where the noise gate keeps the microphone silent. Raise the line until people around you are no longer heard. Lower it if your own words are cut off.",
-                    value: $audio.gain, gate: .init(level: $audio.gateLevel, isOn: audio.gate, isLabeled: showsGateLevel),
-                    isLive: levels != nil) { levels?.microphone }
+        SoundSlider(title: "Gain",
+                    help: "Microphone gain: makes your voice louder or quieter in the game only.\n\nThe brightest part is your voice now. It is dimmer below the line, where the noise gate keeps the microphone silent. Raise the line until people around you are no longer heard. Lower it if your own words are cut off.",
+                    value: $audio.gain, gate: .init(level: $audio.gateLevel, isOn: audio.gate, isLabeled: isLabeled),
+                    isLive: levels != nil) { levels?.microphone.map(\.input) }
     }
 }
 
@@ -129,16 +152,16 @@ struct VolumeSlider: View {
     @Environment(\.audioLevels) private var levels
 
     var body: some View {
-        SoundSlider(title: "Game volume", symbol: "speaker.wave.2.fill",
-                    help: "Game volume: makes the game louder or quieter on this Mac. The Mac’s output volume and other apps stay as they are.\n\nThe color shows the game’s sound now.",
-                    value: $audio.volume, isLive: levels != nil) { levels?.game }
+        SoundSlider(title: "Game volume",
+                    help: "Game volume: makes the game louder or quieter on this Mac. The Mac’s output volume and other apps stay as they are.\n\nThe brightest part is the game’s sound now.",
+                    value: $audio.volume, isLive: levels != nil) { levels?.game.map(\.output) }
     }
 }
 
-/// A vertical slider for a change of level in whole dB, which fills like those in Control Center. In it is how loud
-/// the sound is now: a glow up to the level that comes in and another up to the one that goes out, so that it is
-/// stronger where both are. A noise gate's level is a thin line across it, on the scale of the glow. Whoever uses it
-/// gives it its height and the empty capsule behind it.
+/// A vertical slider for a change of level in whole dB, which fills like those in Control Center. The sound now fills
+/// it too, up to a sharp edge of its own, and is brighter than the setting. A noise gate's level is a thin line
+/// across it, on the scale of the sound. The one that the pointer is close to has a round white thumb, which turns into
+/// clear glass while it moves. Whoever uses it gives it its height and the empty capsule behind it.
 struct SoundSlider: View {
     struct Gate {
         @Binding var level: Int
@@ -146,18 +169,18 @@ struct SoundSlider: View {
         let isLabeled: Bool
     }
 
-    static let width: CGFloat = 44
-    /// How far the gate's line goes on beside the slider.
-    static let overhang: CGFloat = 4
+    static let width: CGFloat = 8
+    /// How far beside the slider the pointer can take it.
+    private static let reach: CGFloat = 12
 
     let title: String
-    let symbol: String
     let help: String
     @Binding var value: Int
     var gate: Gate?
     /// Whether there is a sound to ask for.
     let isLive: Bool
-    let levels: () -> AudioLevels.Meter?
+    /// How loud it is now, in dBFS.
+    let level: () -> Double?
 
     private enum Part { case fill, line }
 
@@ -165,35 +188,40 @@ struct SoundSlider: View {
     @State private var held: Part?
     /// From the fill's edge, or from the line, to the pointer.
     @State private var grip: CGFloat = 0
-    @State private var hovered: Part?
+    /// What a press would take.
+    @State private var pointed = Part.fill
+    @State private var id = UUID()
+    @ObservedObject private var owner = ThumbOwner.shared
     @GestureState private var isDragging = false
     /// White on glass, and like the other sliders in the Settings window.
     @Environment(\.usesGlassControls) private var usesGlassControls
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     private static let range = AudioSettings.gainRange
-    /// Of the glow, in dBFS.
+    /// Of the sound, in dBFS.
     private static let scale = -80.0...0
-    /// At the slider's foot, for the symbol.
-    private static let foot: CGFloat = 40
 
     var body: some View {
         GeometryReader { geometry in
             let height = geometry.size.height
             ZStack(alignment: .bottom) {
                 Color.clear
-                Rectangle().fill(usesGlassControls ? .white.opacity(0.94) : Color.accentColor).frame(height: Self.part(value) * height)
+                Rectangle().fill(color.opacity(0.42)).frame(height: Self.part(value) * height)
                 sound(height: height)
-                foot(height: height)
             }
             .clipShape(Capsule())
             .overlay(alignment: .top) {
                 if let gate { line(gate).offset(y: y(level: gate.level, height) - 10) }
             }
-            .contentShape(Rectangle().inset(by: -Self.overhang))
+            .modifier(Thumb(y: min(max(thumb(height), Thumb.inset), height - Thumb.inset), shown: showsThumb ? 1 : 0,
+                            lift: held == nil ? 0 : 1))
+            .overlay(alignment: .bottom) { number.alignmentGuide(.bottom) { $0[.top] - 10 } }
+            .contentShape(Rectangle().inset(by: -Self.reach))
             .gesture(drag(height))
             .onContinuousHover { phase in
-                if case .active(let point) = phase { hovered = part(at: point, height) } else { hovered = nil }
+                // During a drag, also of the other slider, the thumb stays where it is.
+                guard held == nil, NSEvent.pressedMouseButtons == 0 else { return }
+                if case .active(let point) = phase { follow(point, height) } else { takeThumb(false) }
             }
         }
         .frame(width: Self.width)
@@ -207,8 +235,9 @@ struct SoundSlider: View {
         .animation(movement, value: value)
         .animation(movement, value: gate?.level)
         .animation(.smooth(duration: 0.2), value: gate?.isOn)
-        .animation(.easeOut(duration: 0.15), value: hovered)
-        .animation(.easeOut(duration: 0.15), value: held)
+        .animation(movement, value: pointed)
+        .animation(.easeOut(duration: 0.15), value: showsThumb)
+        .animation(reducesMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7), value: held)
         .accessibilityRepresentation {
             VStack {
                 representation(title, value: $value, range: Self.range, isChange: true)
@@ -234,90 +263,83 @@ struct SoundSlider: View {
     private func y(value: Int, _ height: CGFloat) -> CGFloat { (1 - Self.part(value)) * height }
     private func y(level: Int, _ height: CGFloat) -> CGFloat { (1 - Self.part(Double(level))) * height }
 
+    /// White on glass, and like the other sliders in the Settings window.
+    private var color: Color { usesGlassControls ? .white : .accentColor }
+
     private func sound(height: CGFloat) -> some View {
         // Nothing moves in a Settings window without a virtual machine.
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !isLive)) { _ in
-            let now = levels()
-            // What the gate holds back is gray.
-            let isHeard = gate.map { !$0.isOn || Double($0.level) < now?.input ?? 0 } ?? true
-            ZStack(alignment: .bottom) {
-                Color.clear
-                glow(isHeard ? .green : .gray, height: height * (now.map { Self.part($0.input) } ?? 0))
-                glow(.green, height: height * (now.map { Self.part($0.output) } ?? 0))
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !isLive)) { _ in
+            let now = level()
+            let isHeard = gate.map { !$0.isOn || Double($0.level) < now ?? 0 } ?? true
+            let top = height * (now.map(Self.part) ?? 0), covered = min(top, Self.part(value) * height)
+            // The setting's edge can be seen through it.
+            VStack(spacing: 0) {
+                Rectangle().fill(color.opacity(isHeard ? 0.62 : 0.26)).frame(height: top - covered)
+                Rectangle().fill(color.opacity(isHeard ? 1 : 0.42)).frame(height: covered)
             }
         }
         .accessibilityHidden(true)
     }
 
-    /// It goes out softly: only the fill has an edge.
-    private func glow(_ color: Color, height: CGFloat) -> some View {
-        let fade: CGFloat = 22
-        return VStack(spacing: 0) {
-            LinearGradient(colors: [color.opacity(0), color], startPoint: .top, endPoint: .bottom).frame(height: fade)
-            color
-        }
-        .opacity(0.25)
-        .frame(height: height + fade / 2, alignment: .top)
-        .opacity(height > 0 ? 1 : 0)
-    }
-
-    /// The symbol, or the number while the pointer is on the slider. On the fill it has another color.
-    private func foot(height: CGFloat) -> some View {
-        let covered = min(Self.part(value) * height, Self.foot)
-        let showsNumber = held == .fill || (held == nil && hovered == .fill)
-        let content = ZStack {
-            Image(systemName: symbol).font(.system(size: 16, weight: .medium)).opacity(showsNumber ? 0 : 1)
-            Text(AudioSettings.number(value, isChange: true))
-                .font(.system(size: 14, weight: .semibold))
-                .monospacedDigit()
-                .opacity(showsNumber ? 1 : 0)
-        }
-        .frame(width: Self.width, height: Self.foot)
-        return content
-            .mask(alignment: .top) { Rectangle().frame(height: Self.foot - covered) }
-            .overlay {
-                content.foregroundStyle(usesGlassControls ? .black.opacity(0.7) : .white)
-                    .mask(alignment: .bottom) { Rectangle().frame(height: covered) }
-            }
+    /// Of what the pointer is on. A slider with labels has it there.
+    private var number: some View {
+        let isLine = (held ?? pointed) == .line
+        return Text(isLine ? AudioSettings.text(gate?.level ?? 0, isChange: false) : AudioSettings.text(value, isChange: true))
+            .font(.system(size: 11, weight: .semibold))
+            .monospacedDigit()
+            .shadow(color: .black.opacity(0.5), radius: 2)
+            .fixedSize()
+            .opacity(showsThumb && gate?.isLabeled != true ? 1 : 0)
     }
 
     private func line(_ gate: Gate) -> some View {
-        let isUsed = gate.isOn && (held == .line || (held == nil && hovered == .line))
-        return Capsule()
-            .fill((usesGlassControls ? Color.white : .primary).opacity(!gate.isOn ? 0.25 : isUsed ? 1 : 0.7))
-            .frame(width: Self.width + 2 * Self.overhang, height: isUsed ? 2.5 : 1.5)
+        Rectangle()
+            .fill((usesGlassControls ? Color.white : .primary).opacity(gate.isOn ? 0.8 : 0.25))
+            .frame(width: Self.width, height: 2)
             // On white, which is as light.
-            .shadow(color: .black.opacity(!usesGlassControls ? 0 : gate.isOn ? 0.55 : 0.2), radius: 1)
+            .background {
+                Rectangle().fill(.black.opacity(!usesGlassControls ? 0 : gate.isOn ? 0.5 : 0.15)).padding(.vertical, -1)
+            }
             .frame(height: 20)
             .overlay(alignment: .leading) {
-                label(gate).alignmentGuide(.leading) { $0[.trailing] + 6 }.opacity(gate.isLabeled || isUsed ? 1 : 0)
+                // In a condition, it would lose its place.
+                label(gate).alignmentGuide(.leading) { $0[.trailing] + 6 }.opacity(gate.isLabeled ? 1 : 0)
             }
-            // Not wider than the slider, around which it is centered.
-            .frame(width: Self.width)
     }
 
-    @ViewBuilder
     private func label(_ gate: Gate) -> some View {
-        let level = Text(gate.isOn ? AudioSettings.text(gate.level, isChange: false) : "Off")
-            .font(.system(size: 12, weight: .medium))
-            .modifier(RollingNumber(value: gate.level))
-        if gate.isLabeled {
-            VStack(alignment: .trailing, spacing: 0) {
-                Text("Gate").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                level
-            }
-            .fixedSize()
-        } else {
-            level.fixedSize()
+        VStack(alignment: .trailing, spacing: 0) {
+            Text("Gate").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+            Text(gate.isOn ? AudioSettings.text(gate.level, isChange: false) : "Off")
+                .font(.system(size: 12, weight: .medium))
+                .modifier(RollingNumber(value: gate.level))
         }
+        .fixedSize()
+    }
+
+    private var showsThumb: Bool { owner.slider == id }
+
+    private func takeThumb(_ takes: Bool) {
+        if takes != showsThumb { owner.slider = takes ? id : nil }
+    }
+
+    /// Where the thumb is, also before it shows. There is only one for the setting and the line.
+    private func thumb(_ height: CGFloat) -> CGFloat { y(of: held ?? pointed, height) }
+
+    private func y(of part: Part, _ height: CGFloat) -> CGFloat {
+        part == .line ? y(level: gate?.level ?? 0, height) : y(value: value, height)
+    }
+
+    private func follow(_ point: CGPoint, _ height: CGFloat) {
+        pointed = part(at: point, height)
+        takeThumb(abs(point.y - y(of: pointed, height)) < Thumb.near && abs(point.x - Self.width / 2) <= Self.width / 2 + Self.reach)
     }
 
     /// What a press takes: the line if it is there and closer than the fill's edge, or else the fill.
     private func part(at point: CGPoint, _ height: CGFloat) -> Part {
         guard let gate, gate.isOn else { return .fill }
-        if point.x < -Self.overhang { return .line }
         let distance = abs(point.y - y(level: gate.level, height))
-        return distance < 7 && distance < abs(point.y - y(value: value, height)) ? .line : .fill
+        return distance < Thumb.near && distance < abs(point.y - y(value: value, height)) ? .line : .fill
     }
 
     private func drag(_ height: CGFloat) -> some Gesture {
@@ -326,20 +348,23 @@ struct SoundSlider: View {
             .onChanged { drag in
                 if held == nil {
                     let start = drag.startLocation, part = part(at: start, height)
-                    let offset = start.y - (part == .fill ? y(value: value, height) : y(level: gate?.level ?? 0, height))
-                    // Elsewhere the fill comes to the pointer, but not to the symbol.
-                    grip = abs(offset) <= 9 || start.y > height - Self.foot ? offset : 0
+                    let offset = start.y - y(of: part, height)
+                    // Elsewhere the fill comes to the pointer.
+                    grip = abs(offset) < Thumb.near ? offset : 0
+                    pointed = part
+                    takeThumb(true)
                     held = part
                 }
-                follow(drag.location.y - grip, height)
+                move(to: drag.location.y - grip, height)
             }
             .onEnded { drag in
-                follow(drag.location.y - grip, height)
+                move(to: drag.location.y - grip, height)
                 held = nil
+                follow(drag.location, height)
             }
     }
 
-    private func follow(_ y: CGFloat, _ height: CGFloat) {
+    private func move(to y: CGFloat, _ height: CGFloat) {
         let part = 1 - y / height
         switch held {
         case .fill:
@@ -364,6 +389,51 @@ struct SoundSlider: View {
         Slider(value: Binding { Double(value.wrappedValue) } set: { value.wrappedValue = Int($0.rounded()) },
                in: Double(range.lowerBound)...Double(range.upperBound), step: 1) { Text(title) }
             .accessibilityValue(AudioSettings.text(value.wrappedValue, isChange: isChange))
+    }
+}
+
+/// Which slider has the thumb: the one with the pointer close to its setting or its line, or none.
+@MainActor
+private final class ThumbOwner: ObservableObject {
+    static let shared = ThumbOwner()
+    @Published var slider: UUID?
+}
+
+/// The one thumb. LIFT is 0 for a white one, 1 for clear glass, which bends the slider under it.
+private struct Thumb: ViewModifier, Animatable {
+    static let diameter: CGFloat = 20
+    /// From the slider's ends to its center there, as of their round shape.
+    static let inset = SoundSlider.width / 2
+    /// How close to its center the pointer has to be.
+    static let near: CGFloat = 14
+    /// Around the slider, for the glass.
+    private static let room: CGFloat = 20
+
+    var y: CGFloat
+    var shown: CGFloat
+    var lift: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(y, AnimatablePair(shown, lift)) }
+        set { (y, shown, lift) = (newValue.first, newValue.second.first, newValue.second.second) }
+    }
+
+    func body(content: Content) -> some View {
+        let strength = min(max(lift, 0), 1) * min(max(shown, 0), 1), center = CGPoint(x: SoundSlider.width / 2, y: y)
+        let diameter = max(0, (Self.diameter + 8 * lift) * (0.6 + 0.4 * shown))
+        content
+            .overlay {
+                Circle()
+                    .fill(.white)
+                    .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                    .frame(width: diameter, height: diameter)
+                    .position(center)
+                    .opacity(shown * (1 - strength))
+            }
+            .padding(Self.room)
+            .modifier(GlassLens(center: CGPoint(x: center.x + Self.room, y: center.y + Self.room),
+                                size: CGSize(width: diameter, height: diameter), strength: strength))
+            .padding(-Self.room)
     }
 }
 
