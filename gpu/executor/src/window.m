@@ -526,7 +526,7 @@ static const struct {
 @property(nonatomic) NSUInteger clipboardCopySequence;
 @property(nonatomic, copy) NSDictionary *savedWindowState;
 @property(nonatomic, strong) id<VfmGameSidebar> sidebar; // nil without Liquid Glass
-@property(nonatomic, strong) NSTimer *sidebarButtonTimer; // hides the buttons
+@property(nonatomic, strong) NSTimer *sidebarButtonTimer; // shrinks the bar
 @property(atomic) BOOL samplesBackdrop;   // set once, with the sidebar
 @property(atomic) CGRect backdropPlace;   // in the frame, 0 to 1 from its top left; empty until asked for
 @property(nonatomic) double lastBackdrop; // executor thread only
@@ -991,35 +991,45 @@ static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
     if (self.relativeMouse || !self.window.isKeyWindow || !NSApp.isActive) return NO;
     NSPoint point = self.window.mouseLocationOutsideOfEventStream;
     if (!NSPointInRect([self convertPoint:point fromView:nil], self.bounds)) return NO;
-    // They stay for a little further than they come, so that they do not flicker at the limit.
-    CGFloat reach = self.sidebar.showsButton ? 120 : 80;
+    // The bar stays for a little further than it comes, so that it does not flicker at the limit.
+    CGFloat reach = self.sidebar.expandsButton ? 60 : 40;
     return NSPointInRect(point, NSInsetRect(self.sidebar.backdropFrame, -reach, -reach));
 }
 
-// The sidebar's buttons stay out of the way of play. They show while the pointer is close to them, also
-// the one that the game draws in its menus, and go a moment after it has left. Mouse-look hides them at once.
+// The sidebar's three dots show while the game has its pointer free, as in its menus, and mouse-look hides them. While
+// the game does not say, they stay as they are.
+- (BOOL)wantsSidebarButton {
+    if (self.relativeMouse || !self.window.isKeyWindow || !NSApp.isActive) return NO;
+    uint8_t mode = self.guestCursor & (CURSOR_LOCKED | CURSOR_FREE);
+    return mode == CURSOR_FREE || (!mode && self.sidebar.showsButton);
+}
+
+// They are a bar with the buttons while the pointer is close, also the one that the game draws, and until a moment
+// after it has left. With the Mac's pointer out of a game that wants it, that is the only way to them.
 - (void)updateSidebarButton {
-    // An open sidebar has the buttons' place. They are looked at again when it closes.
+    // An open sidebar has their place. They are looked at again when it closes.
     if (!self.sidebar || self.sidebar.isOpen) return;
     BOOL near = [self pointerNearSidebarButtons];
-    if (near || self.relativeMouse || !self.sidebar.showsButton) {
+    if (near || self.relativeMouse || !self.sidebar.expandsButton) {
         [self.sidebarButtonTimer invalidate];
         self.sidebarButtonTimer = nil;
-        [self showSidebarButtons:near];
+        [self showSidebarButton:near || [self wantsSidebarButton] expanded:near];
     } else if (!self.sidebarButtonTimer) {
         __weak VfmView *weak = self;
         self.sidebarButtonTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:NO block:^(NSTimer *timer) {
             (void)timer;
             VfmView *v = weak;
             v.sidebarButtonTimer = nil;
-            if (v && !v.sidebar.isOpen && ![v pointerNearSidebarButtons]) [v showSidebarButtons:NO];
+            if (v && !v.sidebar.isOpen && ![v pointerNearSidebarButtons])
+                [v showSidebarButton:[v wantsSidebarButton] expanded:NO];
         }];
     }
 }
 
-- (void)showSidebarButtons:(BOOL)show {
-    if (show == self.sidebar.showsButton) return;
+- (void)showSidebarButton:(BOOL)show expanded:(BOOL)expanded {
+    if (show == self.sidebar.showsButton && expanded == self.sidebar.expandsButton) return;
     self.sidebar.showsButton = show;
+    self.sidebar.expandsButton = expanded;
     if (self.samplesBackdrop) self.ripplePlace = place_in_frame(self, self.sidebar.rippleFrame);
     [self.window invalidateCursorRectsForView:self];
 }

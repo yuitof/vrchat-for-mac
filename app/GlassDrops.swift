@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// The glass in the corner of the game window, which moves like water (ADR-0053). The sound's button is a drop that
-// comes off the Settings button. AppKit's glass container joins pieces that are close.
+// The glass in the corner of the game window, which moves like water (ADR-0053, ADR-0054): a drop with three dots gets
+// longer until it is a bar, and another drop comes off its end. What the bar opens comes out of its side. AppKit's glass container joins pieces that are close.
 #if compiler(>=6.2)
 import AppKit
 import SwiftUI
@@ -74,71 +74,96 @@ enum Flow {
 /// All glass in the corner at one moment.
 struct CornerDrops {
     struct Layout {
-        /// The Settings button's, from the top left of the game.
+        /// Of the dots, which is that of the bar's first icon, from the top left of the game.
         let center: CGPoint
-        let buttonSize: CGFloat
+        /// Of the dots, the bar and the button under it.
+        let width: CGFloat
+        let barLength: CGFloat
+        /// From one icon in the bar to the next.
+        let step: CGFloat
+        /// Between the bar and the button under it.
         let gap: CGFloat
-        /// The open sidebar.
-        let sidebar: Drop
+
+        /// From the dots down to the button under the bar.
+        var info: CGFloat { barLength + gap }
     }
 
     /// Pieces that are half as far from each other join. More than the gap, so that a neck lasts, but not by so much
     /// that pieces at rest change their shapes.
     static let reach: CGFloat = 12
+    private static let dotStep: CGFloat = 6
 
     let layout: Layout
-    /// The Settings button has its size.
+    /// The open field.
+    let field: Drop
+    /// The bar with the camera's choices.
+    let choices: CGRect
+    /// The dots are there.
     let grown: Double
-    /// The sound's drop has come off it.
+    /// They are the bar.
+    let stretched: Double
+    /// The button under it has come off.
     let split: Double
-    /// The sound's controls are out.
-    let opened: Double
-    /// The Settings button is the sidebar.
+    /// The field has come out of the bar.
     let expanded: Double
+    /// Out of this icon.
+    let source: Int
+    /// The camera's choices have come out of its button.
+    let popped: Double
 
-    private var radius: CGFloat { layout.buttonSize / 2 }
-    private var step: CGFloat { layout.buttonSize + layout.gap }
+    private var size: Double { Self.size(grown) }
 
-    // MARK: The buttons
+    // MARK: The glass
 
-    var settings: Drop {
-        let size = layout.buttonSize * Self.size(grown)
-        return Drop(center: layout.center, width: size, height: size)
-            .mixed(with: layout.sidebar, by: expanded)
+    /// The dots' drop, or the bar.
+    var bar: Drop {
+        let width = layout.width * size, length = width + (layout.barLength - layout.width) * stretched * size
+        return Drop(frame: CGRect(x: layout.center.x - width / 2, y: layout.center.y - width / 2, width: width, height: length),
+                    radius: width / 2)
     }
 
-    var sound: Drop {
+    /// Something on its way out of the bar, from inside of it at an icon.
+    private func out(of index: Int, to end: Drop, by part: Double) -> Drop {
+        guard part > 0 else { return .none }
+        return Drop(center: icon(index), width: layout.width * 0.8, height: layout.width * 0.8).mixed(with: end, by: part)
+    }
+
+    var opened: Drop { out(of: source, to: field, by: expanded) }
+    var camera: Drop { out(of: 2, to: Drop(frame: choices, radius: layout.width / 2), by: popped) }
+
+    /// Runs ahead of the bar's end.
+    var info: Drop {
         guard split > 0 else { return .none }
-        let size = layout.buttonSize * Self.size(split)
-        return Drop(center: CGPoint(x: layout.center.x - distance, y: layout.center.y), width: size, height: size)
+        let width = layout.width * size
+        return Drop(center: CGPoint(x: layout.center.x, y: layout.center.y + layout.info * split * size), width: width, height: width)
     }
 
-    /// Around both, which makes them one capsule until they are almost apart. Then it gets thin, and is their neck.
+    /// Around the bar's end and the button, which makes them one capsule until they are almost apart. Then it gets thin,
+    /// and is their neck.
     var bridge: Drop {
-        let height = min(sound.frame.height, settings.frame.height) * (1 - Flow.ease(split, 0.6, 0.9))
-        guard split > 0, expanded == 0, height > 0 else { return .none }
-        return Drop(center: CGPoint(x: layout.center.x - distance / 2, y: layout.center.y),
-                    width: distance + height, height: height)
+        let width = info.frame.width * (1 - Flow.ease(split, 0.6, 0.92)), end = bar.frame.maxY - bar.frame.width / 2
+        guard split > 0, width > 0, info.frame.midY > end else { return .none }
+        return Drop(center: CGPoint(x: layout.center.x, y: (end + info.frame.midY) / 2), width: width, height: info.frame.midY - end + width)
     }
 
     /// How far the pieces join. Nothing is to be rounded off while they are a capsule, which would make it thicker.
-    var joins: CGFloat { max(0.01, Self.reach * Flow.ease(split, 0.55, 0.9)) }
+    var joins: CGFloat { max(0.01, Self.reach * Flow.ease(split, 0.55, 0.92)) }
 
-    /// Both drops have the same size at every moment. As with the camera of iPhone Duo, their capsule gets its height
-    /// before its length: at 72% of the height, it has 40% of the length.
+    /// How much of its size something has that is a PART of the way there.
     static func size(_ part: Double) -> Double { 1 - pow(1 - min(max(part, 0), 1), 1.6) }
-    private var distance: CGFloat { step * pow(split, 1.6) }
 
-    // MARK: What is in the glass
+    // MARK: What is on it
 
-    /// The icons' size. They have room only when the drops are apart, so they come a little later and go a little earlier.
-    static func icon(_ part: Double) -> Double { size(part) * Flow.ease(part, 0.2, 0.8) }
-    /// The sidebar grows over the sound's button.
-    var uncovered: Double { 1 - Flow.ease(expanded, 0, 0.3) }
-    /// The buttons have become the switches. Nothing moves.
-    var switches: Double { Flow.ease(opened, 0, 1) }
-    /// The sliders do not move either. They only become clear and sharp.
-    var sliders: Double { Flow.ease(opened, 0.3, 0.95) }
+    /// The center of an icon in the bar. Each of the dots, which are side by side, goes to one of them.
+    func icon(_ index: Int) -> CGPoint {
+        CGPoint(x: layout.center.x + CGFloat(index - 1) * Self.dotStep * (1 - stretched) * size,
+                y: layout.center.y + CGFloat(index) * layout.step * stretched * size)
+    }
+
+    /// The dots get small while the icons get large.
+    var dots: Double { size * (1 - Flow.ease(stretched, 0.1, 0.5)) }
+    var icons: Double { size * Flow.ease(stretched, 0.25, 0.9) }
+    var infoIcon: Double { size * Flow.ease(split, 0.35, 0.95) }
 }
 
 /// The glass of all pieces. SwiftUI's kept a displaced copy of the game in it after it grew quickly, and turned

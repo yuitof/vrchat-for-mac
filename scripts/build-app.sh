@@ -131,7 +131,7 @@ swiftc -O -target arm64-apple-macos15.0 -parse-as-library -emit-library -module-
     -import-objc-header "$root/app/GameSidebar.h" \
     "$root/app/GameSidebar.swift" "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" \
     "$root/app/AudioSettings.swift" "$root/app/AudioLevels.swift" "$root/app/SoundControls.swift" \
-    "$root/app/GlassDrops.swift" "$root/app/GlassLens.swift" "$root/app/HostResources.swift" \
+    "$root/app/SoundField.swift" "$root/app/Counter.swift" "$root/app/GlassDrops.swift" "$root/app/GlassLens.swift" "$root/app/HostResources.swift" \
     -Xlinker -install_name -Xlinker @rpath/libvfm_sidebar.dylib \
     -o "$frameworks/libvfm_sidebar.dylib"
 plist="$app/Contents/Info.plist"

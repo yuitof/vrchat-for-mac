@@ -45,19 +45,13 @@ static float capsule_distance(float2 p, float2 half_size) {
     return mix(outside, color, half(saturate(0.5 - d)));
 }
 
-// LAYER with one wave on its way out from two drops, and clear where it is not. The drops are at FIRST and SECOND.
-// Each pushes a circle ahead, OUT and LATE from its center, and the wave is around both, narrower in the middle than
-// at the two ends. HEIGHT is 1 at most. Like water, the wave bends
-// what is under it, parts its colors a little and catches the light.
-[[ stitchable ]] half4 glass_ripple(float2 position, SwiftUI::Layer layer, float2 size, float2 first, float2 second,
-                                    float radius, float out, float late, float width, float height) {
-    float2 a = position - first, b = position - second;
-    float da = length(a) - out, db = length(b) - late;
-    // Blended just enough that the waist between them is round.
-    float reach = max(min(radius, 0.5 * distance(first, second)), 1e-3);
-    float h = saturate(0.5 + 0.5 * (da - db) / reach);
-    float d = mix(da, db, h) - reach * h * (1 - h);
-    float2 away = normalize(mix(normalize(a + 1e-4), normalize(b + 1e-4), h) + 1e-4);
+// LAYER with one round wave on its way OUT from CENTER, and clear where it is not. HEIGHT is 1 at most.
+// Like water, the wave bends what is under it, parts its colors a little and catches the light.
+[[ stitchable ]] half4 glass_ripple(float2 position, SwiftUI::Layer layer, float2 size, float2 center, float out,
+                                    float radius, float width, float height) {
+    float2 from = position - center;
+    float d = length(from) - out;
+    float2 away = normalize(from + 1e-4);
 
     float x = d / width;
     float crest = exp(-x * x), trough = exp(-(x + 1.7) * (x + 1.7));

@@ -1414,6 +1414,9 @@ not known.
 
 ## ADR-0053 — Sound controls in the game window that come out like water (requested by the project owner, 2026-12-25)
 
+ADR-0054 replaces the buttons and sliders of this decision. The way of the levels, the switch for echo
+suppression, the shaders and what was learned about the glass still apply.
+
 The project owner wants to see and change the sound during play without opening Settings: two buttons and two
 vertical sliders under them, in the style of Liquid Glass and without a second row of buttons. The sliders
 first had no panel behind them. The owner then asked for a field of glass there, with no glass on that glass.
@@ -1485,3 +1488,58 @@ mapped file would crash the VMM and the launcher. Readers check the numbers.
 control changed the file that the VMM reads, and the launcher refused values out of range. Through a
 loopback device, a gain of +6 dB put the outgoing level 5.9 dB over the incoming one, and a volume of
 −12 dB put it 12.0 dB under. VRChat itself, a person at the microphone and macOS 15 are still to be tested.
+
+## ADR-0054 — A bar beside the game window's fields (requested by the project owner, 2026-12-25)
+
+The project owner wants the buttons in one vertical bar, without glass of their own, and the camera out of the
+settings.
+
+**Decision.** Three dots, side by side in a circle of clear glass, are in the top right corner while the
+guest's pointer is free. They are gone during mouse-look.
+
+- **The dots** come with one round ripple through the game. When the pointer is within 40 points of them they
+  grow into a bar with a gear, a speaker and a camera, and a round button for the website comes off its lower
+  end like a drop. That has no ripple. Nothing fades: what goes shrinks.
+- **The gear and the speaker** each open a field of glass beside the bar, 10 points from the window's edges
+  and 8 from the bar, which stays. The open one has a circle around its icon, and the icon is filled. So is
+  the one under the pointer. All icons are white and none takes the accent color.
+- **While one is held,** its circle is a larger drop of clear glass that bends the icons under it. It goes with the
+  pointer from one icon to the other, and the field changes with it. A press that is let go far away does nothing.
+- **The camera** has no field. While its button is held, a second bar beside it has the qualities. The one that the
+  pointer slides to is white in a pale capsule, the others are slightly dimmed, and letting go takes it.
+- **The microphone's field** has the switches for echo suppression and voice isolation in its top right corner,
+  and the sound of the last seconds as bars that grow up and down from the middle. They show what the game gets, after
+  the gate and the gain, so there is no line for the threshold in them.
+- **The noise gate's threshold** is a dial at the left. Its red line stays in the middle, with as many marks
+  above as below, and the number beside it has no unit. Two fingers that swipe up or down anywhere on the field
+  turn it, up for a higher level also with natural scrolling. All the way down, the gate is off.
+- **Its number counts** like a mechanical counter: digits go down while it increases and up while it
+  decreases. The view is the one of the guest disk branch, where the owner asked for the same.
+- **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
+  macOS 26. The gain is automatic by default (ADR-0055).
+
+**Tried before:** a field of its own for the camera; dots one above the other; a threshold line that moved along a
+fixed scale and through the bars of the sound; bars that grew from the bottom; a higher field; a ripple around the
+whole bar; a bar that became the field; a drop in the accent color, and then icons in it.
+
+**[V]** In the real sidebar with a moving picture in place of VRChat, 67 checks pass: opening, closing and changing
+fields by clicks, drags, keys and swipes, the camera, the dial in both directions, and the settings.
+VRChat itself, a person at the microphone and macOS 15 are still to be tested.
+
+## ADR-0055 — Let the microphone's gain follow the voice (requested by the project owner, 2026-12-25)
+
+The game window no longer has a gain, and the owner wants the app to set it.
+
+**Decision.** Our own small rule sets the gain of Apple's limiter, which ADR-0050 already uses
+(`audio/src/loudness.rs`, numbers in `docs/audio.md`). It is on by default. The Settings window can turn it off for a
+fixed gain.
+
+- Apple's automatic gain is a part of its voice-processing I/O unit, which was rejected because it makes other apps
+  quieter (ADR-0050).
+- The gate and voice isolation decide what is a voice, so noise does not raise the gain. Where neither is on, steady
+  noise over −50 dBFS does **[I]**.
+- The microphone's own volume in macOS is not touched: other apps use it too.
+
+**[V]** In unit tests, the same voice-like signal at two levels 12 dB apart came out equally loud, at −13.7 dBFS at
+most, without clipping. In recordings of synthetic speech, a fan and a keyboard stayed silent, and people 15 dB
+quieter than the player got the player's gain of 4 dB and no more. A real voice is still to be tested.

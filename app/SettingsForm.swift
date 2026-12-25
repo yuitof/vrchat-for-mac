@@ -510,24 +510,17 @@ private struct SoundRows: View {
 }
 
 struct WebcamRows: View {
-    private static let qualities: [ChoicePicker.Choice] = [
+    static let qualities: [ChoicePicker.Choice] = [
         .init(id: "low", name: "Low", detail: "240 × 180, 10 fps"),
         .init(id: "balanced", name: "Balanced", detail: "320 × 240, 15 fps"),
         .init(id: "high", name: "High", detail: "400 × 300, 15 fps"),
     ]
 
     @ObservedObject var draft: SettingsDraft
-    @Environment(\.usesGlassControls) private var usesGlassControls
 
     var body: some View {
-        LabeledContent {
+        LabeledContent("Camera quality") {
             ChoicePicker(title: "Camera quality", choices: Self.qualities, selection: $draft.cameraQuality)
-        } label: {
-            Text("Camera quality")
-            // The sidebar's control has room only for the names.
-            if usesGlassControls, let detail = Self.qualities.first(where: { $0.id == draft.cameraQuality })?.detail {
-                Text(detail)
-            }
         }
     }
 }

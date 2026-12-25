@@ -12,8 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 NS_SWIFT_UI_ACTOR
 @protocol VfmGameSidebar <NSObject>
-// Adds the buttons for Settings and for sound to the top right corner of `gameView`. Each opens as the
-// sidebar, which covers the right side of the view. `openChanged` runs after `open` changes.
+// Adds three dots to the top right corner of `gameView`. They grow into a bar with buttons for Settings and
+// sound, which open a field of glass beside it, for the camera and for the website. `openChanged` runs after `open` changes.
 // `activateLauncher` hands the keyboard to the launcher, whose panel chooses a folder.
 - (instancetype)initWithWindow:(NSWindow *)window
                       gameView:(NSView *)gameView
@@ -23,13 +23,14 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, getter=isOpen) BOOL open;
 // A click beside the open sidebar closes it. It stays open if that changes a typed capacity, to say why.
 - (void)clickedBeside;
-// They are hidden at first. This grows the buttons from points, with a ripple in the game around them, or shrinks them. The menu's
-// Settings command works either way.
+// The dots are hidden at first. This grows them from a point, with a ripple in the game around them, or shrinks them.
+// The menu's Settings command works either way.
 @property(nonatomic) BOOL showsButton;
-// The place of the buttons in the window, or empty while there is none to click.
+// The dots are the bar. It needs `showsButton`.
+@property(nonatomic) BOOL expandsButton;
+// The place of the dots or of the bar in the window, or empty while there is nothing to click.
 @property(nonatomic, readonly) NSRect buttonFrame;
-// The place of the buttons in the window, also while they are hidden, or of the open sidebar. They take
-// on the game's color there.
+// The same place also while the dots are hidden, or that of the open field. The glass takes on the game's color there.
 @property(nonatomic, readonly) NSRect backdropFrame;
 // The average color of the game there, in sRGB.
 - (void)updateBackdropWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue;

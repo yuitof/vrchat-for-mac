@@ -17,6 +17,8 @@ struct AudioSettings: Codable, Equatable {
     var gate = true
     /// The level in dBFS below which the microphone is silent.
     var gateLevel = -50
+    /// Follows how loud the voice is (ADR-0055). GAIN is then not used.
+    var automaticGain = true
     var gain = 0
 
     var isValid: Bool {
@@ -31,7 +33,7 @@ struct AudioSettings: Codable, Equatable {
     }
 
     private static let keys = (volume: "gameVolume", echoSuppression: "echoSuppression", isolation: "voiceIsolation",
-                               gate: "noiseGate", gateLevel: "noiseGateLevel", gain: "microphoneGain")
+                               gate: "noiseGate", gateLevel: "noiseGateLevel", automaticGain: "automaticGain", gain: "microphoneGain")
 
     /// The saved settings. As with the other settings, a default value is stored as no value.
     static func load(from preferences: UserDefaults) -> Self {
@@ -41,6 +43,7 @@ struct AudioSettings: Codable, Equatable {
         settings.isolation = preferences.object(forKey: keys.isolation) as? Bool ?? settings.isolation
         settings.gate = preferences.object(forKey: keys.gate) as? Bool ?? settings.gate
         settings.gateLevel = level(preferences.object(forKey: keys.gateLevel), in: gateRange) ?? settings.gateLevel
+        settings.automaticGain = preferences.object(forKey: keys.automaticGain) as? Bool ?? settings.automaticGain
         settings.gain = level(preferences.object(forKey: keys.gain), in: gainRange) ?? settings.gain
         return settings
     }
@@ -55,6 +58,7 @@ struct AudioSettings: Codable, Equatable {
         store(Self.keys.isolation, isolation, default: standard.isolation)
         store(Self.keys.gate, gate, default: standard.gate)
         store(Self.keys.gateLevel, gateLevel, default: standard.gateLevel)
+        store(Self.keys.automaticGain, automaticGain, default: standard.automaticGain)
         store(Self.keys.gain, gain, default: standard.gain)
     }
 
@@ -69,7 +73,7 @@ struct AudioSettings: Codable, Equatable {
         echo \(echoSuppression ? "on" : "off")
         isolation \(isolation ? "on" : "off")
         gate \(gate ? String(gateLevel) : "off")
-        gain \(gain)
+        gain \(automaticGain ? "auto" : String(gain))
 
         """
     }
