@@ -41,7 +41,11 @@ swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     -o "$app/Contents/MacOS/GuideScreenshots"
 codesign --force --sign - "$app" 2>/dev/null
 
-GUIDE_OUTPUT="$work/png" "$app/Contents/MacOS/GuideScreenshots"
+# Settings shows the guest disk of a new installation, not this Mac's own.
+instance="$work/home/Library/Application Support/VRChat for Mac/Instances/default"
+mkdir -p "$instance"
+truncate -s 64G "$instance/system.img"
+HOME="$work/home" CFFIXED_USER_HOME="$work/home" GUIDE_OUTPUT="$work/png" "$app/Contents/MacOS/GuideScreenshots"
 
 mkdir -p "$output"
 # accessibility-prompt.webp and privacy-security.webp show macOS windows and are made by hand (ADR-0037).

@@ -10,10 +10,10 @@ import Foundation
 struct SettingsRequest: Codable {
     enum Action: String, Codable {
         case load, check, apply, chooseScreenshotsFolder, openWebsite
-        case addGuestDisk, cancelGuestDisk, showGuestDiskLog
+        case addGuestDisk, cancelGuestDisk, chooseComingDisk, showGuestDiskLog, deleteGuestDisk
 
         /// The user can take any time in the launcher's dialog. The launcher answers the rest at once.
-        var opensDialog: Bool { self == .chooseScreenshotsFolder || self == .addGuestDisk }
+        var opensDialog: Bool { self == .chooseScreenshotsFolder || self == .deleteGuestDisk }
     }
 
     static let maximumBytes = 8192
@@ -22,6 +22,12 @@ struct SettingsRequest: Codable {
     var configuration: VMConfiguration?
     var cameraQuality: String?
     var audio: AudioSettings?
+    /// The disk to create.
+    var newDisk: NewGuestDisk?
+    /// The name of the disk to delete.
+    var disk: String?
+    /// Whether the disk that is being created becomes the disk to use.
+    var isChosen: Bool?
 }
 
 struct SettingsReply: Codable {

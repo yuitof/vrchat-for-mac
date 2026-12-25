@@ -138,15 +138,17 @@ The launcher and development scripts use the default instance in
 `~/Library/Application Support/VRChat for Mac/Instances/default/`. It holds `system.img`
 and the SSH key pair in `ssh/`. `build-rootfs.sh` generates the key pair on a fresh installation.
 Other folders in `Instances/` hold more disks, each with its own Steam sign-in and VRChat
-installation. **Add Disk…** in the **Guest disk** list in the game window's Settings, or **Add…**
-beside it in the Settings window, creates one while VRChat runs: a release downloads the Linux
-system of its version, and any build can copy a `system.img`. Choose the disk as **Guest disk**, or
-click **Use It** when it is ready; it is used from the next launch. A release updates a disk with
-another version's system before starting it. To remove a disk, quit VRChat and delete its folder in
-`Instances/`.
-From a checkout, `VFM_INSTANCE=name scripts/build-rootfs.sh` builds a disk, and
-`scripts/build-rootfs.sh --image FILE` an image to copy. Scripts select an instance with
-`VFM_INSTANCE`.
+installation. To create one, use **New Disk…** in the **Disk to use** list in the game window's
+Settings, or **New…** beside it in the Settings window. The rows then ask for the new disk's name
+and capacity: press Return to create it, or Escape to go back. VRChat can keep running while the
+Linux system is downloaded. The new disk becomes the **Disk to use** when it is ready, from the next
+launch, unless you choose another one. To stop creating it, delete it. A release updates a disk with another version's system before starting it. To delete a disk, point at it
+in the list and click the trash button, or **Delete…** in the Settings window. After you confirm, its folder
+goes to the Trash with its Steam sign-in and VRChat installation. The disk that VRChat is running
+with and the only disk can't be deleted.
+An app built from a checkout gives new disks the Linux system of the last release before its commit. If
+you changed the guest's files, build the disk with `VFM_INSTANCE=name scripts/build-rootfs.sh`
+instead. Scripts select an instance with `VFM_INSTANCE`.
 To move an existing disk and key pair, quit VRChat, stop the VM, then run
 `scripts/guest-disk.sh --migrate` from the original checkout on the same volume.
 The shared `Window State/` folder stays at the top level of Application Support.
@@ -225,7 +227,7 @@ close the panel, click the gear again or beside the panel, press Escape, or swip
 trackpad. Drag from the gear to the speaker, or back, to change between their panels. For the camera's quality,
 hold the camera button, slide to the left, then up or down to a quality, and let go. For the noise gate, swipe up or down with two
 fingers while the speaker's panel is open. All the way down, the gate is off. Press the
-guest disk or the screenshots location for a list of the others, and drag to one or click it. **Add
+disk or the screenshots location for a list of the others, and drag to one or click it. **New
 Disk…** and **Add Location…** are at the end of the lists. Hold **−** or **+** to change the number
 of CPU cores faster and faster. Drag a slider to change the guest's memory or the disk's maximum
 capacity. The one for memory stops at common sizes from 8 GB up to all of the Mac's memory. That is a
@@ -233,8 +235,9 @@ limit: the VM takes only what VRChat uses, and macOS gets back what it frees. Ca
 has marks at 16, 32, 48, 64, 128 and 256 GiB, as far as the Mac's volume is larger, and at **Max**,
 the size of the volume. A slider is saved when you let go. For any other size, click the number,
 type and press Return. If the Mac does not have the space, a warning says how much fits, and the
-largest mark that fits is used. The arrow in the top left corner (**Reset**) returns to this Mac's
-recommended settings at once, and **i** under the bar opens the website. The game gets no
+largest mark that fits is used. Below what the disk's files need, a warning says how much that is, and
+it is used. The arrow in the top left corner (**Reset**) returns to this Mac's recommended settings at
+once and keeps the chosen disk, and **i** under the bar opens the website. The game gets no
 keyboard or mouse input while the panel is open, and the panel takes on some of the game's color.
 The dots show
 whenever the pointer is free, and not during mouse-look.
@@ -269,15 +272,15 @@ copy of the app if the guest disk is free. If the disk is open, the alert asks y
 the previous VM. Choose **Open Settings** to review your configuration. Closing Settings brings
 the alert back. **Quit** closes the app.
 
-You can edit **Virtual machine** settings during a session. **Applies next launch** appears below
-each section with changes for the next launch. A camera quality applies to the current session. In
-the Settings window, click **Apply**, then **Permit** to save. **Keep Editing** returns to the
+You can edit **Guest disk** and **Virtual machine** settings during a session. **Applies next
+launch** appears below each section with changes for the next launch. A camera quality applies to the
+current session. In the Settings window, click **Apply**, then **Permit** to save. **Keep Editing** returns to the
 draft, and **Cancel** closes Settings and discards unapplied edits. For a camera quality change
 alone, **Apply** is enough.
-**Maximum data capacity** is how much Steam, VRChat and its cache can take on the virtual disk. It
-applies at startup. The disk only takes space on the Mac as data is written. The capacity is at least
-16 GiB, or what the files on the disk need, and at most what fits on the Mac: its free space and what the
-disk takes already. It is 64 GiB by default, or 48, 32 or 16 GiB on a Mac without space for that. Lowering
+**Maximum data capacity** is how much Steam, VRChat and its cache can take on the chosen disk. Each guest
+disk has its own, and the list of disks shows it. It applies at startup. The disk only takes space on
+the Mac as data is written. The capacity is at least 16 GiB, or what the files on the disk need, and at
+most what fits on the Mac: its free space and what the disk takes already. It is 64 GiB by default, or 48, 32 or 16 GiB on a Mac without space for that. Lowering
 it deletes nothing, and **Clear Cache…** can make room for a lower one.
 VRChat's cache takes up to 30 GB, so it can fill a small disk. If less than 3 GiB is free at launch, a
 warning offers to clear the cache.

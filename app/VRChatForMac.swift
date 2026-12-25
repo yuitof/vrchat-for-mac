@@ -138,7 +138,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var diskSystemCheckDone = false
     private var updater: Process?
     private let guestDisks = GuestDisks(log: Runtime.logs.appending(path: "app-add-disk.log"))
-    private let guestDiskDialog = AddGuestDiskDialog()
+    /// Asks whether to delete a disk.
+    private var deletionAlert: NSAlert?
 
     @Published private(set) var savedConfiguration: VMConfiguration
     static let defaultCameraQuality = "balanced"
@@ -276,7 +277,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             "memoryGiB": host.defaultMemoryGiB,
             "vcpuQoSEnabled": Self.defaultVcpuQoSEnabled,
         ])
-        let capacity = preferences.integer(forKey: "diskCapacityGiB")
         // A value saved on another Mac may exceed this one: use the nearest value this Mac allows.
         let configuration = VMConfiguration(
             instance: preferences.string(forKey: "instance") ?? Self.defaultInstance,
@@ -284,13 +284,56 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             vcpuQoSEnabled: preferences.bool(forKey: "vcpuQoSEnabled"),
             memoryGiB: host.memoryRange.clamp(preferences.integer(forKey: "memoryGiB")),
             screenshotsFolder: preferences.string(forKey: "screenshotsFolder") ?? Self.defaultScreenshotsFolder,
-            diskCapacityGiB: capacity > 0 ? max(capacity, SettingsSnapshot.GuestDisk.minimumCapacityGiB) : 0
+            diskCapacityGiB: 0
         )
         launchConfiguration = configuration
         savedConfiguration = configuration
         savedCameraQuality = preferences.string(forKey: "cameraQuality") ?? Self.defaultCameraQuality
         savedAudio = .load(from: preferences)
         super.init()
+        adoptSharedCapacity()
+        savedConfiguration.diskCapacityGiB = savedCapacityGiB(configuration.instance)
+        // The installer finished it after the launcher had quit.
+        if let coming = preferences.string(forKey: Self.comingDiskKey), Self.validInstanceName(coming),
+           isDisk(diskURL(coming)) { useDisk(coming) }
+        launchConfiguration = savedConfiguration
+        guestDisks.useDisk = { [weak self] in self?.useDisk($0) }
+    }
+
+    /// The disk that is being created, if it is to be used when it is ready.
+    private static let comingDiskKey = "comingDisk"
+
+    private func useDisk(_ name: String) {
+        UserDefaults.standard.removeObject(forKey: Self.comingDiskKey)
+        UserDefaults.standard.set(name, forKey: "instance")
+        savedConfiguration.instance = name
+        savedConfiguration.diskCapacityGiB = savedCapacityGiB(name)
+    }
+
+    /// Earlier versions saved one capacity for all disks. The chosen disk keeps it.
+    private func adoptSharedCapacity() {
+        let key = "diskCapacityGiB", preferences = UserDefaults.standard
+        let capacity = preferences.integer(forKey: key), instance = savedConfiguration.instance
+        guard capacity > 0, Self.validInstanceName(instance), isDisk(diskURL(instance)) else { return }
+        do {
+            try saveCapacity(capacity, of: instance)
+            preferences.removeObject(forKey: key)
+        } catch {
+            NSLog("Could not move the maximum data capacity to its guest disk. %@", error.localizedDescription)
+        }
+    }
+
+    private func capacityURL(_ name: String) -> URL { diskURL(name).deletingLastPathComponent().appending(path: "capacity") }
+
+    /// The capacity that was chosen for a disk, or 0. It is next to the disk, so it goes where the disk goes.
+    private func savedCapacityGiB(_ name: String) -> Int {
+        guard let text = try? String(contentsOf: capacityURL(name), encoding: .utf8),
+              let capacity = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)), capacity > 0 else { return 0 }
+        return (SettingsSnapshot.GuestDisk.minimumCapacityGiB...1 << 20).clamp(capacity)
+    }
+
+    private func saveCapacity(_ capacity: Int, of name: String) throws {
+        try "\(capacity)\n".write(to: capacityURL(name), atomically: true, encoding: .utf8)
     }
 
     var activeConfiguration: VMConfiguration? { vm != nil || busy ? launchConfiguration : nil }
@@ -304,10 +347,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             .sorted { $0 != $1 && ($0 == Self.defaultInstance || ($1 != Self.defaultInstance && $0 < $1)) }
     }
 
-    /// The same names scripts/guest-disk.sh accepts in VFM_INSTANCE.
-    static func validInstanceName(_ name: String) -> Bool {
-        !name.isEmpty && name.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
-    }
+    static func validInstanceName(_ name: String) -> Bool { SettingsSnapshot.GuestDisk.isValidName(name) }
 
     private func diskURL(_ name: String) -> URL {
         instances.appending(path: name, directoryHint: .isDirectory).appending(path: "system.img")
@@ -318,7 +358,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
     }
 
-    private func diskCapacityGiB(_ name: String) -> Int {
+    private func diskSizeGiB(_ name: String) -> Int {
         let bytes = Int64((try? diskURL(name).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         return Int(bytes / Self.bytesPerGiB + (bytes % Self.bytesPerGiB == 0 ? 0 : 1))
     }
@@ -330,12 +370,16 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 
     /// The free space of the volume that holds the disk, with what macOS can clear for it.
     private func freeSpace(_ name: String) -> Int64? {
-        let values = try? diskURL(name).resourceValues(forKeys: [
-            .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
-        ])
+        let values = volumeValues(name, [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
         // Some volumes do not have the first one.
         if let free = values?.volumeAvailableCapacityForImportantUsage, free > 0 { return free }
         return values?.volumeAvailableCapacity.map(Int64.init)
+    }
+
+    /// Of the volume that holds the disk, or would hold a new one.
+    private func volumeValues(_ name: String, _ keys: Set<URLResourceKey>) -> URLResourceValues? {
+        [diskURL(name), instances, FileManager.default.homeDirectoryForCurrentUser].lazy
+            .compactMap { try? $0.resourceValues(forKeys: keys) }.first
     }
 
     /// The limits of a disk. Linux, Steam and VRChat take 10 GiB without VRChat's cache, and the files
@@ -344,30 +388,20 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         typealias Disk = SettingsSnapshot.GuestDisk
         let usage = diskUsage(name)
         let needed = max(Disk.minimumCapacityGiB, Int((usage + Self.bytesPerGiB - 1) / Self.bytesPerGiB) + 4)
-        let total = [diskURL(name), instances, FileManager.default.homeDirectoryForCurrentUser].lazy
-            .compactMap { try? $0.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity }
-            .first
+        let total = volumeValues(name, [.volumeTotalCapacityKey])?.volumeTotalCapacity
         let maximum = max(needed, total.map { Int(Int64($0) / Self.bytesPerGiB) } ?? 0)
         let available = freeSpace(name).map { min(maximum, Int((usage + $0) / Self.bytesPerGiB)) } ?? maximum
         // The disk's own size, unless the Mac has no space for it.
-        let size = diskCapacityGiB(name)
-        let unsaved = size > available ? min(size, Self.defaultCapacityGiB(needed: needed, available: available)) : size
-        return Disk(name: name, capacityGiB: unsaved, neededCapacityGiB: needed, availableCapacityGiB: available,
-                    maximumCapacityGiB: maximum)
-    }
-
-    /// 64 GiB, doubled until the files have room, then less in steps of 16 GiB until it fits on the Mac.
-    private static func defaultCapacityGiB(needed: Int, available: Int) -> Int {
-        var capacity = SettingsSnapshot.GuestDisk.defaultCapacityGiB
-        while capacity < needed + 4 { capacity *= 2 }
-        while capacity > available, capacity > 16 { capacity -= 16 }
-        return max(capacity, needed)
+        let size = diskSizeGiB(name)
+        let unsaved = size > available ? min(size, Disk.recommendedCapacityGiB(needed: needed, available: available)) : size
+        return Disk(name: name, savedCapacityGiB: savedCapacityGiB(name), sizeGiB: unsaved, neededCapacityGiB: needed,
+                    availableCapacityGiB: available, maximumCapacityGiB: maximum)
     }
 
     /// What the files can take in this session.
     private var launchCapacityGiB: Int {
         launchConfiguration.diskCapacityGiB > 0
-            ? launchConfiguration.diskCapacityGiB : guestDisk(launchConfiguration.instance).capacityGiB
+            ? launchConfiguration.diskCapacityGiB : guestDisk(launchConfiguration.instance).sizeGiB
     }
 
     var settingsSnapshot: SettingsSnapshot {
@@ -379,6 +413,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             hardware: hardware,
             host: host,
             disks: disks.map(guestDisk),
+            // No disk has an empty name.
+            newDisk: guestDisk(""),
             diskAddition: guestDisks.addition,
             saved: saved,
             cameraQuality: savedCameraQuality,
@@ -397,26 +433,23 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if configuration.instance != savedConfiguration.instance, !isDisk(diskURL(configuration.instance)) {
             return "Choose a guest disk in Application Support."
         }
-        if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
-            if let warning = guestDisk(configuration.instance).fitting(configuration.diskCapacityGiB).warning {
-                return "\(warning). Choose another maximum data capacity."
-            }
+        let disk = guestDisk(configuration.instance)
+        if configuration.diskCapacityGiB != disk.savedCapacityGiB,
+           let warning = disk.fitting(configuration.diskCapacityGiB).warning {
+            return "\(warning). Choose another maximum data capacity."
         }
         return nil
     }
 
-    /// The settings a new installation has on this Mac. The default guest disk is chosen only
-    /// when it exists.
+    /// The settings a new installation has on this Mac, for the saved disk.
     private var defaultConfiguration: VMConfiguration {
-        let instance = isDisk(diskURL(Self.defaultInstance)) ? Self.defaultInstance : savedConfiguration.instance
-        let disk = guestDisk(instance)
-        return VMConfiguration(
-            instance: instance,
+        VMConfiguration(
+            instance: savedConfiguration.instance,
             cpus: host.defaultCPUs,
             vcpuQoSEnabled: Self.defaultVcpuQoSEnabled,
             memoryGiB: host.defaultMemoryGiB,
             screenshotsFolder: Self.defaultScreenshotsFolder,
-            diskCapacityGiB: Self.defaultCapacityGiB(needed: disk.neededCapacityGiB, available: disk.availableCapacityGiB)
+            diskCapacityGiB: savedConfiguration.diskCapacityGiB
         )
     }
 
@@ -424,6 +457,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let message = settingsError(configuration) { return message }
         guard Self.cameraQualities.contains(cameraQuality) else { return "Choose a camera quality." }
         guard audio.isValid else { return "Choose a sound level in its range." }
+        // First, because only this can fail.
+        if configuration.diskCapacityGiB != savedCapacityGiB(configuration.instance) {
+            do { try saveCapacity(configuration.diskCapacityGiB, of: configuration.instance) } catch {
+                return "Could not save the maximum data capacity. \(error.localizedDescription)"
+            }
+        }
         let preferences = UserDefaults.standard
         // A default value is stored as no value, so a later default (another Mac, a new release) applies.
         func store<Value: Equatable>(_ key: String, _ value: Value, default defaultValue: Value) {
@@ -453,11 +492,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             savedAudio = audio
         }
         if configuration.instance != savedConfiguration.instance {
-            if configuration.instance == Self.defaultInstance {
-                preferences.removeObject(forKey: "instance")
-            } else {
-                preferences.set(configuration.instance, forKey: "instance")
-            }
+            store("instance", configuration.instance, default: Self.defaultInstance)
+            preferences.removeObject(forKey: Self.comingDiskKey)
         }
         if configuration.cpus != savedConfiguration.cpus {
             store("cpus", configuration.cpus, default: host.defaultCPUs)
@@ -471,11 +507,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if configuration.screenshotsFolder != savedConfiguration.screenshotsFolder {
             store("screenshotsFolder", configuration.screenshotsFolder, default: Self.defaultScreenshotsFolder)
         }
-        if configuration.diskCapacityGiB != savedConfiguration.diskCapacityGiB {
-            preferences.set(configuration.diskCapacityGiB, forKey: "diskCapacityGiB")
-        }
         savedConfiguration = configuration
-        guestDisks.chose(configuration.instance)
         return nil
     }
 
@@ -491,7 +523,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             }
         } else {
             window = LauncherSettingsWindow(
-                contentRect: NSRect(x: 0, y: 0, width: RuntimeSettings.width, height: 560),
+                contentRect: NSRect(x: 0, y: 0, width: RuntimeSettings.width, height: 616),
                 styleMask: [.titled, .closable, .resizable],
                 backing: .buffered,
                 defer: false
@@ -576,16 +608,101 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return folder
     }
 
-    /// The disk starts to be added when the dialog closes, and VRChat keeps running.
-    func addGuestDisk() async {
-        guard !guestDisks.isAdding else { return }
-        let parent = settingsWindow?.isVisible == true ? settingsWindow : nil
-        if let disk = await guestDiskDialog.run(over: parent, existing: availableInstances) {
-            guestDisks.add(disk.name, system: disk.system)
+    /// VRChat keeps running while the disk is created. The installer would update a disk that exists.
+    func addGuestDisk(_ disk: NewGuestDisk) -> String? {
+        guard !guestDisks.isAdding else { return "Another guest disk is being created." }
+        guard Self.validInstanceName(disk.name), disk.name.count <= SettingsDraft.NewDisk.maximumNameLength else {
+            return "Guest disk names use lowercase letters, digits and hyphens."
+        }
+        guard !FileManager.default.fileExists(atPath: diskURL(disk.name).path) else {
+            return "A guest disk named “\(disk.name)” already exists."
+        }
+        if let warning = guestDisk("").fitting(disk.capacityGiB).warning {
+            return "\(warning). Choose another maximum data capacity."
+        }
+        guestDisks.add(disk)
+        chooseComingDisk(true)
+        return nil
+    }
+
+    func deleteGuestDisk(_ name: String) async -> String? {
+        if let deletionAlert {
+            NSApp.activate()
+            deletionAlert.window.makeKeyAndOrderFront(nil)
+            return nil
+        }
+        // Checked again after the question: VRChat can start with the disk in the meantime.
+        func problem() -> String? {
+            settingsSnapshot.canDelete(name) ? nil : "“\(name)” can’t be deleted. VRChat is using it, or it is the only guest disk."
+        }
+        if let problem = problem() { return problem }
+        guard await confirmDeletion(of: name) else { return nil }
+        do {
+            // Another copy of the app can use it.
+            if try await inUse(diskURL(name)) { return "“\(name)” can’t be deleted, because another program is using it." }
+            if let problem = problem() { return problem }
+            try FileManager.default.trashItem(at: diskURL(name).deletingLastPathComponent(), resultingItemURL: nil)
+        } catch {
+            return "Could not move “\(name)” to the Trash. \(error.localizedDescription)"
+        }
+        if savedConfiguration.instance == name, let next = diskAfterDeleting(name) {
+            UserDefaults.standard.set(next, forKey: "instance")
+            savedConfiguration.instance = next
+            savedConfiguration.diskCapacityGiB = savedCapacityGiB(next)
+        }
+        // After a failed start, Retry uses this.
+        if launchConfiguration.instance == name { launchConfiguration = savedConfiguration }
+        // The list of disks comes from their folders.
+        objectWillChange.send()
+        return nil
+    }
+
+    /// The disk to use when the chosen one is deleted.
+    private func diskAfterDeleting(_ name: String) -> String? {
+        let others = availableInstances.filter { $0 != name }
+        return others.first { $0 == activeConfiguration?.instance } ?? others.first
+    }
+
+    private func confirmDeletion(of name: String) async -> Bool {
+        let alert = NSAlert()
+        deletionAlert = alert
+        defer { deletionAlert = nil }
+        let size = ByteCountFormatter.string(fromByteCount: diskUsage(name), countStyle: .file)
+        alert.messageText = "Move the guest disk “\(name)” to the Trash?"
+        alert.informativeText = "Its Steam sign-in and VRChat installation go with it. It takes \(size), which is free again once you empty the Trash."
+        if savedConfiguration.instance == name, let next = diskAfterDeleting(name) {
+            alert.informativeText += " VRChat will use “\(next)” the next time you open it."
+        }
+        alert.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        // AppKit ignores Quit while an alert is open. The launcher must still quit when the game closes.
+        alert.window.preventsApplicationTerminationWhenModal = false
+        if let settingsWindow, settingsWindow.isVisible {
+            return await alert.beginSheetModal(for: settingsWindow) == .alertFirstButtonReturn
+        }
+        // The game window asked. Open over it, also in its fullscreen space.
+        alert.window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        NSApp.activate()
+        return await withCheckedContinuation { continuation in
+            // Not from the main queue, which would stop until the alert closes, with all that runs VRChat.
+            RunLoop.main.perform {
+                MainActor.assumeIsolated { continuation.resume(returning: alert.runModal() == .alertFirstButtonReturn) }
+            }
         }
     }
 
-    func cancelGuestDisk() async { guestDisks.cancel() }
+    func cancelGuestDisk() async {
+        chooseComingDisk(false)
+        guestDisks.cancel()
+    }
+
+    func chooseComingDisk(_ isChosen: Bool) {
+        guestDisks.choose(isChosen)
+        guard isChosen, let coming = guestDisks.addition, coming.isRunning else {
+            return UserDefaults.standard.removeObject(forKey: Self.comingDiskKey)
+        }
+        UserDefaults.standard.set(coming.name, forKey: Self.comingDiskKey)
+    }
 
     func showGuestDiskLog() async { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
 
@@ -595,6 +712,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     /// The only page that the game window can open.
     private static let website = URL(string: "https://yuitof.github.io/vrchat-for-mac/")!
 
+    /// The disk to use in the last reply to the panel.
+    private var shownInstance: String?
+
     private func answer(_ request: SettingsRequest) async -> SettingsReply {
         var error: String?
         var folder: String?
@@ -602,9 +722,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         case .load:
             break
         case .check, .apply:
-            guard let configuration = request.configuration else {
+            guard var configuration = request.configuration else {
                 error = "The settings are incomplete."
                 break
+            }
+            // The panel does not know yet that a new disk has become the disk to use.
+            if savedConfiguration.instance != shownInstance, configuration.instance == shownInstance {
+                configuration.instance = savedConfiguration.instance
+                configuration.diskCapacityGiB = savedConfiguration.diskCapacityGiB
             }
             if !screenshotsFolders.contains(configuration.screenshotsFolder) {
                 error = "Choose the screenshots folder again."
@@ -618,16 +743,21 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             folder = await chooseScreenshotsFolder(from: savedConfiguration.screenshotsFolder)
             _ = focusGameWindow()
         case .addGuestDisk:
-            // The user names the disk in the launcher's own dialog.
-            await addGuestDisk()
-            if !guestDiskDialog.isOpen { _ = focusGameWindow() }
+            error = request.newDisk.map(addGuestDisk) ?? "The new disk’s name and capacity are missing."
         case .cancelGuestDisk:
             await cancelGuestDisk()
+        case .chooseComingDisk:
+            chooseComingDisk(request.isChosen ?? false)
         case .showGuestDiskLog:
             await showGuestDiskLog()
+        case .deleteGuestDisk:
+            // The user confirms it in the launcher's own alert.
+            error = await deleteGuestDisk(request.disk ?? "")
+            if deletionAlert == nil { _ = focusGameWindow() }
         case .openWebsite:
             NSWorkspace.shared.open(Self.website)
         }
+        shownInstance = savedConfiguration.instance
         return SettingsReply(snapshot: settingsSnapshot, error: error, screenshotsFolder: folder)
     }
 
@@ -739,7 +869,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         setMilestone(.checkingGuestImage)
         Task {
             do {
-                if try await guestDiskInUse() {
+                if try await inUse(disk) {
                     reportGuestDiskInUse()
                     return
                 }
@@ -796,7 +926,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return nil
     }
 
-    private func guestDiskInUse() async throws -> Bool {
+    /// Whether a program has the guest disk open.
+    private func inUse(_ disk: URL) async throws -> Bool {
         try await withCheckedThrowingContinuation { continuation in
             let check = Process()
             check.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
@@ -1157,7 +1288,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 
     private func retryStartup() async {
         do {
-            if try await guestDiskInUse() {
+            if try await inUse(disk) {
                 reportGuestDiskInUse()
                 return
             }

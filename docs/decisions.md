@@ -438,9 +438,9 @@ Migration supports both earlier disk locations and preserves the existing keys.
 **Consequences.** A guest can keep its matching identity across checkout and app updates.
 The current launcher and loopback endpoints serve one running instance.
 
-**Amendment (2026-12-19).** **Guest disk** in Settings chooses which instance the launcher boots,
-from the next launch. The launcher passes the name to its helper scripts in `VFM_INSTANCE`.
-One instance still runs at a time.
+**Amendment (2026-12-19).** **Disk to use** in Settings (at first **Guest disk**) chooses which
+instance the launcher boots, from the next launch. The launcher passes the name to its helper scripts
+in `VFM_INSTANCE`. One instance still runs at a time.
 
 ## ADR-0025: Register proton-dxmt before Steam starts (requested by the project owner, 2026-12-15)
 
@@ -880,9 +880,10 @@ than the Mac has.
   for the number alone (2026-12-25); the title of Settings has the Mac's memory. The recommended values are
   in the help.
 - **Reset** in Settings (first named Restore Defaults) fills the form with this Mac's defaults:
-  vCPUs, vCPU QoS on, guest memory, the standard screenshots folder, the `default` guest disk
-  (when it exists), its default capacity (ADR-0051) and Balanced camera quality. Apply saves them
-  and Cancel discards them.
+  vCPUs, vCPU QoS on, guest memory, the standard screenshots folder, the chosen guest disk's default
+  capacity (ADR-0051) and Balanced camera quality. Apply saves them and Cancel discards them. It chose
+  the `default` disk too until each disk had its own capacity (2026-12-25). Then it would have changed
+  a disk that Settings did not show, and another disk has another Steam sign-in.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
   release) applies to it.
 - `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory (or 8 GiB, if
@@ -1196,7 +1197,10 @@ round buttons are plain, with the same 10% white as the cards and the fields in 
 project owner, after they had looked like glass, lighter than the panel over a bright game). Their icons
 are always white. The panel's glass is AppKit's `NSGlassEffectView`, always dark:
 SwiftUI's regular glass kept a displaced copy of the game in it after it grew quickly, and turned
-light over a white game, under white text. **[V]** The panel does not fade in or out: the button grows
+light over a white game, under white text. AppKit's also stayed light, about every second time, when
+the button over a bright game changed its appearance to dark and grew: the panel was then 213 instead
+of 132 of 255 in sRGB, 147 even over black, and the lists on it looked like dark slabs. **[V]** The
+glass of ADR-0053 is dark from the start, so nothing changes its appearance any more. The panel does not fade in or out: the button grows
 into it, and it uncovers the settings. It is as high as its settings, and they scroll in a lower
 window. The title, the version and the buttons then stay in place. The panel's view has no safe area: with the
 title bar as one, the settings got an inset that changed while the panel grew, which left them scrolled by
@@ -1217,10 +1221,24 @@ at first the thumb was a capsule that always showed, and a held slider's bar too
 Without a thumb the bar fills the track at the last mark.
 `app/GlassLens.metal` draws
 the lens over the control's own picture. A build without Metal's compiler has no
-`GlassLens.metallib`, and its lens bends nothing. Guest disk and the screenshots location are fields
+`GlassLens.metallib`, and its lens bends nothing. The disk to use and the screenshots location are fields
 that grow into a list of the field's width around the current choice, for a click or a drag. The list
 shrinks into the field at the width of the new name, and its glass thins out only at the end. With
-Reduce Motion nothing lifts, stretches or ripples.
+Reduce Motion nothing lifts, stretches, ripples or counts.
+
+**The disk to use turns into the new disk's name as if something touched water** (requested by the
+project owner). The list closes first. Then rings run from the middle of the title and of the field to
+their ends, for 0.35 seconds. They bend the old ones, which blur at once, while the new ones come out of
+the blur, so there is always something in the row. They add no color. Escape does the same the other way
+round. The rings are a third shader in `app/GlassLens.metal`. A shader cannot draw AppKit's text field, so it draws a picture
+of the field, and the text field shows its text there once the water is still. It takes what is typed
+before that too. Without Metal's compiler the texts only blur. SwiftUI animated the shader's values a
+second time, so the rings lagged behind the blur and were never seen; the modifier turns that off.
+
+**The numbers of the sliders are counters** (requested by the project owner). A number passes all
+numbers on its way to the new one, on wheels like those of a mechanical counter: tens turn while the
+ones go from 9 to 0. The digits flow down while the number increases and up while it decreases, also
+below 0 dB, where they get smaller as the level increases. The Settings window has neither effect.
 
 **Website.** The panel's website button sends a request without an address. The launcher opens the
 one page it knows, so the sandboxed process cannot open others.
@@ -1270,58 +1288,87 @@ itself, where its glass blurred the live world. **[I]** The frame pacing over VR
 A test build must be outside the home folder: the executor's sandbox cannot read the app there, and
 Metal then fails to start.
 
-## ADR-0049 — Add guest disks from Settings (requested by the project owner, 2026-12-24)
+## ADR-0049 — Create guest disks from Settings (requested by the project owner, 2026-12-24)
 
-**Context.** **Guest disk** in Settings switches between instances (ADR-0024), but creating one
-needed a terminal. The app update also changes only the selected disk (ADR-0033), so with several
-disks, switching could start an older system than the app expects.
+**Context.** Settings switches between instances (ADR-0024), but creating one needed a terminal. The
+app update also changes only the selected disk (ADR-0033), so with several disks, switching could
+start an older system than the app expects.
 
 **Decision.**
-- **Add Disk…** in the **Guest disk** list of the game window's panel (ADR-0048), or **Add…** beside
-  the picker in the Settings window, asks for a name and runs the app's `install.sh --disk-only` with
-  that `VFM_INSTANCE`. The mode leaves the app alone. Creating a disk starts no VM, so it works
-  while VRChat runs. The disk gets its own SSH key and appears in `Instances/` only when complete.
-- The Linux system is the download of the app's own release, checked against `SHA256SUMS`, or a
-  copy of a `system.img` (`--system-image`). The copy is an APFS clone on the same volume. The
-  image must be an ext4 file system labelled `vfm-root` that no process has open. Builds from
-  source have no matching release, so they offer only the copy.
-- Both forms of Settings share the row that shows the progress, with Cancel, and how it ended
-  (`DiskAdditionRow` in `app/SettingsForm.swift`), so macOS 15 has the same feature as macOS 26. The
-  Settings window selects the new disk, and Apply saves the choice. The panel saves every change at
-  once, so there the row offers **Use It** instead. The next launch uses the disk.
-- The launcher shows the dialog in both cases: as a sheet of the Settings window, or as a window over
-  the game. The panel's process handles guest data and cannot open the user's files, so its requests
-  carry neither a name nor a path (`addGuestDisk`, `cancelGuestDisk`, `showGuestDiskLog`). While a disk
-  is being added, the open panel asks the launcher for the progress once a second.
+- **New Disk…** is in the **Disk to use** list of the game window's panel (ADR-0048), and **New…** beside
+  the picker in the Settings window. The row **Disk to use** then becomes the field for the new disk's
+  name, and the row below sets its capacity (ADR-0051). Return or the button at the end of the field
+  creates the disk, Escape goes back, and a warning takes the place of a row's title, so the section keeps
+  its size. The project owner asked for this in place of a separate dialog, without a row of buttons
+  (2026-12-25). Capital letters, spaces and underscores
+  become what folder names allow while the user types.
+- Creating runs the app's `install.sh --disk-only --capacity GIB` with that `VFM_INSTANCE`. The mode
+  leaves the app alone. Creating a disk starts no VM, so it works while VRChat runs. The disk gets its
+  own SSH key and appears in `Instances/` only when complete.
+- Every disk starts empty, with the Linux system downloaded from the app's own release and checked
+  against `SHA256SUMS`. A build from source uses the last release before its commit, which
+  `scripts/build-app.sh` records as `VFMSystemRelease`, or the latest release if the build did not know
+  it (a shallow clone). Such a system lacks changes to the guest made since. The first version could
+  copy a `system.img` instead, and a build from source offered nothing else. The project owner
+  rejected that (2026-12-25): users create new disks and need not have an image.
+- **Guest disk** is a section of its own, apart from **Virtual machine** (requested by the project
+  owner, 2026-12-25). **Disk to use** and the chosen disk's **Maximum data capacity** are rows in it. The
+  list of disks shows each one's capacity.
+- The new disk is the disk to use at once (requested by the project owner, 2026-12-25). A spinner takes
+  the place of the disk's symbol until it is ready, and there is no row for the progress and no Cancel
+  button. The title stays **Disk to use**: **Creating**, which never changed, looked stuck to the owner. The trash button in the list, or **Delete…** in the Settings window,
+  stops it without a question. The saved disk stays the old one until the new one is ready. Then the
+  launcher saves the new one, unless the user has chosen another one in the meantime. If the launcher quits
+  before that, it does so at the next start (`comingDisk` in its preferences). The first launch waits for
+  the disk. Only a failure adds a row, which says why and shows the log. macOS 15 has the same.
+- The panel's process handles guest data and cannot open the user's files, so the launcher does the
+  work and checks what the panel sends. `addGuestDisk` carries a name and a capacity. The name can only
+  have the characters of `scripts/guest-disk.sh`, at most 32, and must be free, so it cannot lead out of
+  `Instances/`. The capacity must fit on the Mac, and only one disk is created at a time. A panel under
+  a guest's control could thus create empty disks, but not reach other files or disks. While a
+  disk is being created, the open panel asks the launcher once a second whether it is ready.
 - The installer writes to `app-add-disk.log`, and the launcher follows that file. Closing the game
   quits the launcher, and the installer then finishes the disk by itself.
 - `install.sh` records the release of a disk's system in `Instances/NAME/system-version`, or
-  `unknown` for a copied image. A release build compares it with its own version before it starts
+  `unknown` for the latest one. A release build compares it with its own version before it starts
   a disk and runs `install.sh --disk-only` when they differ, which updates the disk as an app
   update does. A disk without a record gets the app's version: until now, updates always went to
   the disk that the app starts.
-- Settings does not delete disks. A disk holds a Steam sign-in and a VRChat installation, and its
-  folder can be deleted in Finder.
+- Settings deletes disks (requested by the project owner, 2026-12-25): with a trash button in the panel's
+  list, which takes the place of the size on the row under the pointer, or **Delete…** beside the picker
+  in the Settings window. The launcher asks first, in its own alert,
+  so the panel's process cannot delete a disk by itself. The folder goes to the Trash, because
+  a disk holds a Steam sign-in and a VRChat installation, and a mistake can be undone until the Trash
+  is emptied. The disk of the running virtual machine, one that another program has open and the
+  only disk cannot be deleted. When the chosen disk is deleted, the running or the first remaining
+  one is chosen.
+- The disk named `default` can be deleted too. `install.sh` without `VFM_INSTANCE`, as Homebrew and the
+  install command run it, then updates the disk that Settings has saved and does not create
+  `default` again.
 
-**Consequences.** **[V]** On the M1 Max (2026-12-24, macOS 26), with a separate home folder and other
-ports because a VM was running:
+**Consequences.** **[V]** On the M1 Max (2026-12-25, macOS 26), with a separate home folder and a
+moving or plain picture in place of VRChat:
 
-- **Panel**, in the real window code, sandbox and launcher with a moving picture in place of VRChat:
-  adding a disk, **Use It**, switching back, Cancel, the refusal of taken and invalid names, a failure with
-  its log, and quitting with the dialog open. Nothing was left behind after Cancel, and the panel asked
-  for the progress only while a disk was being added.
-- **Settings window**, which macOS 15 uses: adding a disk in a sheet, its progress, Apply, Cancel, the
-  refusal of a file that is not a system image, and quitting with the sheet open. In first-run Settings,
-  Launch VRChat saved the new disk. Without the panel's library the game window asked for this window.
-  macOS 15 itself is untested.
-- **Installer:** a disk by download and by copy, also when the launcher quit meanwhile. A sparse
-  10 GB image copied from another volume stayed sparse. In a copy with the test's home folder
-  and port, `--in-place` created and updated a disk.
-- **Whole app:** a disk recorded as 0.1.1 was updated when it was chosen, then booted, installed Steam and
-  reached the Steam sign-in window. A current disk started directly.
+- **Panel**, in the real window code, sandbox and launcher: creating a disk by download, with the
+  button and the Return key, Escape, and the refusal of a taken name and of a capacity that does not fit.
+  The new disk became the disk to use, also with the panel closed and after quitting partway, but not after
+  choosing another one meanwhile. Nothing was left of a disk that was stopped in the list. Deleting a disk, also the chosen one,
+  cancelling that, the refusal of a disk that another program had open, and quitting while the alert was open.
+- **Settings window**, which macOS 15 uses: creating a disk, stopping that, a failed download, and deleting the new
+  disk and `default`. macOS 15 itself is untested.
+- `install.sh` chose the saved disk only when `default` was missing and the saved one existed.
+- **Installer** of a build from source: it created a 64 GiB disk with the system of v0.1.3 in 69 seconds.
+  A build that did not know its release got the latest one, recorded as `unknown`. A release that does not
+  exist and stopping partway left no disk. In a copy with the test's home folder and port, `--in-place`
+  created a disk and updated it when it was recorded as 0.1.1, which starts the new disk once.
 
-Signing in to Steam and starting VRChat on an added disk were not tested. **Maximum data capacity**
-stays one setting for all disks (ADR-0051): a disk smaller than it grows at its next launch.
+**[V]** With the first version (2026-12-24), whose dialog could also copy an image, and not repeated:
+quitting while a disk was being added, a failure with its log, saving a new
+disk in first-run Settings, the Settings window in place of a missing panel library, and the whole
+app. There, a disk recorded as 0.1.1 was updated when it was chosen, then booted,
+installed Steam and reached the Steam sign-in window.
+
+Signing in to Steam and starting VRChat on an added disk were not tested.
 
 ## ADR-0050 — Isolate the voice, gate and amplify the microphone with Apple's audio units (requested by the project owner, 2026-12-24)
 
@@ -1403,6 +1450,15 @@ of deleted files goes back to the Mac.
 - `install.sh` refuses a new installation on a Mac with less than 16 GB free, before it downloads
   anything. The Homebrew cask runs the same script. An update needs 5 GB, for the download and the
   unpacked system, so a Mac that filled up later still gets updates.
+- Each disk has its own limit (requested by the project owner, 2026-12-25), so that users can switch
+  between disks of different sizes. It is the number in `Instances/NAME/capacity`, next to the disk, so
+  it goes where the disk goes and is gone with it. Without that file the disk's own size counts. A new
+  disk is created at the size that the user gives it and needs no file. At first `diskCapacityGiB` in the
+  launcher's preferences was one limit for all disks, and a high one enlarged every disk that was
+  started. The launcher moves a saved one to the chosen disk.
+- A choice below what the files need shows a warning and becomes what they need, as a choice above
+  what fits becomes what fits (requested by the project owner, 2026-12-25). The image's size does not
+  count for that, because a limit below it is what this decision is for.
 - **Clear Cache** lowers the least. It trims the file system at once, because the image on the Mac does
   not shrink before that and Linux trims it only once a week. Each launch trims it in the background too.
 - VRChat limits its cache to 30 GB and accepts no lower limit **[R]**
@@ -1410,6 +1466,11 @@ of deleted files goes back to the Mac.
   fill the disk. When less than 3 GiB is free at launch, the launcher says so before Steam starts, and
   offers to clear the cache.
 - A version of the app without this script keeps the last limit, and can only raise the disk's size.
+
+**[V]** (2026-12-25, a picture in place of VRChat) A saved shared limit of 128 GiB moved to the chosen disk.
+Switching between disks of 128 and 32 GiB showed each one's limit. On a disk whose image took 20 GiB,
+16 GiB became 25 GiB with "This disk’s files need 25 GiB", and 926 GiB became 128 GiB with "Only 153 GiB
+fits on this Mac". A disk created with 32 GiB had an image of 32 GiB.
 
 **[V]** In a VM on a copy of the prebuilt image (64 GiB, 1.1 GiB used), a limit of 20 GiB left 18.9 GiB
 free in 82 ms, the image on the Mac stayed at 1.1 GiB after 3 GB were written and deleted, a limit below

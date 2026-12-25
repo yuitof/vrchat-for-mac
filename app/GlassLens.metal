@@ -1,6 +1,7 @@
 // What the sidebar bends itself (app/GameSidebar.swift): the names under the lens that its segmented
-// control lifts its thumb into, and the game around its buttons when they appear. SwiftUI's own glass
-// can do neither: it does not show other glass, and has no waves. It also draws the edge of the buttons' glass.
+// control lifts its thumb into, the game around its buttons when they appear, and the row of the guest disk
+// when it asks for a new disk's name. SwiftUI's own glass can do none of it: it does not show other glass, and
+// has no waves. It also draws the edge of the buttons' glass.
 //
 // SPDX-License-Identifier: MIT
 #include <metal_stdlib>
@@ -106,4 +107,18 @@ static float ellipse_distance(float2 p, float2 half_size) {
     // The dark line is under the light one.
     half white = half(inside * light);
     return half4(half3(white), white + half(outside) * (1 - white)) * color.a;
+}
+
+// LAYER, a view with BOUNDS, while rings run over it from a touch in its middle. TIME goes from 0 to 1. The
+// rings are highest in between, so the view is still at both ends. They only bend it, and add no color.
+[[ stitchable ]] half4 water_touch(float2 position, SwiftUI::Layer layer, float4 bounds, float time) {
+    float2 p = position - bounds.xy - bounds.zw / 2;
+    float d = length(p);
+    // The rings have not reached the ends of the view at first.
+    float arrived = smoothstep(0.0, 16.0, time * 4 * (bounds.z / 2 + 30) - d);
+    float height = smoothstep(0.0, 0.16, time) * smoothstep(1.0, 0.5, time) * arrived;
+    float slope = sin(2 * M_PI_F * (d / 100 - 1.1 * time));
+    // They also lift what is on them a little, which is wider than it is high.
+    float2 bend = (p / max(d, 20.0) + float2(0, 0.5)) * 1.9 * height * slope;
+    return layer.sample(position + bend);
 }

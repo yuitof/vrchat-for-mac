@@ -148,7 +148,11 @@ final class GameSidebar: NSObject, VfmGameSidebar {
     private func show(_ part: SidebarPart, after old: SidebarPart?) {
         model.load()
         if old == nil { model.tone.start(with: model.backdrop) }
-        if old == .settings { Task { await model.save(withCapacity: true) } }
+        if old == .settings {
+            // Escape would close it first, out of sight.
+            model.draft?.newDisk = nil
+            Task { await model.save(withCapacity: true) }
+        }
         if model.barHold == nil { model.moveThumb(to: CGFloat(part.rawValue)) }
         // One field becomes another in the same glass.
         withAnimation(model.expanded ? animation(.spring(duration: 0.42, bounce: 0.16)) : nil) { model.presented = part }
@@ -188,6 +192,7 @@ final class GameSidebar: NSObject, VfmGameSidebar {
             guard !isOpen else { return }
             // Their keyboard shortcuts go too: the Escape key is the game's again.
             model.presented = nil
+            model.draft?.newDisk = nil
             hideUnusedOverlay()
         }
     }
@@ -411,6 +416,8 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// Also while it shrinks into its field.
     @Published var presentedList: String?
     @Published var highlightedRow: Int?
+    /// The pointer is on that row's Delete button.
+    @Published var highlightsRemoval = false
     @Published var listDrag: ListDrag?
     /// Whether the drag that is under way opened the list.
     var listDragOpened = false
@@ -651,16 +658,28 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         return await send(SettingsRequest(action: .chooseScreenshotsFolder))?.screenshotsFolder
     }
 
-    func addGuestDisk() async {
-        activateLauncher()
-        await send(SettingsRequest(action: .addGuestDisk))
+    func addGuestDisk(_ disk: NewGuestDisk) async -> String? {
+        guard let reply = await send(SettingsRequest(action: .addGuestDisk, newDisk: disk)) else { return Self.unavailable }
+        return reply.error
     }
 
     func cancelGuestDisk() async { await send(SettingsRequest(action: .cancelGuestDisk)) }
 
+    func chooseComingDisk(_ isChosen: Bool) async {
+        await send(SettingsRequest(action: .chooseComingDisk, isChosen: isChosen))
+    }
+
     func showGuestDiskLog() async {
         activateLauncher()
         await send(SettingsRequest(action: .showGuestDiskLog))
+    }
+
+    func deleteGuestDisk(_ name: String) async -> String? {
+        // A change that is not saved yet, such as the choice of another disk, comes first.
+        await save(withCapacity: false)
+        activateLauncher()
+        guard let reply = await send(SettingsRequest(action: .deleteGuestDisk, disk: name)) else { return Self.unavailable }
+        return reply.error
     }
 
     /// The launcher only answers, so the panel asks while a disk is being added.
@@ -723,23 +742,27 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         case .memory:
             isPossible = withAnimation(GlassTrack.settle) { draft.chooseMemory(value) }
         case .capacity:
-            draft.capacityText = String(value)
+            draft.shownCapacityText = String(value)
             isPossible = chooseCapacity()
         }
         if !isPossible { correctedTyping = .now }
     }
 
-    /// Saves the capacity, or the closest one that is possible. Returns whether it was possible.
+    /// Saves the capacity, or the closest one that is possible. A new disk's is only shown until the disk
+    /// is created. Returns whether it was possible.
     @discardableResult
     func chooseCapacity() -> Bool {
         let corrected = withAnimation(GlassTrack.settle) { draft?.correctCapacity() ?? false }
-        Task { await save(withCapacity: true) }
+        if draft?.newDisk == nil { Task { await save(withCapacity: true) } }
         return !corrected
     }
 
-    /// The Escape key closes what is open: a list, or the sidebar, which saves.
+    /// The Escape key closes what is open: a list, the name of a new disk, or the sidebar, which saves.
     func escape() {
         guard openList == nil else { return openList = nil }
+        if let draft, draft.newDisk != nil {
+            return withAnimation(.smooth(duration: 0.25)) { draft.newDisk = nil }
+        }
         guard draft?.capacityEdited == true else { return close() }
         Task { if await save(withCapacity: true) { close() } }
     }
@@ -1397,6 +1420,9 @@ private struct GlassSettings: View {
                         .padding(.horizontal, SidebarLayout.rowInset)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
+                GlassCard(title: "Guest disk", appliesNextLaunch: draft.guestDiskChangePending) {
+                    GuestDiskRows(draft: draft)
+                }
                 GlassCard(title: "Virtual machine", appliesNextLaunch: draft.virtualMachineChangesPending) {
                     VirtualMachineRows(draft: draft)
                 }
@@ -1435,6 +1461,7 @@ private struct GlassSettings: View {
                 }
             }
         }
+        .onChange(of: draft.newDisk == nil) { _, isNil in if isNil { model.takesKeyboard() } }
         .onChange(of: draft.configuration) { model.saveSoon() }
         .task(id: draft.snapshot.diskAddition?.isRunning) { await model.followDiskAddition() }
     }
@@ -1781,23 +1808,25 @@ private struct CapacityRow: View {
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
 
-    private var value: Int { Int(draft.capacityText) ?? SettingsSnapshot.GuestDisk.minimumCapacityGiB }
+    private var value: Int { Int(draft.shownCapacityText) ?? SettingsSnapshot.GuestDisk.minimumCapacityGiB }
 
     var body: some View {
-        SliderRow(title: "Maximum data capacity", warning: draft.capacityWarning ?? draft.capacityCorrection) {
+        SliderRow(title: "Maximum data capacity", warning: draft.capacityWarning ?? draft.shownCapacityCorrection) {
             TypedNumber(model: model, field: .capacity, title: "Maximum data capacity", value: value, unit: "GiB",
-                        name: value == draft.resizableDisk?.maximumCapacityGiB ? "Max" : nil,
-                        isEditable: draft.resizableDisk != nil)
+                        name: value == draft.shownDisk?.maximumCapacityGiB ? "Max" : nil,
+                        isEditable: draft.shownDisk != nil && draft.comingDisk == nil)
         } slider: {
-            if let disk = draft.resizableDisk {
+            if let disk = draft.shownDisk {
                 GlassSlider(title: "Maximum data capacity", unit: "GiB",
-                            value: Binding { value } set: { draft.capacityText = String($0) },
+                            value: Binding { value } set: { draft.shownCapacityText = String($0) },
                             scale: MarkedScale(marks: disk.marks)) {
                     model.chooseCapacity()
                 }
+                .disabled(draft.comingDisk != nil)
+                .opacity(draft.comingDisk != nil ? 0.4 : 1)
             }
         }
-        .modifier(Expiration(message: $draft.capacityCorrection))
+        .modifier(Expiration(message: $draft.shownCapacityCorrection))
     }
 }
 
@@ -1858,10 +1887,7 @@ private struct SliderRow<Number: View, Slider: View>: View {
             HStack {
                 ZStack(alignment: .leading) {
                     if let warning {
-                        Label(warning, systemImage: "exclamationmark.triangle.fill")
-                            .labelStyle(WarningLabelStyle())
-                            .accessibilityAddTraits(.updatesFrequently)
-                            .transition(.blurReplace)
+                        WarningLabel(warning).transition(.blurReplace)
                     } else {
                         Text(title).transition(.blurReplace)
                     }
@@ -1873,17 +1899,6 @@ private struct SliderRow<Number: View, Slider: View>: View {
             slider
         }
         .padding(.vertical, 8)
-    }
-}
-
-private struct WarningLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) {
-            configuration.icon.foregroundStyle(.yellow)
-            configuration.title
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
     }
 }
 
@@ -1927,7 +1942,14 @@ private struct TypedNumber: View {
                     .onChange(of: isFocused) { if !isFocused, isTyping { model.finishTyping() } }
                 Text(unit)
             } else {
-                Text(name ?? "\(value) \(unit)").modifier(RollingNumber(value: value))
+                ZStack(alignment: .trailing) {
+                    if let name {
+                        Text(name).transition(.blurReplace)
+                    } else {
+                        Counter(value: value, unit: unit).transition(.blurReplace)
+                    }
+                }
+                .animation(.smooth(duration: 0.2), value: name)
             }
         }
         .padding(.horizontal, 11)
@@ -2176,11 +2198,20 @@ private struct ListFields: PreferenceKey {
 
 /// A choice, or the place to add one.
 private struct ListLabel: View {
+    enum Removal { case possible, highlighted }
+
     static let height: CGFloat = 28
+    static let removalWidth: CGFloat = 16
     let title: String
     let symbol: String
+    /// At the other end of the row.
+    var detail: String?
+    /// The Delete button, in the place of the detail.
+    var removal: Removal?
     /// Shows a check mark in place of the symbol.
     var isChecked = false
+    /// Shows a spinner in place of both.
+    var isComing = false
     /// Never shortens the title.
     var isWhole = false
 
@@ -2188,14 +2219,28 @@ private struct ListLabel: View {
         HStack(spacing: 7) {
             // A symbol effect would not follow the row while it moves.
             ZStack {
-                Image(systemName: symbol).opacity(isChecked ? 0 : 1).scaleEffect(isChecked ? 0.5 : 1)
-                Image(systemName: "checkmark").opacity(isChecked ? 1 : 0).scaleEffect(isChecked ? 1 : 0.5)
+                Image(systemName: symbol).opacity(isChecked || isComing ? 0 : 1).scaleEffect(isChecked ? 0.5 : 1)
+                Image(systemName: "checkmark").opacity(isChecked && !isComing ? 1 : 0).scaleEffect(isChecked ? 1 : 0.5)
+                if isComing { Spinner().transition(.opacity) }
             }
+            .animation(.smooth(duration: 0.25), value: isComing)
             .font(.system(size: 12))
             .frame(width: 16)
             ZStack(alignment: .leading) {
                 Text(title).lineLimit(1).truncationMode(.middle).fixedSize(horizontal: isWhole, vertical: false)
                     .id(title).transition(.blurReplace)
+            }
+            if detail != nil || removal != nil {
+                Spacer(minLength: 4)
+                ZStack(alignment: .trailing) {
+                    if let detail { Text(detail).foregroundStyle(.secondary).fixedSize().opacity(removal == nil ? 1 : 0) }
+                    Image(systemName: "trash")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(removal == .highlighted ? 1 : 0.55))
+                        .opacity(removal == nil ? 0 : 1)
+                        .frame(width: Self.removalWidth)
+                }
+                .animation(.easeOut(duration: 0.12), value: removal)
             }
         }
         .font(.system(size: 13))
@@ -2214,7 +2259,7 @@ private struct ListField: View {
 
     var body: some View {
         let current = picker.choices.first { $0.id == picker.selection }
-        ListLabel(title: current?.name ?? picker.selection, symbol: picker.symbol ?? "")
+        ListLabel(title: current?.name ?? picker.selection, symbol: picker.symbol ?? "", isComing: current?.isComing == true)
             .foregroundStyle(.white)
             // The list has the name until it is back in the field.
             .opacity(model.presentedList == picker.title ? 0 : 1)
@@ -2227,8 +2272,15 @@ private struct ListField: View {
             .gesture(FieldList.drag(model, field: picker.title, opens: true))
             .accessibilityRepresentation {
                 Menu(current?.name ?? picker.selection) {
-                    ForEach(picker.choices) { choice in Button(choice.name) { picker.selection = choice.id } }
+                    ForEach(picker.choices) { choice in
+                        Button(choice.detail.map { "\(choice.name), \($0)" } ?? choice.name) { picker.selection = choice.id }
+                    }
                     if let add = picker.add { Button(add.name, action: add.perform) }
+                    if let remove = picker.remove {
+                        ForEach(picker.choices.filter(\.isRemovable)) { choice in
+                            Button("Delete \(choice.name)…", role: .destructive) { remove(choice.id) }
+                        }
+                    }
                 }
             }
     }
@@ -2274,6 +2326,7 @@ private struct FieldList: View {
     private var current: Int { picker.choices.firstIndex { $0.id == picker.selection } ?? 0 }
     private var rowCount: CGFloat { CGFloat(count + (picker.add == nil ? 0 : 1)) }
     private var gap: CGFloat { picker.add == nil ? 0 : Self.gap }
+    private var removes: Bool { picker.remove != nil && picker.choices.contains(where: \.isRemovable) }
 
     private var rowHeight: CGFloat {
         min(32, (size.height - 2 * Self.margin - 2 * Self.inset - gap) / rowCount)
@@ -2281,8 +2334,10 @@ private struct FieldList: View {
 
     private var frame: CGRect {
         let height = rowHeight * rowCount + gap + 2 * Self.inset
-        // As wide as the field, but with room for the place to add a choice.
-        let width = min(max(control.width, 146), size.width - 2 * SidebarLayout.cardInset)
+        // As wide as the field, but with room for the details, the buttons and the place to add a choice.
+        let hasDetails = picker.choices.contains { $0.detail != nil }
+        let width = min((hasDetails ? max(control.width + 60, 200) : max(control.width, 146)) + (removes ? 26 : 0),
+                        size.width - 2 * SidebarLayout.cardInset)
         let top = control.midY - Self.inset - (CGFloat(current) + 0.5) * rowHeight
         return CGRect(x: max(control.maxX - width, SidebarLayout.cardInset),
                       y: max(min(top, size.height - Self.margin - height), Self.margin),
@@ -2299,6 +2354,23 @@ private struct FieldList: View {
         return picker.add != nil && y >= CGFloat(count) * rowHeight + gap ? count : nil
     }
 
+    /// Whether POINT, which is in ROW, is on its Delete button.
+    private func isRemoval(at point: CGPoint, in row: Int?) -> Bool {
+        guard removes, let row, row < count, picker.choices[row].isRemovable else { return false }
+        return point.x > (opened ?? frame).maxX - Self.inset - 11 - ListLabel.removalWidth - 5
+    }
+
+    private func highlight(_ row: Int?, at point: CGPoint) {
+        if row != model.highlightedRow { model.highlightedRow = row }
+        let isRemoval = isRemoval(at: point, in: row)
+        if isRemoval != model.highlightsRemoval { model.highlightsRemoval = isRemoval }
+    }
+
+    private func removal(_ index: Int) -> ListLabel.Removal? {
+        guard removes, picker.choices[index].isRemovable, model.highlightedRow == index else { return nil }
+        return model.highlightsRemoval ? .highlighted : .possible
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             if isPresented {
@@ -2312,13 +2384,17 @@ private struct FieldList: View {
         .coordinateSpace(.settings)
         .gesture(Self.drag(model, field: picker.title, opens: false))
         .onContinuousHover(coordinateSpace: .settings) { phase in
-            if case .active(let point) = phase, isOpen, model.listDrag == nil { model.highlightedRow = row(at: point) }
+            if case .active(let point) = phase, isOpen, model.listDrag == nil { highlight(row(at: point), at: point) }
         }
         // Not while it closes: a click then is for what is under it.
         .allowsHitTesting(isOpen)
         .onChange(of: model.listDrag) { _, drag in if let drag, drag.field == picker.title { follow(drag) } }
         .onChange(of: isOpen) { _, isOpen in isOpen ? open() : close() }
         .onChange(of: model.expanded) { if !model.expanded { model.openList = nil } }
+        .onDisappear {
+            // The field can go while the list closes.
+            if model.presentedList == picker.title { model.presentedList = nil }
+        }
     }
 
     private var list: some View {
@@ -2341,7 +2417,8 @@ private struct FieldList: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(picker.choices.enumerated()), id: \.element.id) { index, choice in
                 // The text stays where it is in the field.
-                ListLabel(title: choice.name, symbol: picker.symbol ?? "", isChecked: index == current && isGrown,
+                ListLabel(title: choice.name, symbol: picker.symbol ?? "", detail: choice.detail,
+                          removal: removal(index), isChecked: index == current && isGrown, isComing: choice.isComing,
                           // On its way into a wider field, unless that has no room for it either.
                           isWhole: index == current && !isOpen && control.width < 270)
                     .padding(.horizontal, -Self.inset)
@@ -2378,17 +2455,36 @@ private struct FieldList: View {
         let moved = !model.listDragOpened
             || hypot(drag.location.x - drag.start.x, drag.location.y - drag.start.y) > 4
         let row = moved ? row(at: drag.location) : nil
-        if row != model.highlightedRow { model.highlightedRow = row }
+        highlight(row, at: drag.location)
         guard drag.isOver else { return }
         model.listDrag = nil
         model.listDragOpened = false
         // The click that opened the list leaves it open.
         guard moved else { return }
-        if let row, row == count { picker.add?.perform() }
+        if let row, row == count, let add = picker.add {
+            if add.changesField { leave(then: add.perform) } else { add.perform() }
+        }
+        let removes = isRemoval(at: drag.location, in: row)
+        if removes, let row { picker.remove?(picker.choices[row].id) }
         // The list shrinks to the new choice, and to the width of its name.
         withAnimation(reducesMotion ? .easeOut(duration: 0.15) : Self.resize) {
-            if let row, row < count { picker.selection = picker.choices[row].id }
+            if let row, row < count, !removes { picker.selection = picker.choices[row].id }
             model.openList = nil
+        }
+    }
+
+    /// The list shrinks into the field, which then has its name again before it changes.
+    private func leave(then change: @escaping () -> Void) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(reducesMotion ? 150 : 200))
+            var atOnce = Transaction()
+            atOnce.disablesAnimations = true
+            withTransaction(atOnce) {
+                isPresented = false
+                if model.presentedList == picker.title { model.presentedList = nil }
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+            change()
         }
     }
 
@@ -2402,6 +2498,7 @@ private struct FieldList: View {
 
     private func close() {
         model.highlightedRow = nil
+        model.highlightsRemoval = false
         withAnimation(.easeInOut(duration: 0.2).delay(reducesMotion ? 0 : 0.18)) { isGlass = false }
         withAnimation(reducesMotion ? .easeOut(duration: 0.15) : Self.resize, completionCriteria: .removed) {
             isGrown = false
