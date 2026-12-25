@@ -9,7 +9,7 @@
 //! SPDX-License-Identifier: MIT
 
 use crate::PERIOD_FRAMES;
-use crate::levels::{self, Levels, SILENCE};
+use crate::levels::{self, Levels, Source, level_db};
 use crate::settings::{self, Settings};
 use crate::units::{PEAK_LIMITER, PRE_GAIN, Samples, Unit, from_pcm, to_pcm};
 use std::sync::{Mutex, PoisonError};
@@ -177,18 +177,13 @@ impl Chain {
             }
             status = status.min(unit.run(samples, frames));
         }
-        self.levels.update(input, level_db(&samples[0][..frames]));
+        let output = level_db(&samples[0][..frames]);
+        self.levels.update(Source::Microphone, input, output);
         if status != 0 && !self.reported {
             self.reported = true;
             eprintln!("vfm-audio: microphone processing failed (OSStatus {status})");
         }
     }
-}
-
-/// RMS level relative to full scale.
-fn level_db(samples: &[f32]) -> f32 {
-    let power = samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32;
-    (10.0 * power.log10()).max(SILENCE)
 }
 
 #[cfg(test)]

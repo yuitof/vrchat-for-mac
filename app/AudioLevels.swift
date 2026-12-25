@@ -2,10 +2,16 @@
 
 import Darwin
 
-/// The microphone's levels while the game uses it, from a page that the VMM writes (audio/src/levels.rs).
-/// The launcher's Settings window and the game window's sidebar read it (ADR-0052).
+/// The microphone's and the game's levels while they are used, from a page that the VMM writes
+/// (audio/src/levels.rs). The launcher's Settings window and the game window's sidebar read it (ADR-0052).
 final class AudioLevels {
-    static let byteCount = 16
+    /// In dBFS: before and after what the sliders do to the sound.
+    struct Meter {
+        let input: Double
+        let output: Double
+    }
+
+    static let byteCount = 32
     private let page: UnsafeMutableRawPointer
 
     init?(path: String) {
@@ -20,12 +26,16 @@ final class AudioLevels {
 
     deinit { munmap(page, Self.byteCount) }
 
-    /// In dBFS: what the noise gate compares with its level, and what the game gets. Nil while the game does
-    /// not use the microphone.
-    var current: (input: Double, output: Double)? {
-        let written = page.load(fromByteOffset: 8, as: UInt64.self), now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+    /// Nil while the game does not listen. The input is what the noise gate compares with its level.
+    var microphone: Meter? { meter(at: 0) }
+    /// Nil while nothing plays.
+    var game: Meter? { meter(at: 16) }
+
+    private func meter(at offset: Int) -> Meter? {
+        let written = page.load(fromByteOffset: offset + 8, as: UInt64.self), now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         guard written <= now, now - written < 300_000_000 else { return nil }
-        let input = page.load(as: Float.self), output = page.load(fromByteOffset: 4, as: Float.self)
-        return input.isFinite && output.isFinite ? (Double(input), Double(output)) : nil
+        let input = page.load(fromByteOffset: offset, as: Float.self)
+        let output = page.load(fromByteOffset: offset + 4, as: Float.self)
+        return input.isFinite && output.isFinite ? Meter(input: Double(input), output: Double(output)) : nil
     }
 }

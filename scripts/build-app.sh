@@ -121,7 +121,7 @@ swiftc -O -target arm64-apple-macos15.0 -parse-as-library \
     "$root/app/Installer.swift" "$root/app/GuestDisks.swift" \
     "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" "$root/app/SettingsServer.swift" \
     "$root/app/CameraPermission.swift" "$root/app/AudioSettings.swift" "$root/app/AudioLevels.swift" \
-    "$root/app/MicrophoneControls.swift" "$root/app/MissionControlObserver.swift" \
+    "$root/app/SoundControls.swift" "$root/app/MissionControlObserver.swift" \
     "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
     -o "$macos/VRChatForMac"
@@ -130,7 +130,7 @@ swiftc -O -target arm64-apple-macos15.0 "$root/app/IconTool.swift" -o "$macos/vf
 swiftc -O -target arm64-apple-macos15.0 -parse-as-library -emit-library -module-name VfmSidebar \
     -import-objc-header "$root/app/GameSidebar.h" \
     "$root/app/GameSidebar.swift" "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" \
-    "$root/app/AudioSettings.swift" "$root/app/AudioLevels.swift" "$root/app/MicrophoneControls.swift" \
+    "$root/app/AudioSettings.swift" "$root/app/AudioLevels.swift" "$root/app/SoundControls.swift" \
     "$root/app/SoundStatus.swift" "$root/app/HostResources.swift" \
     -Xlinker -install_name -Xlinker @rpath/libvfm_sidebar.dylib \
     -o "$frameworks/libvfm_sidebar.dylib"

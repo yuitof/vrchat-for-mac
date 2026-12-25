@@ -1,4 +1,4 @@
-//! The microphone's levels as it is used, which Settings shows beside its slider (ADR-0052).
+//! The microphone's and the game's levels as they are used, which their sliders show (ADR-0052).
 //!
 //! The launcher creates the file named by `VFM_AUDIO_LEVELS`, with zeros. This process maps
 //! it and writes; the launcher and the game window's sidebar only read (app/AudioLevels.swift).
@@ -20,13 +20,24 @@ const FALL_PER_PERIOD: f32 = 0.3;
 
 /// dBFS as the bits of an `f32`, and when they were written, in ns of `CLOCK_UPTIME_RAW`.
 #[repr(C)]
-#[derive(Default)]
-struct Page {
-    /// What the gate compares with its level.
+struct Meter {
+    /// For the microphone, what the gate compares with its level.
     input: AtomicU32,
-    /// What the guest gets.
+    /// What the guest gets from the microphone, or the Mac from the game.
     output: AtomicU32,
     time: AtomicU64,
+}
+
+#[repr(C)]
+struct Page {
+    microphone: Meter,
+    game: Meter,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Source {
+    Microphone,
+    Game,
 }
 
 const CLOCK_UPTIME_RAW: u32 = 8;
@@ -88,7 +99,13 @@ pub(super) fn prepare() {
     page();
 }
 
-/// One microphone's levels, in dBFS.
+/// RMS level relative to full scale.
+pub(super) fn level_db(samples: &[f32]) -> f32 {
+    let power = samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32;
+    (10.0 * power.log10()).max(SILENCE)
+}
+
+/// One microphone's or output's levels, in dBFS.
 pub(super) struct Levels {
     input: f32,
     output: f32,
@@ -105,20 +122,24 @@ impl Default for Levels {
 
 impl Levels {
     /// Takes the levels of one more period.
-    pub(super) fn update(&mut self, input: f32, output: f32) {
+    pub(super) fn update(&mut self, source: Source, input: f32, output: f32) {
         self.input = input.max(self.input - FALL_PER_PERIOD);
         self.output = output.max(self.output - FALL_PER_PERIOD);
         if let Some(page) = page() {
-            self.write(page);
+            self.write(source, page);
         }
     }
 
-    fn write(&self, page: &Page) {
-        page.input.store(self.input.to_bits(), Ordering::Relaxed);
-        page.output.store(self.output.to_bits(), Ordering::Relaxed);
+    fn write(&self, source: Source, page: &Page) {
+        let meter = match source {
+            Source::Microphone => &page.microphone,
+            Source::Game => &page.game,
+        };
+        meter.input.store(self.input.to_bits(), Ordering::Relaxed);
+        meter.output.store(self.output.to_bits(), Ordering::Relaxed);
         // SAFETY: only reads a clock.
         let now = unsafe { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) };
-        page.time.store(now, Ordering::Release);
+        meter.time.store(now, Ordering::Release);
     }
 }
 
@@ -130,27 +151,28 @@ mod tests {
     #[test]
     fn levels_rise_at_once_fall_slowly_and_reach_the_file() {
         let path = std::env::temp_dir().join(format!("vfm-levels-{}", std::process::id()));
-        std::fs::write(&path, [0; 8]).unwrap();
-        assert!(open(&path).is_none(), "a short file");
         std::fs::write(&path, [0; 16]).unwrap();
+        assert!(open(&path).is_none(), "a short file");
+        std::fs::write(&path, [0; 32]).unwrap();
         let page = open(&path).expect("page");
 
         let mut levels = Levels::default();
-        levels.update(-20.0, -10.0);
+        levels.update(Source::Game, -20.0, -10.0);
         for _ in 0..10 {
-            levels.update(SILENCE, SILENCE);
+            levels.update(Source::Game, SILENCE, SILENCE);
         }
         assert!((levels.input + 23.0).abs() < 0.01 && (levels.output + 13.0).abs() < 0.01);
-        levels.update(-5.0, SILENCE);
-        levels.write(page);
+        levels.update(Source::Game, -5.0, SILENCE);
+        levels.write(Source::Game, page);
 
         let mut bytes = Vec::new();
         File::open(&path).unwrap().read_to_end(&mut bytes).unwrap();
         std::fs::remove_file(&path).unwrap();
         let level = |i: usize| f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
-        assert_eq!(level(0), -5.0);
-        assert!((level(4) + 13.3).abs() < 0.01);
-        let time = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
+        assert_eq!(bytes[..16], [0; 16], "the microphone's");
+        assert_eq!(level(16), -5.0);
+        assert!((level(20) + 13.3).abs() < 0.01);
+        let time = u64::from_le_bytes(bytes[24..32].try_into().unwrap());
         let now = unsafe { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) };
         assert!((time..time + 1_000_000_000).contains(&now), "{time} {now}");
     }
