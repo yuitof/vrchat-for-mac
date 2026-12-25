@@ -308,13 +308,14 @@ private enum SidebarLayout {
     static let buttonSize = (windowCornerRadius - margin) * 2
     /// From a field or the bar to the round buttons in it, and between those.
     static let buttonMargin: CGFloat = 7
-    /// Of a field, and of the bar's ends.
+    /// Of a field.
     static let cornerRadius = buttonSize / 2 + buttonMargin
-    static let barWidth = 2 * cornerRadius
+    /// Its circles have less space beside them than at the ends, where they are level with a field's buttons.
+    static let barWidth: CGFloat = 40
     /// From one icon in the bar to the next.
     static let iconStep = buttonSize + buttonMargin
     /// That of the sound's field.
-    static let barLength = barWidth + 2 * iconStep
+    static let barLength = 2 * cornerRadius + 2 * iconStep
     /// From the bar to the button under it and to what is beside it.
     static let buttonGap = margin
 
@@ -348,8 +349,8 @@ private enum SidebarLayout {
     }
 
     static func dotsFrame(in game: NSRect) -> NSRect {
-        let inset = margin + buttonMargin + buttonSize
-        return NSRect(x: game.maxX - inset, y: game.maxY - inset, width: buttonSize, height: buttonSize)
+        NSRect(x: game.maxX - margin - (barWidth + buttonSize) / 2, y: game.maxY - margin - buttonMargin - buttonSize,
+               width: buttonSize, height: buttonSize)
     }
 
     /// With the button under it.
@@ -360,8 +361,8 @@ private enum SidebarLayout {
 
     /// For the glass, from the top left.
     static func drops(in game: CGRect) -> CornerDrops.Layout {
-        .init(center: iconCenter(0, in: game), dotsWidth: buttonSize, width: barWidth, barLength: barLength, step: iconStep,
-              gap: buttonGap)
+        .init(center: iconCenter(0, in: game), dotsWidth: buttonSize, width: barWidth, barLength: barLength, top: cornerRadius,
+              step: iconStep, gap: buttonGap)
     }
 
     /// In the bar, from the top. The fields' icons are above it.
@@ -369,7 +370,7 @@ private enum SidebarLayout {
     private static let choiceWidth: CGFloat = 90
 
     static func iconCenter(_ index: Int, in game: CGRect) -> CGPoint {
-        CGPoint(x: game.width - margin - barWidth / 2, y: margin + barWidth / 2 + CGFloat(index) * iconStep)
+        CGPoint(x: game.width - margin - barWidth / 2, y: margin + cornerRadius + CGFloat(index) * iconStep)
     }
 
     /// The bar with the camera's choices, one beside each icon.
@@ -435,7 +436,8 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     var hasDrop: Bool { expanded || showsButton }
     /// It is the bar, with the button under it.
     var hasBar: Bool { holdsThumb || (holdsBar ? pointsAtBar : expanded || expandsButton) }
-    /// The settings' field goes to the window's edge, and the bar's buttons are in it, without glass of their own.
+    /// The settings' field goes to the window's edge, and the bar is over its corner, as three dots without
+    /// glass until the pointer comes.
     var holdsBar: Bool { expanded && presented == .settings }
     /// The pointer is over the bar in that field. Elsewhere there are only the dots.
     @Published private(set) var pointsAtBar = false
@@ -443,9 +445,9 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 
     /// POINT is from the top left of the GAME, or nil when the pointer has left the field.
     func followPointer(_ point: CGPoint?, in game: CGRect) {
-        let dots = SidebarLayout.iconCenter(0, in: game), reach = SidebarLayout.barWidth / 2
-        let height = pointsAtBar ? SidebarLayout.barLength : SidebarLayout.barWidth
-        let place = CGRect(x: dots.x - reach, y: dots.y - reach, width: 2 * reach, height: height).insetBy(dx: -4, dy: -4)
+        let width = SidebarLayout.barWidth, height = pointsAtBar ? SidebarLayout.barLength : 2 * SidebarLayout.cornerRadius
+        let place = CGRect(x: game.maxX - SidebarLayout.margin - width, y: SidebarLayout.margin, width: width, height: height)
+            .insetBy(dx: -4, dy: -4)
         if point.map(place.contains) == true {
             leavingBar?.cancel()
             leavingBar = nil
@@ -576,7 +578,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 
     func needs(of part: SidebarPart) -> SidebarLayout.Needs {
         switch part {
-        case .settings: .init(size: CGSize(width: 400 + GlassSettings.besideRows, height: headerHeight + rowsHeight), right: SidebarLayout.margin)
+        case .settings: .init(size: CGSize(width: 400, height: headerHeight + rowsHeight), right: SidebarLayout.margin)
         case .sound: .init(size: SoundField<EmptyView>.size, right: SidebarLayout.besideBar)
         }
     }
@@ -783,7 +785,7 @@ private struct SidebarView: View {
                         DropRim(drops: pieces, joins: drops.joins, shade: 0.35)
                         DropRim(drops: pieces, joins: drops.joins)
                     }
-                    .modifier(BarGlass(isInField: model.holdsBar, swipe: model.swipe))
+                    .modifier(BarGlass(isPlain: model.holdsBar && !model.hasBar, swipe: model.swipe))
                     if drops.popped > 0 { CameraChoices(model: model, drops: drops) }
                     BarIcons(model: model, drops: drops, infoPress: $infoPress)
                 }
@@ -906,16 +908,16 @@ private extension Animation {
     }
 }
 
-/// The bar's glass gives way to that of a field with the bar in it. It is back when the field is swiped away from it.
+/// The dots in a field are on its glass and have none. It is back when the field is swiped away from them.
 @available(macOS 26.0, *)
 private struct BarGlass: ViewModifier {
-    let isInField: Bool
+    let isPlain: Bool
     @ObservedObject var swipe: SidebarSwipe
 
     func body(content: Content) -> some View {
         content
-            .opacity(isInField ? min(swipe.distance / 60, 1) : 1)
-            .animation(.easeOut(duration: 0.22), value: isInField)
+            .opacity(isPlain ? min(swipe.distance / 60, 1) : 1)
+            .animation(.easeOut(duration: 0.22), value: isPlain)
     }
 }
 
@@ -1024,9 +1026,6 @@ private struct BarSymbols: View {
         index == model.chosenIcon || index == hovered && model.hasBar && !model.holdsThumb
     }
 
-    /// In a field it stays a plain circle: there is no glass on glass.
-    private var liftsThumb: Bool { model.holdsThumb && !model.holdsBar }
-
     /// Around the bar, for the glass, which is wider.
     private static let room: CGFloat = 16
 
@@ -1034,7 +1033,7 @@ private struct BarSymbols: View {
         let frame = drops.bar.frame.insetBy(dx: -Self.room, dy: -Self.room)
         // The model moves it.
         Animated(model.thumbPlace) { thumb in
-            Animated(liftsThumb ? 1.0 : 0) { lift in
+            Animated(model.holdsThumb ? 1.0 : 0) { lift in
                 Animated(model.hasThumb ? 1.0 : 0) { size in
                     let center = CGPoint(x: drops.layout.center.x - frame.minX, y: drops.icon(0).y - frame.minY + thumb * drops.layout.step)
                     let width = (SidebarLayout.buttonSize + 18 * lift) * size, strength = min(max(lift, 0), 1)
@@ -1063,7 +1062,7 @@ private struct BarSymbols: View {
                 }
                 .animation(reducesMotion ? nil : model.hasThumb ? .spring(duration: 0.3, bounce: 0.25) : .easeIn(duration: 0.18), value: model.hasThumb)
             }
-            .animation(reducesMotion ? nil : liftsThumb ? GlassTrack.lift : GlassTrack.settle, value: liftsThumb)
+            .animation(reducesMotion ? nil : model.holdsThumb ? GlassTrack.lift : GlassTrack.settle, value: model.holdsThumb)
         }
         .offset(x: frame.minX, y: frame.minY)
     }
@@ -1379,9 +1378,6 @@ private struct RippleView: View {
 /// Settings laid out like a Liquid Glass sheet in iOS.
 @available(macOS 26.0, *)
 private struct GlassSettings: View {
-    /// For the bar's buttons, which are in the field too. They have the same space on both sides.
-    static let besideRows = SidebarLayout.barWidth - SidebarLayout.cardInset
-
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
 
@@ -1403,7 +1399,6 @@ private struct GlassSettings: View {
                 }
             }
             .padding(SidebarLayout.cardInset)
-            .padding(.trailing, Self.besideRows)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.measured(rows: $0) }
             .padding(.top, model.headerHeight)
         }

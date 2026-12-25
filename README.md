@@ -218,7 +218,7 @@ The first game window opens at 16:9, about 80% of the display, centered on the s
 After that, the game window remembers its size, position, and fullscreen mode between launches.
 On macOS 26 and later, Settings opens inside the game window. The three dots in the window's top right
 corner become a bar with buttons when the pointer comes close. Click the gear there, or choose **Settings…** in the
-game's app menu (Command-comma). A Liquid Glass panel opens around the bar, which is three dots again until
+game's app menu (Command-comma). A Liquid Glass panel opens under the bar, which is three dots again until
 the pointer is over it. Changes are saved as you make them.
 **Applies next launch** beside a section's title marks what the running session does not use yet. To
 close the panel, click the gear again or beside the panel, press Escape, or swipe to the right with two fingers on the

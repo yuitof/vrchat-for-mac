@@ -1502,13 +1502,14 @@ guest's pointer is free. They are gone during mouse-look.
   end like a drop. That has no ripple. Nothing fades: what goes shrinks.
 - **The gear and the speaker** each open a field of glass. The open one has a circle around its icon, and the icon
   is filled. So is the one under the pointer. All icons are white and none takes the accent color.
-- **Everything is on one grid.** Circles are 32 points wide and 7 from each other and from the edge of what they are
-  in. Three of them make the bar 46 wide and 124 high, which is the height of the sound's field beside it and
-  of the camera's qualities, each level with an icon. All glass is 10 points from the window and from other glass.
-- **The bar is in the settings' field.** Its first icon has the place of a round button in that field's corner, so
-  the field goes to the window's edge and nothing moves. There is no glass on glass: the icons are on the field
-  itself, and the circle stays plain while it is held. There it is only the three dots until the pointer is
-  over the bar, and there is no button for the website.
+- **Everything is on one grid.** Circles are 32 points wide and 7 from each other and from the ends of what they are
+  in. Three of them make the bar 124 high, which is the height of the sound's field beside it and of the
+  camera's qualities, each level with an icon. The bar is 40 wide, with less space beside its circles than at
+  its ends. All glass is 10 points from the window and from other glass.
+- **The settings' field goes to the window's edge, under the bar.** Its rows have the whole width, and the bar
+  covers a little of their corner. Until the pointer is over it the bar is only the three dots, in a plain circle
+  without glass of its own on the field's. As a bar it has glass, like the list of guest disks, because it is
+  over the field and not in it. There is no button for the website there.
 - **A press opens a field at once,** not its release. While the button is held, its circle is a larger drop of clear
   glass that bends the icons under it. It goes with the pointer up and down the bar, over all three icons, and what
   is beside the bar changes with it. A click on the open one closes it, on the release.

@@ -81,13 +81,15 @@ struct CornerDrops {
         /// Of the bar and the button under it.
         let width: CGFloat
         let barLength: CGFloat
+        /// From the bar's top to its first icon.
+        let top: CGFloat
         /// From one icon in the bar to the next.
         let step: CGFloat
         /// Between the bar and the button under it.
         let gap: CGFloat
 
         /// From the dots down to the button under the bar.
-        var info: CGFloat { barLength + gap }
+        var info: CGFloat { barLength - top + gap + width / 2 }
     }
 
     /// Pieces that are half as far from each other join. More than the gap, so that a neck lasts, but not by so much
@@ -121,7 +123,8 @@ struct CornerDrops {
     var bar: Drop {
         let width = (layout.dotsWidth + (layout.width - layout.dotsWidth) * stretched) * size
         let length = width + (layout.barLength - layout.width) * stretched * size
-        return Drop(frame: CGRect(x: layout.center.x - width / 2, y: layout.center.y - width / 2, width: width, height: length),
+        let top = (layout.dotsWidth / 2 + (layout.top - layout.dotsWidth / 2) * stretched) * size
+        return Drop(frame: CGRect(x: layout.center.x - width / 2, y: layout.center.y - top, width: width, height: length),
                     radius: width / 2)
     }
 
