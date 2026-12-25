@@ -222,7 +222,7 @@ game's app menu (Command-comma). A Liquid Glass panel opens beside the bar. Chan
 **Applies next launch** beside a section's title marks what the running session does not use yet. To
 close the panel, click the gear again or beside the panel, press Escape, or swipe to the right with two fingers on the
 trackpad. Drag from the gear to the speaker, or back, to change between their panels. For the camera's quality,
-hold the camera button, slide to a quality and let go. For the noise gate, swipe up or down with two
+hold the camera button, slide to the left, then up or down to a quality, and let go. For the noise gate, swipe up or down with two
 fingers while the speaker's panel is open. All the way down, the gate is off. Press the
 guest disk or the screenshots location for a list of the others, and drag to one or click it. **Add
 Disk…** and **Add Location…** are at the end of the lists. Hold **−** or **+** to change the number

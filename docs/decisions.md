@@ -1503,13 +1503,15 @@ guest's pointer is free. They are gone during mouse-look.
 - **The gear and the speaker** each open a field of glass beside the bar, 10 points from the window's edges
   and 8 from the bar, which stays. The open one has a circle around its icon, and the icon is filled. So is
   the one under the pointer. All icons are white and none takes the accent color.
-- **While one is held,** its circle is a larger drop of clear glass that bends the icons under it. It goes with the
-  pointer from one icon to the other, and the field changes with it. A press that is let go far away does nothing.
-- **The camera** has no field. While its button is held, a second bar beside it has the qualities. The one that the
-  pointer slides to is white in a pale capsule, the others are slightly dimmed, and letting go takes it.
+- **A press opens a field at once,** not its release. While the button is held, its circle is a larger drop of clear
+  glass that bends the icons under it. It goes with the pointer up and down the bar, over all three icons, and what
+  is beside the bar changes with it. A click on the open one closes it, on the release.
+- **The camera** has no field. While the bar is held there, a second bar beside it has the qualities. Up and down left of
+  the bar moves through them and leaves the icon. The one that the pointer is on is white in a pale capsule, the
+  others are slightly dimmed, and letting go takes it. On the bar itself, letting go changes nothing.
 - **The microphone's field** has the switches for echo suppression and voice isolation in its top right corner,
-  and the sound of the last seconds as bars that grow up and down from the middle. They show what the game gets, after
-  the gate and the gain, so there is no line for the threshold in them.
+  and the sound now as bars that grow up and down from the middle, one for each pitch (ADR-0056). They show what
+  the game gets, after the gate and the gain, so there is no line for the threshold in them.
 - **The noise gate's threshold** is a dial at the left. Its red line stays in the middle, with as many marks
   above as below, and the number beside it has no unit. Two fingers that swipe up or down anywhere on the field
   turn it, up for a higher level also with natural scrolling. All the way down, the gate is off.
@@ -1519,10 +1521,10 @@ guest's pointer is free. They are gone during mouse-look.
   macOS 26. The gain is automatic by default (ADR-0055).
 
 **Tried before:** a field of its own for the camera; dots one above the other; a threshold line that moved along a
-fixed scale and through the bars of the sound; bars that grew from the bottom; a higher field; a ripple around the
+fixed scale and through the bars of the sound; bars that grew from the bottom, and bars for the last seconds; a higher field; a ripple around the
 whole bar; a bar that became the field; a drop in the accent color, and then icons in it.
 
-**[V]** In the real sidebar with a moving picture in place of VRChat, 67 checks pass: opening, closing and changing
+**[V]** In the real sidebar with a moving picture in place of VRChat, 72 checks pass: opening, closing and changing
 fields by clicks, drags, keys and swipes, the camera, the dial in both directions, and the settings.
 VRChat itself, a person at the microphone and macOS 15 are still to be tested.
 
@@ -1543,3 +1545,18 @@ fixed gain.
 **[V]** In unit tests, the same voice-like signal at two levels 12 dB apart came out equally loud, at −13.7 dBFS at
 most, without clipping. In recordings of synthetic speech, a fan and a keyboard stayed silent, and people 15 dB
 quieter than the player got the player's gain of 4 dB and no more. A real voice is still to be tested.
+
+## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
+
+The bars in the microphone's field are pitches from low to high, and their heights are how loud each one is now.
+
+**Decision.** The VMM works them out from what the guest gets, with Accelerate's Fourier transform
+(`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
+
+- 40 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
+  than the transform can tell apart, so neighbours there look alike.
+- The window adds 3 dB for each octave over 1 kHz and takes as much off below it, because voices have less of the high pitches.
+- The file still has no samples. It is in a private folder, and the guest cannot read it.
+
+**[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
+through the whole chain, the shape followed the words and was flat in silence.

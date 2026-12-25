@@ -370,7 +370,7 @@ private enum SidebarLayout {
                       width: size.width, height: size.height)
     }
 
-    /// The choice at the height of POINT, also over the button, or nil further away.
+    /// The choice at the height of POINT, which is left of the bar, or nil further away.
     static func choice(at point: CGPoint, of count: Int, current: Int, in game: CGRect) -> Int? {
         let frame = choices(count, current: current, in: game)
         let reach = CGRect(x: frame.minX - 24, y: frame.minY - 16, width: game.width - frame.minX + 24, height: frame.height + 32)
@@ -428,12 +428,13 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// It is the bar, with the button under it.
     var hasBar: Bool { expanded || expandsButton || holdsThumb }
 
-    /// A press on the icon of a field, which can go on to the other one.
+    /// A press on the bar, which can go on from one icon to the next.
     struct BarHold: Equatable {
         /// From the icon's center to the pointer.
         let grip: CGFloat
+        /// The press was on the icon of the open field, which a click closes.
+        let closes: Bool
         var hasMoved = false
-        var isFar = false
     }
 
     @Published private(set) var barHold: BarHold?
@@ -441,7 +442,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     @Published private(set) var thumbPlace: CGFloat = 0
     var hasThumb: Bool { expanded || holdsThumb }
     /// It is then a drop of glass.
-    var holdsThumb: Bool { barHold != nil || picksCamera }
+    var holdsThumb: Bool { barHold != nil }
     var chosenIcon: Int? { hasThumb ? Int(thumbPlace.rounded()) : nil }
 
     /// A new one appears in its place.
@@ -450,39 +451,62 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         withAnimation(hasThumb && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? animation : nil) { thumbPlace = place }
     }
 
-    /// DRAG is the press in the window. The open field changes with the icon that it is on.
+    /// DRAG is the press in the window. What an icon has shows at once, and changes with the icon that the pointer is on.
+    /// Left of the bar the pointer is for the camera's choices, and the icon stays.
     func followBar(_ drag: MousePress.Drag?, in game: CGRect) {
         guard let drag else { return }
-        let first = SidebarLayout.iconCenter(0, in: game), y = drag.start.y - first.y
+        let first = SidebarLayout.iconCenter(0, in: game), last = SidebarLayout.cameraIcon
         if barHold == nil {
-            let icon = Int((y / SidebarLayout.iconStep).rounded()), grip = y - CGFloat(icon) * SidebarLayout.iconStep
-            guard hasBar, !picksCamera, SidebarPart(rawValue: icon) != nil,
-                  hypot(drag.start.x - first.x, grip) <= SidebarLayout.buttonSize / 2 else { return }
+            let y = drag.start.y - first.y, icon = Int((y / SidebarLayout.iconStep).rounded())
+            let grip = y - CGFloat(icon) * SidebarLayout.iconStep
+            guard hasBar, 0...last ~= icon, hypot(drag.start.x - first.x, grip) <= SidebarLayout.buttonSize / 2 else { return }
             moveThumb(to: CGFloat(icon))
-            barHold = BarHold(grip: grip)
+            barHold = BarHold(grip: grip, closes: expanded && presented?.rawValue == icon)
+            showIcon(icon)
         }
-        guard var hold = barHold else { return }
+        guard var hold = barHold, let old = chosenIcon else { return }
         hold.hasMoved = hold.hasMoved || hypot(drag.translation.width, drag.translation.height) > 4
-        hold.isFar = abs(drag.translation.width) > 60
         if hold != barHold { barHold = hold }
         guard hold.hasMoved else { return }
-        let old = chosenIcon, last = CGFloat(SidebarPart.sound.rawValue)
-        moveThumb(to: min(max((y + drag.translation.height - hold.grip) / SidebarLayout.iconStep, 0), last),
+        let point = CGPoint(x: drag.start.x + drag.translation.width, y: drag.start.y + drag.translation.height)
+        let isOnBar = point.x > first.x - (SidebarLayout.buttonSize + SidebarLayout.buttonGap) / 2
+        guard isOnBar else {
+            moveThumb(to: CGFloat(old))
+            return highlightQuality(at: point, in: game)
+        }
+        highlightQuality(at: nil, in: game)
+        moveThumb(to: min(max((point.y - first.y - hold.grip) / SidebarLayout.iconStep, 0), CGFloat(last)),
                   with: .interactiveSpring(response: 0.14, dampingFraction: 0.8))
-        guard let icon = chosenIcon, let part = SidebarPart(rawValue: icon) else { return }
-        if icon != old { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
-        if expanded, presented != part { select(part) }
+        guard let icon = chosenIcon, icon != old else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        showIcon(icon)
+    }
+
+    private func showIcon(_ icon: Int) {
+        if let part = SidebarPart(rawValue: icon) {
+            picksCamera = false
+            return select(part)
+        }
+        guard let current = Self.cameraQualities.firstIndex(where: { $0.id == draft?.cameraQuality }) else { return }
+        cameraPick = (current, current)
+        picksCamera = true
+        // They take the field's place.
+        dismiss()
     }
 
     func endBarHold() {
-        guard let hold = barHold, let icon = chosenIcon, let part = SidebarPart(rawValue: icon) else { return }
-        // As with other buttons, one that is let go far away does nothing.
-        if !hold.hasMoved { press(part) } else if expanded || !hold.isFar { select(part) }
+        guard let hold = barHold, let icon = chosenIcon else { return }
         moveThumb(to: CGFloat(icon))
         barHold = nil
+        if picksCamera {
+            picksCamera = false
+            chooseCamera(cameraPick.highlighted)
+        } else if hold.closes, !hold.hasMoved {
+            dismiss()
+        }
     }
 
-    /// While the camera's button is held, its choices are beside it.
+    /// While the bar is held at the camera, its choices are beside it.
     @Published private(set) var picksCamera = false
     /// Their places from the top. The second one is chosen when the button is let go.
     @Published private(set) var cameraPick = (current: 0, highlighted: 0)
@@ -490,25 +514,11 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     static let cameraQualities = Array(WebcamRows.qualities.reversed())
     var cameraQuality: ChoicePicker.Choice? { Self.cameraQualities.first { $0.id == draft?.cameraQuality } }
 
-    /// DRAG is the press in the window, or nil when it has ended.
-    func followCamera(_ drag: MousePress.Drag?, in game: CGRect) {
-        guard let drag else {
-            guard picksCamera else { return }
-            picksCamera = false
-            return chooseCamera(cameraPick.highlighted)
-        }
-        if !picksCamera {
-            let center = SidebarLayout.iconCenter(SidebarLayout.cameraIcon, in: game)
-            guard hasBar, barHold == nil, hypot(drag.start.x - center.x, drag.start.y - center.y) <= SidebarLayout.buttonSize / 2,
-                  let current = Self.cameraQualities.firstIndex(where: { $0.id == draft?.cameraQuality }) else { return }
-            cameraPick = (current, current)
-            moveThumb(to: CGFloat(SidebarLayout.cameraIcon))
-            picksCamera = true
-            // They take the field's place.
-            if expanded { dismiss() }
-        }
-        let point = CGPoint(x: drag.start.x + drag.translation.width, y: drag.start.y + drag.translation.height)
-        let new = SidebarLayout.choice(at: point, of: Self.cameraQualities.count, current: cameraPick.current, in: game) ?? cameraPick.current
+    /// Away from the choices, and without a POINT, it is the one that is set.
+    private func highlightQuality(at point: CGPoint?, in game: CGRect) {
+        guard picksCamera else { return }
+        let new = point.flatMap { SidebarLayout.choice(at: $0, of: Self.cameraQualities.count, current: cameraPick.current, in: game) }
+            ?? cameraPick.current
         guard new != cameraPick.highlighted else { return }
         cameraPick.highlighted = new
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -742,7 +752,6 @@ private struct SidebarView: View {
                     BarIcons(model: model, drops: drops, infoPress: $infoPress)
                 }
             }
-            .onReceive(model.mouse.$drag) { model.followCamera($0, in: game) }
         }
         .ignoresSafeArea()
         // The text is light in light mode too, so the glass is dark.
@@ -923,7 +932,7 @@ private struct BarIcons: View {
         place(SidebarLayout.cameraIcon)
             .modifier(Reachable(model: model, title: "Camera quality", help: """
                 Camera quality: \(model.cameraQuality.map { "\($0.name) (\($0.detail ?? ""))" } ?? "unknown")
-                Hold the button and slide to another one.
+                Hold the button and slide to the left for another one.
                 """))
             .accessibilityValue(model.cameraQuality?.name ?? "")
             .accessibilityAdjustableAction { direction in
@@ -951,7 +960,7 @@ private struct BarIcons: View {
 }
 
 /// The dots or the icons, with a circle around the one whose field is open, which is filled. While that is held, the
-/// circle is a drop of clear glass, which goes with the pointer and bends the icons under it. The icon in it and the one
+/// circle is a drop of clear glass, which goes with the pointer from icon to icon and bends the icons under it. The icon in it and the one
 /// under the pointer are filled too.
 @available(macOS 26.0, *)
 private struct BarSymbols: View {

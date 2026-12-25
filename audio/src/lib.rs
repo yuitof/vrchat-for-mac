@@ -8,6 +8,7 @@ mod echo;
 mod levels;
 mod loudness;
 mod settings;
+mod spectrum;
 mod units;
 mod voice;
 mod volume;

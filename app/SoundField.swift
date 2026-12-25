@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// What is in the game window's sound field (ADR-0054): the microphone's sound of the last seconds as others hear it, in
-// bars that grow up and down from the middle, and a dial for the noise gate's level. Two fingers that swipe up or down turn it.
+// What is in the game window's sound field (ADR-0054): the microphone's sound now as others hear it (ADR-0056), and
+// a dial for the noise gate's level. Two fingers that swipe up or down turn it.
 #if compiler(>=6.2)
 import SwiftUI
 
@@ -76,7 +76,7 @@ struct SoundField<Switches: View>: View {
                         .accessibilityHidden(true)
                     ThresholdDial(audio: $audio)
                 }
-                MicrophoneHistory(levels: levels, isRunning: isOpen && levels != nil)
+                MicrophoneSpectrum(levels: levels, isRunning: isOpen && levels != nil)
             }
             .frame(height: soundHeight)
             .padding(.horizontal, 9)
@@ -149,51 +149,40 @@ private struct ThresholdDial: View {
     }
 }
 
-/// How loud the microphone was in the game, after all that changes it, as bars that move to the left.
+/// The microphone's sound as the game gets it, after all that changes it. Each bar is a pitch, from low at the left to
+/// high at the right, and grows up and down from the middle as that pitch gets louder.
 @available(macOS 26.0, *)
-private struct MicrophoneHistory: View {
-    /// The loudest level in each short time.
-    @MainActor
-    private final class Bars {
-        static let interval = 0.08
-        private static let count = 128
-        private var times = [Int](repeating: .min, count: count)
-        private var levels = [Double](repeating: -.infinity, count: count)
-
-        func add(_ level: Double, at time: Int) {
-            let slot = time % Self.count
-            if times[slot] != time { (times[slot], levels[slot]) = (time, -.infinity) }
-            levels[slot] = max(levels[slot], level)
-        }
-
-        func level(at time: Int) -> Double? { times[time % Self.count] == time ? levels[time % Self.count] : nil }
-    }
-
-    private static let width: CGFloat = 3, step: CGFloat = 5
+private struct MicrophoneSpectrum: View {
+    private static let width: CGFloat = 3
+    /// In dBFS, from no height to all of it.
+    private static let scale = -72.0...(-26)
+    /// Voices have less of the high pitches, so these are shown louder, by this many dB for each octave from 1 kHz.
+    private static let tilt = 3.0
 
     let levels: AudioLevels?
     let isRunning: Bool
-    @State private var bars = Bars()
 
-    /// How far a sound of this LEVEL reaches from the middle, from 0 to 1.
-    private func reach(_ level: Double) -> Double { min(max((level + 76) / 66, 0), 1) }
+    /// How far a band reaches from the middle, from 0 to 1.
+    private static func reach(_ level: Double, band: Int) -> Double {
+        let range = AudioLevels.frequencies, place = (Double(band) + 0.5) / Double(AudioLevels.bandCount)
+        let octaves = log2(range.lowerBound / 1000 * pow(range.upperBound / range.lowerBound, place))
+        return min(max((level + tilt * octaves - scale.lowerBound) / (scale.upperBound - scale.lowerBound), 0), 1)
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate / Bars.interval, now = Int(time)
-            let _ = levels?.microphone.map { bars.add($0.output, at: now) }
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { _ in
+            let spectrum = levels?.spectrum
             Canvas { context, size in
-                // The newest one comes in at the right edge.
-                let moved = CGFloat(time - Double(now)) * Self.step
-                for age in 0...Int(size.width / Self.step) + 1 {
-                    let height = max(Self.width, size.height * reach(bars.level(at: now - age) ?? -200))
-                    let bar = CGRect(x: size.width - moved - CGFloat(age) * Self.step, y: (size.height - height) / 2,
-                                     width: Self.width, height: height)
-                    context.fill(Path(roundedRect: bar, cornerRadius: Self.width / 2), with: .color(.white.opacity(height > Self.width ? 0.95 : 0.45)))
+                let count = AudioLevels.bandCount, step = (size.width - Self.width) / CGFloat(count - 1)
+                for band in 0..<count {
+                    let height = max(Self.width, size.height * (spectrum.map { Self.reach($0[band], band: band) } ?? 0))
+                    let bar = CGRect(x: CGFloat(band) * step, y: (size.height - height) / 2, width: Self.width, height: height)
+                    // Less for one that is only a dot.
+                    let opacity = 0.45 + 0.5 * min((height - Self.width) / 6, 1)
+                    context.fill(Path(roundedRect: bar, cornerRadius: Self.width / 2), with: .color(.white.opacity(opacity)))
                 }
             }
         }
-        .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12)], startPoint: .leading, endPoint: .trailing) }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
