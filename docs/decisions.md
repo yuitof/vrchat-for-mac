@@ -1231,10 +1231,14 @@ app update also changes only the selected disk (ADR-0033), so with several disks
 start an older system than the app expects.
 
 **Decision.**
-- **New Disk…** in the **Disk to use** list of the game window's panel (ADR-0048), or **New…** beside
-  the picker in the Settings window, asks for a name and a capacity (ADR-0051) and runs the app's
-  `install.sh --disk-only --capacity GIB` with that `VFM_INSTANCE`. The mode leaves the app alone. Creating a disk starts no VM, so it works
-  while VRChat runs. The disk gets its own SSH key and appears in `Instances/` only when complete.
+- **New Disk…** is in the **Disk to use** list of the game window's panel (ADR-0048), and **New…** beside
+  the picker in the Settings window. The row **Disk to use** then becomes the field for the new disk's
+  name, the row below sets its capacity (ADR-0051), and **Create** and **Cancel** are under them. The project
+  owner asked for this in place of a separate dialog (2026-12-25). Capital letters, spaces and underscores
+  become what folder names allow while the user types.
+- **Create** runs the app's `install.sh --disk-only --capacity GIB` with that `VFM_INSTANCE`. The mode
+  leaves the app alone. Creating a disk starts no VM, so it works while VRChat runs. The disk gets its
+  own SSH key and appears in `Instances/` only when complete.
 - Every disk starts empty, with the Linux system downloaded from the app's own release and checked
   against `SHA256SUMS`. A build from source uses the last release before its commit, which
   `scripts/build-app.sh` records as `VFMSystemRelease`, or the latest release if the build did not know
@@ -1248,10 +1252,12 @@ start an older system than the app expects.
   (`DiskAdditionRow` in `app/SettingsForm.swift`), so macOS 15 has the same feature as macOS 26. The
   Settings window selects the new disk, and Apply saves the choice. The panel saves every change at
   once, so there the row offers **Use It** instead. The next launch uses the disk.
-- The launcher shows the dialog in both cases: as a sheet of the Settings window, or as a window over
-  the game. The panel's process handles guest data and cannot open the user's files, so its requests
-  carry neither a name nor a path (`addGuestDisk`, `cancelGuestDisk`, `showGuestDiskLog`). While a disk
-  is being added, the open panel asks the launcher for the progress once a second.
+- The panel's process handles guest data and cannot open the user's files, so the launcher does the
+  work and checks what the panel sends. `addGuestDisk` carries a name and a capacity. The name can only
+  have the characters of `scripts/guest-disk.sh`, at most 32, and must be free, so it cannot lead out of
+  `Instances/`. The capacity must fit on the Mac, and only one disk is created at a time. A panel under
+  a guest's control could thus create empty disks, but not reach other files or disks. While a
+  disk is being added, the open panel asks the launcher for the progress once a second.
 - The installer writes to `app-add-disk.log`, and the launcher follows that file. Closing the game
   quits the launcher, and the installer then finishes the disk by itself.
 - `install.sh` records the release of a disk's system in `Instances/NAME/system-version`, or
@@ -1259,23 +1265,34 @@ start an older system than the app expects.
   a disk and runs `install.sh --disk-only` when they differ, which updates the disk as an app
   update does. A disk without a record gets the app's version: until now, updates always went to
   the disk that the app starts.
-- Settings does not delete disks. A disk holds a Steam sign-in and a VRChat installation, and its
-  folder can be deleted in Finder.
+- Settings deletes disks (requested by the project owner, 2026-12-25): with a trash button in the panel's
+  list, or **Delete…** beside the picker in the Settings window. The launcher asks first, in its own alert,
+  so the panel's process cannot delete a disk by itself. The folder goes to the Trash, because
+  a disk holds a Steam sign-in and a VRChat installation, and a mistake can be undone until the Trash
+  is emptied. The disk of the running virtual machine, one that another program has open and the
+  only disk cannot be deleted. When the chosen disk is deleted, the running or the first remaining
+  one is chosen.
+- The disk named `default` can be deleted too. `install.sh` without `VFM_INSTANCE`, as Homebrew and the
+  install command run it, then updates the disk that Settings has saved and does not create
+  `default` again.
 
 **Consequences.** **[V]** On the M1 Max (2026-12-25, macOS 26), with a separate home folder and a
 moving or plain picture in place of VRChat:
 
-- **Panel**, in the real window code, sandbox and launcher: creating a disk by download, **Use It**,
-  Cancel and the refusal of a taken name. Nothing was left behind after Cancel.
-- **Settings window**, which macOS 15 uses: creating a disk in a sheet, its progress, and Apply. macOS
-  15 itself is untested.
+- **Panel**, in the real window code, sandbox and launcher: creating a disk by download, with the
+  button and the Return key, **Use It**, Cancel and Escape, and the refusal of a taken name and of a
+  capacity that does not fit. Nothing was left behind after Cancel. Deleting a disk, also the chosen one,
+  cancelling that, the refusal of a disk that another program had open, and quitting while the alert was open.
+- **Settings window**, which macOS 15 uses: creating a disk, its progress, Apply, and deleting the new
+  disk and `default`. macOS 15 itself is untested.
+- `install.sh` chose the saved disk only when `default` was missing and the saved one existed.
 - **Installer** of a build from source: it created a 64 GiB disk with the system of v0.1.3 in 69 seconds.
   A build that did not know its release got the latest one, recorded as `unknown`. A release that does not
   exist and stopping partway left no disk. In a copy with the test's home folder and port, `--in-place`
   created a disk and updated it when it was recorded as 0.1.1, which starts the new disk once.
 
 **[V]** With the first version (2026-12-24), whose dialog could also copy an image, and not repeated:
-quitting with the dialog open or while a disk was being added, a failure with its log, saving a new
+quitting while a disk was being added, a failure with its log, saving a new
 disk in first-run Settings, the Settings window in place of a missing panel library, and the whole
 app. There, a disk recorded as 0.1.1 was updated when it was chosen, then booted,
 installed Steam and reached the Steam sign-in window.

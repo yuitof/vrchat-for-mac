@@ -138,7 +138,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var diskSystemCheckDone = false
     private var updater: Process?
     private let guestDisks = GuestDisks(log: Runtime.logs.appending(path: "app-add-disk.log"))
-    private let guestDiskDialog = AddGuestDiskDialog()
+    /// Asks whether to delete a disk.
+    private var deletionAlert: NSAlert?
 
     @Published private(set) var savedConfiguration: VMConfiguration
     static let defaultCameraQuality = "balanced"
@@ -331,10 +332,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             .sorted { $0 != $1 && ($0 == Self.defaultInstance || ($1 != Self.defaultInstance && $0 < $1)) }
     }
 
-    /// The same names scripts/guest-disk.sh accepts in VFM_INSTANCE.
-    static func validInstanceName(_ name: String) -> Bool {
-        !name.isEmpty && name.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
-    }
+    static func validInstanceName(_ name: String) -> Bool { SettingsSnapshot.GuestDisk.isValidName(name) }
 
     private func diskURL(_ name: String) -> URL {
         instances.appending(path: name, directoryHint: .isDirectory).appending(path: "system.img")
@@ -400,6 +398,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             hardware: hardware,
             host: host,
             disks: disks.map(guestDisk),
+            // No disk has an empty name.
+            newDisk: guestDisk(""),
             diskAddition: guestDisks.addition,
             saved: saved,
             cameraQuality: savedCameraQuality,
@@ -477,11 +477,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             savedAudio = audio
         }
         if configuration.instance != savedConfiguration.instance {
-            if configuration.instance == Self.defaultInstance {
-                preferences.removeObject(forKey: "instance")
-            } else {
-                preferences.set(configuration.instance, forKey: "instance")
-            }
+            store("instance", configuration.instance, default: Self.defaultInstance)
         }
         if configuration.cpus != savedConfiguration.cpus {
             store("cpus", configuration.cpus, default: host.defaultCPUs)
@@ -496,7 +492,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             store("screenshotsFolder", configuration.screenshotsFolder, default: Self.defaultScreenshotsFolder)
         }
         savedConfiguration = configuration
-        guestDisks.chose(configuration.instance)
+        guestDisks.forget(configuration.instance)
         return nil
     }
 
@@ -597,13 +593,86 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return folder
     }
 
-    /// The disk is created after the dialog closes, and VRChat keeps running.
-    func addGuestDisk() async {
-        guard !guestDisks.isAdding else { return }
-        let parent = settingsWindow?.isVisible == true ? settingsWindow : nil
-        // No disk has an empty name, so these are the limits of a new one.
-        if let disk = await guestDiskDialog.run(over: parent, existing: availableInstances, limits: guestDisk("")) {
-            guestDisks.add(disk)
+    /// VRChat keeps running while the disk is created. The installer would update a disk that exists.
+    func addGuestDisk(_ disk: NewGuestDisk) -> String? {
+        guard !guestDisks.isAdding else { return "Another guest disk is being created." }
+        guard Self.validInstanceName(disk.name), disk.name.count <= SettingsDraft.NewDisk.maximumNameLength else {
+            return "Guest disk names use lowercase letters, digits and hyphens."
+        }
+        guard !FileManager.default.fileExists(atPath: diskURL(disk.name).path) else {
+            return "A guest disk named “\(disk.name)” already exists."
+        }
+        if let warning = guestDisk("").fitting(disk.capacityGiB).warning {
+            return "\(warning). Choose another maximum data capacity."
+        }
+        guestDisks.add(disk)
+        return nil
+    }
+
+    func deleteGuestDisk(_ name: String) async -> String? {
+        if let deletionAlert {
+            NSApp.activate()
+            deletionAlert.window.makeKeyAndOrderFront(nil)
+            return nil
+        }
+        // Checked again after the question: VRChat can start with the disk in the meantime.
+        func problem() -> String? {
+            settingsSnapshot.canDelete(name) ? nil : "“\(name)” can’t be deleted. VRChat is using it, or it is the only guest disk."
+        }
+        if let problem = problem() { return problem }
+        guard await confirmDeletion(of: name) else { return nil }
+        do {
+            // Another copy of the app can use it.
+            if try await inUse(diskURL(name)) { return "“\(name)” can’t be deleted, because another program is using it." }
+            if let problem = problem() { return problem }
+            try FileManager.default.trashItem(at: diskURL(name).deletingLastPathComponent(), resultingItemURL: nil)
+        } catch {
+            return "Could not move “\(name)” to the Trash. \(error.localizedDescription)"
+        }
+        if savedConfiguration.instance == name, let next = diskAfterDeleting(name) {
+            UserDefaults.standard.set(next, forKey: "instance")
+            savedConfiguration.instance = next
+            savedConfiguration.diskCapacityGiB = savedCapacityGiB(next)
+        }
+        // After a failed start, Retry uses this.
+        if launchConfiguration.instance == name { launchConfiguration = savedConfiguration }
+        guestDisks.forget(name)
+        // The list of disks comes from their folders.
+        objectWillChange.send()
+        return nil
+    }
+
+    /// The disk to use when the chosen one is deleted.
+    private func diskAfterDeleting(_ name: String) -> String? {
+        let others = availableInstances.filter { $0 != name }
+        return others.first { $0 == activeConfiguration?.instance } ?? others.first
+    }
+
+    private func confirmDeletion(of name: String) async -> Bool {
+        let alert = NSAlert()
+        deletionAlert = alert
+        defer { deletionAlert = nil }
+        let size = ByteCountFormatter.string(fromByteCount: diskUsage(name), countStyle: .file)
+        alert.messageText = "Move the guest disk “\(name)” to the Trash?"
+        alert.informativeText = "Its Steam sign-in and VRChat installation go with it. It takes \(size), which is free again once you empty the Trash."
+        if savedConfiguration.instance == name, let next = diskAfterDeleting(name) {
+            alert.informativeText += " VRChat will use “\(next)” the next time you open it."
+        }
+        alert.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        // AppKit ignores Quit while an alert is open. The launcher must still quit when the game closes.
+        alert.window.preventsApplicationTerminationWhenModal = false
+        if let settingsWindow, settingsWindow.isVisible {
+            return await alert.beginSheetModal(for: settingsWindow) == .alertFirstButtonReturn
+        }
+        // The game window asked. Open over it, also in its fullscreen space.
+        alert.window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        NSApp.activate()
+        return await withCheckedContinuation { continuation in
+            // Not from the main queue, which would stop until the alert closes, with all that runs VRChat.
+            RunLoop.main.perform {
+                MainActor.assumeIsolated { continuation.resume(returning: alert.runModal() == .alertFirstButtonReturn) }
+            }
         }
     }
 
@@ -640,13 +709,15 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             folder = await chooseScreenshotsFolder(from: savedConfiguration.screenshotsFolder)
             _ = focusGameWindow()
         case .addGuestDisk:
-            // The user names the disk in the launcher's own dialog.
-            await addGuestDisk()
-            if !guestDiskDialog.isOpen { _ = focusGameWindow() }
+            error = request.newDisk.map(addGuestDisk) ?? "The new disk’s name and capacity are missing."
         case .cancelGuestDisk:
             await cancelGuestDisk()
         case .showGuestDiskLog:
             await showGuestDiskLog()
+        case .deleteGuestDisk:
+            // The user confirms it in the launcher's own alert.
+            error = await deleteGuestDisk(request.disk ?? "")
+            if deletionAlert == nil { _ = focusGameWindow() }
         case .openWebsite:
             NSWorkspace.shared.open(Self.website)
         }
@@ -761,7 +832,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         setMilestone(.checkingGuestImage)
         Task {
             do {
-                if try await guestDiskInUse() {
+                if try await inUse(disk) {
                     reportGuestDiskInUse()
                     return
                 }
@@ -816,7 +887,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return nil
     }
 
-    private func guestDiskInUse() async throws -> Bool {
+    /// Whether a program has the guest disk open.
+    private func inUse(_ disk: URL) async throws -> Bool {
         try await withCheckedThrowingContinuation { continuation in
             let check = Process()
             check.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
@@ -1175,7 +1247,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 
     private func retryStartup() async {
         do {
-            if try await guestDiskInUse() {
+            if try await inUse(disk) {
                 reportGuestDiskInUse()
                 return
             }

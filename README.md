@@ -137,10 +137,13 @@ The launcher and development scripts use the default instance in
 and the SSH key pair in `ssh/`. `build-rootfs.sh` generates the key pair on a fresh installation.
 Other folders in `Instances/` hold more disks, each with its own Steam sign-in and VRChat
 installation. To create one, use **New Disk…** in the **Disk to use** list in the game window's
-Settings, or **New…** beside it in the Settings window. Give it a name and a capacity. VRChat can keep
-running while the Linux system is downloaded. Choose the disk as **Disk to use**, or click **Use It** when it
-is ready; it is used from the next launch. A release updates a disk with another version's system
-before starting it. To remove a disk, quit VRChat and delete its folder in `Instances/`.
+Settings, or **New…** beside it in the Settings window. The rows then ask for the new disk's name
+and capacity. VRChat can keep running while the Linux system is downloaded. Choose the disk as
+**Disk to use**, or click **Use It** when it is ready; it is used from the next launch. A release
+updates a disk with another version's system before starting it. To delete a disk, click the trash
+button beside it in the list, or **Delete…** in the Settings window. After you confirm, its folder
+goes to the Trash with its Steam sign-in and VRChat installation. The disk that VRChat is running
+with and the only disk can't be deleted.
 An app built from a checkout gives new disks the Linux system of the last release before its commit. If
 you changed the guest's files, build the disk with `VFM_INSTANCE=name scripts/build-rootfs.sh`
 instead. Scripts select an instance with `VFM_INSTANCE`.

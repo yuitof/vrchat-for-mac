@@ -86,6 +86,11 @@ disk_capacity=64G
 support="$home/Library/Application Support/VRChat for Mac"
 logs="$home/Library/Logs/VRChat for Mac"
 instance=${VFM_INSTANCE:-default}
+if [ -z "${VFM_INSTANCE:-}" ] && [ ! -f "$support/Instances/default/system.img" ]; then
+    # Settings can delete the disk named default. The app has then saved which one it uses.
+    chosen=$(defaults read "$home/Library/Preferences/org.vfm.launcher" instance 2>/dev/null) || chosen=
+    [ ! -f "$support/Instances/$chosen/system.img" ] || instance=$chosen
+fi
 case $instance in
     ''|*[!a-z0-9-]*) printf 'Error: Invalid VFM_INSTANCE: %s\n' "$instance" >&2; exit 1 ;;
 esac
