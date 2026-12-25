@@ -69,17 +69,6 @@ enum Flow {
         let part = part(time, start, end)
         return part * part * (3 - 2 * part)
     }
-
-    /// Up and down again.
-    static func swell(_ time: Double, _ start: Double, _ end: Double) -> Double {
-        let wave = sin(.pi * part(time, start, end))
-        return wave * wave
-    }
-
-    /// A drop on its way out of another: soon under way, and then slower and slower until it is there.
-    static func leave(_ time: Double) -> Double {
-        1 - pow(1 - pow(min(max(time, 0), 1), 1.3), 3)
-    }
 }
 
 /// All glass in the corner at one moment.
@@ -113,26 +102,39 @@ struct CornerDrops {
     // MARK: The buttons
 
     var settings: Drop {
-        // It is larger while it has the sound's water.
-        let size = layout.buttonSize * grown * (1 + 0.1 * (1 - Flow.ease(split, 0.15, 0.7)) * (1 - expanded))
+        let size = layout.buttonSize * Self.size(grown)
         return Drop(center: layout.center, width: size, height: size)
             .mixed(with: layout.sidebar, by: expanded)
     }
 
     var sound: Drop {
         guard split > 0 else { return .none }
-        let stretch = 0.16 * Flow.swell(split, 0.05, 0.9)
-        // Both drops grow, and go, together.
-        let size = layout.buttonSize * (0.3 + 0.7 * Flow.ease(split, 0, 0.75)) * min(1, 1.6 * grown)
-        return Drop(center: CGPoint(x: layout.center.x - step * Flow.leave(split), y: layout.center.y),
-                    width: size * (1 + stretch), height: size * (1 - stretch / 2))
+        let size = layout.buttonSize * Self.size(split)
+        return Drop(center: CGPoint(x: layout.center.x - distance, y: layout.center.y), width: size, height: size)
     }
+
+    /// Around both, which makes them one capsule until they are almost apart. Then it gets thin, and is their neck.
+    var bridge: Drop {
+        let height = min(sound.frame.height, settings.frame.height) * (1 - Flow.ease(split, 0.6, 0.9))
+        guard split > 0, expanded == 0, height > 0 else { return .none }
+        return Drop(center: CGPoint(x: layout.center.x - distance / 2, y: layout.center.y),
+                    width: distance + height, height: height)
+    }
+
+    /// How far the pieces join. Nothing is to be rounded off while they are a capsule, which would make it thicker.
+    var joins: CGFloat { max(0.01, Self.reach * Flow.ease(split, 0.55, 0.9)) }
+
+    /// Both drops have the same size at every moment. As with the camera of iPhone Duo, their capsule gets its height
+    /// before its length: at 72% of the height, it has 40% of the length.
+    static func size(_ part: Double) -> Double { 1 - pow(1 - min(max(part, 0), 1), 1.6) }
+    private var distance: CGFloat { step * pow(split, 1.6) }
 
     // MARK: What is in the glass
 
-    var soundIcon: Double { Flow.ease(split, 0.22, 0.7) }
-    /// The last of the glass fades out, because it gets smaller only slowly.
-    var glass: Double { Flow.ease(grown, 0, 0.3) }
+    /// The icons' size. They have room only when the drops are apart, so they come a little later and go a little earlier.
+    static func icon(_ part: Double) -> Double { size(part) * Flow.ease(part, 0.2, 0.8) }
+    /// The sidebar grows over the sound's button.
+    var uncovered: Double { 1 - Flow.ease(expanded, 0, 0.3) }
     /// The buttons have become the switches. Nothing moves.
     var switches: Double { Flow.ease(opened, 0, 1) }
     /// The sliders do not move either. They only become clear and sharp.
@@ -146,10 +148,11 @@ struct DropGlass: NSViewRepresentable {
     let drops: [Drop]
     /// It shows more of the game, as in Control Center. Clear pieces join only clear ones.
     let isClear: Bool
+    let joins: CGFloat
 
     func makeNSView(context: Context) -> Host { Host() }
 
-    func updateNSView(_ view: Host, context: Context) { view.show(drops, isClear: isClear) }
+    func updateNSView(_ view: Host, context: Context) { view.show(drops, isClear: isClear, joins: joins) }
 
     final class Host: NSView {
         private final class Pieces: NSView {
@@ -162,7 +165,6 @@ struct DropGlass: NSViewRepresentable {
 
         init() {
             super.init(frame: .zero)
-            container.spacing = CornerDrops.reach
             // It does not turn light over a bright game: what is on it is white.
             container.appearance = NSAppearance(named: .darkAqua)
             container.contentView = pieces
@@ -175,7 +177,8 @@ struct DropGlass: NSViewRepresentable {
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        func show(_ drops: [Drop], isClear: Bool) {
+        func show(_ drops: [Drop], isClear: Bool, joins: CGFloat) {
+            if container.spacing != joins { container.spacing = joins }
             while pieces.subviews.count < drops.count {
                 let glass = NSGlassEffectView()
                 glass.style = .regular
@@ -211,6 +214,7 @@ struct DropRim: View {
     private static let function = GlassShader.function("glass_rim")
 
     let drops: [Drop]
+    var joins = CornerDrops.reach
     /// Clear glass makes the game lighter. As much black as this in place of the edge makes what is white on it easy to
     /// see. As a tint of the glass, it would turn small pieces light gray over a dark game.
     var shade = 0.0
@@ -233,7 +237,7 @@ struct DropRim: View {
                 Rectangle()
                     .fill(.white)
                     .colorEffect(Shader(function: function, arguments: [
-                        .floatArray(numbers), .float(CornerDrops.reach), .float(shade),
+                        .floatArray(numbers), .float(joins), .float(shade),
                     ]))
                     .frame(width: place.width, height: place.height)
                     .offset(x: place.minX, y: place.minY)

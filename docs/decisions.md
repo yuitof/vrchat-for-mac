@@ -1420,9 +1420,10 @@ first had no panel behind them. The owner then asked for a field of glass there,
 
 **Decision.** A sound button is left of the one for Settings, with the Mac's usual speaker icon.
 
-- **It comes off the Settings button like a drop of water.** Both grow at the same time, joined by a
-  neck that gets thinner and breaks, and both slow down softly until they are there. Going, they run together
-  the same way, and the last of the glass fades out. One ripple runs through the game around both drops, narrower in the middle than at its two ends.
+- **It comes off the Settings button like a drop of water.** As with the camera of iPhone Duo, a
+  dot becomes a capsule, which gets its height before its length. Then its middle gets thin and breaks. Both
+  drops and both icons have the same size at every moment, and take the same time. Going, the same happens the
+  other way round with a sharper start and end, until the size is zero: nothing fades. One ripple runs through the game around both drops, narrower in the middle than at its two ends.
   All of it takes 0.8 seconds.
 - **A click** turns the two buttons into switches where they are, each over its slider: echo suppression over
   the game's volume, voice isolation over the gain. Nothing moves, also when they close: the icons change, and
@@ -1459,8 +1460,15 @@ specks on the screen where glass moved over it **[V]**, so the system's material
 frames of a hands-on video (youtube.com/shorts/6jRGRLQ1Z6Y) a dot grows for about 0.12 seconds, then stretches
 to one side into a capsule in about 0.15 more. A single oval wave goes out around the whole shape, is
 stronger on the side that it stretches to, and is gone about 0.4 seconds after the start of the stretch.
+When the camera goes, its capsule gets shorter and lower at once: 40% of the extra length is left at 72% of
+the height. From a circle it shrinks to nothing in about 0.25 seconds, without fading. Our drops have these
+proportions until they part.
 Our shader blends the distances to two circles, so that there is only one crest. The owner wants our wave
 slower than the camera's, and with a waist.
+
+**Clear glass has two tones. [V]** The system measures the brightness behind it and changes slowly between a
+darker one, with more of the game's color, and a grayer one. Over a medium blue it took either. White icons can
+be read on both, and there is no public way to choose.
 
 **Tried before:** a drop that ran from the sound's button into the one for Settings on a click; a second drop
 that came only after the first had its size; three waves, one from each drop and one from the breaking neck, which looked like two

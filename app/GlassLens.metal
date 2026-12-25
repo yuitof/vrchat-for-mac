@@ -80,7 +80,7 @@ static float capsule_distance(float2 p, float2 half_size) {
 // With a SHADE, it is only that much black all over them.
 [[ stitchable ]] half4 glass_rim(float2 position, half4 color, device const float *drops, int count, float reach,
                                  float shade) {
-    float d = 1e6, light = 0;
+    float d = 1e6, light = 0, size = 0;
     for (int i = 0; i + 4 < count; i += 5) {
         float2 half_size = float2(drops[i + 2], drops[i + 3]), p = position - float2(drops[i], drops[i + 1]);
         float radius = drops[i + 4];
@@ -92,10 +92,14 @@ static float capsule_distance(float2 p, float2 half_size) {
         float h = saturate(0.5 + 0.5 * (d - one) / reach);
         light = mix(light, glint, h);
         d = mix(d, one, h) - reach * h * (1 - h);
+        size = max(size, drops[i + 3]);
     }
     if (shade > 0) return half4(0, 0, 0, half(shade * saturate(0.5 - 2 * d))) * color.a;
     float inside = saturate(0.5 - 2 * d) * saturate(2 * (d + 1) + 0.5);
     float outside = saturate(0.5 + 2 * d) * exp(-max(d, 0.0) / 0.9) * 0.31;
+    // On something tiny, a line as strong as on a button would be all that can be seen.
+    light *= saturate(size / 9);
+    outside *= saturate(size / 9);
     // The dark line is under the light one.
     half white = half(inside * light);
     return half4(half3(white), white + half(outside) * (1 - white)) * color.a;
