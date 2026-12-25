@@ -195,15 +195,21 @@ final class SettingsDraft: ObservableObject {
         audio = snapshot.audio
     }
 
-    /// Shows settings saved elsewhere and keeps what the user has edited here.
-    func follow(_ new: SettingsSnapshot) {
+    typealias Settings = (configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings)
+
+    /// Shows settings saved elsewhere and keeps what the user has edited here. SENT is what was saved from
+    /// here just now: what differs from that was edited since, also if it is again as it was before.
+    func follow(_ new: SettingsSnapshot, sent: Settings? = nil) {
         let old = snapshot
         guard new != old else { return }
         snapshot = new
-        if configuration == old.saved { configuration = new.saved }
-        if capacityText == old.capacityText(for: old.saved) { capacityText = new.capacityText(for: new.saved) }
-        if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
-        if audio == old.audio { audio = new.audio }
+        let last = sent ?? (old.saved, old.cameraQuality, old.audio)
+        if configuration == last.configuration { configuration = new.saved }
+        if capacityText == old.capacityText(for: last.configuration) {
+            capacityText = new.capacityText(for: new.saved)
+        }
+        if cameraQuality == last.cameraQuality { cameraQuality = new.cameraQuality }
+        if audio == last.audio { audio = new.audio }
     }
 
     /// Takes GIB of guest memory, or the closest size that is possible. Returns whether GIB was.

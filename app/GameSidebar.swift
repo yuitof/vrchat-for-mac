@@ -399,12 +399,13 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         self.activateLauncher = activateLauncher
     }
 
+    /// SAVES is what the request saves.
     @discardableResult
-    private func send(_ request: SettingsRequest) async -> SettingsReply? {
+    private func send(_ request: SettingsRequest, saves: SettingsDraft.Settings? = nil) async -> SettingsReply? {
         do {
             let reply = try await SettingsClient.send(request, to: socketPath)
             if let draft {
-                draft.follow(reply.snapshot)
+                draft.follow(reply.snapshot, sent: reply.error == nil ? saves : nil)
             } else {
                 draft = SettingsDraft(snapshot: reply.snapshot, actions: self)
             }
@@ -432,7 +433,8 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 
     func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) async -> String? {
         guard let reply = await send(SettingsRequest(action: .apply, configuration: configuration,
-                                                     cameraQuality: cameraQuality, audio: audio)) else {
+                                                     cameraQuality: cameraQuality, audio: audio),
+                                     saves: (configuration, cameraQuality, audio)) else {
             return Self.unavailable
         }
         return reply.error
