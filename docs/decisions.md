@@ -839,34 +839,37 @@ than the Mac has.
   (fewer only on a Mac with fewer). VRChat never reached a world with 4 vCPUs (0 of 3); it is
   limited by its main thread, so more than 6 did not raise the frame rate while the VMM used more of
   the Mac's CPU.
-- Guest memory: from 8 GiB to physical − 4 GiB, the memory kept for macOS, the GPU executor and Metal
-  resources. Since 2026-12-25 Settings offers only sizes that memory usually comes in (requested by the
-  project owner; for one day it was every multiple of 4 GiB): 8 GiB, those of 12, 16, 24, 32, 48, 64, 96,
-  128, 256, 512 and 1024 GiB that are below the maximum and a multiple of the Mac's step, and the maximum.
-  The step is 4 GiB on a Mac with up to 24 GB, 8 up to 64 GB, 16 up to 128 GB and 32 above that.
+- Guest memory: any whole number of GiB from 8 to all of the Mac's memory. It is a limit, not what the
+  guest takes: an idle guest of 64 GiB took 1.4 GB of the Mac and one of 24 GiB 0.6 GB, and what a guest
+  frees goes back to macOS ([measurements](measurements/2026-12-25-guest-memory-limit.md)). Until 2026-12-25
+  the most was physical − 4 GiB, kept for macOS, the GPU executor and Metal resources; the project owner
+  asked for the whole. The slider in Settings stops only at sizes that memory usually comes in, and other
+  sizes are typed (both requested by the project owner). Its marks are 8 GiB, those of 12, 16, 24, 32, 48, 64,
+  96, 128, 256, 512 and 1024 GiB that are below the Mac's memory and a multiple of the Mac's step, and the
+  Mac's memory. The step is 4 GiB on a Mac with up to 24 GB, 8 up to 64 GB, 16 up to 128 GB and 32 above that.
 
-  | Mac | Guest memory in GiB | Default |
+  | Mac | Marks in GiB | Default |
   |---|---|---|
   | 8 GB | 8 | 8 |
-  | 16 GB | 8, 12 | 8 |
-  | 18 GB | 8, 12, 14 | 8 |
-  | 24 GB | 8, 12, 16, 20 | 16 |
-  | 32 GB | 8, 16, 24, 28 | 24 |
-  | 36 GB | 8, 16, 24, 32 | 24 |
-  | 48 GB | 8, 16, 24, 32, 44 | 24 |
-  | 64 GB | 8, 16, 24, 32, 48, 60 | 24 |
-  | 96 GB | 8, 16, 32, 48, 64, 92 | 32 |
-  | 128 GB | 8, 16, 32, 48, 64, 96, 124 | 32 |
-  | 192 GB | 8, 32, 64, 96, 128, 188 | 32 |
-  | 256 GB | 8, 32, 64, 96, 128, 252 | 32 |
-  | 512 GB | 8, 32, 64, 96, 128, 256, 508 | 32 |
+  | 16 GB | 8, 12, 16 | 8 |
+  | 18 GB | 8, 12, 16, 18 | 8 |
+  | 24 GB | 8, 12, 16, 24 | 16 |
+  | 32 GB | 8, 16, 24, 32 | 24 |
+  | 36 GB | 8, 16, 24, 32, 36 | 24 |
+  | 48 GB | 8, 16, 24, 32, 48 | 24 |
+  | 64 GB | 8, 16, 24, 32, 48, 64 | 24 |
+  | 96 GB | 8, 16, 32, 48, 64, 96 | 32 |
+  | 128 GB | 8, 16, 32, 48, 64, 96, 128 | 32 |
+  | 192 GB | 8, 32, 64, 96, 128, 192 | 32 |
+  | 256 GB | 8, 32, 64, 96, 128, 256 | 32 |
+  | 512 GB | 8, 32, 64, 96, 128, 256, 512 | 32 |
 
-  The default is the first choice from 24 GiB on, or on a smaller Mac the largest one that leaves 8 GiB. The
-  least is 8 GiB instead of 4: with 4, Linux ran out of memory and ended VRChat before it reached a world
+  The default is the first mark from 24 GiB on, or on a smaller Mac the largest one that leaves 8 GiB. In a
+  world that needs more than the Mac can spare, a guest at the default runs out by itself, and a guest with
+  all of the memory makes macOS swap **[I]**. The least is 8 GiB instead of 4: with 4, Linux ran out of
+  memory and ended VRChat before it reached a world
   ([measurements](measurements/2026-12-24-guest-memory.md)). A Mac with 8 GB has no choice and also gets
-  8 GiB. The guest's unused memory stays with macOS, but this is untested **[I]**. Free page
-  reporting returns unused guest memory, so a larger guest costs the Mac little until the game uses
-  it.
+  8 GiB, which is untested **[I]**.
 - Disk: from 16 GiB, or what its files need, to what fits on the Mac (ADR-0051). At first the only upper
   limit was the size of the volume. New disks stay 64 GiB (`install.sh`). The disk is sparse and other
   files can fill the Mac later under any limit, so the launcher warns before booting when the volume's
@@ -881,8 +884,8 @@ than the Mac has.
   and Cancel discards them.
   A setting equal to its default is stored as no value, so a later default (another Mac, a new
   release) applies to it.
-- `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory minus
-  4 GiB (or 8 GiB, if that is more); development guests may still be smaller than the app allows.
+- `vfm-vmm` refuses `--cpus` above the Mac's processors and `--ram-mib` above its memory (or 8 GiB, if
+  that is more); development guests may still be smaller than the app allows.
 - **vCPU QoS** in Settings defaults to on and applies at the next launch. When on, libkrun
   requests user-interactive QoS for vCPU threads so macOS prefers performance cores.
   When off, vCPU threads inherit their QoS (`patches/libkrun/0004` and `0005`). The project owner
@@ -1142,16 +1145,17 @@ ADR-0044. **[V]**
 confirmation: the panel sends the draft 0.3 seconds after the last change, and when it closes.
 "Applies next launch" marks what the running session does not use yet. It is in the line of the
 section's title, so that nothing moves when it comes. The guest's memory (ADR-0038) is a slider that
-stops only at its marks. The last one is the most that the Mac can spare. The disk's capacity (ADR-0051)
+stops only at its marks. The last one is all of the Mac's memory. The disk's capacity (ADR-0051)
 is a slider with its marks at equal distances (requested by the project owner; at first each doubling
 took the same length), between which it changes evenly, and a number that a click turns into a text
 field. At its last mark the number is **Max**. It is saved when the slider is let go or the field is left.
-A dragged choice is saved in the same way, not for each choice it passes. The Settings window keeps Apply and a
-field for the capacity. **[V]**
+A dragged choice is saved in the same way, not for each choice it passes. The memory's number can be typed
+in the same way (requested by the project owner). The Settings window keeps Apply, with fields for both
+numbers. **[V]**
 
 **No Close button** (requested by the project owner, who chose it from three headers). A click beside the
 panel or the Escape key closes it, as does an accessibility client's cancel action. The panel stays open
-after a click beside it that changed a typed capacity, to say why. The website button is where the button
+after a click beside it that changed a typed number, to say why. The website button is where the button
 was that opened the panel, so for the Mac's double-click time after that it ignores a press. AppKit sends
 the second click of a double-click to the view of the first one without a hit test, and SwiftUI's buttons
 get it before the view does, so the button's action looks at when the press began. **[V]** Second clicks

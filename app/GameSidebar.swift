@@ -370,10 +370,12 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     @Published var ripple: Ripple?
     @Published var backdrop = Backdrop()
     let tone = PanelTone()
-    /// What is in the capacity's text field while it is open.
-    @Published var typedCapacity: String? {
+    enum NumberField { case memory, capacity }
+
+    /// The number whose text field is open, and what is in that.
+    @Published var typing: (field: NumberField, text: String)? {
         didSet {
-            if typedCapacity == nil, oldValue != nil { takesKeyboard() }
+            if typing == nil, oldValue != nil { takesKeyboard() }
         }
     }
     @Published var presentsSettings = false
@@ -500,21 +502,23 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         return await task.value
     }
 
-    /// When a typed capacity was corrected. The click that took the keyboard from it may be beside the sidebar.
+    /// When a typed number was corrected. The click that took the keyboard from it may be beside the sidebar.
     private var correctedTyping: ContinuousClock.Instant?
 
-    /// Closes the text field with the typed capacity. Returns whether that was possible.
-    @discardableResult
-    func finishTyping() -> Bool {
-        guard let typedCapacity, let draft else { return true }
-        self.typedCapacity = nil
-        guard let value = Int(typedCapacity) else { return true }
-        draft.capacityText = String(value)
-        guard chooseCapacity() else {
-            correctedTyping = .now
-            return false
+    /// Closes the text field, and takes its number or the closest one that is possible.
+    func finishTyping() {
+        guard let (field, text) = typing, let draft else { return }
+        typing = nil
+        guard let value = Int(text) else { return }
+        let isPossible: Bool
+        switch field {
+        case .memory:
+            isPossible = withAnimation(GlassTrack.settle) { draft.chooseMemory(value) }
+        case .capacity:
+            draft.capacityText = String(value)
+            isPossible = chooseCapacity()
         }
-        return true
+        if !isPossible { correctedTyping = .now }
     }
 
     /// Saves the capacity, or the closest one that is possible. Returns whether it was possible.
@@ -532,7 +536,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         Task { if await save(withCapacity: true) { close() } }
     }
 
-    /// Closes the sidebar, which saves. It stays open when that changes a typed capacity, to say why.
+    /// Closes the sidebar, which saves. It stays open when that changes a typed number, to say why.
     func dismiss() {
         finishTyping()
         if let corrected = correctedTyping, corrected.duration(to: .now) < .milliseconds(500) { return takesKeyboard() }
@@ -826,7 +830,7 @@ private struct GlassSettings: View {
         .environment(\.capacityControl) { draft in
             AnyView(CapacityRow(model: model, draft: draft))
         }
-        .environment(\.memoryControl) { AnyView(MemoryRow(draft: $0)) }
+        .environment(\.memoryControl) { AnyView(MemoryRow(model: model, draft: $0)) }
         .environment(\.levelControl) { AnyView(LevelRow(level: $0)) }
         .environment(\.countControl) { AnyView(GlassStepper(counter: $0)) }
         .environment(\.choiceControl) { picker in
@@ -1332,8 +1336,9 @@ private struct CapacityRow: View {
 
     var body: some View {
         SliderRow(title: "Maximum data capacity", warning: draft.capacityWarning ?? draft.capacityCorrection) {
-            CapacityNumber(model: model, value: value, isMaximum: value == draft.resizableDisk?.maximumCapacityGiB,
-                           isEditable: draft.resizableDisk != nil)
+            TypedNumber(model: model, field: .capacity, title: "Maximum data capacity", value: value, unit: "GiB",
+                        name: value == draft.resizableDisk?.maximumCapacityGiB ? "Max" : nil,
+                        isEditable: draft.resizableDisk != nil)
         } slider: {
             if let disk = draft.resizableDisk {
                 GlassSlider(title: "Maximum data capacity", unit: "GiB",
@@ -1343,16 +1348,26 @@ private struct CapacityRow: View {
                 }
             }
         }
-        .task(id: draft.capacityCorrection) {
-            guard draft.capacityCorrection != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
-            draft.capacityCorrection = nil
+        .modifier(Expiration(message: $draft.capacityCorrection))
+    }
+}
+
+/// Takes a message away when there was time to read it.
+private struct Expiration: ViewModifier {
+    @Binding var message: String?
+
+    func body(content: Content) -> some View {
+        content.task(id: message) {
+            guard message != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+            message = nil
         }
     }
 }
 
-/// The guest's memory. The slider stops only at its marks, and the last one is the most this Mac can spare.
+/// The guest's memory. The slider stops only at its marks, and the last one is all of the Mac's memory.
 @available(macOS 26.0, *)
 private struct MemoryRow: View {
+    @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
     /// While the slider is held. The draft is saved as soon as it changes.
     @State private var dragged: Int?
@@ -1361,21 +1376,23 @@ private struct MemoryRow: View {
     private var value: Int { dragged ?? draft.configuration.memoryGiB }
 
     var body: some View {
-        SliderRow(title: "Guest memory", warning: nil) {
-            Text("\(value) of \(host.memoryGiB) GB").modifier(RollingNumber(value: value))
-                .frame(height: ListLabel.height)
+        // A Mac with 8 GB has no choice.
+        let isEditable = host.memoryMarks.count > 1
+        SliderRow(title: "Guest memory", warning: dragged == nil ? draft.memoryCorrection : nil) {
+            TypedNumber(model: model, field: .memory, title: "Guest memory", value: value,
+                        unit: "of \(host.memoryGiB) GB", isEditable: isEditable)
         } slider: {
-            // A Mac with 8 GB has no choice.
-            if host.memoryChoices.count > 1 {
+            if isEditable {
                 GlassSlider(title: "Guest memory", unit: "GB", value: Binding { value } set: { dragged = $0 },
-                            scale: MarkedScale(marks: host.memoryChoices, stopsBetweenMarks: false)) {
+                            scale: MarkedScale(marks: host.memoryMarks, stopsBetweenMarks: false)) {
                     withAnimation(GlassTrack.settle) {
-                        draft.configuration.memoryGiB = value
+                        draft.chooseMemory(value)
                         dragged = nil
                     }
                 }
             }
         }
+        .modifier(Expiration(message: $draft.memoryCorrection))
     }
 }
 
@@ -1440,25 +1457,32 @@ private struct WarningLabelStyle: LabelStyle {
     }
 }
 
-/// The capacity's number. A click turns it into a text field.
+/// A slider's number. A click turns it into a text field.
 @available(macOS 26.0, *)
-private struct CapacityNumber: View {
+private struct TypedNumber: View {
     @ObservedObject var model: SidebarModel
+    let field: SidebarModel.NumberField
+    let title: String
     let value: Int
-    /// VALUE is the slider's last mark.
-    let isMaximum: Bool
+    let unit: String
+    /// Shown in place of the number.
+    var name: String?
     let isEditable: Bool
     @State private var isHovered = false
     @FocusState private var isFocused: Bool
 
-    private var isTyping: Bool { model.typedCapacity != nil }
+    private var isTyping: Bool { model.typing?.field == field }
+
+    private func type() {
+        if isEditable, !isTyping { model.typing = (field, String(value)) }
+    }
 
     var body: some View {
         HStack(spacing: 4) {
             if isTyping {
-                TextField("Maximum data capacity in GiB", text: Binding { model.typedCapacity ?? "" } set: {
+                TextField(title, text: Binding { isTyping ? model.typing?.text ?? "" : "" } set: {
                     // SwiftUI also sets the text while it takes the field away.
-                    if model.typedCapacity != nil { model.typedCapacity = String($0.filter(\.isWholeNumber).prefix(6)) }
+                    if isTyping { model.typing?.text = String($0.filter(\.isWholeNumber).prefix(6)) }
                 })
                     .textFieldStyle(.plain)
                     .labelsHidden()
@@ -1469,11 +1493,11 @@ private struct CapacityNumber: View {
                     .focused($isFocused)
                     .onAppear { isFocused = true }
                     .onSubmit { model.finishTyping() }
-                    .onExitCommand { model.typedCapacity = nil }
-                    .onChange(of: isFocused) { if !isFocused { model.finishTyping() } }
-                Text("GiB")
+                    .onExitCommand { model.typing = nil }
+                    .onChange(of: isFocused) { if !isFocused, isTyping { model.finishTyping() } }
+                Text(unit)
             } else {
-                Text(isMaximum ? "Max" : "\(value) GiB").modifier(RollingNumber(value: value))
+                Text(name ?? "\(value) \(unit)").modifier(RollingNumber(value: value))
             }
         }
         .padding(.horizontal, 11)
@@ -1484,14 +1508,14 @@ private struct CapacityNumber: View {
                 .opacity(isTyping ? 1 : 0)
         }
         .contentShape(Capsule())
-        .onTapGesture { if isEditable, !isTyping { model.typedCapacity = String(value) } }
+        .onTapGesture(perform: type)
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.15), value: isHovered)
         .animation(.smooth(duration: 0.2), value: isTyping)
-        .help(isEditable ? "Click to type a capacity." : "")
+        .help(isEditable ? "Click to type a number." : "")
         .accessibilityAddTraits(isEditable && !isTyping ? .isButton : [])
-        .accessibilityLabel("Maximum data capacity")
-        .accessibilityAction { if isEditable, !isTyping { model.typedCapacity = String(value) } }
+        .accessibilityLabel(title)
+        .accessibilityAction { type() }
     }
 }
 

@@ -41,7 +41,7 @@ this file whenever a risk is retired or a new one appears.
 | R-ENV-5 | Networking: VRChat (Photon) uses UDP. TSI and virtio-net options differ in UDP and NAT behaviour | M | M | Test both in M12 | M12 |
 | R-ENV-6 | Video players in VRChat worlds (AVPro/Unity video through Proton's media stack) are reported broken or fragile **[R]** | H | M | Out of scope until M13 passes. Then investigate GStreamer and Media Foundation in Proton | after M13 |
 | R-ENV-7 | **Retired 2026-12-11** (M4: per-thread TSO via libkrun's kernel fork, litmus 332 → 0). Was: TSO availability: per-thread needs out-of-tree kernel patches (Asahi). Whole-VM EnTSO (macOS 15+) slows native ARM64 guest code | L | M | Evaluate both in M4 | M4 |
-| R-ENV-8 | Memory on 8 GB Macs: guest RAM + Steam + VRChat + executor + Metal resources | M | H | Sizing from the Mac's memory (ADR-0038: an 8 GB Mac gets a 4 GiB guest, below the 8 GiB measured to work), free page reporting **[V]**, measurement on an 8 GB Mac | M17 |
+| R-ENV-8 | Memory on 8 GB Macs: guest RAM + Steam + VRChat + executor + Metal resources | M | H | Sizing from the Mac's memory (ADR-0038: an 8 GB Mac gets an 8 GiB guest, which relies on macOS's swap), free page reporting **[V]**, measurement on an 8 GB Mac | M17 |
 | R-ENV-9 | Only one test machine (M1 Max, macOS 26.6). Other generations are untested | H | M | Community test matrix (M17). Avoid generation-specific assumptions (families come from the capability block) | M17 |
 
 ## GPU path (added 2026-12-12)

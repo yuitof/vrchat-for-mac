@@ -134,7 +134,14 @@ enum SettingsConfirmation {
 @MainActor
 final class SettingsDraft: ObservableObject {
     @Published private(set) var snapshot: SettingsSnapshot
-    @Published var configuration: VMConfiguration { didSet { error = nil } }
+    @Published var configuration: VMConfiguration {
+        didSet {
+            error = nil
+            if configuration.memoryGiB != oldValue.memoryGiB { memoryCorrection = nil }
+        }
+    }
+    /// Why the memory is not the one that was typed.
+    @Published var memoryCorrection: String?
     @Published var capacityText: String {
         didSet {
             guard capacityText != oldValue else { return }
@@ -197,6 +204,16 @@ final class SettingsDraft: ObservableObject {
         if capacityText == old.capacityText(for: old.saved) { capacityText = new.capacityText(for: new.saved) }
         if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
         if audio == old.audio { audio = new.audio }
+    }
+
+    /// Takes GIB of guest memory, or the closest size that is possible. Returns whether GIB was.
+    @discardableResult
+    func chooseMemory(_ gib: Int) -> Bool {
+        let range = snapshot.host.memoryRange
+        configuration.memoryGiB = range.clamp(gib)
+        memoryCorrection = range.contains(gib) ? nil
+            : gib < range.lowerBound ? "The minimum is \(range.lowerBound) GB" : "This Mac has \(range.upperBound) GB"
+        return memoryCorrection == nil
     }
 
     private static let capacityError = "Enter the maximum data capacity as a whole number in GiB."
@@ -341,7 +358,7 @@ struct VirtualMachineRows: View {
     }
 
     private var memoryHelp: String {
-        "Up to \(host.maximumMemoryGiB) GB. macOS and the game’s graphics memory need the rest. Recommended: \(host.defaultMemoryGiB) GB."
+        "The most that the virtual machine can take. macOS keeps what it does not use. Recommended: \(host.defaultMemoryGiB) GB, so that a busy world leaves enough for macOS and the game’s graphics."
     }
 
     private var cpuHelp: String {
@@ -383,17 +400,9 @@ struct VirtualMachineRows: View {
             memoryControl(draft).help(memoryHelp)
         } else {
             LabeledContent {
-                let memory = draft.configuration.memoryGiB
-                Stepper("Guest memory",
-                        onIncrement: host.memoryChoices.first { $0 > memory }.map { more in
-                            { draft.configuration.memoryGiB = more }
-                        },
-                        onDecrement: host.memoryChoices.last { $0 < memory }.map { less in
-                            { draft.configuration.memoryGiB = less }
-                        })
-                    .labelsHidden()
+                MemoryField(memoryGiB: $draft.configuration.memoryGiB, host: host)
             } label: {
-                Text("Guest memory: \(draft.configuration.memoryGiB) of \(host.memoryGiB) GB").help(memoryHelp)
+                Text("Guest memory").help(memoryHelp)
             }
         }
         if let capacityControl {
@@ -417,6 +426,32 @@ struct VirtualMachineRows: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// The guest's memory in the window, to type or to step through its marks. The launcher checks it.
+private struct MemoryField: View {
+    /// 0 while the field has no number.
+    @Binding var memoryGiB: Int
+    let host: HostResources
+    @State private var text = ""
+
+    private var typed: Int { Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 }
+
+    var body: some View {
+        HStack {
+            TextField("Guest memory in GB", text: $text)
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .frame(width: 56)
+            Text("of \(host.memoryGiB) GB")
+            Stepper("Guest memory",
+                    onIncrement: host.memoryMarks.first { $0 > memoryGiB }.map { more in { memoryGiB = more } },
+                    onDecrement: host.memoryMarks.last { $0 < memoryGiB }.map { less in { memoryGiB = less } })
+                .labelsHidden()
+        }
+        .onChange(of: text) { memoryGiB = typed }
+        .onChange(of: memoryGiB, initial: true) { if typed != memoryGiB { text = String(memoryGiB) } }
     }
 }
 

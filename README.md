@@ -223,9 +223,10 @@ trackpad. Click a camera quality or drag to it. Press the
 guest disk or the screenshots location for a list of the others, and drag to one or click it. **Add
 Disk…** and **Add Location…** are at the end of the lists. Hold **−** or **+** to change the number
 of CPU cores faster and faster. Drag a slider to change the guest's memory or the disk's maximum
-capacity. Memory stops at common sizes from 8 GB up, and at the most that macOS can spare. Capacity
+capacity. The one for memory stops at common sizes from 8 GB up to all of the Mac's memory. That is a
+limit: the VM takes only what VRChat uses, and macOS gets back what it frees. Capacity
 has marks at 16, 32, 48, 64, 128 and 256 GiB, as far as the Mac's volume is larger, and at **Max**,
-the size of the volume. A slider is saved when you let go. For an exact capacity, click the number,
+the size of the volume. A slider is saved when you let go. For any other size, click the number,
 type and press Return. If the Mac does not have the space, a warning says how much fits, and the
 largest mark that fits is used. The arrow in the top left corner (**Reset**) returns to this Mac's
 recommended settings at once, and **i** in the top right corner opens the website. The game gets no

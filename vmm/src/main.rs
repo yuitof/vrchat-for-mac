@@ -194,8 +194,7 @@ fn parse_args() -> Args {
         exit(2)
     }
     if !host.ram_mib().contains(&(a.ram_mib as u64)) {
-        eprintln!("--ram-mib must be between {} and {} on this Mac ({} MiB, {} MiB kept for macOS)",
-            host.ram_mib().start(), host.ram_mib().end(), host.memory_mib, HOST_RESERVE_MIB);
+        eprintln!("--ram-mib must be between {} and {} on this Mac", host.ram_mib().start(), host.ram_mib().end());
         exit(2)
     }
     a
@@ -320,9 +319,6 @@ struct Host {
     memory_mib: u64,
 }
 
-/// Memory kept for macOS, the GPU executor and Metal resources, which live outside the guest.
-const HOST_RESERVE_MIB: u64 = 4096;
-
 impl Host {
     fn current() -> Host {
         let logical = sysctl_u64("hw.activecpu").or_else(|| sysctl_u64("hw.ncpu")).unwrap_or(4).max(1);
@@ -335,9 +331,10 @@ impl Host {
         1..=self.logical.min(u8::MAX as u64)
     }
 
-    /// Development runs may use tiny guests. The app's minimum is 8 GiB, also on a Mac with 8 GB.
+    /// Up to all of the Mac's memory: the guest takes what it uses, and free page reporting returns what it
+    /// frees. Development runs may use tiny guests. The app's minimum is 8 GiB, also on a Mac with 8 GB.
     fn ram_mib(&self) -> std::ops::RangeInclusive<u64> {
-        128..=self.memory_mib.saturating_sub(HOST_RESERVE_MIB).max(8192)
+        128..=self.memory_mib.max(8192)
     }
 
     /// Two performance cores left to macOS and the GPU executor, between 6 and 8 vCPUs
