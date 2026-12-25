@@ -1569,7 +1569,8 @@ guest's pointer is free. They are gone during mouse-look.
 
 - **The dots** come with one round ripple through the game. When the pointer is within 40 points of them they
   grow into a bar with a gear, a speaker and a camera, and a round button for the website comes off its lower
-  end like a drop. That has no ripple. Nothing fades: what goes shrinks.
+  end like a drop. That has no ripple. Nothing fades: what goes shrinks. Each icon grows out of its dot, and one of the
+  two can always be seen.
 - **The gear and the speaker** each open a field of glass. The open one has a circle around its icon, and the icon
   is filled. So is the one under the pointer. All icons are white and none takes the accent color.
 - **Everything is on one grid.** Circles are 32 points wide and 7 from each other and from the ends of what they are
@@ -1577,9 +1578,12 @@ guest's pointer is free. They are gone during mouse-look.
   camera's qualities, each level with an icon. The bar is 40 wide, with less space beside its circles than at
   its ends. All glass is 10 points from the window and from other glass.
 - **The settings' field goes to the window's edge, under the bar.** Its rows have the whole width, and the bar
-  covers a little of their corner. Until the pointer is over it the bar is only the three dots, in a plain circle
-  without glass of its own on the field's. As a bar it has glass, like the list of guest disks, because it is
-  over the field and not in it. There is no button for the website there.
+  covers a little of their corner. Until the pointer is over it the bar is only the three dots, which look like Reset in the
+  other corner: a plain circle without glass or an edge, around the center of the field's corner. That is 3 points left
+  of the bar's middle. The circle takes the place of the glass while the field opens. As a bar it has glass, like the
+  list of guest disks, because it is over the field and not in it. There is no button for the website there.
+- **The bar and the sound's field are the same clear glass,** with the same black on it. The system makes narrow clear glass
+  lighter, so the bar's container also has a piece as large as that field, outside the window.
 - **A press opens a field at once,** not its release. While the button is held, its circle is a larger drop of clear
   glass that bends the icons under it. It goes with the pointer up and down the bar, over all three icons, and what
   is beside the bar changes with it. A click on the open one closes it, on the release.
@@ -1604,6 +1608,12 @@ whole bar; a bar that became the field; a drop in the accent color, and then ico
 **[V]** In the real sidebar with a moving picture in place of VRChat, 73 checks pass: opening, closing and changing
 fields by clicks, drags, keys and swipes, the camera, the dial in both directions, and the settings.
 VRChat itself, a person at the microphone and macOS 15 are still to be tested.
+
+**[V]** Beside the sound's field, the bar's gray over a white picture is 96 of 255 and the field's 95. They were 115 and 95.
+
+**[V]** A film of single frames showed the edge of the glass a frame behind it, up to 20 points. SwiftUI draws a
+shader effect in the background, so `DropRim` draws in a synchronous canvas of a fixed size. The picture is the same.
+That the edge now keeps up is still to be filmed.
 
 ## ADR-0055 — Let the microphone's gain follow the voice (requested by the project owner, 2026-12-25)
 

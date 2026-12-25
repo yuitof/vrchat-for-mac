@@ -83,6 +83,8 @@ struct CornerDrops {
         let barLength: CGFloat
         /// From the bar's top to its first icon.
         let top: CGFloat
+        /// From the dots' center to the left, to the center of the corner of the settings' field.
+        let corner: CGFloat
         /// From one icon in the bar to the next.
         let step: CGFloat
         /// Between the bar and the button under it.
@@ -114,8 +116,21 @@ struct CornerDrops {
     let source: Int
     /// The camera's choices have come out of its button.
     let popped: Double
+    /// How far a swipe has moved the field from its place.
+    let swiped: CGFloat
+    /// How much the field is the sound's, which is on the bar's glass, and not that of the settings.
+    let sounds: Double
 
     private var size: Double { Self.size(grown) }
+
+    /// How much there is of what only the bar has. It is there as soon as the dots get longer, so that the icons are never
+    /// beside the glass.
+    var barred: Double { Flow.ease(stretched, 0, 0.35) }
+    /// How much the dots are a plain button in the corner of the settings' field, and not on glass of their own. That
+    /// is back when the field is swiped away from them.
+    var plain: Double { source == 0 ? Flow.part(expanded, 0, 1) * (1 - Flow.part(swiped, 0, 60)) * (1 - barred) : 0 }
+    /// Of the dots or the bar's first icon.
+    var center: CGPoint { CGPoint(x: layout.center.x - layout.corner * plain, y: layout.center.y) }
 
     // MARK: The glass
 
@@ -124,14 +139,15 @@ struct CornerDrops {
         let width = (layout.dotsWidth + (layout.width - layout.dotsWidth) * stretched) * size
         let length = width + (layout.barLength - layout.width) * stretched * size
         let top = (layout.dotsWidth / 2 + (layout.top - layout.dotsWidth / 2) * stretched) * size
-        return Drop(frame: CGRect(x: layout.center.x - width / 2, y: layout.center.y - top, width: width, height: length),
+        return Drop(frame: CGRect(x: center.x - width / 2, y: center.y - top, width: width, height: length),
                     radius: width / 2)
     }
 
     /// Something on its way out of the bar, from inside of it at an icon.
     private func out(of index: Int, to end: Drop, by part: Double) -> Drop {
         guard part > 0 else { return .none }
-        return Drop(center: icon(index), width: layout.dotsWidth, height: layout.dotsWidth).mixed(with: end, by: part)
+        // Not out of the dot that becomes the icon, which is beside the middle.
+        return Drop(center: CGPoint(x: center.x, y: icon(index).y), width: layout.dotsWidth, height: layout.dotsWidth).mixed(with: end, by: part)
     }
 
     var opened: Drop { out(of: source, to: field, by: expanded) }
@@ -162,13 +178,13 @@ struct CornerDrops {
 
     /// The center of an icon in the bar. Each of the dots, which are side by side, goes to one of them.
     func icon(_ index: Int) -> CGPoint {
-        CGPoint(x: layout.center.x + CGFloat(index - 1) * Self.dotStep * (1 - stretched) * size,
+        CGPoint(x: center.x + CGFloat(index - 1) * Self.dotStep * (1 - stretched) * size,
                 y: layout.center.y + CGFloat(index) * layout.step * stretched * size)
     }
 
-    /// The dots get small while the icons get large.
-    var dots: Double { size * (1 - Flow.ease(stretched, 0.1, 0.5)) }
-    var icons: Double { size * Flow.ease(stretched, 0.25, 0.9) }
+    /// Each icon grows out of its dot, which gets small when the icon is larger than it.
+    var dots: Double { size * (1 - Flow.ease(stretched, 0.2, 0.6)) }
+    var icons: Double { size * Flow.ease(stretched, 0, 0.8) }
     var infoIcon: Double { size * Flow.ease(split, 0.35, 0.95) }
 }
 
@@ -180,10 +196,16 @@ struct DropGlass: NSViewRepresentable {
     /// It shows more of the game, as in Control Center. Clear pieces join only clear ones.
     let isClear: Bool
     let joins: CGFloat
+    /// The system makes clear glass lighter and grayer when it is narrow, unless there is a larger piece in the same
+    /// container. This one is out of sight, and makes narrow glass look like that of a field as large as it.
+    var hidden = Drop.none
 
     func makeNSView(context: Context) -> Host { Host() }
 
-    func updateNSView(_ view: Host, context: Context) { view.show(drops, isClear: isClear, joins: joins) }
+    func updateNSView(_ view: Host, context: Context) {
+        let isShown = drops.contains { !$0.frame.isEmpty }
+        view.show(isShown ? drops + [hidden] : drops, isClear: isClear, joins: joins)
+    }
 
     final class Host: NSView {
         private final class Pieces: NSView {
@@ -246,6 +268,8 @@ struct DropRim: View {
 
     let drops: [Drop]
     var joins = CornerDrops.reach
+    /// Where they move. A picture whose size changes shows the old one in the new size for a frame.
+    let area: CGRect
     /// Clear glass makes the game lighter. As much black as this in place of the edge makes what is white on it easy to
     /// see. As a tint of the glass, it would turn small pieces light gray over a dark game.
     var shade = 0.0
@@ -257,21 +281,23 @@ struct DropRim: View {
     }
 
     var body: some View {
-        let place = Self.place(of: drops), shown = drops.filter { !$0.frame.isEmpty }
+        let shown = drops.filter { !$0.frame.isEmpty }
         ZStack(alignment: .topLeading) {
             Color.clear
             if let function = Self.function, !shown.isEmpty {
                 let numbers = shown.flatMap { drop in
-                    [drop.frame.midX - place.minX, drop.frame.midY - place.minY, drop.frame.width / 2, drop.frame.height / 2,
+                    [drop.frame.midX - area.minX, drop.frame.midY - area.minY, drop.frame.width / 2, drop.frame.height / 2,
                      drop.radius].map(Float.init)
                 }
-                Rectangle()
-                    .fill(.white)
-                    .colorEffect(Shader(function: function, arguments: [
+                // As an effect on a view it is drawn in the background, and is a frame late.
+                Canvas(rendersAsynchronously: false) { context, size in
+                    context.addFilter(.colorShader(Shader(function: function, arguments: [
                         .floatArray(numbers), .float(joins), .float(shade),
-                    ]))
-                    .frame(width: place.width, height: place.height)
-                    .offset(x: place.minX, y: place.minY)
+                    ])))
+                    context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
+                }
+                    .frame(width: area.width, height: area.height)
+                    .offset(x: area.minX, y: area.minY)
             } else {
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, drop in
                     let shape = RoundedRectangle(cornerRadius: drop.radius, style: .circular)
