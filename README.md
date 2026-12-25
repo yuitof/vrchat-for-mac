@@ -218,7 +218,8 @@ On macOS 26 and later, Settings opens inside the game window. Click the glass bu
 top right corner, or choose **Settings…** in the game's app menu (Command-comma). The button grows
 into a Liquid Glass panel over the right side of the game. Changes are saved as you make them.
 **Applies next launch** beside a section's title marks what the running session does not use yet. To
-close the panel, click beside it or press Escape. Click a camera quality or drag to it. Press the
+close the panel, click beside it, press Escape, or swipe to the right with two fingers on the
+trackpad. Click a camera quality or drag to it. Press the
 guest disk or the screenshots location for a list of the others, and drag to one or click it. **Add
 Disk…** and **Add Location…** are at the end of the lists. Hold **−** or **+** to change the number
 of CPU cores faster and faster. Drag a slider to change the guest's memory or the disk's maximum
