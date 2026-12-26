@@ -522,6 +522,8 @@ static const struct {
 @property(nonatomic) double lastFrame;    // executor thread only
 @property(nonatomic) BOOL remembersWindow;
 @property(nonatomic) BOOL restoringWindow;
+@property(nonatomic) BOOL gotClick;             // the game got a click, so its size can be the player's choice
+@property(nonatomic) NSUInteger refusedSizes;
 @property(nonatomic, copy) NSString *windowedFrame;
 @property(nonatomic) NSMutableIndexSet *editingKeys;
 @property(nonatomic) NSUInteger clipboardCopySequence;
@@ -922,6 +924,18 @@ static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
         return;
     }
     if (!pixels || isFullscreen) return;
+    // Without a saved resolution, as on a new guest disk, VRChat sets its default of 1024x768 pixels
+    // again after it took the window's size. A resolution chosen in its settings needs a click first.
+    // Naming the game's size once makes the size timer's next one a change, which the game follows.
+    // The limit ends this for a game that insists.
+    if (!self.gotClick && self.refusedSizes < 5) {
+        if (pixels == self.windowPixels) return;
+        self.refusedSizes++;
+        fprintf(stderr, "vfm-window: kept the window's size over the game's %ux%u pixels at startup\n",
+                (uint32_t)pixels, (uint32_t)(pixels >> 32));
+        self.windowPixels = pixels;
+        return;
+    }
 
     NSSize requested = [self convertSizeFromBacking:NSMakeSize((uint32_t)pixels, (uint32_t)(pixels >> 32))];
     [self fitWindowContent:requested];
@@ -1327,6 +1341,7 @@ static CGPoint cursor_location(void) {
         }
         if (![self position:e]) return;
     }
+    self.gotClick = YES;
     self.heldButtons |= 1 << button;
     [self sendGameInput:EV_BUTTON down:1 value:button payload:0];
 }
