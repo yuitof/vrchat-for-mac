@@ -19,7 +19,7 @@ struct PicturesWidget: Widget {
             PictureView(entry: entry)
         }
         .configurationDisplayName("Pictures")
-        .description("Your newest VRChat pictures, a different one each hour.")
+        .description("Your newest VRChat pictures, or photos by other players until you take one.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
         .contentMarginsDisabled()
         .containerBackgroundRemovable(false)
@@ -29,6 +29,8 @@ struct PicturesWidget: Widget {
 struct PictureEntry: TimelineEntry {
     var date: Date
     var picture: WidgetData.Picture?
+    /// In place of a picture.
+    var artwork: WidgetData.Artwork?
     var image: CGImage?
 }
 
@@ -46,7 +48,10 @@ struct PicturesProvider: TimelineProvider {
         let pictures = WidgetData.pictures()
         guard let newest = pictures.first else {
             // The launcher reloads the widget when there are pictures.
-            return completion(Timeline(entries: [PictureEntry(date: .now)], policy: .never))
+            let entries = WidgetData.artworks.shuffled().enumerated().map { index, artwork in
+                Self.entry(at: .now + Double(index) * Self.hour, artwork, filling: context.displaySize)
+            }
+            return completion(Timeline(entries: entries, policy: .atEnd))
         }
         // A new picture stays for its first hour.
         let now = Date.now, start = min(newest.date, now)
@@ -60,8 +65,7 @@ struct PicturesProvider: TimelineProvider {
     }
 
     static func entry(at date: Date, _ pictures: [WidgetData.Picture], filling size: CGSize) -> PictureEntry {
-        guard let newest = pictures.first else { return PictureEntry(date: date) }
-        let hours = Int(max(0, date.timeIntervalSince(newest.date)) / hour)
+        let hours = pictures.first.map { Int(max(0, date.timeIntervalSince($0.date)) / hour) } ?? 0
         // A picture that cannot be read is skipped.
         for offset in pictures.indices {
             let picture = pictures[(hours + offset) % pictures.count]
@@ -69,7 +73,13 @@ struct PicturesProvider: TimelineProvider {
                 return PictureEntry(date: date, picture: picture, image: image)
             }
         }
-        return PictureEntry(date: date)
+        return entry(at: date, WidgetData.artworks.randomElement(), filling: size)
+    }
+
+    private static func entry(at date: Date, _ artwork: WidgetData.Artwork?, filling size: CGSize) -> PictureEntry {
+        guard let artwork, let url = Bundle.main.url(forResource: artwork.id, withExtension: "jpg", subdirectory: "Artworks"),
+              let image = autoreleasepool(invoking: { image(url, filling: size) }) else { return PictureEntry(date: date) }
+        return PictureEntry(date: date, artwork: artwork, image: image)
     }
 
     /// The picture, no larger than it needs to be to fill the widget on a Retina display.
@@ -93,7 +103,7 @@ struct PictureView: View {
 
     var body: some View {
         Group {
-            if let image = entry.image, let picture = entry.picture {
+            if let image = entry.image {
                 // The clear color takes the widget's size. The picture alone would exceed it.
                 Color.clear
                     .overlay {
@@ -103,25 +113,39 @@ struct PictureView: View {
                             .scaledToFill()
                     }
                     .clipped()
+                    .overlay(alignment: .bottomLeading) { credit }
                     .accessibilityElement()
-                    .accessibilityLabel("VRChat picture, \(picture.date.formatted(date: .long, time: .shortened))")
-                    .widgetURL(picture.link)
+                    .accessibilityLabel(label)
+                    .widgetURL(entry.picture?.link ?? entry.artwork?.link)
             } else {
-                VStack(spacing: 6) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
-                    Text("No Pictures")
-                        .font(.headline)
-                    Text("Pictures you take in VRChat appear here.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.center)
-                .padding()
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("No VRChat pictures")
             }
         }
         .containerBackground(.background, for: .widget)
+    }
+
+    /// The license of the artworks asks for the photographer's name. The click leads to the rest.
+    @ViewBuilder private var credit: some View {
+        if let artwork = entry.artwork {
+            Text("Photo by \(artwork.photographer)")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.6), radius: 2)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 11)
+                .padding(.top, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom))
+        }
+    }
+
+    private var label: String {
+        if let artwork = entry.artwork { return "VRChat photo by \(artwork.photographer)" }
+        guard let picture = entry.picture else { return "VRChat picture" }
+        return "VRChat picture, \(picture.date.formatted(date: .long, time: .shortened))"
     }
 }
 

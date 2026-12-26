@@ -1827,6 +1827,9 @@ only reads it (`app/widgets/`).
 - A click on a picture opens the app with a link (`vfm-picture:`), which names a copy from the launcher's own list. The
   app does not register the scheme, so web pages cannot use it. If the app was closed, it opens the picture and quits.
   SwiftUI keeps such links from the app delegate and closes a window for them, so the launcher handles the Apple Event.
+- Without pictures, the widget shows eight photos by VRChat players in random order (requested by the owner). They are
+  part of the extension, so it needs no network. Their license, CC BY-SA 4.0, asks for credit: the photographer's name
+  is on the photo and a click opens its page (`docs/licensing.md` §8). They stay out of the MIT license.
 - The calendar uses one hue in four steps (up to 1, 2 and 4 hours, and more), with other steps in Dark Mode. Where macOS
   tints widgets, opacity has the same four steps.
 

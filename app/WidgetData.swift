@@ -6,7 +6,7 @@ import Foundation
 enum WidgetData {
     static let picturesKind = "Pictures"
     static let playTimeKind = "PlayTime"
-    /// The scheme of a picture's link. No app registers it, so web pages and other apps cannot open it.
+    /// The scheme of a picture's or an artwork's link. No app registers it, so web pages and other apps cannot open it.
     static let pictureScheme = "vfm-picture"
 
     static let folder: URL = {
@@ -29,6 +29,24 @@ enum WidgetData {
         var copy: URL { WidgetData.picturesFolder.appending(path: file) }
         var link: URL? { URL(string: "\(WidgetData.pictureScheme):\(file)") }
     }
+
+    /// A photo by a VRChat player, shown while there are no pictures. Credits and license:
+    /// app/widgets/Artworks/CREDITS.md.
+    struct Artwork: Equatable {
+        /// On Knowbody Online, and the name of the file.
+        var id: String
+        var photographer: String
+
+        var page: URL? { URL(string: "https://knowbody.online/image/\(id)") }
+        var link: URL? { URL(string: "\(WidgetData.pictureScheme):artwork/\(id)") }
+    }
+
+    static let artworks = [
+        Artwork(id: "7KA6K", photographer: "HeliusRift"), Artwork(id: "7KaFN", photographer: "HeliusRift"),
+        Artwork(id: "7KbiR", photographer: "HeliusRift"), Artwork(id: "7KSzI", photographer: "HeliusRift"),
+        Artwork(id: "7KtXP", photographer: "HeliusRift"), Artwork(id: "WboJt", photographer: "HeliusRift"),
+        Artwork(id: "WCNri", photographer: "Solo"), Artwork(id: "WWcTI", photographer: "Solo"),
+    ]
 
     /// Newest first.
     static func pictures() -> [Picture] {

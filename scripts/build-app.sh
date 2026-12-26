@@ -143,6 +143,8 @@ swiftc -O -target arm64-apple-macos26.0 -parse-as-library -application-extension
     -Xlinker -e -Xlinker _NSExtensionMain \
     -o "$widgets/Contents/MacOS/VRChatWidgets"
 cp "$root/app/widgets/Info.plist" "$widgets/Contents/Info.plist"
+mkdir -p "$widgets/Contents/Resources"
+cp -R "$root/app/widgets/Artworks" "$widgets/Contents/Resources/"
 plist="$app/Contents/Info.plist"
 cp "$root/app/Info.plist" "$plist"
 # Release builds carry the release's version (VFM_VERSION, e.g. 0.2.0).

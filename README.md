@@ -295,7 +295,9 @@ Two widgets come with the app. Control-click the desktop, choose **Edit Widgets*
 VRChat:
 
 - **Pictures** shows one of your 30 newest pictures from the screenshots folders, a different one each
-  hour. Click it to open the picture. This does not start VRChat.
+  hour. Until you take one, it shows photos by HeliusRift and Solo from
+  [Knowbody Online](https://knowbody.online/), in random order. Click it to open the picture, or the
+  photo's page. This does not start VRChat.
 - **Play Calendar** shows how long you played today, and colors each day by the total of its sessions:
   up to 1, 2 and 4 hours, and more. Time counts while the game window is open, but not while the Mac
   sleeps, from the first launch of a version that has the widget. Click it to start VRChat.
@@ -351,7 +353,9 @@ VRChat (x86-64, unmodified, genuine EAC)
 Original code in this repository is licensed under the [MIT License](LICENSE).
 Third-party components keep their own licenses; see
 [`docs/licensing.md`](docs/licensing.md). The MIT License of this project does
-not relicense any upstream component.
+not relicense any upstream component. The photos in
+[`app/widgets/Artworks`](app/widgets/Artworks/CREDITS.md) are licensed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 VRChat, Steam and Easy Anti-Cheat are proprietary and are never redistributed
 by this project; they are installed through their official channels.

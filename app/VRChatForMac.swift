@@ -2042,13 +2042,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
 
-    /// A click on the picture widget opens the app with the picture's link.
+    /// A click on the picture widget opens the app with the link of the picture or artwork.
     @objc private func openPicture(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         let link = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue
-        // Only pictures that this app listed for the widget. The link names a copy, not a path.
+        // Only what this app has for the widget. The link names a copy or an artwork, not a path or a page.
         if let picture = WidgetData.pictures().first(where: { $0.link?.absoluteString == link }) {
             let original = URL(filePath: picture.original)
             NSWorkspace.shared.open(FileManager.default.fileExists(atPath: original.path) ? original : picture.copy)
+        } else if let page = WidgetData.artworks.first(where: { $0.link?.absoluteString == link })?.page {
+            NSWorkspace.shared.open(page)
         }
         // Looking at a picture does not start VRChat.
         if !launched { NSApp.terminate(nil) }
