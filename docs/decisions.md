@@ -607,6 +607,7 @@ possible, with the builds done by GitHub Actions and a prebuilt `system.img`.
   (`--update-image`, `/dev/vdb`), and the new image's `update-system` copies the files listed in
   `usr/share/vfm/system-files`, removes files a newer list drops, installs packages the new image
   adds and enables its services. Fedora packages already on the disk are not upgraded.
+- The release page starts with `docs/release-notes/TAG.md`, written by hand before the tag, if there is one.
 - Each release includes the license notices and corresponding sources: the project, the pinned
   upstreams, the Fedora and Ubuntu source packages, the bundled Homebrew libraries and the
   relinkable objects of `vfm-airconv`, plus package and crate manifests.

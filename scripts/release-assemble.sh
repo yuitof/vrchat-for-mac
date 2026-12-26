@@ -146,12 +146,19 @@ EOF
   done
 } > "$notices"
 
-cat > "$dist/RELEASE-NOTES.md" <<EOF
-Prebuilt VRChat for Mac $version (commit \`$commit\`). Install or update with:
+# What is new in a release is written by hand, in docs/release-notes/TAG.md.
+whats_new="$root/docs/release-notes/$version.md"
+: > "$dist/RELEASE-NOTES.md"
+if [ -f "$whats_new" ]; then
+    { cat "$whats_new"; printf '\n## Install or update\n\n'; } > "$dist/RELEASE-NOTES.md"
+fi
+cat >> "$dist/RELEASE-NOTES.md" <<EOF
+Prebuilt VRChat for Mac $version (commit \`$commit\`). From version 0.1.2 on, the app updates itself
+the next time you open it. To install or update by hand:
 
     curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh
 
-or with Homebrew (\`brew upgrade\` updates it):
+or with Homebrew (\`brew upgrade --greedy\` updates it):
 
     brew install --cask ${GITHUB_REPOSITORY%%/*}/tap/vrchat-for-mac
 
