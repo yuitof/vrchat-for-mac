@@ -1671,6 +1671,8 @@ out there: at least sound, microphone and camera quality.
 **Decision.** Until the game's window is ready, the Settings window has only the guest disk, CPU cores, memory and
 the screenshots folder. Over a running game it still has everything, because macOS 15 has no other place for it.
 
+- **The first launch does not ask which disk to use**, only for its capacity: everyone starts with the `default` disk
+  (requested by the project owner). After a startup error the choice is there, because another disk may start.
 - **vCPU QoS** is left out too: it is on by default, and few people know what it is.
 - **Reset leaves settings that are not shown as they are**, as the panel in the game window already did for the sound.
   Saved values still apply.

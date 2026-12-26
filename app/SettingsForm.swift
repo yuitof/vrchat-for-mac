@@ -529,6 +529,7 @@ final class SettingsDraft: ObservableObject {
 /// Which disk to use and its capacity. For a new disk, the same rows ask for its name and capacity.
 struct GuestDiskRows: View {
     @ObservedObject var draft: SettingsDraft
+    var showsChoice = true
     @Environment(\.usesGlassControls) private var usesGlassControls
     @Environment(\.capacityControl) private var capacityControl
     @FocusState private var isNaming: Bool
@@ -585,7 +586,7 @@ struct GuestDiskRows: View {
         }
     }
 
-    var body: some View {
+    private var choice: some View {
         // One row, so that it stays in its place while it changes.
         LabeledContent {
             ZStack(alignment: .trailing) {
@@ -624,6 +625,10 @@ struct GuestDiskRows: View {
                 }
             }
         }
+    }
+
+    var body: some View {
+        if showsChoice { choice }
         if let capacityControl {
             capacityControl(draft).help(capacityHelp)
         } else {
@@ -1264,7 +1269,8 @@ struct SettingsForm: View {
                 }
             }
             Section {
-                GuestDiskRows(draft: draft)
+                // The first launch uses the default disk.
+                GuestDiskRows(draft: draft, showsChoice: launch == nil)
             } header: {
                 Text("Guest disk")
             } footer: {

@@ -243,7 +243,8 @@ The dots show
 whenever the pointer is free, and not during mouse-look.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
 window's display. Settings is also a window before the first launch and after a startup error. It then has only
-the guest disk, CPU cores, memory and screenshots folder, and **Reset** leaves the other settings as they are. On
+the guest disk, CPU cores, memory and screenshots folder, and **Reset** leaves the other settings as they are. The
+first launch uses the `default` disk, so only the disk's capacity is there. On
 macOS 26 and later, that window, Steam sign-in and the agreements have no title bar, Liquid Glass buttons and
 the game window's corners, and what scrolls under their titles and buttons is blurred.
 The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout
