@@ -1611,8 +1611,8 @@ guest's pointer is free. They are gone during mouse-look.
   (`corner-blur.m`), and only while one of the two is open. **[V]** 1.2 to 1.4 ms on the graphics chip of an M1 Max at a low clock, for 1520 × 1040 pixels.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
-- **The microphone's field** has no title. The switches for echo suppression and voice isolation are in its top right
-  corner over the sound, which is blurred and dimmer behind them. It shows the sound now as bars that grow up and down from the middle, one for each pitch (ADR-0056). They show what
+- **The microphone's field** has no title. The switches for echo suppression, voice isolation and the automatic gain are in its top right
+  corner over the sound, which is blurred and dimmer behind them. It shows the sound now as waves (ADR-0056). They show what
   the game gets, after the gate and the gain, so there is no line for the threshold in them.
 - **The noise gate's threshold** is a dial at the left. Its red line stays in the middle of the field, with as many
   marks above as below, and the number beside it has no unit. Two fingers that swipe up or down anywhere on the field
@@ -1620,7 +1620,7 @@ guest's pointer is free. They are gone during mouse-look.
 - **Its number counts** like a mechanical counter: digits go down while it increases and up while it
   decreases. The view is the one of the guest disk branch, where the owner asked for the same.
 - **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
-  macOS 26. The gain is automatic by default (ADR-0055).
+  macOS 26. The gain is automatic by default (ADR-0055). Without it, the gain is the one that was set there.
 
 **Tried before:** a field of its own for the camera; dots one above the other; a threshold line that moved along a
 fixed scale and through the bars of the sound; bars that grew from the bottom, and bars for the last seconds; a higher field; a ripple around the
@@ -1671,7 +1671,9 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 
 ## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
 
-The bars in the microphone's field are pitches from low to high, and their heights are how loud each one is now.
+The microphone's field shows the pitches from low to high, and how loud each one is now. At first each was a bar. The owner then
+asked for waves like Siri's in black and white (2026-12-26): four that overlap and flow in both directions, each as high as
+the pitches under it are loud (`MicrophoneWaves`). Silence is a line, and with Reduce Motion they do not flow.
 
 **Decision.** The VMM works them out from what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).

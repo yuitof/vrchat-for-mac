@@ -1252,6 +1252,7 @@ private struct SoundPanel: View {
         SoundField(audio: $draft.audio, levels: model.levels, isOpen: model.expanded) {
             FieldSwitch(model: model, effect: .echoSuppression, isOn: $draft.audio.echoSuppression)
             FieldSwitch(model: model, effect: .voiceIsolation, isOn: $draft.audio.isolation)
+            FieldSwitch(model: model, effect: .automaticGain, isOn: $draft.audio.automaticGain)
         }
         .foregroundStyle(.white)
         .onChange(of: draft.audio) { model.saveSoon() }

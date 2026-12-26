@@ -38,7 +38,7 @@ final class GateMove {
     }
 }
 
-/// The SWITCHES in the top right corner over the sound, whose dial and bars have their middle at that of the field.
+/// The SWITCHES in the top right corner over the sound, whose dial and waves have their middle at that of the field.
 @available(macOS 26.0, *)
 struct SoundField<Switches: View>: View {
     /// Its size, with the height of the bar beside it.
@@ -54,6 +54,7 @@ struct SoundField<Switches: View>: View {
     let isOpen: Bool
     @ViewBuilder let switches: Switches
     @State private var switchesSize = CGSize.zero
+    @State private var flow = SoundFlow()
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
@@ -69,7 +70,7 @@ struct SoundField<Switches: View>: View {
                     .accessibilityHidden(true)
                 ThresholdDial(audio: $audio)
             }
-            spectrum
+            sound
         }
         .padding(.horizontal, Self.margins.width)
         .padding(.vertical, Self.margins.height)
@@ -85,19 +86,19 @@ struct SoundField<Switches: View>: View {
     }
 
     /// Blurred and dimmer behind the switches, so that they can be seen well.
-    private var spectrum: some View {
-        let bars = MicrophoneSpectrum(levels: levels, isRunning: isOpen && levels != nil)
+    private var sound: some View {
+        let waves = MicrophoneWaves(levels: levels, isRunning: isOpen && levels != nil, flow: flow)
         return ZStack {
-            bars.mask {
+            waves.mask {
                 Rectangle()
                     .overlay(alignment: .topTrailing) { behindSwitches.blendMode(.destinationOut) }
                     .compositingGroup()
             }
-            bars.blur(radius: 4).opacity(0.38).mask(alignment: .topTrailing) { behindSwitches }
+            waves.blur(radius: 4).opacity(0.38).mask(alignment: .topTrailing) { behindSwitches }
         }
     }
 
-    /// A soft shape around them, in the space of the bars.
+    /// A soft shape around them, in the space of the waves.
     private var behindSwitches: some View {
         let room: CGFloat = 5
         return Capsule()
@@ -170,42 +171,129 @@ private struct ThresholdDial: View {
     }
 }
 
-/// The microphone's sound as the game gets it, after all that changes it. Each bar is a pitch, from low at the left to
-/// high at the right, and grows up and down from the middle as that pitch gets louder.
+/// The microphone's sound as the game gets it, after all that changes it: waves of white light that flow through each other,
+/// like Siri's but without color. From left to right are the pitches from low to high, and a wave grows up and down from the
+/// middle as the pitches there get louder. Silence is a line.
 @available(macOS 26.0, *)
-private struct MicrophoneSpectrum: View {
-    private static let width: CGFloat = 3
+private struct MicrophoneWaves: View {
+    let levels: AudioLevels?
+    let isRunning: Bool
+    let flow: SoundFlow
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { timeline in
+            let _ = flow.advance(to: timeline.date.timeIntervalSinceReferenceDate, levels: levels, isStill: reducesMotion)
+            // A new value for each frame: SwiftUI does not see that the flow has changed.
+            let moment = flow.moment
+            Canvas { context, size in
+                let middle = size.height / 2
+                // Overlapping waves add up to white.
+                context.blendMode = .plusLighter
+                for wave in SoundFlow.waves {
+                    let heights = moment.heights(of: wave, count: Int(size.width / 2) + 1).map { $0 * (middle - 1) }
+                    let tallest = heights.max() ?? 0
+                    guard tallest > 0.3 else { continue }
+                    let top = Self.curve(heights, size: size, up: -1), bottom = Self.curve(heights, size: size, up: 1)
+                    var body = top
+                    body.addPath(bottom)
+                    // Light in the middle that thins out to the crests.
+                    let light = Gradient(stops: [.init(color: .white.opacity(0.1 * wave.light), location: 0),
+                                                 .init(color: .white.opacity(wave.light), location: 0.5),
+                                                 .init(color: .white.opacity(0.1 * wave.light), location: 1)])
+                    context.fill(body, with: .linearGradient(light, startPoint: CGPoint(x: 0, y: middle - tallest),
+                                                             endPoint: CGPoint(x: 0, y: middle + tallest)))
+                    let edge = GraphicsContext.Shading.color(.white.opacity(0.75 * wave.light * min(tallest / 5, 1)))
+                    context.stroke(top, with: edge, lineWidth: 1)
+                    context.stroke(bottom, with: edge, lineWidth: 1)
+                }
+                let line = Gradient(stops: [.init(color: .clear, location: 0), .init(color: .white.opacity(0.7), location: 0.12),
+                                            .init(color: .white.opacity(0.7), location: 0.88), .init(color: .clear, location: 1)])
+                context.fill(Path(CGRect(x: 0, y: middle - 0.75, width: size.width, height: 1.5)),
+                             with: .linearGradient(line, startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// From the left end to the right end, through HEIGHTS over or under the middle.
+    private static func curve(_ heights: [Double], size: CGSize, up: Double) -> Path {
+        let step = size.width / CGFloat(max(heights.count - 1, 1))
+        return Path { $0.addLines(heights.enumerated().map { CGPoint(x: CGFloat($0) * step, y: size.height / 2 + up * $1) }) }
+    }
+}
+
+/// The waves' movement. They follow the sound at once when it gets louder and sink slowly.
+@available(macOS 26.0, *)
+@MainActor
+private final class SoundFlow {
+    struct Wave {
+        /// How many bands it smooths: a wide one is a slow swell, a narrow one shows each pitch.
+        let width: Double
+        /// Crests over the whole width, and how many of them pass each second. Below 0 they go to the left.
+        let crests: Double, speed: Double
+        let start: Double
+        let height: Double
+        let light: Double
+    }
+
+    struct Moment {
+        /// Of each band, from 0 to 1.
+        var reach = [Double](repeating: 0, count: AudioLevels.bandCount)
+        /// In seconds.
+        var flowed = 0.0
+
+        /// COUNT places from left to right, from 0 to 1.
+        func heights(of wave: Wave, count: Int) -> [Double] {
+            (0..<count).map { index in
+                let place = Double(index) / Double(max(count - 1, 1)), middle = place * Double(reach.count) - 0.5
+                var sum = 0.0, weights = 0.0
+                let near = Int(3 * wave.width) + 1
+                for band in max(Int(middle) - near, 0)...min(Int(middle) + near, reach.count - 1) {
+                    let distance = (Double(band) - middle) / wave.width, weight = exp(-0.5 * distance * distance)
+                    sum += weight * reach[band]
+                    weights += weight
+                }
+                let crest = 0.5 + 0.5 * sin(2 * .pi * (wave.crests * place - wave.speed * flowed + wave.start))
+                // It comes out of the line at both ends.
+                let end = min(place, 1 - place) / 0.14, inside = end < 1 ? end * end * (3 - 2 * end) : 1
+                return wave.height * sum / weights * (0.12 + 0.88 * crest * crest) * inside
+            }
+        }
+    }
+
+    static let waves = [Wave(width: 4.2, crests: 1.3, speed: 0.34, start: 0.15, height: 1, light: 0.2),
+                        Wave(width: 3, crests: 2.1, speed: -0.46, start: 0.6, height: 0.92, light: 0.26),
+                        Wave(width: 2.2, crests: 3, speed: 0.62, start: 0.35, height: 0.8, light: 0.32),
+                        Wave(width: 1.6, crests: 4.2, speed: -0.8, start: 0.85, height: 0.62, light: 0.42)]
     /// In dBFS, from no height to all of it.
     private static let scale = -72.0...(-26)
     /// Voices have less of the high pitches, so these are shown louder, by this many dB for each octave from 1 kHz.
     private static let tilt = 3.0
 
-    let levels: AudioLevels?
-    let isRunning: Bool
+    private(set) var moment = Moment()
+    private var time: TimeInterval?
 
-    /// How far a band reaches from the middle, from 0 to 1.
+    func advance(to now: TimeInterval, levels: AudioLevels?, isStill: Bool) {
+        // After a pause it goes on from where it was.
+        let step = min(max(now - (time ?? now), 0), 0.1)
+        time = now
+        guard step > 0 else { return }
+        let spectrum = levels?.spectrum
+        // Louder sound flows faster.
+        if !isStill { moment.flowed += step * (0.6 + 1.2 * (moment.reach.max() ?? 0)) }
+        let rise = 1 - exp(-step / 0.03), fall = 1 - exp(-step / 0.14)
+        for band in moment.reach.indices {
+            let target = spectrum.map { Self.reach($0[band], band: band) } ?? 0, now = moment.reach[band]
+            moment.reach[band] += (target - now) * (target > now ? rise : fall)
+        }
+    }
+
     private static func reach(_ level: Double, band: Int) -> Double {
         let range = AudioLevels.frequencies, place = (Double(band) + 0.5) / Double(AudioLevels.bandCount)
         let octaves = log2(range.lowerBound / 1000 * pow(range.upperBound / range.lowerBound, place))
         return min(max((level + tilt * octaves - scale.lowerBound) / (scale.upperBound - scale.lowerBound), 0), 1)
-    }
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { _ in
-            let spectrum = levels?.spectrum
-            Canvas { context, size in
-                let count = AudioLevels.bandCount, step = (size.width - Self.width) / CGFloat(count - 1)
-                for band in 0..<count {
-                    let height = max(Self.width, size.height * (spectrum.map { Self.reach($0[band], band: band) } ?? 0))
-                    let bar = CGRect(x: CGFloat(band) * step, y: (size.height - height) / 2, width: Self.width, height: height)
-                    // Less for one that is only a dot.
-                    let opacity = 0.45 + 0.5 * min((height - Self.width) / 6, 1)
-                    context.fill(Path(roundedRect: bar, cornerRadius: Self.width / 2), with: .color(.white.opacity(opacity)))
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 #endif
