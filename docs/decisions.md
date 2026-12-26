@@ -1642,7 +1642,8 @@ through the whole chain, the shape followed the words and was flat in silence.
 
 On macOS 26 and later, the windows before the game match the game window: Settings before the first launch
 (and after a startup error), Steam sign-in and the agreements. macOS 15 and builds with an SDK older than
-macOS 26 keep them as they were.
+macOS 26 keep them as they were, except that the top of Settings is centered there too (requested by the project
+owner, 2026-12-26).
 
 - **Glass is on the controls and not on the content**, as Apple's
   [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/materials) ask. The

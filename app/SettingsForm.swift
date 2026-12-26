@@ -1219,7 +1219,7 @@ struct SettingsForm: View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             form
-                .safeAreaBar(edge: .top) { header(.center).padding(.bottom, 18) }
+                .safeAreaBar(edge: .top) { header.padding(.top, 4).padding(.bottom, 18) }
                 .safeAreaBar(edge: .bottom) { footer }
                 // The header is beside the window's buttons.
                 .ignoresSafeArea(.container, edges: .top)
@@ -1233,15 +1233,15 @@ struct SettingsForm: View {
 
     private var stack: some View {
         VStack(spacing: 0) {
-            header(.leading)
+            header
             form
             Divider()
             footer
         }
     }
 
-    private func header(_ alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
+    private var header: some View {
+        VStack(spacing: 2) {
             Text("VRChat for Mac")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
@@ -1260,9 +1260,9 @@ struct SettingsForm: View {
                     .padding(.top, 12)
             }
         }
-        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
-        .padding(.top, alignment == .center ? 18 : 14)
+        .padding(.top, 14)
         .padding(.bottom, 2)
     }
 
