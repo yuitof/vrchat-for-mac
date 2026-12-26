@@ -1673,6 +1673,9 @@ the screenshots folder. Over a running game it still has everything, because mac
 
 - **The first launch does not ask which disk to use**, only for its capacity: everyone starts with the `default` disk
   (requested by the project owner). After a startup error the choice is there, because another disk may start.
+- **The first launch has only the button Launch VRChat** (requested by the project owner). The window's close button
+  quits, and Reset has little to do while everything is at its default.
+- **Memory is typed like the disk's capacity**, without a stepper beside it (requested by the project owner).
 - **vCPU QoS** is left out too: it is on by default, and few people know what it is.
 - **Reset leaves settings that are not shown as they are**, as the panel in the game window already did for the sound.
   Saved values still apply.

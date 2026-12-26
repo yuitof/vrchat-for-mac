@@ -817,7 +817,7 @@ struct VirtualMachineRows: View {
             memoryControl(draft).help(memoryHelp)
         } else {
             LabeledContent {
-                MemoryField(memoryGiB: $draft.configuration.memoryGiB, host: host)
+                MemoryField(memoryGiB: $draft.configuration.memoryGiB)
             } label: {
                 Text("Guest memory").help(memoryHelp)
             }
@@ -825,11 +825,10 @@ struct VirtualMachineRows: View {
     }
 }
 
-/// The guest's memory in the window, to type or to step through its marks. The launcher checks it.
+/// The guest's memory in the window, to type like the disk's capacity. The launcher checks it.
 private struct MemoryField: View {
     /// 0 while the field has no number.
     @Binding var memoryGiB: Int
-    let host: HostResources
     @State private var text = ""
 
     private var typed: Int { Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 }
@@ -839,12 +838,8 @@ private struct MemoryField: View {
             TextField("Guest memory in GB", text: $text)
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
-                .frame(width: 56)
+                .frame(width: 72)
             Text("GB")
-            Stepper("Guest memory",
-                    onIncrement: host.memoryMarks.first { $0 > memoryGiB }.map { more in { memoryGiB = more } },
-                    onDecrement: host.memoryMarks.last { $0 < memoryGiB }.map { less in { memoryGiB = less } })
-                .labelsHidden()
         }
         .onChange(of: text) { memoryGiB = typed }
         .onChange(of: memoryGiB, initial: true) { if typed != memoryGiB { text = String(memoryGiB) } }
@@ -1314,13 +1309,15 @@ struct SettingsForm: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             HStack {
-                Button("Reset") { draft.restoreDefaults(scope) }
-                    .modifier(GlassButton())
-                    .disabled(draft.showsDefaults(scope))
-                    .help("Use this Mac’s recommended settings. Apply saves them.")
+                if launch == nil {
+                    Button("Reset") { draft.restoreDefaults(scope) }
+                        .modifier(GlassButton())
+                        .disabled(draft.showsDefaults(scope))
+                        .help("Use this Mac’s recommended settings. Apply saves them.")
+                }
                 Spacer()
                 if let launch {
-                    Button("Quit", action: close).modifier(GlassButton())
+                    // The window's close button quits.
                     Button { Task { await draft.launch(launch) } } label: { DefaultLabel("Launch VRChat") }
                         .modifier(GlassButton(isDefault: true))
                         .keyboardShortcut(draft.newDisk == nil ? .defaultAction : nil)
