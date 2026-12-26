@@ -1683,6 +1683,9 @@ the screenshots folder. Over a running game it still has everything, because mac
 - **The window of the first launch does not scroll or resize** (requested by the project owner). Its height fits all
   settings and an error of two lines, so another setting there needs another height (`RuntimeSettings.setupHeight`).
 - **Memory is typed like the disk's capacity**, without a stepper beside it (requested by the project owner).
+- **The disk's capacity is filled in and not selected.** It starts with the saved capacity, else the disk's size (64 GiB
+  from the installer), else this Mac's default. The window used to open with that number selected, and what the user
+  was typing at that moment replaced it (found and fixed 2026-12-26 **[V]**). Tab still goes to it first.
 - **vCPU QoS** is left out too: it is on by default, and few people know what it is.
 - **Reset leaves settings that are not shown as they are**, as the panel in the game window already did for the sound.
   Saved values still apply.

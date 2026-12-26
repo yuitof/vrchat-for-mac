@@ -131,8 +131,12 @@ struct SettingsSnapshot: Codable, Equatable {
             && active?.instance != name
     }
 
-    /// The capacity the form shows for the disk NAME, or an empty string when it is unknown.
-    func capacityText(of name: String) -> String { Self.text(disk(name)?.capacityGiB) }
+    /// The capacity the form shows for the disk NAME. Without one, it is this Mac's default, so that the field is never
+    /// empty at first.
+    func capacityText(of name: String) -> String {
+        guard let capacity = disk(name)?.capacityGiB, capacity > 0 else { return recommendedCapacityText(of: name) }
+        return String(capacity)
+    }
 
     /// The capacity Reset fills in for the disk NAME.
     func recommendedCapacityText(of name: String) -> String { Self.text(disk(name)?.recommendedCapacityGiB) }

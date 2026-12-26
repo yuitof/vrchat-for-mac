@@ -544,6 +544,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             window.setFrameOrigin(CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
         }
         window.makeKeyAndOrderFront(nil)
+        // AppKit selects the first number, and what the user is typing as the window opens would replace it.
+        if !wasVisible { window.makeFirstResponder(nil) }
         // From the game's menu, the game window activates the launcher itself.
         NSApp.activate()
     }
