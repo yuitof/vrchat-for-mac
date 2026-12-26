@@ -1613,7 +1613,7 @@ guest's pointer is free. They are gone during mouse-look.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
 - **The microphone's field** has no title. The switches for echo suppression, voice isolation and the automatic gain are in its top right
-  corner. The sound now is a wave (ADR-0056) that stays under them. It shows what
+  corner. The sound now is in dots (ADR-0056), which stay under them. It shows what
   the game gets, after the gate and the gain, so there is no line for the threshold in it. The automatic gain has Apple's
   `waveform` symbol: in the round button it is the closest to the icon of YouTube's stable volume, which the project owner
   asked for, bars of sound in a circle. Tried before: a wand, a microphone, which looked muted with the line through it, and an A with arrows.
@@ -1676,10 +1676,10 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 ## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
 
 The microphone's field shows the pitches from low to high, and how loud each one is now. At first each was a bar. The owner then
-asked for a wave like Siri's in black and white (2026-12-26): one plain shape (`MicrophoneWave`), long waves on the left for the low
-pitches, short ones on the right for the high ones, and it gets thinner to a point at both ends. It is higher where the pitches are louder.
-Its crests stay in their places, and only their height changes. Silence is a line. Tried before: four waves in layers, one that was the same on both
-sides, one that always moved to the right, and one that swayed.
+gave a picture of a sound in round dots (2026-12-26), which it now is (`MicrophoneDots`): each column is a pitch, and its
+dots get smaller toward the tips. The columns stay in their places and get lower toward both ends. Their height is
+exponential, so that a small change does more where it is loud. Silence is a row of small dots. The scale is set with
+synthetic speech at the level that the automatic gain gives. Tried before: a wave like Siri's in black and white, in layers, as one plain shape, moving and still.
 
 **Decision.** The VMM works them out from what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).

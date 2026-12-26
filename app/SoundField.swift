@@ -38,7 +38,7 @@ final class GateMove {
     }
 }
 
-/// The SWITCHES in the top right corner over the sound, whose dial and wave have their middle at that of the field.
+/// The SWITCHES in the top right corner over the sound, whose dial and dots have their middle at that of the field.
 @available(macOS 26.0, *)
 struct SoundField<Switches: View>: View {
     /// Its size, with the height of the bar beside it.
@@ -54,7 +54,7 @@ struct SoundField<Switches: View>: View {
     let isOpen: Bool
     @ViewBuilder let switches: Switches
     @State private var switchesHeight: CGFloat = 0
-    @State private var motion = WaveMotion()
+    @State private var motion = DotMotion()
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
@@ -87,7 +87,7 @@ struct SoundField<Switches: View>: View {
 
     /// As high as it can be without going under the switches.
     private var sound: some View {
-        MicrophoneWave(levels: levels, isRunning: isOpen && levels != nil, motion: motion)
+        MicrophoneDots(levels: levels, isRunning: isOpen && levels != nil, motion: motion)
             .frame(height: max(Self.size.height - 2 * (Self.inset + switchesHeight + 3), 0))
     }
 }
@@ -155,17 +155,21 @@ private struct ThresholdDial: View {
     }
 }
 
-/// The microphone's sound as the game gets it, after all that changes it: one plain white wave. On the left are
-/// the low pitches with long waves, on the right the high ones with short waves, and it is higher where the pitches are
-/// louder. It stays in its place and is gone at both ends.
-/// Silence is a line.
+/// The microphone's sound as the game gets it, after all that changes it, in round dots. Each column is a pitch, from low at
+/// the left to high at the right, and grows up and down from the middle as that pitch gets louder. The dots get smaller
+/// toward its tips. Silence is a row of small dots.
 @available(macOS 26.0, *)
-private struct MicrophoneWave: View {
-    private static let lineWidth: CGFloat = 1.5
+private struct MicrophoneDots: View {
+    /// From one dot to the next, in both directions.
+    private static let step: CGFloat = 3.2
+    /// Of the largest dots. A little is left between them.
+    private static let size: CGFloat = 2.9
+    /// Over how many dots a column gets smaller.
+    private static let tip: CGFloat = 2.6
 
     let levels: AudioLevels?
     let isRunning: Bool
-    let motion: WaveMotion
+    let motion: DotMotion
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { timeline in
@@ -173,15 +177,22 @@ private struct MicrophoneWave: View {
             // A new value for each frame: SwiftUI does not see that the motion has changed.
             let moment = motion.moment
             Canvas { context, size in
-                let middle = size.height / 2, count = Int(size.width) + 1, step = size.width / CGFloat(max(count - 1, 1))
-                let heights = moment.heights(count: count).enumerated().map { index, height in
-                    // The line gets thinner to a point at both ends.
-                    let line = Self.lineWidth / 2 * min(CGFloat(min(index, count - 1 - index)) * step / 24, 1)
-                    return line + height * (middle - Self.lineWidth / 2)
+                let columns = max(Int((size.width - Self.size) / Self.step) + 1, 2), rows = Int((size.height - Self.size) / 2 / Self.step)
+                // In the middle of the space, also with a part of a dot left over.
+                let start = (size.width - CGFloat(columns - 1) * Self.step) / 2
+                let dots = Path { path in
+                    for (column, height) in moment.heights(count: columns).enumerated() {
+                        let reach = height * CGFloat(rows) + 1
+                        for row in -rows...rows {
+                            let part = min((reach - CGFloat(abs(row))) / Self.tip, 1)
+                            guard part > 0.1 else { continue }
+                            let width = Self.size * part
+                            path.addEllipse(in: CGRect(x: start + CGFloat(column) * Self.step - width / 2,
+                                                       y: size.height / 2 + CGFloat(row) * Self.step - width / 2, width: width, height: width))
+                        }
+                    }
                 }
-                let top = heights.enumerated().map { CGPoint(x: CGFloat($0) * step, y: middle - $1) }
-                let bottom = heights.enumerated().reversed().map { CGPoint(x: CGFloat($0) * step, y: middle + $1) }
-                context.fill(Path { $0.addLines(top + bottom) }, with: .color(.white.opacity(0.9)))
+                context.fill(dots, with: .color(.white.opacity(0.8)))
             }
         }
         .allowsHitTesting(false)
@@ -189,41 +200,32 @@ private struct MicrophoneWave: View {
     }
 }
 
-/// The wave's height. It follows the sound at once when that gets louder, and sinks slowly.
+/// The columns' heights. They follow the sound at once when it gets louder, and sink a little slower.
 @available(macOS 26.0, *)
 @MainActor
-private final class WaveMotion {
+private final class DotMotion {
     struct Moment {
-        /// How many bands it smooths.
-        private static let width = 2.5
-        /// How many crests would fit in the whole width, at the left end and at the right end.
-        private static let crests = 1.0...5.0
+        /// Of the exponential from the level to the height: the louder it is, the more a small change does.
+        private static let growth = 3.0
+        /// At each end the columns get lower over this part of the width.
+        private static let end = 0.2
 
         /// Of each band, from 0 to 1.
         var reach = [Double](repeating: 0, count: AudioLevels.bandCount)
 
-        /// COUNT places from left to right, from 0 to 1.
+        /// COUNT columns from left to right, from 0 to 1.
         func heights(count: Int) -> [Double] {
-            (0..<count).map { index in
-                let place = Double(index) / Double(max(count - 1, 1)), middle = place * Double(reach.count - 1)
-                var sum = 0.0, weights = 0.0
-                let near = Int(3 * Self.width) + 1
-                for band in max(Int(middle) - near, 0)...min(Int(middle) + near, reach.count - 1) {
-                    let distance = (Double(band) - middle) / Self.width, weight = exp(-0.5 * distance * distance)
-                    sum += weight * reach[band]
-                    weights += weight
-                }
-                let crests = Self.crests.lowerBound * place + (Self.crests.upperBound - Self.crests.lowerBound) * place * place / 2
-                let crest = 0.5 + 0.5 * sin(2 * .pi * crests)
-                // Also a quiet voice can be seen well.
-                let loudness = 1 - exp(-2.6 * sum / weights)
-                return loudness * (0.2 + 0.8 * crest) * pow(sin(.pi * place), 2)
+            (0..<count).map { column in
+                let place = Double(column) / Double(count - 1), band = place * Double(reach.count - 1), low = Int(band)
+                let level = reach[low] + (band - Double(low)) * (reach[min(low + 1, reach.count - 1)] - reach[low])
+                let inside = min(min(place, 1 - place) / Self.end, 1)
+                return (exp(Self.growth * level) - 1) / (exp(Self.growth) - 1) * inside * inside * (3 - 2 * inside)
             }
         }
     }
 
     /// In dBFS, from no height to all of it.
-    private static let scale = -72.0...(-26)
+    private static let scale = -66.0...(-31)
     /// Voices have less of the high pitches, so these are shown louder, by this many dB for each octave from 1 kHz.
     private static let tilt = 3.0
 
@@ -236,7 +238,7 @@ private final class WaveMotion {
         time = now
         guard step > 0 else { return }
         let spectrum = levels?.spectrum
-        let rise = 1 - exp(-step / 0.03), fall = 1 - exp(-step / 0.14)
+        let rise = 1 - exp(-step / 0.02), fall = 1 - exp(-step / 0.06)
         for band in moment.reach.indices {
             let target = spectrum.map { Self.reach($0[band], band: band) } ?? 0, now = moment.reach[band]
             moment.reach[band] += (target - now) * (target > now ? rise : fall)
