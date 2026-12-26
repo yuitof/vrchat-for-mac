@@ -228,9 +228,9 @@ private final class SoundFlow {
         /// How many bands it smooths.
         private static let width = 2.5
         /// How many crests would fit in the whole width, at the left end and at the right end.
-        private static let crests = 1.5...11.0
-        /// How many of them pass each second, to the right.
-        private static let speed = 0.9
+        private static let crests = 1.0...5.0
+        /// They sway back and forth: how far to each side, in crests, and how often each second.
+        private static let sway = 0.3, pace = 0.45
 
         /// Of each band, from 0 to 1.
         var reach = [Double](repeating: 0, count: AudioLevels.bandCount)
@@ -249,7 +249,7 @@ private final class SoundFlow {
                     weights += weight
                 }
                 let crests = Self.crests.lowerBound * place + (Self.crests.upperBound - Self.crests.lowerBound) * place * place / 2
-                let crest = 0.5 + 0.5 * sin(2 * .pi * (crests - Self.speed * flowed))
+                let crest = 0.5 + 0.5 * sin(2 * .pi * (crests - Self.sway * sin(2 * .pi * Self.pace * flowed)))
                 // Also a quiet voice can be seen well.
                 let loudness = 1 - exp(-2.6 * sum / weights)
                 return loudness * (0.2 + 0.8 * crest) * sin(.pi * place)
@@ -271,7 +271,7 @@ private final class SoundFlow {
         time = now
         guard step > 0 else { return }
         let spectrum = levels?.spectrum
-        // Louder sound flows faster.
+        // Louder sound sways faster.
         if !isStill { moment.flowed += step * (0.6 + 1.2 * (moment.reach.max() ?? 0)) }
         let rise = 1 - exp(-step / 0.03), fall = 1 - exp(-step / 0.14)
         for band in moment.reach.indices {

@@ -1677,7 +1677,8 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 The microphone's field shows the pitches from low to high, and how loud each one is now. At first each was a bar. The owner then
 asked for a wave like Siri's in black and white (2026-12-26): one plain shape (`MicrophoneWave`), long waves on the left for the low
 pitches, short ones on the right for the high ones, and nothing at both ends. It is higher where the pitches are louder.
-Silence is a line, and with Reduce Motion it does not flow. Four waves in layers, and one that was the same on both sides, were tried before.
+It sways back and forth. Silence is a line, and with Reduce Motion it does not sway. Tried before: four waves in layers, one that was the same on both
+sides, and one that always moved to the right.
 
 **Decision.** The VMM works them out from what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
