@@ -5,7 +5,7 @@ import Foundation
 /// and nothing else of the user's.
 enum WidgetData {
     static let picturesKind = "Pictures"
-    static let launchesKind = "Launches"
+    static let playTimeKind = "PlayTime"
     /// The scheme of a picture's link. No app registers it, so web pages and other apps cannot open it.
     static let pictureScheme = "vfm-picture"
 
@@ -17,7 +17,7 @@ enum WidgetData {
     }()
     static let picturesFolder = folder.appending(path: "Pictures", directoryHint: .isDirectory)
     static let picturesFile = folder.appending(path: "pictures.json")
-    static let launchesFile = folder.appending(path: "launches.json")
+    static let playTimeFile = folder.appending(path: "play-time.json")
 
     /// A copy of a recent picture, so the widgets need no access to the folder the user chose.
     struct Picture: Codable, Equatable {
@@ -35,10 +35,10 @@ enum WidgetData {
         (try? JSONDecoder().decode([Picture].self, from: Data(contentsOf: picturesFile))) ?? []
     }
 
-    /// How often the game started, by day ("2026-12-26"). Empty if it never did.
-    static func launches() throws -> [String: Int] {
+    /// The seconds the game was open, by day ("2026-12-26"). Empty if it never was.
+    static func playTime() throws -> [String: Int] {
         do {
-            return try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: launchesFile))
+            return try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: playTimeFile))
         } catch CocoaError.fileReadNoSuchFile {
             return [:]
         }

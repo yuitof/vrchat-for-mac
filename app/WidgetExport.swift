@@ -4,7 +4,7 @@ import CryptoKit
 import Foundation
 import WidgetKit
 
-/// Counts the game's launches and copies the newest pictures for the widgets (ADR-0060).
+/// Adds up the play time and copies the newest pictures for the widgets (ADR-0060).
 final class WidgetExport: @unchecked Sendable {
     private static let maximumPictures = 30
     /// The largest picture of VRChat's camera, 8K, takes less.
@@ -15,22 +15,62 @@ final class WidgetExport: @unchecked Sendable {
     /// Only used on `queue`.
     private var stream: FSEventStreamRef?
     private var folders: [String] = []
+    /// While the game is open.
+    private var playTimer: DispatchSourceTimer?
+    private var countedUntil = SuspendingClock.now
 
-    func countLaunch(at date: Date = .now) {
+    /// Adds up the time the game is open, for each day. Calls that change nothing are ignored.
+    func setPlaying(_ playing: Bool) {
+        // The queue can be busy with pictures.
+        let now = SuspendingClock.now
         queue.async {
-            do {
-                try self.createFolders()
-                // An unreadable file stays as it is: writing would lose the days in it.
-                var launches = try WidgetData.launches()
-                launches[WidgetData.day(date), default: 0] += 1
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                try encoder.encode(launches).write(to: WidgetData.launchesFile, options: .atomic)
-                WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.launchesKind)
-            } catch {
-                NSLog("Could not count this launch for the widgets. %@", error.localizedDescription)
+            guard playing != (self.playTimer != nil) else { return }
+            if playing {
+                self.countedUntil = now
+                // Saved each minute, so a crash loses no more than that.
+                let timer = DispatchSource.makeTimerSource(queue: self.queue)
+                timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(5))
+                var minutes = 0
+                timer.setEventHandler { [weak self] in
+                    self?.savePlayTime(until: .now)
+                    minutes += 1
+                    // macOS limits how often widgets reload.
+                    if minutes.isMultiple(of: 15) { WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.playTimeKind) }
+                }
+                timer.activate()
+                self.playTimer = timer
+            } else {
+                self.playTimer?.cancel()
+                self.playTimer = nil
+                self.savePlayTime(until: now)
+                WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.playTimeKind)
             }
         }
+    }
+
+    private func savePlayTime(until now: SuspendingClock.Instant) {
+        // This clock stops while the Mac sleeps. What is less than a second counts the next time.
+        let seconds = Int(countedUntil.duration(to: now).components.seconds)
+        guard seconds > 0 else { return }
+        countedUntil += .seconds(seconds)
+        do {
+            try createFolders()
+            // An unreadable file stays as it is: writing would lose the days in it.
+            var playTime = try WidgetData.playTime()
+            for (day, seconds) in Self.days(of: seconds, until: .now) { playTime[day, default: 0] += seconds }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(playTime).write(to: WidgetData.playTimeFile, options: .atomic)
+        } catch {
+            NSLog("Could not save the play time for the widgets. %@", error.localizedDescription)
+        }
+    }
+
+    /// What is before midnight belongs to the day before.
+    static func days(of seconds: Int, until end: Date) -> [(day: String, seconds: Int)] {
+        let midnight = Calendar.current.startOfDay(for: end)
+        let today = min(seconds, Int(end.timeIntervalSince(midnight)))
+        return [(WidgetData.day(end), today), (WidgetData.day(midnight - 1), seconds - today)].filter { $0.1 > 0 }
     }
 
     /// Copies the newest pictures now and whenever the folders change.

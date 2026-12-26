@@ -102,7 +102,7 @@ curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstal
 It quits VRChat and removes the app, logs, shader cache, settings and camera and microphone
 permissions. It asks before deleting the virtual disk, which holds the Steam sign-in and VRChat;
 `--keep-data` keeps it and `--yes` deletes it without asking. Docker data from source installs is
-removed too. Your screenshots folder stays. The widgets' launch history goes with the virtual disk.
+removed too. Your screenshots folder stays. The widgets' play time goes with the virtual disk.
 
 ## Trying it (development)
 
@@ -296,11 +296,12 @@ VRChat:
 
 - **Pictures** shows one of your 30 newest pictures from the screenshots folders, a different one each
   hour. Click it to open the picture. This does not start VRChat.
-- **Launch Calendar** colors the days you played, stronger for more launches. It counts from the first
-  launch of a version that has it. Click it to start VRChat.
+- **Play Calendar** shows how long you played today, and colors each day by the total of its sessions:
+  up to 1, 2 and 4 hours, and more. Time counts while the game window is open, but not while the Mac
+  sleeps, from the first launch of a version that has the widget. Click it to start VRChat.
 
 They appear after the app has been opened once, and change while it runs: a new picture shows within a
-few seconds.
+few seconds, and the play time is updated every 15 minutes and when you quit.
 
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an

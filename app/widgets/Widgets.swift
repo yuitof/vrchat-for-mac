@@ -7,7 +7,7 @@ import WidgetKit
 struct VRChatWidgets: WidgetBundle {
     var body: some Widget {
         PicturesWidget()
-        LaunchesWidget()
+        PlayTimeWidget()
     }
 }
 
@@ -125,93 +125,99 @@ struct PictureView: View {
     }
 }
 
-// MARK: - Launches
+// MARK: - Play time
 
-struct LaunchesWidget: Widget {
+struct PlayTimeWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetData.launchesKind, provider: LaunchesProvider()) { entry in
-            LaunchesView(entry: entry)
+        StaticConfiguration(kind: WidgetData.playTimeKind, provider: PlayTimeProvider()) { entry in
+            PlayTimeView(entry: entry)
         }
-        .configurationDisplayName("Launch Calendar")
-        .description("The days you played VRChat. A stronger color means more launches.")
+        .configurationDisplayName("Play Calendar")
+        .description("How long you played VRChat each day. A stronger color means more time.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
-struct LaunchesEntry: TimelineEntry {
+struct PlayTimeEntry: TimelineEntry {
     var date: Date
-    /// By day, as in `WidgetData.launches`.
-    var launches: [String: Int]
+    /// By day, as in `WidgetData.playTime`.
+    var playTime: [String: Int]
 }
 
-struct LaunchesProvider: TimelineProvider {
-    func placeholder(in context: Context) -> LaunchesEntry { LaunchesEntry(date: .now, launches: [:]) }
+struct PlayTimeProvider: TimelineProvider {
+    func placeholder(in context: Context) -> PlayTimeEntry { PlayTimeEntry(date: .now, playTime: [:]) }
 
-    func getSnapshot(in context: Context, completion: @escaping (LaunchesEntry) -> Void) {
-        let launches = Self.launches()
-        completion(LaunchesEntry(date: .now, launches: launches.isEmpty && context.isPreview ? Self.sample : launches))
+    func getSnapshot(in context: Context, completion: @escaping (PlayTimeEntry) -> Void) {
+        let playTime = Self.playTime()
+        completion(PlayTimeEntry(date: .now, playTime: playTime.isEmpty && context.isPreview ? Self.sample : playTime))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<LaunchesEntry>) -> Void) {
-        // The launcher reloads the widget after a launch. Otherwise only a new day changes it.
+    func getTimeline(in context: Context, completion: @escaping (Timeline<PlayTimeEntry>) -> Void) {
+        // The launcher reloads the widget during and after play. Otherwise only a new day changes it.
         let now = Date.now, calendar = Calendar.current
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now + 86400
-        completion(Timeline(entries: [LaunchesEntry(date: now, launches: Self.launches())], policy: .after(tomorrow)))
+        completion(Timeline(entries: [PlayTimeEntry(date: now, playTime: Self.playTime())], policy: .after(tomorrow)))
     }
 
-    private static func launches() -> [String: Int] { (try? WidgetData.launches()) ?? [:] }
+    private static func playTime() -> [String: Int] { (try? WidgetData.playTime()) ?? [:] }
 
-    /// Shown only in the widget gallery, before the first launch.
+    /// Shown only in the widget gallery, before the first play.
     private static var sample: [String: Int] {
-        let pattern = [1, 0, 2, 0, 0, 3, 5, 1, 1, 0, 0, 2, 4, 0, 0, 1, 0, 3, 2]
+        let minutes = [135, 0, 80, 0, 0, 190, 300, 45, 30, 0, 0, 100, 260, 0, 0, 50, 0, 150, 75]
         return Dictionary(uniqueKeysWithValues: (0..<250).compactMap { day in
             Calendar.current.date(byAdding: .day, value: -day, to: .now)
-                .map { (WidgetData.day($0), pattern[(day * day / 5 + day) % pattern.count]) }
+                .map { (WidgetData.day($0), 60 * minutes[(day * day / 5 + day) % minutes.count]) }
         })
     }
 }
 
-struct LaunchesView: View {
+struct PlayTimeView: View {
     @Environment(\.widgetFamily) private var family
-    var entry: LaunchesEntry
+    var entry: PlayTimeEntry
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = LaunchCalendar(size: geometry.size, bands: family == .systemLarge ? 2 : 1,
+            let layout = PlayCalendar(size: geometry.size, bands: family == .systemLarge ? 2 : 1,
                                         showsMonths: family != .systemSmall, today: entry.date)
-            let counts = layout.days.map { entry.launches[WidgetData.day($0)] ?? 0 }
-            let days = counts.count { $0 > 0 }, launches = counts.reduce(0, +)
+            let times = layout.days.map { entry.playTime[WidgetData.day($0)] ?? 0 }
+            let played = times.count { $0 > 0 }, days = played == 1 ? "1 day" : "\(played) days"
+            let today = entry.playTime[WidgetData.day(entry.date)] ?? 0, total = times.reduce(0, +)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(days == 1 ? "1 day" : "\(days) days")
+                    Text("\(Self.time(today, .narrow)) today")
                         .font(.headline)
                     Spacer(minLength: 4)
                     if family != .systemSmall {
-                        Text(launches == 1 ? "1 launch" : "\(launches) launches")
+                        Text("\(Self.time(total, .narrow)) in \(days)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .lineLimit(1)
-                .frame(height: LaunchCalendar.headerHeight, alignment: .top)
+                .frame(height: PlayCalendar.headerHeight, alignment: .top)
                 ForEach(0..<layout.bands, id: \.self) { band in
                     if band > 0 { Spacer(minLength: 0) }
-                    LaunchBand(layout: layout, weeks: layout.weeks(in: band), launches: entry.launches)
+                    PlayBand(layout: layout, weeks: layout.weeks(in: band), playTime: entry.playTime)
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("VRChat launches")
+            .accessibilityLabel("VRChat play time")
             .accessibilityValue("""
-                In the last \(layout.weekCount) weeks, you played on \(days == 1 ? "1 day" : "\(days) days") \
-                and started VRChat \(launches == 1 ? "once" : "\(launches) times").
+                \(Self.time(today, .wide)) today. In the last \(layout.weekCount) weeks, \
+                \(Self.time(total, .wide)) in \(days).
                 """)
         }
         .containerBackground(.background, for: .widget)
     }
+
+    /// In hours and minutes. Less than a minute counts as one.
+    private static func time(_ seconds: Int, _ width: Duration.UnitsFormatStyle.UnitWidth) -> String {
+        Duration.seconds((seconds + 59) / 60 * 60).formatted(.units(allowed: [.hours, .minutes], width: width))
+    }
 }
 
 /// Weeks as columns, as many as fit, ending with the current one.
-struct LaunchCalendar {
+struct PlayCalendar {
     static let headerHeight: CGFloat = 24
     static let monthHeight: CGFloat = 14
     static let bandSpacing: CGFloat = 10
@@ -265,10 +271,10 @@ struct LaunchCalendar {
     }
 }
 
-struct LaunchBand: View {
-    var layout: LaunchCalendar
+struct PlayBand: View {
+    var layout: PlayCalendar
     var weeks: [Date]
-    var launches: [String: Int]
+    var playTime: [String: Int]
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -276,7 +282,7 @@ struct LaunchBand: View {
                 VStack(spacing: 0) {
                     if layout.showsMonths {
                         Color.clear
-                            .frame(height: LaunchCalendar.monthHeight)
+                            .frame(height: PlayCalendar.monthHeight)
                             .overlay(alignment: .topLeading) {
                                 if let month = layout.month(above: index, of: weeks) {
                                     Text(month)
@@ -287,7 +293,7 @@ struct LaunchBand: View {
                             }
                     }
                     ForEach(layout.days(from: start), id: \.self) { day in
-                        DayCell(launches: launches[WidgetData.day(day)] ?? 0, size: layout.pitch * (1 - LaunchCalendar.gap))
+                        DayCell(seconds: playTime[WidgetData.day(day)] ?? 0, size: layout.pitch * (1 - PlayCalendar.gap))
                             .frame(width: layout.pitch, height: layout.pitch, alignment: .topLeading)
                     }
                 }
@@ -300,19 +306,19 @@ struct LaunchBand: View {
 struct DayCell: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.widgetRenderingMode) private var renderingMode
-    var launches: Int
+    var seconds: Int
     var size: CGFloat
 
-    /// One hue, further from the background with more launches: 1, 2, 3 and 4 or more.
+    /// One hue, further from the background with more time: up to 1, 2 and 4 hours, and more.
     private static let light: [UInt32] = [0x84b9f3, 0x338ced, 0x1b64be, 0x0e3d7e]
     private static let dark: [UInt32] = [0x1757ac, 0x257de0, 0x6aabf1, 0xb6d5f8]
     /// Where macOS replaces the colors, only opacity remains.
     private static let opacities = [0.35, 0.55, 0.78, 1]
 
-    private var level: Int { min(launches, 4) - 1 }
+    private var level: Int { [1, 2, 4].count { seconds >= $0 * 3600 } }
 
     private var style: Color {
-        guard launches > 0 else { return .primary.opacity(0.09) }
+        guard seconds > 0 else { return .primary.opacity(0.09) }
         guard renderingMode == .fullColor else { return .primary.opacity(Self.opacities[level]) }
         let hex = (colorScheme == .dark ? Self.dark : Self.light)[level]
         return Color(red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 0xff) / 255, blue: Double(hex & 0xff) / 255)
@@ -322,6 +328,6 @@ struct DayCell: View {
         RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
             .fill(style)
             .frame(width: size, height: size)
-            .widgetAccentable(launches > 0)
+            .widgetAccentable(seconds > 0)
     }
 }

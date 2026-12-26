@@ -153,7 +153,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         didSet { updateSplashVisibility() }
     }
     @Published private(set) var startup = Startup.inProgress {
-        didSet { updateSplashVisibility() }
+        didSet {
+            updateSplashVisibility()
+            updatePlaying()
+        }
     }
     @Published private(set) var milestone = Milestone.checkingLauncherFiles
     @Published private(set) var running = false
@@ -182,6 +185,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
     private weak var folderPanel: NSOpenPanel?
     private let widgets = WidgetExport()
+    /// The game is open from its first window until it closes or restarts, or the VM shuts down.
+    private func updatePlaying() { widgets.setPlaying(startup == .ready && !stopping) }
     private var missionControl: MissionControlObserver?
     private var readiness: Task<Void, Never>?
     private var gameLaunch: Process?
@@ -230,7 +235,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
     private var signInPresentation: Task<Void, Never>?
     private var stopping = false {
-        didSet { updateSplashVisibility() }
+        didSet {
+            updateSplashVisibility()
+            updatePlaying()
+        }
     }
     private var quitPending = false
     private var quitAfterShutdown = false
@@ -1006,7 +1014,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                 MainActor.assumeIsolated {
                     guard let self, self.windowReadyToken == receivedToken, !self.stopping,
                           !self.signingOutOfSteam else { return }
-                    if self.startup != .ready { self.widgets.countLaunch() }
                     self.setMilestone(.ready)
                     if NSApp.activationPolicy() == .regular, NSApp.setActivationPolicy(.accessory) {
                         // The Dock keeps the launcher's tile for about 550 ms as it removes it.
