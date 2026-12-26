@@ -1611,9 +1611,18 @@ VRChat itself, a person at the microphone and macOS 15 are still to be tested.
 
 **[V]** Beside the sound's field, the bar's gray over a white picture is 96 of 255 and the field's 95. They were 115 and 95.
 
-**[V]** A film of single frames showed the edge of the glass a frame behind it, up to 20 points. SwiftUI draws a
-shader effect in the background, so `DropRim` draws in a synchronous canvas of a fixed size. The picture is the same.
-That the edge now keeps up is still to be filmed.
+**[V]** A film of single frames showed the edge of the glass a frame behind it, up to 35 points. The window server keeps the
+picture before while the GPU still draws the new one. That was so with a SwiftUI shader effect, with a synchronous canvas,
+and with a Metal layer that presents with the transaction. So `DropRim` is a part of the glass's view, waits for the GPU and
+then gives an ordinary layer the finished picture. Over an even gray, the edge was late in 5 to 11 of about 27 frames while
+the settings opened, and in none or one after that, by 8 pixels.
+
+**[V]** The main thread waits 0.5 ms for a picture (median; 2.5 ms at the 95th percentile). With another load that keeps the
+GPU busy for 14 ms of each 16.7, it is 3.4 ms and 9.7 ms, and the edge still keeps up. Nothing is drawn while nothing moves.
+With VRChat itself it is still to be measured.
+
+**[V]** Fields and the bar keep one order: the field's glass, what is on it, the bar. When the order changed with the field, the
+sound's controls were behind the glass from one frame to the next.
 
 ## ADR-0055 — Let the microphone's gain follow the voice (requested by the project owner, 2026-12-25)
 

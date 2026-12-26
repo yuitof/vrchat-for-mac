@@ -81,9 +81,8 @@ static float ellipse_distance(float2 p, float2 half_size) {
 
 // The edge of pieces of glass that join when they are close, as AppKit's glass container joins them: their
 // distances are blended over REACH. DROPS has five numbers for each: center, half its size, corner radius.
-// With a SHADE, it is only that much black all over them.
-[[ stitchable ]] half4 glass_rim(float2 position, half4 color, device const float *drops, int count, float reach,
-                                 float shade) {
+// Under it there is as much black as SHADE all over them.
+static half4 glass_rim(float2 position, device const float *drops, int count, float reach, float shade) {
     float d = 1e6, light = 0, size = 0;
     for (int i = 0; i + 4 < count; i += 5) {
         float2 half_size = float2(drops[i + 2], drops[i + 3]), p = position - float2(drops[i], drops[i + 1]);
@@ -98,7 +97,6 @@ static float ellipse_distance(float2 p, float2 half_size) {
         d = mix(d, one, h) - reach * h * (1 - h);
         size = max(size, drops[i + 3]);
     }
-    if (shade > 0) return half4(0, 0, 0, half(shade * saturate(0.5 - 2 * d))) * color.a;
     float inside = saturate(0.5 - 2 * d) * saturate(2 * (d + 1) + 0.5);
     float outside = saturate(0.5 + 2 * d) * exp(-max(d, 0.0) / 0.9) * 0.31;
     // On something tiny, a line as strong as on a button would be all that can be seen.
@@ -106,7 +104,23 @@ static float ellipse_distance(float2 p, float2 half_size) {
     outside *= saturate(size / 9);
     // The dark line is under the light one.
     half white = half(inside * light);
-    return half4(half3(white), white + half(outside) * (1 - white)) * color.a;
+    half line = white + half(outside) * (1 - white), black = half(shade * saturate(0.5 - 2 * d));
+    return half4(half3(white), line + black * (1 - line));
+}
+
+struct RimPlace {
+    float4 position [[position]];
+};
+
+// Two triangles over the whole picture.
+vertex RimPlace glass_rim_corner(uint index [[vertex_id]]) {
+    return {float4(float2(index & 1, index >> 1) * 2 - 1, 0, 1)};
+}
+
+// NUMBERS are the pixels in a point, the reach and the shade.
+fragment half4 glass_rim_pixel(RimPlace place [[stage_in]], device const float *drops [[buffer(0)]],
+                               constant int &count [[buffer(1)]], constant float3 &numbers [[buffer(2)]]) {
+    return glass_rim(place.position.xy / numbers.x, drops, count, numbers.y, numbers.z);
 }
 
 // LAYER, a view with BOUNDS, while rings run over it from a touch in its middle. TIME goes from 0 to 1. The

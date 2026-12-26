@@ -4,6 +4,9 @@
 // longer until it is a bar, and another drop comes off its end. What the bar opens comes out of its side. AppKit's glass container joins pieces that are close.
 #if compiler(>=6.2)
 import AppKit
+import IOSurface
+import Metal
+import QuartzCore
 import SwiftUI
 
 /// Hands CONTENT its value on the way from the old one to the new one. Values that change with different
@@ -188,7 +191,7 @@ struct CornerDrops {
     var infoIcon: Double { size * Flow.ease(split, 0.35, 0.95) }
 }
 
-/// The glass of all pieces. SwiftUI's kept a displaced copy of the game in it after it grew quickly, and turned
+/// The glass of all pieces, and their edge. SwiftUI's kept a displaced copy of the game in it after it grew quickly, and turned
 /// light by itself over a bright game, under light text.
 @available(macOS 26.0, *)
 struct DropGlass: NSViewRepresentable {
@@ -196,6 +199,11 @@ struct DropGlass: NSViewRepresentable {
     /// It shows more of the game, as in Control Center. Clear pieces join only clear ones.
     let isClear: Bool
     let joins: CGFloat
+    /// Where they move. The picture of their edge is as large as this.
+    let area: CGRect
+    /// Clear glass makes the game lighter. As much black as this under the edge makes what is white on it easy to see. As
+    /// a tint of the glass, it would turn small pieces light gray over a dark game.
+    var shade = 0.0
     /// The system makes clear glass lighter and grayer when it is narrow, unless there is a larger piece in the same
     /// container. This one is out of sight, and makes narrow glass look like that of a field as large as it.
     var hidden = Drop.none
@@ -205,6 +213,9 @@ struct DropGlass: NSViewRepresentable {
     func updateNSView(_ view: Host, context: Context) {
         let isShown = drops.contains { !$0.frame.isEmpty }
         view.show(isShown ? drops + [hidden] : drops, isClear: isClear, joins: joins)
+        if view.rim.frame != area { view.rim.frame = area }
+        view.rim.show(drops.map { Drop(frame: $0.frame.offsetBy(dx: -area.minX, dy: -area.minY), radius: $0.radius) },
+                      joins: joins, shade: shade)
     }
 
     final class Host: NSView {
@@ -212,6 +223,7 @@ struct DropGlass: NSViewRepresentable {
             override var isFlipped: Bool { true }
         }
 
+        let rim = DropRim()
         private let container = NSGlassEffectContainerView()
         private let pieces = Pieces()
         private var isClear: Bool?
@@ -222,6 +234,7 @@ struct DropGlass: NSViewRepresentable {
             container.appearance = NSAppearance(named: .darkAqua)
             container.contentView = pieces
             addSubview(container)
+            addSubview(rim)
         }
 
         @available(*, unavailable)
@@ -261,18 +274,36 @@ struct DropGlass: NSViewRepresentable {
 }
 
 /// The edge of the glass, also around the necks between its pieces: light from the top left, which the glass
-/// passes to the opposite side, and a fine dark line around that for a bright game.
-struct DropRim: View {
-    /// Nil in a build without Metal's compiler. Each piece then has an edge of its own.
-    private static let function = GlassShader.function("glass_rim")
+/// passes to the opposite side, and a fine dark line around that for a bright game. It is a part of the glass's view
+/// and gets on the screen together with it. What SwiftUI draws can be a frame late, beside the glass.
+@available(macOS 26.0, *)
+final class DropRim: NSView {
+    private struct Picture: Equatable {
+        var drops: [Drop]
+        var joins: CGFloat
+        var shade: Double
+        var size: CGSize
+        var scale: CGFloat
+    }
 
-    let drops: [Drop]
-    var joins = CornerDrops.reach
-    /// Where they move. A picture whose size changes shows the old one in the new size for a frame.
-    let area: CGRect
-    /// Clear glass makes the game lighter. As much black as this in place of the edge makes what is white on it easy to
-    /// see. As a tint of the glass, it would turn small pieces light gray over a dark game.
-    var shade = 0.0
+    private struct Page {
+        let surface: IOSurface
+        let texture: any MTLTexture
+    }
+
+    /// Nil in a build without Metal's compiler. Each piece then has an edge of its own.
+    private static let metal: (queue: any MTLCommandQueue, pipeline: any MTLRenderPipelineState)? = {
+        guard let url = GlassShader.url, let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
+              let library = try? device.makeLibrary(URL: url) else { return nil }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "glass_rim_corner")
+        descriptor.fragmentFunction = library.makeFunction(name: "glass_rim_pixel")
+        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+        return (try? device.makeRenderPipelineState(descriptor: descriptor)).map { (queue, $0) }
+    }()
+
+    private var picture: Picture?
+    private var pages: [Page] = []
 
     /// Around all of them, with room for the shapes between them and for the dark line.
     static func place(of drops: [Drop]) -> CGRect {
@@ -280,37 +311,85 @@ struct DropRim: View {
         return all.isNull ? .zero : all.insetBy(dx: -CornerDrops.reach, dy: -CornerDrops.reach).integral
     }
 
-    var body: some View {
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var isFlipped: Bool { true }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if let picture { show(picture.drops, joins: picture.joins, shade: picture.shade) }
+    }
+
+    /// DROPS are from the top left of this view, which keeps its size while they move.
+    func show(_ drops: [Drop], joins: CGFloat, shade: Double) {
+        let new = Picture(drops: drops, joins: joins, shade: shade, size: bounds.size, scale: window?.backingScaleFactor ?? 2)
+        guard new != picture, !bounds.isEmpty else { return }
+        picture = new
         let shown = drops.filter { !$0.frame.isEmpty }
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            if let function = Self.function, !shown.isEmpty {
-                let numbers = shown.flatMap { drop in
-                    [drop.frame.midX - area.minX, drop.frame.midY - area.minY, drop.frame.width / 2, drop.frame.height / 2,
-                     drop.radius].map(Float.init)
-                }
-                // As an effect on a view it is drawn in the background, and is a frame late.
-                Canvas(rendersAsynchronously: false) { context, size in
-                    context.addFilter(.colorShader(Shader(function: function, arguments: [
-                        .floatArray(numbers), .float(joins), .float(shade),
-                    ])))
-                    context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
-                }
-                    .frame(width: area.width, height: area.height)
-                    .offset(x: area.minX, y: area.minY)
-            } else {
-                ForEach(Array(shown.enumerated()), id: \.offset) { _, drop in
-                    let shape = RoundedRectangle(cornerRadius: drop.radius, style: .circular)
-                    ZStack {
-                        if shade > 0 { shape.fill(.black.opacity(shade)) } else { shape.strokeBorder(.white.opacity(0.45), lineWidth: 1) }
-                    }
-                        .frame(width: drop.frame.width, height: drop.frame.height)
-                        .offset(x: drop.frame.minX, y: drop.frame.minY)
-                }
-            }
+        if let metal = Self.metal { draw(shown, new, metal) } else { outline(shown, shade) }
+    }
+
+    /// The GPU is done before the layer gets the picture, which is then as much a part of the next update of the screen as
+    /// the glass's frame. A Metal layer has a queue of its own, and shows the picture before while the GPU still draws.
+    private func draw(_ drops: [Drop], _ picture: Picture, _ metal: (queue: any MTLCommandQueue, pipeline: any MTLRenderPipelineState)) {
+        let width = Int((picture.size.width * picture.scale).rounded()), height = Int((picture.size.height * picture.scale).rounded())
+        guard let page = page(width, height, metal.queue.device), let commands = metal.queue.makeCommandBuffer() else { return self.picture = nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = page.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return self.picture = nil }
+        if !drops.isEmpty {
+            let shapes = drops.flatMap { [$0.frame.midX, $0.frame.midY, $0.frame.width / 2, $0.frame.height / 2, $0.radius].map(Float.init) }
+            var count = Int32(shapes.count), numbers = SIMD3(Float(picture.scale), Float(picture.joins), Float(picture.shade))
+            encoder.setRenderPipelineState(metal.pipeline)
+            encoder.setFragmentBytes(shapes, length: shapes.count * MemoryLayout<Float>.stride, index: 0)
+            encoder.setFragmentBytes(&count, length: MemoryLayout<Int32>.stride, index: 1)
+            encoder.setFragmentBytes(&numbers, length: MemoryLayout<SIMD3<Float>>.stride, index: 2)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        encoder.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contentsScale = picture.scale
+        layer?.contents = page.surface
+        CATransaction.commit()
+    }
+
+    /// One that is not on the screen.
+    private func page(_ width: Int, _ height: Int, _ device: any MTLDevice) -> Page? {
+        if pages.first.map({ $0.texture.width != width || $0.texture.height != height }) ?? false { pages = [] }
+        if let free = pages.firstIndex(where: { !$0.surface.isInUse && $0.surface !== layer?.contents as AnyObject? }) { return pages[free] }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.usage = .renderTarget
+        guard let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA]),
+              let texture = device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0) else { return nil }
+        // Without it the numbers would be the screen's.
+        IOSurfaceSetValue(surface, kIOSurfaceColorSpace, CGColorSpace.sRGB)
+        let page = Page(surface: surface, texture: texture)
+        pages.append(page)
+        return page
+    }
+
+    private func outline(_ drops: [Drop], _ shade: Double) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.sublayers = drops.map { drop in
+            let edge = CALayer()
+            (edge.frame, edge.cornerRadius) = (drop.frame, drop.radius)
+            edge.backgroundColor = CGColor(gray: 0, alpha: shade)
+            (edge.borderColor, edge.borderWidth) = (CGColor(gray: 1, alpha: 0.45), 1)
+            return edge
+        }
+        CATransaction.commit()
     }
 }
 #endif

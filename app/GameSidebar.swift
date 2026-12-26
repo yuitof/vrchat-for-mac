@@ -809,30 +809,34 @@ private struct SidebarView: View {
                         .opacity(model.expanded && isSound ? 1 : 0)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
-                // The settings come out from under the bar, on glass of their own. Text in rows needs the other glass,
-                // which is less clear.
+                // Fields come out from under the bar. Their order never changes, or what is on one would be behind the glass
+                // of the other from one moment to the next. Text in rows needs the other glass, which is less clear.
                 flow(game, needs) { drops, _ in
-                    Group {
-                        DropGlass(drops: [drops.sounds < 1 ? drops.opened : .none], isClear: false, joins: CornerDrops.reach)
-                            .accessibilityHidden(true)
-                        DropRim(drops: [drops.opened], area: SidebarLayout.fieldArea(in: game))
-                    }
-                    .opacity(1 - drops.sounds)
-                    .offset(x: drops.swiped)
+                    DropGlass(drops: [drops.sounds < 1 ? drops.opened : .none], isClear: false, joins: CornerDrops.reach,
+                              area: SidebarLayout.fieldArea(in: game))
+                        .accessibilityHidden(true)
+                        .opacity(1 - drops.sounds)
+                        .offset(x: drops.swiped)
+                    ClearGlass(drops: [drops.sounds > 0 ? drops.opened : .none], joins: CornerDrops.reach,
+                               area: SidebarLayout.fieldArea(in: game))
+                        // It comes and goes under the bar, which would show it there as a dark spot.
+                        .opacity(drops.sounds * Flow.part(drops.expanded, 0, 0.06))
+                        .offset(x: drops.swiped)
                 }
                 field(SidebarLayout.size(in: game.size, needs: needs), right: needs.right)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .modifier(SwipeOffset(swipe: model.swipe))
-                    .zIndex(isSound ? 2 : 0)
                 flow(game, needs) { drops, pieces in
-                    ClearGlass(pieces: pieces, drops: drops, game: game)
+                    // The dots in the settings' field are on its glass and have none.
+                    ClearGlass(drops: pieces, joins: drops.joins, area: SidebarLayout.barArea(in: game),
+                               hidden: Drop(frame: CGRect(origin: CGPoint(x: game.maxX + 20, y: SidebarLayout.margin), size: SoundField<EmptyView>.size),
+                                            radius: SidebarLayout.cornerRadius))
+                        .opacity(1 - drops.plain)
                 }
-                .zIndex(1)
                 flow(game, needs) { drops, _ in
                     if drops.popped > 0 { CameraChoices(model: model, drops: drops) }
                     BarIcons(model: model, drops: drops, infoPress: $infoPress)
                 }
-                .zIndex(3)
             }
         }
         .ignoresSafeArea()
@@ -899,27 +903,14 @@ private struct ClearGlass: View {
     /// The black on it. Clear glass makes the game lighter.
     private static let shade = 0.45
 
-    let pieces: [Drop]
-    let drops: CornerDrops
-    let game: CGRect
+    let drops: [Drop]
+    let joins: CGFloat
+    let area: CGRect
+    var hidden = Drop.none
 
     var body: some View {
-        let hidden = Drop(frame: CGRect(origin: CGPoint(x: game.maxX + 20, y: SidebarLayout.margin), size: SoundField<EmptyView>.size),
-                          radius: SidebarLayout.cornerRadius)
-        // The dots in the settings' field are on its glass and have none.
-        glass(pieces, joins: drops.joins, area: SidebarLayout.barArea(in: game), hidden: hidden)
-            .opacity(1 - drops.plain)
-        glass([drops.sounds > 0 ? drops.opened : .none], joins: CornerDrops.reach, area: SidebarLayout.fieldArea(in: game), hidden: .none)
-            .opacity(drops.sounds)
-            .offset(x: drops.swiped)
-    }
-
-    private func glass(_ drops: [Drop], joins: CGFloat, area: CGRect, hidden: Drop) -> some View {
-        ZStack(alignment: .topLeading) {
-            DropGlass(drops: drops, isClear: true, joins: joins, hidden: hidden).accessibilityHidden(true)
-            DropRim(drops: drops, joins: joins, area: area, shade: Self.shade)
-            DropRim(drops: drops, joins: joins, area: area)
-        }
+        DropGlass(drops: drops, isClear: true, joins: joins, area: area, shade: Self.shade, hidden: hidden)
+            .accessibilityHidden(true)
     }
 }
 

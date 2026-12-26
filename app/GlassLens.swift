@@ -7,7 +7,8 @@ import SwiftUI
 
 /// What app/GlassLens.metal has. Nil in a build without Metal's compiler.
 enum GlassShader {
-    private static let library = Bundle.main.url(forResource: "GlassLens", withExtension: "metallib").map { ShaderLibrary(url: $0) }
+    static let url = Bundle.main.url(forResource: "GlassLens", withExtension: "metallib")
+    private static let library = url.map { ShaderLibrary(url: $0) }
 
     static func function(_ name: String) -> ShaderFunction? { library.map { ShaderFunction(library: $0, name: name) } }
 }
