@@ -211,7 +211,7 @@ app with the artwork added.
 
 The first time the app opens, it shows Settings before starting the VM. Review the settings,
 then click **Launch VRChat** to save them and start. The red close button exits without
-starting, and Settings appears again at the next launch. The app records the completed setup as
+starting, and Settings appears again at the next launch. This window has a fixed size. The app records the completed setup as
 `completedFirstRunSetup` in the `org.vfm.launcher` preferences. Run
 `defaults delete org.vfm.launcher` to reset all launcher settings and show first-run Settings again.
 

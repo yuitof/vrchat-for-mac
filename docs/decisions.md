@@ -1674,7 +1674,14 @@ the screenshots folder. Over a running game it still has everything, because mac
 - **The first launch does not ask which disk to use**, only for its capacity: everyone starts with the `default` disk
   (requested by the project owner). After a startup error the choice is there, because another disk may start.
 - **The first launch has only the button Launch VRChat** (requested by the project owner). The window's close button
-  quits, and Reset has little to do while everything is at its default.
+  quits, and Reset has little to do while everything is at its default. The button is centered, large and 200 points
+  wide, as in the welcome windows of Music and TV on macOS 26.6 **[V]**. Those of Photos, Mail and Feedback Assistant
+  center theirs too, and Notes has it in the corner. The guidelines do not say where a single button goes.
+- **That settings can change later is said under the title**, in the secondary color and without a box. Setup Assistant
+  has such a sentence below a title ("You can change this later in System Settings."), and so does the system's template for
+  these screens **[V]**. A box is for settings that belong together, and the first text was in one.
+- **The window of the first launch does not scroll or resize** (requested by the project owner). Its height fits all
+  settings and an error of two lines, so another setting there needs another height (`RuntimeSettings.setupHeight`).
 - **Memory is typed like the disk's capacity**, without a stepper beside it (requested by the project owner).
 - **vCPU QoS** is left out too: it is on by default, and few people know what it is.
 - **Reset leaves settings that are not shown as they are**, as the panel in the game window already did for the sound.

@@ -523,7 +523,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             }
         } else {
             window = LauncherSettingsWindow(
-                contentRect: NSRect(x: 0, y: 0, width: RuntimeSettings.width, height: firstRunSetup ? 560 : 616),
+                contentRect: NSRect(x: 0, y: 0, width: RuntimeSettings.width, height: 616),
                 styleMask: [.titled, .closable, .resizable],
                 backing: .buffered,
                 defer: false
@@ -531,14 +531,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             window.hideTitleBar()
             window.title = "VRChat Settings"
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: RuntimeSettings.width, height: 400)
-            window.contentMaxSize = NSSize(width: RuntimeSettings.width, height: .greatestFiniteMagnitude)
             window.contentView = NSHostingView(rootView: RuntimeSettings(runtime: self, guestDisks: guestDisks))
             window.delegate = self
             // Open on the desktop in view, or over the game in its fullscreen space.
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             settingsWindow = window
         }
+        if !wasVisible { RuntimeSettings.size(window, forSetup: firstRunSetup) }
         if !wasVisible, let target = screen ?? splashScreen ?? NSScreen.screens.first {
             let visible = target.visibleFrame
             let size = window.frame.size
@@ -2245,6 +2244,16 @@ struct StartupSplash: View {
 /// The launcher's Settings window. The game window shows the same form in its sidebar.
 struct RuntimeSettings: View {
     static let width: CGFloat = 530
+    /// With room for an error above the button.
+    private static let setupHeight: CGFloat = 540
+
+    /// Before the first launch, the window shows all of its few settings and does not scroll, so its size is fixed.
+    static func size(_ window: NSWindow, forSetup: Bool) {
+        if forSetup { window.styleMask.remove(.resizable) } else { window.styleMask.insert(.resizable) }
+        window.contentMinSize = NSSize(width: width, height: forSetup ? setupHeight : 400)
+        window.contentMaxSize = NSSize(width: width, height: forSetup ? setupHeight : .greatestFiniteMagnitude)
+        window.setContentSize(NSSize(width: width, height: forSetup ? setupHeight : 616))
+    }
 
     @ObservedObject var runtime: Runtime
     /// Its progress is in the snapshot.

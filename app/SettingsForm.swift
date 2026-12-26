@@ -1249,6 +1249,12 @@ struct SettingsForm: View {
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
+            if launch != nil {
+                // Under the title and not in a row, like the text in Apple's Setup Assistant (ADR-0058).
+                Text("You can change these settings later in the game window.")
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 12)
+            }
         }
         .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
         .padding(.horizontal, 20)
@@ -1258,11 +1264,6 @@ struct SettingsForm: View {
 
     private var form: some View {
         Form {
-            if launch != nil {
-                Section {
-                    Text("Review these settings before VRChat starts for the first time. You can change them later in Settings.")
-                }
-            }
             Section {
                 // The first launch uses the default disk.
                 GuestDiskRows(draft: draft, showsChoice: launch == nil)
@@ -1298,41 +1299,60 @@ struct SettingsForm: View {
             }
         }
         .formStyle(.grouped)
+        // The window of the first launch has the size of its settings.
+        .scrollDisabled(launch != nil)
     }
 
+    @ViewBuilder
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let error = draft.error {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
-            HStack {
-                if launch == nil {
+        if let launch {
+            launchFooter(launch)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                errorText
+                HStack {
                     Button("Reset") { draft.restoreDefaults(scope) }
                         .modifier(GlassButton())
                         .disabled(draft.showsDefaults(scope))
                         .help("Use this Mac’s recommended settings. Apply saves them.")
-                }
-                Spacer()
-                if let launch {
-                    // The window's close button quits.
-                    Button { Task { await draft.launch(launch) } } label: { DefaultLabel("Launch VRChat") }
-                        .modifier(GlassButton(isDefault: true))
-                        .keyboardShortcut(draft.newDisk == nil ? .defaultAction : nil)
-                        // The disk to use may not be ready.
-                        .disabled(draft.newDisk != nil || draft.comingDisk != nil)
-                } else {
+                    Spacer()
                     Button("Cancel", action: close).modifier(GlassButton())
                     Button { Task { _ = await draft.apply() } } label: { DefaultLabel("Apply") }
                         .modifier(GlassButton(isDefault: true))
                         .disabled(!draft.hasChanges || draft.applying || draft.newDisk != nil)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
+    }
+
+    /// One large, centered button, like in the welcome windows of Apple's apps (ADR-0058). The window's close button quits.
+    private func launchFooter(_ launch: @escaping Launch) -> some View {
+        VStack(spacing: 10) {
+            errorText.multilineTextAlignment(.center)
+            Button { Task { await draft.launch(launch) } } label: {
+                DefaultLabel("Launch VRChat").frame(maxWidth: .infinity)
+            }
+            .modifier(GlassButton(isDefault: true))
+            .controlSize(.large)
+            .frame(width: 200)
+            .keyboardShortcut(.defaultAction)
+        }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 30)
+    }
+
+    @ViewBuilder
+    private var errorText: some View {
+        if let error = draft.error {
+            Text(error)
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .accessibilityAddTraits(.updatesFrequently)
+        }
     }
 
     @ViewBuilder
