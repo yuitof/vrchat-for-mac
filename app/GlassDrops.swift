@@ -129,9 +129,11 @@ struct CornerDrops {
     /// How much there is of what only the bar has. It is there as soon as the dots get longer, so that the icons are never
     /// beside the glass.
     var barred: Double { Flow.ease(stretched, 0, 0.35) }
-    /// How much the dots are a plain button in the corner of the settings' field, and not on glass of their own. That
-    /// is back when the field is swiped away from them.
-    var plain: Double { source == 0 ? Flow.part(expanded, 0, 1) * (1 - Flow.part(swiped, 0, 60)) * (1 - barred) : 0 }
+    /// How much the dots or the bar are on the settings' field, and not on clear glass of their own. That is back when the
+    /// field is swiped away from them.
+    var held: Double { Flow.part(expanded, 0, 1) * (1 - Flow.part(swiped, 0, 60)) * (1 - min(max(sounds, 0), 1)) }
+    /// How much the dots are a plain button in that field.
+    var plain: Double { held * (1 - barred) }
     /// Of the dots or the bar's first icon.
     var center: CGPoint { CGPoint(x: layout.center.x - layout.corner * plain, y: layout.center.y) }
 
@@ -332,6 +334,11 @@ final class DropRim: NSView {
         guard new != picture, !bounds.isEmpty else { return }
         picture = new
         let shown = drops.filter { !$0.frame.isEmpty }
+        guard !shown.isEmpty else {
+            layer?.contents = nil
+            layer?.sublayers = nil
+            return
+        }
         if let metal = Self.metal { draw(shown, new, metal) } else { outline(shown, shade) }
     }
 
@@ -342,18 +349,16 @@ final class DropRim: NSView {
         guard let page = page(width, height, metal.queue.device), let commands = metal.queue.makeCommandBuffer() else { return self.picture = nil }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = page.texture
-        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].loadAction = .dontCare
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return self.picture = nil }
-        if !drops.isEmpty {
-            let shapes = drops.flatMap { [$0.frame.midX, $0.frame.midY, $0.frame.width / 2, $0.frame.height / 2, $0.radius].map(Float.init) }
-            var count = Int32(shapes.count), numbers = SIMD3(Float(picture.scale), Float(picture.joins), Float(picture.shade))
-            encoder.setRenderPipelineState(metal.pipeline)
-            encoder.setFragmentBytes(shapes, length: shapes.count * MemoryLayout<Float>.stride, index: 0)
-            encoder.setFragmentBytes(&count, length: MemoryLayout<Int32>.stride, index: 1)
-            encoder.setFragmentBytes(&numbers, length: MemoryLayout<SIMD3<Float>>.stride, index: 2)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-        }
+        let shapes = drops.flatMap { [$0.frame.midX, $0.frame.midY, $0.frame.width / 2, $0.frame.height / 2, $0.radius].map(Float.init) }
+        var count = Int32(shapes.count), numbers = SIMD3(Float(picture.scale), Float(picture.joins), Float(picture.shade))
+        encoder.setRenderPipelineState(metal.pipeline)
+        encoder.setFragmentBytes(shapes, length: shapes.count * MemoryLayout<Float>.stride, index: 0)
+        encoder.setFragmentBytes(&count, length: MemoryLayout<Int32>.stride, index: 1)
+        encoder.setFragmentBytes(&numbers, length: MemoryLayout<SIMD3<Float>>.stride, index: 2)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
         commands.commit()
         commands.waitUntilCompleted()

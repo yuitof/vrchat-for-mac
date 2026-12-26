@@ -373,8 +373,8 @@ private enum SidebarLayout {
 
     /// Where the bar and what comes out of it can be, also when they go a little too far.
     static func barArea(in game: CGRect) -> CGRect {
-        let left = choices(in: game).minX - 40
-        return CGRect(x: left, y: 0, width: game.width - left, height: margin + barLength + buttonGap + barWidth + 40).integral
+        let left = choices(in: game, current: 0).minX - 40
+        return CGRect(x: left, y: 0, width: game.width - left, height: margin + barLength + CGFloat(cameraIcon) * iconStep + 40).integral
     }
 
     /// The same for both fields.
@@ -391,15 +391,15 @@ private enum SidebarLayout {
         CGPoint(x: game.width - margin - barWidth / 2, y: margin + cornerRadius + CGFloat(index) * iconStep)
     }
 
-    /// The bar with the camera's choices, one beside each icon.
-    static func choices(in game: CGRect) -> CGRect {
+    /// The bar with the camera's choices. The CURRENT one is beside the camera's icon.
+    static func choices(in game: CGRect, current: Int) -> CGRect {
         let width = choiceWidth + 2 * buttonMargin
-        return CGRect(x: game.width - besideBar - width, y: margin, width: width, height: barLength)
+        return CGRect(x: game.width - besideBar - width, y: margin + CGFloat(cameraIcon - current) * iconStep, width: width, height: barLength)
     }
 
     /// The one of COUNT choices at the height of POINT, or nil away from them.
-    static func choice(at point: CGPoint, of count: Int, in game: CGRect) -> Int? {
-        let frame = choices(in: game)
+    static func choice(at point: CGPoint, of count: Int, current: Int, in game: CGRect) -> Int? {
+        let frame = choices(in: game, current: current)
         let reach = CGRect(x: frame.minX - 24, y: frame.minY - margin, width: frame.width + 24, height: frame.height + margin + 40)
         guard reach.contains(point) else { return nil }
         return min(max(Int(((point.y - frame.minY - buttonMargin / 2) / iconStep).rounded(.down)), 0), count - 1)
@@ -563,7 +563,8 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 
     /// While the bar is held at the camera, its choices are beside it.
     @Published private(set) var picksCamera = false
-    /// Their places from the top. The second one is chosen when the button is let go.
+    /// Their places from the top. The second one is chosen when the button is let go. The first one is beside the camera's icon,
+    /// and stays the same until the next press, so that the choices do not move while they are there.
     @Published private(set) var cameraPick = (current: 0, highlighted: 0)
     /// The best one is at the top.
     static let cameraQualities = Array(WebcamRows.qualities.reversed())
@@ -572,7 +573,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// Away from the choices, and without a POINT, it is the one that is set.
     private func highlightQuality(at point: CGPoint?, in game: CGRect) {
         guard picksCamera else { return }
-        let new = point.flatMap { SidebarLayout.choice(at: $0, of: Self.cameraQualities.count, in: game) }
+        let new = point.flatMap { SidebarLayout.choice(at: $0, of: Self.cameraQualities.count, current: cameraPick.current, in: game) }
             ?? cameraPick.current
         guard new != cameraPick.highlighted else { return }
         cameraPick.highlighted = new
@@ -827,11 +828,21 @@ private struct SidebarView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .modifier(SwipeOffset(swipe: model.swipe))
                 flow(game, needs) { drops, pieces in
-                    // The dots in the settings' field are on its glass and have none.
-                    ClearGlass(drops: pieces, joins: drops.joins, area: SidebarLayout.barArea(in: game),
+                    // On the settings' field the dots have no glass, and the bar has that of the lists there.
+                    let list = drops.held * drops.barred, bar = drops.bar
+                    if list > 0 {
+                        Color.clear
+                            .frame(width: bar.frame.width, height: bar.frame.height)
+                            .modifier(PanelGlass(tone: model.tone, shape: RoundedRectangle(cornerRadius: bar.radius, style: .circular),
+                                                 shadow: 14, shadowOpacity: 0.45 * list, opacity: list))
+                            .offset(x: bar.frame.minX, y: bar.frame.minY)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    ClearGlass(drops: drops.held < 1 ? pieces : pieces.map { _ in .none }, joins: drops.joins, area: SidebarLayout.barArea(in: game),
                                hidden: Drop(frame: CGRect(origin: CGPoint(x: game.maxX + 20, y: SidebarLayout.margin), size: SoundField<EmptyView>.size),
                                             radius: SidebarLayout.cornerRadius))
-                        .opacity(1 - drops.plain)
+                        .opacity(1 - drops.held)
                 }
                 flow(game, needs) { drops, _ in
                     if drops.popped > 0 { CameraChoices(model: model, drops: drops) }
@@ -927,7 +938,7 @@ private struct DropFlow<Content: View>: View {
 
     var body: some View {
         let layout = SidebarLayout.drops(in: game)
-        let choices = SidebarLayout.choices(in: game)
+        let choices = SidebarLayout.choices(in: game, current: model.cameraPick.current)
         // Each of these changes with an animation of its own.
         Animated(AnimatablePair(needs.size.animatableData, needs.right)) { needs in
             let size = CGSize(width: needs.first.first, height: needs.first.second)

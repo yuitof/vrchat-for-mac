@@ -1580,8 +1580,9 @@ guest's pointer is free. They are gone during mouse-look.
 - **The settings' field goes to the window's edge, under the bar.** Its rows have the whole width, and the bar
   covers a little of their corner. Until the pointer is over it the bar is only the three dots, which look like Reset in the
   other corner: a plain circle without glass or an edge, around the center of the field's corner. That is 3 points left
-  of the bar's middle. The circle takes the place of the glass while the field opens. As a bar it has glass, like the
-  list of guest disks, because it is over the field and not in it. There is no button for the website there.
+  of the bar's middle. The circle takes the place of the glass while the field opens. As a bar it has the glass and
+  the tone of the lists of guest disks and of folders (`PanelGlass`), because it is over the field and not in it. That fades to
+  the clear glass when the sound's field takes the place of the settings. There is no button for the website there.
 - **The bar and the sound's field are the same clear glass,** with the same black on it. The system makes narrow clear glass
   lighter, so the bar's container also has a piece as large as that field, outside the window.
 - **A press opens a field at once,** not its release. While the button is held, its circle is a larger drop of clear
@@ -1589,7 +1590,9 @@ guest's pointer is free. They are gone during mouse-look.
   is beside the bar changes with it. A click on the open one closes it, on the release.
 - **The camera** has no field. While the bar is held there, a second bar beside it has the qualities. Up and down left of
   the bar moves through them and leaves the icon. The one that the pointer is on is white in a pale capsule, the
-  others are slightly dimmed, and letting go takes it. On the bar itself, letting go changes nothing.
+  others are slightly dimmed, and letting go takes it. On the bar itself, letting go changes nothing. The quality that
+  is set is beside the camera's icon when the bar opens, which is therefore up to two rows lower than the first bar. It stays
+  there until it closes, also when another one is chosen, and has the new one beside the icon the next time.
 - **The microphone's field** has no title. The switches for echo suppression and voice isolation are in its top right
   corner over the sound, which is blurred and dimmer behind them. It shows the sound now as bars that grow up and down from the middle, one for each pitch (ADR-0056). They show what
   the game gets, after the gate and the gain, so there is no line for the threshold in them.
@@ -1620,6 +1623,12 @@ the settings opened, and in none or one after that, by 8 pixels.
 **[V]** The main thread waits 0.5 ms for a picture (median; 2.5 ms at the 95th percentile). With another load that keeps the
 GPU busy for 14 ms of each 16.7, it is 3.4 ms and 9.7 ms, and the edge still keeps up. Nothing is drawn while nothing moves.
 With VRChat itself it is still to be measured.
+
+**[V]** Without glass to draw, the layer has no picture. A cleared one is black by default, and covered the right half of the game
+while no field was open.
+
+**[V]** Over the settings, the bar's gray and that of the open list of disks are 89 and 90 of 255 over a mixed picture, 134 and 135
+over a white one, and 64 and 67 over a black one.
 
 **[V]** Fields and the bar keep one order: the field's glass, what is on it, the bar. When the order changed with the field, the
 sound's controls were behind the glass from one frame to the next.
