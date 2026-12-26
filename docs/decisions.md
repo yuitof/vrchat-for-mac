@@ -1687,6 +1687,13 @@ the screenshots folder. Over a running game it still has everything, because mac
 - **The disk's capacity is filled in and not selected.** It starts with the saved capacity, else the disk's size (64 GiB
   from the installer), else this Mac's default. The window used to open with that number selected, and what the user
   was typing at that moment replaced it (found and fixed 2026-12-26 **[V]**). Tab still goes to it first.
+- **CPU cores is a pop-up button in the window**, for example "6 (recommended)" up to "10 (all)" (the project owner found
+  the stepper off). The guidelines put a stepper next to the field with its value, and ours was at the other end of
+  the row. The numbers are a short, fixed list, so a menu shows them all and nothing wrong can be typed.
+- **New Disk… and Delete… are at the end of the menu of Disk to use**, and no longer buttons beside it (the owner found
+  them off). They are needed rarely, and Delete… was always gray with one disk. macOS does the same with
+  "Add Printer…" and "Edit Preset List…", and the game window's panel already had New Disk… in its list. The
+  guidelines allow such an item in a pop-up button, and ask to dim what is not available.
 - **vCPU QoS** is left out too: it is on by default, and few people know what it is.
 - **Reset leaves settings that are not shown as they are**, as the panel in the game window already did for the sound.
   Saved values still apply.

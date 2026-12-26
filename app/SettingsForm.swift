@@ -578,14 +578,8 @@ struct GuestDiskRows: View {
                          add: isAddingDisk ? nil : .init(name: "New Disk…", changesField: true, perform: nameNewDisk),
                          remove: delete,
                          selection: $draft.chosenDisk)
-            if !usesGlassControls {
-                if draft.comingDisk != nil { Spinner().foregroundStyle(.secondary).help(chosenDiskHelp) }
-                Button("New…", action: nameNewDisk)
-                    .disabled(isAddingDisk)
-                    .help("Create an empty disk with its own Steam sign-in and VRChat installation.")
-                Button("Delete…") { delete(draft.chosenDisk) }
-                    .disabled(!draft.canDelete(draft.chosenDisk))
-                    .help("Move this disk to the Trash. The disk that VRChat is running with and the only disk can’t be deleted.")
+            if !usesGlassControls, draft.comingDisk != nil {
+                Spinner().foregroundStyle(.secondary).help(chosenDiskHelp)
             }
         }
     }
@@ -792,6 +786,7 @@ struct VirtualMachineRows: View {
     private var host: HostResources { draft.snapshot.host }
 
     @Environment(\.memoryControl) private var memoryControl
+    @Environment(\.countControl) private var countControl
 
     private var memoryHelp: String {
         "The most that the virtual machine can take. macOS keeps what it does not use. Recommended: \(host.defaultMemoryGiB) GB, so that a busy world leaves enough for macOS and the game’s graphics."
@@ -805,13 +800,30 @@ struct VirtualMachineRows: View {
         return "\(cores) Recommended: \(host.defaultCPUs), leaving performance cores for macOS and graphics."
     }
 
+    private func name(ofCPUs count: Int) -> String {
+        if count == host.defaultCPUs { return "\(count) (recommended)" }
+        return count == host.logicalCores ? "\(count) (all)" : String(count)
+    }
+
     var body: some View {
-        LabeledContent {
-            CountStepper(title: "CPU cores", value: $draft.configuration.cpus, range: host.cpuRange)
-        } label: {
-            Text("CPU cores: \(draft.configuration.cpus) of \(host.logicalCores)")
-                .modifier(RollingNumber(value: draft.configuration.cpus))
-                .help(cpuHelp)
+        if countControl != nil {
+            LabeledContent {
+                CountStepper(title: "CPU cores", value: $draft.configuration.cpus, range: host.cpuRange)
+            } label: {
+                Text("CPU cores: \(draft.configuration.cpus) of \(host.logicalCores)")
+                    .modifier(RollingNumber(value: draft.configuration.cpus))
+                    .help(cpuHelp)
+            }
+        } else {
+            // A short list, so there is no value that has to be shown beside a stepper (ADR-0058).
+            LabeledContent {
+                Picker("CPU cores", selection: $draft.configuration.cpus) {
+                    ForEach(Array(host.cpuRange), id: \.self) { Text(name(ofCPUs: $0)).tag($0) }
+                }
+                .labelsHidden()
+            } label: {
+                Text("CPU cores").help(cpuHelp)
+            }
         }
         if showsQoS {
             SwitchRow(title: "vCPU QoS", help: "Prefer performance cores for the virtual machine’s CPU threads.",
@@ -986,13 +998,34 @@ struct ChoicePicker: View {
         if let choiceControl { choiceControl(self) } else { menu }
     }
 
+    /// Below the choices, the menu has what else can be done with them, like the Mac's menus of printers and print
+    /// presets (ADR-0058).
     var menu: some View {
-        Picker(title, selection: $selection) {
+        Picker(title, selection: menuItem) {
             ForEach(choices) { choice in
                 Text(choice.detail.map { "\(choice.name) (\($0))" } ?? choice.name).tag(choice.id)
             }
+            if add != nil || remove != nil { Divider() }
+            if let add { Text(add.name).tag(Self.addItem) }
+            if remove != nil {
+                Text("Delete “\(selection)”…").tag(Self.removeItem)
+                    .selectionDisabled(choices.first { $0.id == selection }?.isRemovable != true)
+            }
         }
         .labelsHidden()
+    }
+
+    // No choice has these names.
+    private static let addItem = "\0add", removeItem = "\0remove"
+
+    private var menuItem: Binding<String> {
+        Binding { selection } set: { item in
+            switch item {
+            case Self.addItem: add?.perform()
+            case Self.removeItem: remove?(selection)
+            default: selection = item
+            }
+        }
     }
 }
 

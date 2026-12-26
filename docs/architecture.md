@@ -171,7 +171,7 @@ image, GRUB, or development tools at runtime.
 Other folders in `Instances/` with the same layout are further guest disks. **Disk to use** in
 Settings lists those whose names `scripts/guest-disk.sh` accepts and that contain `system.img`.
 The launcher boots the chosen one at the next launch and passes its name to the helper scripts in
-`VFM_INSTANCE`, so SSH uses that instance's key. **New…** in Settings creates such a folder with
+`VFM_INSTANCE`, so SSH uses that instance's key. **New Disk…** in Settings creates such a folder with
 `install.sh --disk-only --capacity GIB` and the Linux system of the app's release, and **Delete…** moves
 one to the Trash (ADR-0049).
 
