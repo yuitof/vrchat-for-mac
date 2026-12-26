@@ -636,7 +636,7 @@ static NSRect window_rect(VfmView *view, CGRect place) {
 }
 
 static void place_blur(VfmView *view) {
-    static const CGFloat radius = 12; // in the corner, in points
+    static const CGFloat radius = 6; // in the corner, in points
     [view.cornerBlur setPlace:place_in_frame(view, view.sidebar.blurFrame) radius:radius / MAX(NSHeight(view.gameLayer.frame), 1)];
 }
 

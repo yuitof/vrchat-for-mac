@@ -322,7 +322,7 @@ private enum SidebarLayout {
     /// From the window to all glass.
     static let margin: CGFloat = 10
     /// From the corner to where the game behind the sound's field or the camera's choices is sharp again.
-    static let blurSize = CGSize(width: 760, height: 520)
+    static let blurSize = CGSize(width: 460, height: 270)
     /// Of round buttons, and of the circle around an icon in the bar.
     static let buttonSize = (windowCornerRadius - margin) * 2
     /// From a field or the bar to the round buttons in it, and between those.

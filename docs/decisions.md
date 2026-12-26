@@ -1606,16 +1606,19 @@ guest's pointer is free. They are gone during mouse-look.
   becomes a drop of clear glass only while the pointer, still held, is on the choices, and the one around the camera's icon is
   then a plain circle.
 - **The game is blurred** behind the sound's field and the camera's choices, and as bright as before (the project owner
-  asked for the same blur behind both, without the dimming there was). The blur is strongest in the corner, 12 points, and
+  asked for the same blur behind both, without the dimming there was). The blur is strongest in the corner, 6 points, and
   gets weaker until there is none, so it has no edge. The executor adds it to the game's frame just before it is presented
-  (`corner-blur.m`), and only while one of the two is open. **[V]** 1.2 to 1.4 ms on the graphics chip of an M1 Max at a low clock, for 1520 × 1040 pixels.
+  (`corner-blur.m`), and only while one of the two is open. It reaches 460 × 270
+  points; twice the strength over 760 × 520 was too much for the owner. **[V]** 0.6 to 0.7 ms on the graphics chip of an M1 Max at a low clock, for 920 × 540 pixels.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
 - **The microphone's field** has no title. The switches for echo suppression, voice isolation and the automatic gain are in its top right
-  corner over the sound, which is blurred and dimmer behind them. It shows the sound now as waves (ADR-0056). They show what
-  the game gets, after the gate and the gain, so there is no line for the threshold in them.
-- **The noise gate's threshold** is a dial at the left. Its red line stays in the middle of the field, with as many
-  marks above as below, and the number beside it has no unit. Two fingers that swipe up or down anywhere on the field
+  corner. The sound now is a wave (ADR-0056) that stays under them. It shows what
+  the game gets, after the gate and the gain, so there is no line for the threshold in it. The automatic gain is an A with
+  arrows up and down, not a microphone, which would look muted with the line through it.
+- **The noise gate's threshold** is a dial at the left. A white pin stays in the middle of the field, with as many
+  thin marks above as below: a round head with the number, without a unit, that flows into the line over the marks. The project
+  owner gave a picture of it (2026-12-26). It was a red line with the number beside it. Two fingers that swipe up or down anywhere on the field
   turn it, up for a higher level also with natural scrolling. All the way down, the gate is off.
 - **Its number counts** like a mechanical counter: digits go down while it increases and up while it
   decreases. The view is the one of the guest disk branch, where the owner asked for the same.
@@ -1672,8 +1675,9 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 ## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
 
 The microphone's field shows the pitches from low to high, and how loud each one is now. At first each was a bar. The owner then
-asked for waves like Siri's in black and white (2026-12-26): four that overlap and flow in both directions, each as high as
-the pitches under it are loud (`MicrophoneWaves`). Silence is a line, and with Reduce Motion they do not flow.
+asked for a wave like Siri's in black and white (2026-12-26): one plain shape (`MicrophoneWave`), long waves on the left for the low
+pitches, short ones on the right for the high ones, and nothing at both ends. It is higher where the pitches are louder.
+Silence is a line, and with Reduce Motion it does not flow. Four waves in layers, and one that was the same on both sides, were tried before.
 
 **Decision.** The VMM works them out from what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
