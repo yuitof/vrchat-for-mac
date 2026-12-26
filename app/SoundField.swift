@@ -54,7 +54,7 @@ struct SoundField<Switches: View>: View {
     let isOpen: Bool
     @ViewBuilder let switches: Switches
     @State private var switchesHeight: CGFloat = 0
-    @State private var flow = SoundFlow()
+    @State private var motion = WaveMotion()
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
@@ -77,7 +77,7 @@ struct SoundField<Switches: View>: View {
 
     /// As high as it can be without going under the switches.
     private var sound: some View {
-        MicrophoneWave(levels: levels, isRunning: isOpen && levels != nil, flow: flow)
+        MicrophoneWave(levels: levels, isRunning: isOpen && levels != nil, motion: motion)
             .frame(height: max(Self.size.height - 2 * (Self.inset + switchesHeight + 3), 0))
     }
 }
@@ -191,7 +191,7 @@ private struct ThresholdPin: Shape {
 
 /// The microphone's sound as the game gets it, after all that changes it: one plain white wave. On the left are
 /// the low pitches with long waves, on the right the high ones with short waves, and it is higher where the pitches are
-/// louder. It is gone at both ends.
+/// louder. It stays in its place and is gone at both ends.
 /// Silence is a line.
 @available(macOS 26.0, *)
 private struct MicrophoneWave: View {
@@ -199,14 +199,13 @@ private struct MicrophoneWave: View {
 
     let levels: AudioLevels?
     let isRunning: Bool
-    let flow: SoundFlow
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    let motion: WaveMotion
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { timeline in
-            let _ = flow.advance(to: timeline.date.timeIntervalSinceReferenceDate, levels: levels, isStill: reducesMotion)
-            // A new value for each frame: SwiftUI does not see that the flow has changed.
-            let moment = flow.moment
+            let _ = motion.advance(to: timeline.date.timeIntervalSinceReferenceDate, levels: levels)
+            // A new value for each frame: SwiftUI does not see that the motion has changed.
+            let moment = motion.moment
             Canvas { context, size in
                 let middle = size.height / 2, count = Int(size.width) + 1, step = size.width / CGFloat(max(count - 1, 1))
                 let heights = moment.heights(count: count).map { Self.lineWidth / 2 + $0 * (middle - Self.lineWidth / 2) }
@@ -220,22 +219,18 @@ private struct MicrophoneWave: View {
     }
 }
 
-/// The wave's movement. It follows the sound at once when it gets louder and sinks slowly.
+/// The wave's height. It follows the sound at once when that gets louder, and sinks slowly.
 @available(macOS 26.0, *)
 @MainActor
-private final class SoundFlow {
+private final class WaveMotion {
     struct Moment {
         /// How many bands it smooths.
         private static let width = 2.5
         /// How many crests would fit in the whole width, at the left end and at the right end.
         private static let crests = 1.0...5.0
-        /// They sway back and forth: how far to each side, in crests, and how often each second.
-        private static let sway = 0.3, pace = 0.45
 
         /// Of each band, from 0 to 1.
         var reach = [Double](repeating: 0, count: AudioLevels.bandCount)
-        /// In seconds.
-        var flowed = 0.0
 
         /// COUNT places from left to right, from 0 to 1.
         func heights(count: Int) -> [Double] {
@@ -249,7 +244,7 @@ private final class SoundFlow {
                     weights += weight
                 }
                 let crests = Self.crests.lowerBound * place + (Self.crests.upperBound - Self.crests.lowerBound) * place * place / 2
-                let crest = 0.5 + 0.5 * sin(2 * .pi * (crests - Self.sway * sin(2 * .pi * Self.pace * flowed)))
+                let crest = 0.5 + 0.5 * sin(2 * .pi * crests)
                 // Also a quiet voice can be seen well.
                 let loudness = 1 - exp(-2.6 * sum / weights)
                 return loudness * (0.2 + 0.8 * crest) * sin(.pi * place)
@@ -265,14 +260,12 @@ private final class SoundFlow {
     private(set) var moment = Moment()
     private var time: TimeInterval?
 
-    func advance(to now: TimeInterval, levels: AudioLevels?, isStill: Bool) {
+    func advance(to now: TimeInterval, levels: AudioLevels?) {
         // After a pause it goes on from where it was.
         let step = min(max(now - (time ?? now), 0), 0.1)
         time = now
         guard step > 0 else { return }
         let spectrum = levels?.spectrum
-        // Louder sound sways faster.
-        if !isStill { moment.flowed += step * (0.6 + 1.2 * (moment.reach.max() ?? 0)) }
         let rise = 1 - exp(-step / 0.03), fall = 1 - exp(-step / 0.14)
         for band in moment.reach.indices {
             let target = spectrum.map { Self.reach($0[band], band: band) } ?? 0, now = moment.reach[band]
