@@ -1662,3 +1662,21 @@ macOS 26 keep them as they were.
 **[V]** Seen in the light and the dark appearance on macOS 26.6 with sample data, without a VM or a real Steam
 sign-in. With VRChat's real terms (17,385 points high), scrolling, the keys and a change of the window's width
 worked. **[I]** macOS 15 was compiled for but not run.
+
+## ADR-0058 — Only the essential settings before the game starts (requested by the project owner, 2026-12-26)
+
+The Settings window had every setting, also before the first launch. The owner wants the less important ones left
+out there: at least sound, microphone and camera quality.
+
+**Decision.** Until the game's window is ready, the Settings window has only the guest disk, CPU cores, memory and
+the screenshots folder. Over a running game it still has everything, because macOS 15 has no other place for it.
+
+- **vCPU QoS** is left out too: it is on by default, and few people know what it is.
+- **Reset leaves settings that are not shown as they are**, as the panel in the game window already did for the sound.
+  Saved values still apply.
+- **On macOS 26 and later, nothing in the app changes the game's volume or a fixed gain any more**, because the panel
+  and the sound button have neither (ADR-0054). VRChat has its own volume settings.
+
+**[V]** Seen on macOS 26.6 with sample data: the shorter form fits in the window without scrolling. Reset kept a
+changed volume, camera quality and vCPU QoS there, and still reset them in the full form. **[I]** The switch to the
+full form over a running game was not tried with VRChat.

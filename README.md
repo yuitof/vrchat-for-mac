@@ -17,7 +17,7 @@ native Steam sign-in window when needed. The microphone needs macOS permission f
 Privacy & Security → Microphone). The game's sound from the Mac's speakers is cancelled from the
 microphone, so other players do not hear it back; other apps' audio is left as it is. The
 microphone's gain follows how loud you speak. Its noise gate, voice isolation and echo suppression are under the
-speaker button in the game window. The Settings window, which opens before the game does and on macOS 15,
+speaker button in the game window. On macOS 15 they are in the Settings window that opens over the game, which
 also has the game's volume and a fixed gain.
 Start with the [documentation index](docs/README.md).
 
@@ -242,7 +242,8 @@ keyboard or mouse input while the panel is open, and the panel takes on some of 
 The dots show
 whenever the pointer is free, and not during mouse-look.
 On earlier systems, **Settings…** opens a window in front of the game, centered on the game
-window's display. Settings is also a window before the first launch and after a startup error. On
+window's display. Settings is also a window before the first launch and after a startup error. It then has only
+the guest disk, CPU cores, memory and screenshots folder, and **Reset** leaves the other settings as they are. On
 macOS 26 and later, that window, Steam sign-in and the agreements have no title bar, Liquid Glass buttons and
 the game window's corners, and what scrolls under their titles and buttons is blurred.
 The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout

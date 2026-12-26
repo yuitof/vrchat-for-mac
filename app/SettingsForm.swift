@@ -260,21 +260,36 @@ final class SettingsDraft: ObservableObject {
         }
     }
 
-    func showsDefaults(withAudio: Bool) -> Bool {
-        configuration == snapshot.restoringDefaults(in: configuration)
+    /// What a view shows of the settings. Reset leaves the others as they are.
+    enum Scope {
+        case all
+        /// The sidebar has the sound's settings beside its own button.
+        case withoutSound
+        /// What VRChat may need before it starts: no sound, camera or vCPU QoS.
+        case essential
+    }
+
+    private func defaults(for scope: Scope) -> VMConfiguration {
+        var defaults = snapshot.restoringDefaults(in: configuration)
+        if scope == .essential { defaults.vcpuQoSEnabled = configuration.vcpuQoSEnabled }
+        return defaults
+    }
+
+    func showsDefaults(_ scope: Scope) -> Bool {
+        configuration == defaults(for: scope)
             && (comingDisk != nil || capacityText == snapshot.recommendedCapacityText(of: configuration.instance))
-            && cameraQuality == snapshot.defaultCameraQuality && (!withAudio || audio == AudioSettings())
+            && (scope == .essential || cameraQuality == snapshot.defaultCameraQuality)
+            && (scope != .all || audio == AudioSettings())
     }
 
     /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them. The disk stays,
-    /// because another one has another Steam sign-in. The sidebar does not show the sound's settings, so it
-    /// leaves them as they are.
-    func restoreDefaults(withAudio: Bool) {
-        configuration = snapshot.restoringDefaults(in: configuration)
+    /// because another one has another Steam sign-in.
+    func restoreDefaults(_ scope: Scope) {
+        configuration = defaults(for: scope)
         // The form does not show the other disk's capacity then.
         if comingDisk == nil { capacityText = snapshot.recommendedCapacityText(of: configuration.instance) }
-        cameraQuality = snapshot.defaultCameraQuality
-        if withAudio { audio = AudioSettings() }
+        if scope != .essential { cameraQuality = snapshot.defaultCameraQuality }
+        if scope == .all { audio = AudioSettings() }
     }
 
     func discardChanges() {
@@ -763,6 +778,7 @@ struct WarningLabel: View {
 
 struct VirtualMachineRows: View {
     @ObservedObject var draft: SettingsDraft
+    var showsQoS = true
 
     private var host: HostResources { draft.snapshot.host }
 
@@ -788,8 +804,10 @@ struct VirtualMachineRows: View {
                 .modifier(RollingNumber(value: draft.configuration.cpus))
                 .help(cpuHelp)
         }
-        SwitchRow(title: "vCPU QoS", help: "Prefer performance cores for the virtual machine’s CPU threads.",
-                  isOn: $draft.configuration.vcpuQoSEnabled)
+        if showsQoS {
+            SwitchRow(title: "vCPU QoS", help: "Prefer performance cores for the virtual machine’s CPU threads.",
+                      isOn: $draft.configuration.vcpuQoSEnabled)
+        }
         if let memoryControl {
             memoryControl(draft).help(memoryHelp)
         } else {
@@ -1171,13 +1189,17 @@ struct SettingsForm: View {
     typealias Launch = (VMConfiguration, _ cameraQuality: String, _ audio: AudioSettings) -> String?
 
     let snapshot: SettingsSnapshot
+    /// Before the game starts, only the essential settings are here. The others can wait for the game (ADR-0058).
+    let scope: SettingsDraft.Scope
     let close: () -> Void
     /// Set only before the first launch.
     let launch: Launch?
     @StateObject private var draft: SettingsDraft
 
-    init(snapshot: SettingsSnapshot, actions: any SettingsActions, close: @escaping () -> Void, launch: Launch?) {
+    init(snapshot: SettingsSnapshot, scope: SettingsDraft.Scope, actions: any SettingsActions,
+         close: @escaping () -> Void, launch: Launch?) {
         self.snapshot = snapshot
+        self.scope = scope
         self.close = close
         self.launch = launch
         _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions))
@@ -1249,7 +1271,7 @@ struct SettingsForm: View {
                 nextLaunchNote(visible: draft.guestDiskChangePending)
             }
             Section {
-                VirtualMachineRows(draft: draft)
+                VirtualMachineRows(draft: draft, showsQoS: scope != .essential)
             } header: {
                 Text("Virtual machine")
             } footer: {
@@ -1262,14 +1284,16 @@ struct SettingsForm: View {
             } footer: {
                 nextLaunchNote(visible: draft.screenshotChangesPending)
             }
-            Section("Sound") {
-                SoundRows(draft: draft)
-            }
-            Section("Microphone") {
-                MicrophoneRow(draft: draft)
-            }
-            Section("Webcam") {
-                WebcamRows(draft: draft)
+            if scope != .essential {
+                Section("Sound") {
+                    SoundRows(draft: draft)
+                }
+                Section("Microphone") {
+                    MicrophoneRow(draft: draft)
+                }
+                Section("Webcam") {
+                    WebcamRows(draft: draft)
+                }
             }
         }
         .formStyle(.grouped)
@@ -1284,9 +1308,9 @@ struct SettingsForm: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             HStack {
-                Button("Reset") { draft.restoreDefaults(withAudio: true) }
+                Button("Reset") { draft.restoreDefaults(scope) }
                     .modifier(GlassButton())
-                    .disabled(draft.showsDefaults(withAudio: true))
+                    .disabled(draft.showsDefaults(scope))
                     .help("Use this Mac’s recommended settings. Apply saves them.")
                 Spacer()
                 if let launch {

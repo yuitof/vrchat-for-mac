@@ -2540,12 +2540,12 @@ private struct ResetButton: View {
         HStack {
             Button("Reset", systemImage: "arrow.counterclockwise") {
                 resets += 1
-                withAnimation(reducesMotion ? nil : GlassTrack.settle) { draft.restoreDefaults(withAudio: false) }
+                withAnimation(reducesMotion ? nil : GlassTrack.settle) { draft.restoreDefaults(.withoutSound) }
                 Task { await model.save(withCapacity: true) }
             }
             // The arrow turns once, because the changes can be out of sight.
             .symbolEffect(.rotate.counterClockwise, options: .speed(2.5), value: resets)
-            .disabled(draft.showsDefaults(withAudio: false))
+            .disabled(draft.showsDefaults(.withoutSound))
             .help("Reset to this Mac’s recommended settings.")
             Spacer()
         }

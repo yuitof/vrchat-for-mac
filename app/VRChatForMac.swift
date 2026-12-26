@@ -2251,7 +2251,8 @@ struct RuntimeSettings: View {
     @ObservedObject var guestDisks: GuestDisks
 
     var body: some View {
-        SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime, close: runtime.closeSettings, launch: launch)
+        SettingsForm(snapshot: runtime.settingsSnapshot, scope: runtime.startup == .ready ? .all : .essential,
+                     actions: runtime, close: runtime.closeSettings, launch: launch)
             .environment(\.audioLevels, runtime.audioLevels)
             .frame(width: Self.width)
             .frame(minHeight: 400)
