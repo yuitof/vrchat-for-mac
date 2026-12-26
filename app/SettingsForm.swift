@@ -266,10 +266,9 @@ final class SettingsDraft: ObservableObject {
 
     /// What a view shows of the settings. Reset leaves the others as they are.
     enum Scope {
-        case all
         /// The sidebar has the sound's settings beside its own button.
         case withoutSound
-        /// What VRChat may need before it starts: no sound, camera or vCPU QoS.
+        /// The Settings window's, which VRChat may need before it starts: no sound, camera or vCPU QoS.
         case essential
     }
 
@@ -283,7 +282,6 @@ final class SettingsDraft: ObservableObject {
         configuration == defaults(for: scope)
             && (comingDisk != nil || capacityText == snapshot.recommendedCapacityText(of: configuration.instance))
             && (scope == .essential || cameraQuality == snapshot.defaultCameraQuality)
-            && (scope != .all || audio == AudioSettings())
     }
 
     /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them. The disk stays,
@@ -293,7 +291,6 @@ final class SettingsDraft: ObservableObject {
         // The form does not show the other disk's capacity then.
         if comingDisk == nil { capacityText = snapshot.recommendedCapacityText(of: configuration.instance) }
         if scope != .essential { cameraQuality = snapshot.defaultCameraQuality }
-        if scope == .all { audio = AudioSettings() }
     }
 
     func discardChanges() {
@@ -938,31 +935,12 @@ struct ScreenshotRows: View {
     }
 }
 
-/// The game window has this and the microphone's settings beside its sound button, not in the sidebar.
-private struct SoundRows: View {
-    @ObservedObject var draft: SettingsDraft
-
-    var body: some View {
-        LevelSlider(title: "Game volume",
-                    help: "Makes the game louder or quieter on this Mac. The Mac’s output volume and other apps stay as they are.",
-                    value: $draft.audio.volume)
-    }
-}
-
-struct WebcamRows: View {
-    static let qualities: [ChoicePicker.Choice] = [
+enum CameraQuality {
+    static let choices: [ChoicePicker.Choice] = [
         .init(id: "low", name: "Low", detail: "240 × 180, 10 fps"),
         .init(id: "balanced", name: "Balanced", detail: "320 × 240, 15 fps"),
         .init(id: "high", name: "High", detail: "400 × 300, 15 fps"),
     ]
-
-    @ObservedObject var draft: SettingsDraft
-
-    var body: some View {
-        LabeledContent("Camera quality") {
-            ChoicePicker(title: "Camera quality", choices: Self.qualities, selection: $draft.cameraQuality)
-        }
-    }
 }
 
 /// One of a few named choices. The Settings window has a menu for it, and the sidebar draws it.
@@ -1060,33 +1038,6 @@ struct SwitchRow: View {
         } label: {
             Text(title).help(help)
         }
-    }
-}
-
-/// A row for a change of a sound's level in whole dB.
-private struct LevelSlider: View {
-    let title: LocalizedStringKey
-    let help: LocalizedStringKey
-    @Binding var value: Int
-
-    var body: some View {
-        let text = AudioSettings.text(value, isChange: true)
-        LabeledContent(title) {
-            HStack {
-                // Rounded here: a step would draw a tick mark for each decibel.
-                Slider(value: Binding { Double(value) } set: { value = Int($0.rounded()) },
-                       in: Double(AudioSettings.gainRange.lowerBound)...Double(AudioSettings.gainRange.upperBound)) {
-                    Text(title)
-                }
-                    .labelsHidden()
-                    .accessibilityValue(text)
-                Text(text)
-                    .monospacedDigit()
-                    .frame(width: 56, alignment: .trailing)
-            }
-            .frame(width: 280)
-        }
-        .help(help)
     }
 }
 
@@ -1221,56 +1172,32 @@ extension EnvironmentValues {
 
 // MARK: - The Settings window
 
+/// The Settings window has only what VRChat may need before it starts. The panel in the game window has the rest (ADR-0058).
 struct SettingsForm: View {
     /// Saves the settings and starts VRChat. Returns why it could not.
     typealias Launch = (VMConfiguration, _ cameraQuality: String, _ audio: AudioSettings) -> String?
 
     let snapshot: SettingsSnapshot
-    /// Before the game starts, only the essential settings are here. The others can wait for the game (ADR-0058).
-    let scope: SettingsDraft.Scope
     let close: () -> Void
     /// Set only before the first launch.
     let launch: Launch?
     @StateObject private var draft: SettingsDraft
 
-    init(snapshot: SettingsSnapshot, scope: SettingsDraft.Scope, actions: any SettingsActions,
-         close: @escaping () -> Void, launch: Launch?) {
+    init(snapshot: SettingsSnapshot, actions: any SettingsActions, close: @escaping () -> Void, launch: Launch?) {
         self.snapshot = snapshot
-        self.scope = scope
         self.close = close
         self.launch = launch
         _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions))
     }
 
+    /// The form scrolls under the header and the Liquid Glass buttons, and is blurred there (ADR-0057).
     var body: some View {
-        content.onChange(of: snapshot) { _, new in draft.follow(new) }
-    }
-
-    /// From macOS 26, the form scrolls under the header and the Liquid Glass buttons, and is blurred there (ADR-0057).
-    @ViewBuilder
-    private var content: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            form
-                .safeAreaBar(edge: .top) { header.padding(.top, 4).padding(.bottom, 18) }
-                .safeAreaBar(edge: .bottom) { footer }
-                // The header is beside the window's buttons.
-                .ignoresSafeArea(.container, edges: .top)
-        } else {
-            stack
-        }
-        #else
-        stack
-        #endif
-    }
-
-    private var stack: some View {
-        VStack(spacing: 0) {
-            header
-            form
-            Divider()
-            footer
-        }
+        form
+            .safeAreaBar(edge: .top) { header.padding(.top, 4).padding(.bottom, 18) }
+            .safeAreaBar(edge: .bottom) { footer }
+            // The header is beside the window's buttons.
+            .ignoresSafeArea(.container, edges: .top)
+            .onChange(of: snapshot) { _, new in draft.follow(new) }
     }
 
     private var header: some View {
@@ -1310,7 +1237,7 @@ struct SettingsForm: View {
                 nextLaunchNote(visible: draft.guestDiskChangePending)
             }
             Section {
-                VirtualMachineRows(draft: draft, showsQoS: scope != .essential)
+                VirtualMachineRows(draft: draft, showsQoS: false)
             } header: {
                 Text("Virtual machine")
             } footer: {
@@ -1322,17 +1249,6 @@ struct SettingsForm: View {
                 Text("Screenshots")
             } footer: {
                 nextLaunchNote(visible: draft.screenshotChangesPending)
-            }
-            if scope != .essential {
-                Section("Sound") {
-                    SoundRows(draft: draft)
-                }
-                Section("Microphone") {
-                    MicrophoneRow(draft: draft)
-                }
-                Section("Webcam") {
-                    WebcamRows(draft: draft)
-                }
             }
         }
         .formStyle(.grouped)
@@ -1348,9 +1264,9 @@ struct SettingsForm: View {
             VStack(alignment: .leading, spacing: 8) {
                 errorText
                 HStack {
-                    Button("Reset") { draft.restoreDefaults(scope) }
+                    Button("Reset") { draft.restoreDefaults(.essential) }
                         .modifier(GlassButton())
-                        .disabled(draft.showsDefaults(scope))
+                        .disabled(draft.showsDefaults(.essential))
                         .help("Use this Mac’s recommended settings. Apply saves them.")
                     Spacer()
                     Button("Cancel", action: close).modifier(GlassButton())
@@ -1405,31 +1321,16 @@ struct SettingsForm: View {
     }
 }
 
-/// A button of the launcher's windows: Liquid Glass where the Mac has it, in the accent color for the default one.
+/// A button of the launcher's windows: Liquid Glass, in the accent color for the default one.
 struct GlassButton: ViewModifier {
     var isDefault = false
-    /// Before macOS 26, a default button has the accent color too, and not only with the Return key.
-    var fallsBackToProminent = false
 
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            Group {
-                if isDefault { content.buttonStyle(.glassProminent) } else { content.buttonStyle(.glass) }
-            }
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-        } else {
-            fallback(content)
+        Group {
+            if isDefault { content.buttonStyle(.glassProminent) } else { content.buttonStyle(.glass) }
         }
-        #else
-        fallback(content)
-        #endif
-    }
-
-    @ViewBuilder
-    private func fallback(_ content: Content) -> some View {
-        if fallsBackToProminent { content.buttonStyle(.borderedProminent) } else { content }
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
     }
 }
 
@@ -1443,7 +1344,7 @@ struct DefaultLabel: View {
     init(_ title: LocalizedStringKey) { self.title = title }
 
     var body: some View {
-        if #available(macOS 26.0, *), isEnabled, appearsActive {
+        if isEnabled, appearsActive {
             Text(title).foregroundStyle(.white)
         } else {
             Text(title)

@@ -10,7 +10,7 @@
 // When Wine releases confinement, use absolute positions over the game image
 // and let the Mac cursor cross the window edge.
 //
-// On macOS 26 and later, Settings is a Liquid Glass sidebar in this window (app/GameSidebar.swift).
+// Settings is a Liquid Glass sidebar in this window (app/GameSidebar.swift).
 // Opening it takes the mouse and keyboard from the game.
 //
 // Requires the executor to run AppKit on its main thread (VFM_APP_LOOP=1).
@@ -525,7 +525,7 @@ static const struct {
 @property(nonatomic) NSMutableIndexSet *editingKeys;
 @property(nonatomic) NSUInteger clipboardCopySequence;
 @property(nonatomic, copy) NSDictionary *savedWindowState;
-@property(nonatomic, strong) id<VfmGameSidebar> sidebar; // nil without Liquid Glass
+@property(nonatomic, strong) id<VfmGameSidebar> sidebar; // nil without the launcher or the library
 @property(nonatomic, strong) NSTimer *sidebarButtonTimer; // shrinks the bar
 @property(atomic) BOOL samplesBackdrop;   // set once, with the sidebar
 @property(atomic) CGRect backdropPlace;   // in the frame, 0 to 1 from its top left; empty until asked for
@@ -1508,15 +1508,14 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: close request failed (%u)\n", result);
 }
 
-// The sidebar is optional: older systems, builds with an older SDK and runs without the
-// launcher keep the launcher's Settings window. The library sits next to DXMT, where the
-// sandbox lets this process read.
+// The sidebar is optional: runs without the launcher have none, and without the library Settings is
+// the launcher's window. The library sits next to DXMT, where the sandbox lets this process read.
 static Class sidebar_class(void) {
     static Class class;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         const char *dxmt = getenv("VFM_DXMT_LIB");
-        if (!dxmt || !NSClassFromString(@"NSGlassEffectView")) return;
+        if (!dxmt) return;
         NSString *path = [@(dxmt).stringByDeletingLastPathComponent stringByAppendingPathComponent:@"libvfm_sidebar.dylib"];
         if (access(path.fileSystemRepresentation, R_OK) != 0) return;
         if (!dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL)) {

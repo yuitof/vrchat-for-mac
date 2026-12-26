@@ -73,7 +73,7 @@ private struct AgreementView: View {
     @State private var pageHeight: CGFloat = 400
 
     var body: some View {
-        content
+        window
             .task {
                 do {
                     try await Task.sleep(for: .seconds(30))
@@ -82,50 +82,18 @@ private struct AgreementView: View {
             }
     }
 
-    @ViewBuilder
-    private var content: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) { fullWindow } else { framed }
-        #else
-        framed
-        #endif
-    }
-
-    private func page(measured: ((CGFloat) -> Void)? = nil) -> some View {
-        AgreementPage(url: url, measured: measured, loaded: { documentTitle = $0 }, failed: failed)
+    private var page: some View {
+        AgreementPage(url: url, measured: { pageHeight = $0 }, loaded: { documentTitle = $0 }, failed: failed)
             .opacity(documentTitle == nil ? 0 : 1)
             .accessibilityHidden(documentTitle == nil)
             .background(Color(nsColor: .textBackgroundColor))
     }
 
-    private var framed: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(documentTitle ?? "License Agreement")
-                    .font(.title2.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text("Read the agreement and choose Agree to continue.")
-                    .foregroundStyle(.secondary)
-            }
-            page()
-                .clipShape(.rect(cornerRadius: 6))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(Color(nsColor: .separatorColor))
-                        .allowsHitTesting(false)
-                }
-                .overlay { loading }
-            buttons
-        }
-        .padding(22)
-    }
-
     /// The text fills the window and scrolls under the title and the Liquid Glass buttons, blurred there (ADR-0057).
     /// Only SwiftUI's own scroll views blur under bars, so the web page has its full height and does not scroll.
-    @available(macOS 26.0, *)
-    private var fullWindow: some View {
+    private var window: some View {
         ScrollView {
-            page(measured: { pageHeight = $0 }).frame(height: pageHeight)
+            page.frame(height: pageHeight)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .textBackgroundColor))
@@ -171,7 +139,7 @@ private struct AgreementView: View {
             } label: {
                 DefaultLabel("Agree")
             }
-            .modifier(GlassButton(isDefault: true, fallsBackToProminent: true))
+            .modifier(GlassButton(isDefault: true))
             .disabled(documentTitle == nil || submitting)
         }
     }
@@ -179,8 +147,8 @@ private struct AgreementView: View {
 
 private struct AgreementPage: NSViewRepresentable {
     let url: URL
-    /// Gets the height of the whole text, for a page that is in a scroll view and does not scroll by itself.
-    let measured: ((CGFloat) -> Void)?
+    /// Gets the height of the whole text: the page is in a scroll view and does not scroll by itself.
+    let measured: (CGFloat) -> Void
     let loaded: (String) -> Void
     let failed: () -> Void
 
@@ -190,9 +158,8 @@ private struct AgreementPage: NSViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        let webView = measured == nil ? WKWebView(frame: .zero, configuration: config)
-            : FullHeightWebView(frame: .zero, configuration: config)
-        (webView as? FullHeightWebView)?.measured = measured
+        let webView = FullHeightWebView(frame: .zero, configuration: config)
+        webView.measured = measured
         webView.navigationDelegate = context.coordinator
         webView.load(URLRequest(url: url, timeoutInterval: 25))
         return webView

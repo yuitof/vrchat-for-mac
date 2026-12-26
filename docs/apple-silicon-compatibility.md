@@ -36,9 +36,8 @@ inference.
 | Metal 4 GPU family | 26 | `MTLDevice.h:255` **[V]** |
 | DXMT build | Xcode 16+ (Metal toolchain), macOS 14+ to build | `docs/DEVELOPMENT.md` **[V]** |
 
-**Decision (ADR-0009, provisional): macOS 15 minimum.** macOS 26-only features (4 KiB IPA granule,
-Metal 4) are used opportunistically after runtime checks. Check 15.x specifics such as the GIC and TSO
-behaviour on a macOS 15 machine in M17.
+**Decision (ADR-0059): macOS 26 minimum**, for Liquid Glass. Everything above is
+there in every supported version.
 
 ## 3. Hardware differences that matter
 
@@ -58,7 +57,7 @@ behaviour on a macOS 15 machine in M17.
 
 The app runs the probe logic of `tools/hwprobe` at launch (ported into the app) and:
 
-1. Refuses to start below macOS 15 or without `kern.hv_support`.
+1. Refuses to start below macOS 26 (macOS does, by `LSMinimumSystemVersion`) or without `kern.hv_support`.
 2. Sizes vCPUs and RAM from core counts and memory.
 3. Selects TSO mode (whole-VM EnTSO or guest per-thread) from macOS version and the guest kernel
    capability.

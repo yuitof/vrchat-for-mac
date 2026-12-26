@@ -12,7 +12,8 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 "$root/scripts/fetch-deps.sh" webrtc-apm >/dev/null
 src="$root/external/webrtc-apm"
 out="$root/build/webrtc-apm"
-# The app's LSMinimumSystemVersion (app/Info.plist); the build directory is per target.
+# Not above the macOS of the runner in release.yml, where Meson runs what it builds. The app itself needs a
+# later one (app/Info.plist). The build directory is per target.
 export MACOSX_DEPLOYMENT_TARGET=15.0
 meson="$out/meson-$MACOSX_DEPLOYMENT_TARGET"
 if [ ! -f "$meson/build.ninja" ]; then

@@ -431,6 +431,8 @@ html:not(.js) .gallery-nav { display: none; }
   border-radius: 16px;
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 6px 20px rgba(0, 0, 0, 0.1);
 }
+/* The app's own windows, with the corners that a toolbar gives. */
+.article .app-window { border-radius: 26px; }
 
 .article .sosumi {
   font-size: 12px; line-height: 1.33337; letter-spacing: -0.01em; color: rgba(0, 0, 0, 0.56);

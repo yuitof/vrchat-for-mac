@@ -17,8 +17,7 @@ native Steam sign-in window when needed. The microphone needs macOS permission f
 Privacy & Security → Microphone). The game's sound from the Mac's speakers is cancelled from the
 microphone, so other players do not hear it back; other apps' audio is left as it is. The
 microphone's gain follows how loud you speak. Its noise gate, voice isolation and echo suppression are under the
-speaker button in the game window. On macOS 15 they are in the Settings window that opens over the game, which
-also has the game's volume and a fixed gain.
+speaker button in the game window.
 Start with the [documentation index](docs/README.md).
 
 ## Installing
@@ -26,7 +25,7 @@ Start with the [documentation index](docs/README.md).
 The [install guide](https://yuitof.github.io/vrchat-for-mac/guide.html) walks through each step,
 from installing to the first launch.
 
-You need an Apple silicon Mac with macOS 15 or later and at least 16 GB of free space, which
+You need an Apple silicon Mac with macOS 26 or later and at least 16 GB of free space, which
 the installer checks. With 64 GB or more, VRChat can keep more worlds and avatars. No developer tools
 are needed. Run:
 
@@ -66,7 +65,7 @@ replaced only after the disk update succeeded. To pass options, run `curl -fsSL 
 - `--in-place` keeps the app already at `--app` and only adds the artwork and creates or updates
   the disk for the app's release. The Homebrew cask uses it.
 - `--from-source` builds everything on your Mac instead (`scripts/install-from-source.sh`).
-  It needs Xcode with its Metal toolchain, [Homebrew](https://brew.sh) and
+  It needs Xcode 26 or later with its Metal toolchain, [Homebrew](https://brew.sh) and
   [Docker Desktop](https://www.docker.com/products/docker-desktop/) storing images with
   containerd, and at least 60 GB free. It resolves the `fedora:45`, `debian:trixie` and
   `ubuntu:24.04` builder images once, tags what it pulls in `vfm-ephemeral/`, labels its build
@@ -107,7 +106,7 @@ removed too. Your screenshots folder stays.
 
 ## Trying it (development)
 
-Needs Xcode (with its Metal toolchain), Docker Desktop, Rust and Homebrew (`libslirp`, `meson`,
+Needs Xcode 26 or later (with its Metal toolchain), Docker Desktop, Rust and Homebrew (`libslirp`, `meson`,
 `ninja`). The scripts fetch pinned sources into `external/` and build into `build/`.
 When run directly, the scripts use locally cached release tags if available. To refresh them,
 run `docker pull fedora:45`, `docker pull debian:trixie` and `docker pull ubuntu:24.04` before building.
@@ -179,8 +178,8 @@ See [Steam logo licensing](docs/licensing.md#6-steam-sign-in-logo) before using 
 
 The app's `vfm-icon` tool (`app/IconTool.swift`) places the wordmark on the blue gradient
 as an Icon Composer package. With Xcode 26 or later installed (any name or folder,
-whichever `xcode-select` points to), `actool` compiles it into the Liquid Glass icon and its
-macOS 15 fallback. Without Xcode, or if it fails, `vfm-icon` draws a plain icon with the same
+whichever `xcode-select` points to), `actool` compiles it into the Liquid Glass icon and a
+flat one. Without Xcode, or if it fails, `vfm-icon` draws a plain icon with the same
 design. A file that cannot be downloaded is left out with a warning, and the app shows the
 plain splash or sign-in window. Running the script again replaces what it can download.
 
@@ -218,7 +217,7 @@ starting, and Settings appears again at the next launch. This window has a fixed
 Click the game in the Dock to bring its window forward.
 The first game window opens at 16:9, about 80% of the display, centered on the splash's display.
 After that, the game window remembers its size, position, and fullscreen mode between launches.
-On macOS 26 and later, Settings opens inside the game window. The three dots in the window's top right
+Settings opens inside the game window. The three dots in the window's top right
 corner become a bar with buttons when the pointer comes close. Click the gear there, or choose **Settings…** in the
 game's app menu (Command-comma). A Liquid Glass panel opens under the bar, which is three dots again until
 the pointer is over it. Changes are saved as you make them.
@@ -241,11 +240,10 @@ once and keeps the chosen disk, and **i** under the bar opens the website. The g
 keyboard or mouse input while the panel is open, and the panel takes on some of the game's color.
 The dots show
 whenever the pointer is free, and not during mouse-look.
-On earlier systems, **Settings…** opens a window in front of the game, centered on the game
-window's display. Settings is also a window before the first launch and after a startup error. It then has only
+Before the first launch and after a startup error, Settings is a window of its own. It has only
 the guest disk, CPU cores, memory and screenshots folder, and **Reset** leaves the other settings as they are. The
-first launch uses the `default` disk, so only the disk's capacity is there. On
-macOS 26 and later, that window, Steam sign-in and the agreements have no title bar, Liquid Glass buttons and
+first launch uses the `default` disk, so only the disk's capacity is there.
+That window, Steam sign-in and the agreements have no title bar, Liquid Glass buttons and
 the game window's corners, and what scrolls under their titles and buttons is blurred.
 The top of Settings shows the app's version and your Mac's chip and memory. A build from a checkout
 adds the number of commits since the last release and the commit.

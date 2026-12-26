@@ -152,7 +152,7 @@ check_system() {
     [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" != 1 ] ||
         die "This Terminal runs under Rosetta. Open Terminal without Rosetta and run the installer again."
     version=$(sw_vers -productVersion)
-    [ "${version%%.*}" -ge 15 ] || die "VRChat for Mac needs macOS 15 or later. This Mac runs macOS $version."
+    [ "${version%%.*}" -ge 26 ] || die "VRChat for Mac needs macOS 26 or later. This Mac runs macOS $version."
 }
 
 check_space() {

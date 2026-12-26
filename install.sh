@@ -200,7 +200,7 @@ check_mac() {
     [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" != 1 ] ||
         die "This Terminal runs under Rosetta. Open Terminal without Rosetta and run the installer again."
     macos=$(sw_vers -productVersion)
-    [ "${macos%%.*}" -ge 15 ] || die "VRChat for Mac needs macOS 15 or later. This Mac runs macOS $macos."
+    [ "${macos%%.*}" -ge 26 ] || die "VRChat for Mac needs macOS 26 or later. This Mac runs macOS $macos."
     free_kib=$(df -Pk "$home" | awk 'NR == 2 { print $4 }')
     free_mb=$((free_kib * 1024 / 1000000))
     if [ -f "$disk" ]; then needed_mb=$min_free_update_mb; else needed_mb=$min_free_mb; fi

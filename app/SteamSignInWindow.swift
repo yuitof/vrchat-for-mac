@@ -326,12 +326,7 @@ private struct SteamSignInView: View {
     private static let verticalInset: CGFloat = logo == nil ? 28 : 20
 
     /// Without the logo, a title takes the place of the title bar's (ADR-0057).
-    private static let titleHeight: CGFloat = {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), logo == nil { return 24 }
-        #endif
-        return 0
-    }()
+    private static let titleHeight: CGFloat = logo == nil ? 24 : 0
 
     static var contentSize: NSSize {
         let options = formHeight + dividerHeight + qrHeight + 2 * sectionSpacing
@@ -421,7 +416,7 @@ private struct SteamSignInView: View {
                         .disabled(!model.canRemember || model.submitting)
                     Spacer()
                     Button(action: model.submitPassword) { DefaultLabel("Sign In") }
-                        .modifier(GlassButton(isDefault: true, fallsBackToProminent: true))
+                        .modifier(GlassButton(isDefault: true))
                         .disabled(model.username.isEmpty || model.password.isEmpty || model.submitting)
                 }
                 .padding(.top, 12)

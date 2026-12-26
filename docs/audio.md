@@ -92,7 +92,7 @@ run through the VM and VRChat, are in the [2026-12-23 measurement](measurements/
 
 ## Game volume (ADR-0050)
 
-The Settings window has a volume for the game, from −20 to +20 dB. The game window does not (ADR-0054). `audio/src/volume.rs` applies it to every
+The launcher keeps a volume for the game, from −20 to +20 dB. Nothing in the app changes it any more (ADR-0054, ADR-0059). `audio/src/volume.rs` applies it to every
 Mac output queue with a stereo `AUPeakLimiter`, so a boost does not clip and keeps the balance
 between the channels. The Mac's output volume and other apps stay as they are. At 0 dB nothing is
 processed. The limiter is created at the first other volume, adds 2 ms, and then stays until the

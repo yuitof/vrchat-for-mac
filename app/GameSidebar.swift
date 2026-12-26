@@ -3,8 +3,7 @@
 // Settings as Liquid Glass over the game window (ADR-0048). One piece of glass in the window's corner has three dots, is
 // a bar with buttons while the pointer is close. Beside it comes the field that one of them opens: the settings or the
 // sound (SoundField.swift). The camera's button has its choices beside it while it is held (ADR-0054, GlassDrops.swift).
-// scripts/build-app.sh builds this with SettingsForm.swift into libvfm_sidebar.dylib. A build with an
-// SDK older than macOS 26 has no sidebar, and the game keeps the Settings window.
+// scripts/build-app.sh builds this with SettingsForm.swift into libvfm_sidebar.dylib.
 #if compiler(>=6.2)
 import AppKit
 import SwiftUI
@@ -567,7 +566,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// and stays the same until the next press, so that the choices do not move while they are there.
     @Published private(set) var cameraPick = (current: 0, highlighted: 0)
     /// The best one is at the top.
-    static let cameraQualities = Array(WebcamRows.qualities.reversed())
+    static let cameraQualities = Array(CameraQuality.choices.reversed())
     var cameraQuality: ChoicePicker.Choice? { Self.cameraQualities.first { $0.id == draft?.cameraQuality } }
 
     /// Away from the choices, and without a POINT, it is the one that is set.

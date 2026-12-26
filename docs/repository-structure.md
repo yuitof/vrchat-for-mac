@@ -35,7 +35,7 @@ vrchat-for-mac/
 │                                SoundField.swift is its field for the microphone, Counter.swift the
 │                                numbers that roll, GlassDrops.swift the shape of the bar's glass, and
 │                                GlassLens.* the clear glass that bends what is under it (ADR-0054)
-│                                SoundControls.swift has the microphone's settings in the Settings window
+│                                SoundControls.swift has the names, symbols and limits of the microphone's settings
 ├── site/                        project website and install guide, static HTML/CSS/JS (ADR-0027) [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]

@@ -116,7 +116,7 @@ if [ -f "$work/VRChat Logo Black.svg" ]; then
         [ -x "$developer/usr/bin/actool" ] || continue
         tried_xcode=yes
         if DEVELOPER_DIR=$developer xcrun actool --compile "$icon_dir" --platform macosx \
-            --minimum-deployment-target 15.0 --app-icon 'Blue Gradient' --target-device mac \
+            --minimum-deployment-target 26.0 --app-icon 'Blue Gradient' --target-device mac \
             --output-partial-info-plist "$icon_dir/IconInfo.plist" "$icon_dir/Blue Gradient.icon" \
             >/dev/null 2>"$work/actool.log" &&
             [ -s "$icon_dir/Assets.car" ] && [ -s "$icon_dir/Blue Gradient.icns" ]; then

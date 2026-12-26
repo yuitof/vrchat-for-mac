@@ -121,7 +121,7 @@ for development and troubleshooting. The launcher offers the dedicated screensho
 | App | **Swift** (AppKit, Metal, GameController, CoreAudio) | Native platform integration |
 | Protocol definition | C header as the canonical layout, mirrored by `#[repr(C)]` Rust types with compile-time size/offset assertions and a cross-language layout test | One source of truth without a code generator dependency |
 
-## ADR-0009: Minimum macOS 15, tested on 26.6 (provisional, M17)
+## ADR-0009: Minimum macOS 15, tested on 26.6 (superseded by ADR-0059)
 
 **Context.** [apple-silicon-compatibility.md](apple-silicon-compatibility.md): libkrun needs macOS 14+.
 DXMT enables Metal 3.2 behaviour and residency sets on 15+. The HVF `ACTLR_EL1` (TSO) register is 15+.
@@ -1669,10 +1669,8 @@ through the whole chain, the shape followed the words and was flat in silence.
 
 ## ADR-0057 — Liquid Glass in the launcher's windows (requested by the project owner, 2026-12-25)
 
-On macOS 26 and later, the windows before the game match the game window: Settings before the first launch
-(and after a startup error), Steam sign-in and the agreements. macOS 15 and builds with an SDK older than
-macOS 26 keep them as they were, except that the top of Settings is centered there too (requested by the project
-owner, 2026-12-26).
+The windows before the game match the game window: Settings before the first launch (and after a startup error),
+Steam sign-in and the agreements. Until ADR-0059, macOS 15 kept them as they were.
 
 - **Glass is on the controls and not on the content**, as Apple's
   [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/materials) ask. The
@@ -1691,15 +1689,15 @@ owner, 2026-12-26).
 
 **[V]** Seen in the light and the dark appearance on macOS 26.6 with sample data, without a VM or a real Steam
 sign-in. With VRChat's real terms (17,385 points high), scrolling, the keys and a change of the window's width
-worked. **[I]** macOS 15 was compiled for but not run.
+worked.
 
 ## ADR-0058 — Only the essential settings before the game starts (requested by the project owner, 2026-12-26)
 
 The Settings window had every setting, also before the first launch. The owner wants the less important ones left
 out there: at least sound, microphone and camera quality.
 
-**Decision.** Until the game's window is ready, the Settings window has only the guest disk, CPU cores, memory and
-the screenshots folder. Over a running game it still has everything, because macOS 15 has no other place for it.
+**Decision.** The Settings window has only the guest disk, CPU cores, memory and the screenshots folder. The panel in
+the game window has the rest. (Over a running game the window had everything until ADR-0059, for macOS 15.)
 
 - **The first launch does not ask which disk to use**, only for its capacity: everyone starts with the `default` disk
   (requested by the project owner). After a startup error the choice is there, because another disk may start.
@@ -1726,9 +1724,30 @@ the screenshots folder. Over a running game it still has everything, because mac
 - **vCPU QoS** is left out too: it is on by default, and few people know what it is.
 - **Reset leaves settings that are not shown as they are**, as the panel in the game window already did for the sound.
   Saved values still apply.
-- **On macOS 26 and later, nothing in the app changes the game's volume or a fixed gain any more**, because the panel
+- **Nothing in the app changes the game's volume or a fixed gain any more**, because the panel
   and the sound button have neither (ADR-0054). VRChat has its own volume settings.
 
 **[V]** Seen on macOS 26.6 with sample data: the shorter form fits in the window without scrolling. Reset kept a
-changed volume, camera quality and vCPU QoS there, and still reset them in the full form. **[I]** The switch to the
-full form over a running game was not tried with VRChat.
+changed volume, camera quality and vCPU QoS there.
+
+## ADR-0059 — Minimum macOS 26, for Liquid Glass (requested by the project owner, 2026-12-26)
+
+**Context.** Each window had a second look for macOS 15, and the Settings window had a second form with the sound,
+microphone and camera. None of it was ever run on macOS 15. The project is young, and the owner does not expect
+people with older systems to have it.
+
+**Decision.** Support macOS 26 and later, and only the look with Liquid Glass. This replaces ADR-0009.
+
+- **The check before the launch is macOS's own.** With `LSMinimumSystemVersion` 26.0, an older macOS does not open
+  the app and says which version it needs. A check in the app would come too late, because a program built for macOS 26
+  uses parts of the system that older ones do not have. `install.sh`, the build from source and the Homebrew cask check too.
+  No check of the Mac's model is needed: every Mac with Apple silicon can have macOS 26.
+- **Removed:** the windows' older look, and the Settings window's sound, microphone and camera rows, which only a
+  running game on macOS 15 showed.
+- **Building needs Xcode 26 or later.** The files of the panel in the game window still have their marks for macOS 26,
+  which do nothing now.
+- **An app that is installed on macOS 15 is not protected from updating itself to this version**, after which it does
+  not open. The owner chose not to handle that.
+
+**[V]** macOS 26.6 refused an app whose minimum was above it (`-10825`) and ran nothing of it. `install.sh` stopped where
+`sw_vers` said 15.7. **[I]** Neither was tried on macOS 15.

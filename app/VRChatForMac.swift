@@ -165,7 +165,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var vm: Process?
     private var cameraPermission: CameraPermission?
     private var audioFile: AudioSettingsFile?
-    var audioLevels: AudioLevels? { audioFile?.levels }
     /// Answers the game window's sidebar while the virtual machine runs.
     private var settingsServer: SettingsServer?
     private static let maximumScreenshotsFolders = 8
@@ -2262,9 +2261,7 @@ struct RuntimeSettings: View {
     @ObservedObject var guestDisks: GuestDisks
 
     var body: some View {
-        SettingsForm(snapshot: runtime.settingsSnapshot, scope: runtime.startup == .ready ? .all : .essential,
-                     actions: runtime, close: runtime.closeSettings, launch: launch)
-            .environment(\.audioLevels, runtime.audioLevels)
+        SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime, close: runtime.closeSettings, launch: launch)
             .frame(width: Self.width)
             .frame(minHeight: 400)
     }
@@ -2276,11 +2273,9 @@ struct RuntimeSettings: View {
 }
 
 extension NSWindow {
-    /// From macOS 26, the content fills the window, and only its buttons are left of the title bar (ADR-0057).
+    /// The content fills the window, and only its buttons are left of the title bar (ADR-0057).
     /// The title stays for the menus and VoiceOver.
     func hideTitleBar() {
-        #if compiler(>=6.2)
-        guard #available(macOS 26.0, *) else { return }
         styleMask.insert(.fullSizeContentView)
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
@@ -2291,7 +2286,6 @@ extension NSWindow {
         toolbar.allowsDisplayModeCustomization = false
         self.toolbar = toolbar
         toolbarStyle = .unified
-        #endif
     }
 }
 
