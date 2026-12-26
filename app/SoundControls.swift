@@ -43,7 +43,7 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
     }
 }
 
-/// Its symbol, such as a sound with its fading echo, or an A for automatic that goes up and down, as large as the game window's other icons.
+/// Its symbol, such as a sound with its fading echo or a voice, as large as the game window's other icons.
 struct MicrophoneEffectSymbol: View {
     let effect: MicrophoneEffect
 
@@ -56,16 +56,7 @@ struct MicrophoneEffectSymbol: View {
             }
         case .voiceIsolation: Image(systemName: "person.wave.2.fill").font(.system(size: 12, weight: .semibold))
         case .noiseGate: Image(systemName: "door.left.hand.closed")
-        case .automaticGain:
-            // Not a microphone: with a line through it, it would say that nobody hears you.
-            HStack(spacing: 1.6) {
-                Text("A").font(.system(size: 14, weight: .bold, design: .rounded))
-                VStack(spacing: 2.6) {
-                    Image(systemName: "chevron.up")
-                    Image(systemName: "chevron.down")
-                }
-                .font(.system(size: 6.5, weight: .bold))
-            }
+        case .automaticGain: Image(systemName: "waveform")
         }
     }
 

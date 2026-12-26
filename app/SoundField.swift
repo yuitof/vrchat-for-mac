@@ -46,7 +46,7 @@ struct SoundField<Switches: View>: View {
     /// Around the switches and between them, as in the bar.
     private static var inset: CGFloat { 7 }
     /// Around the sound.
-    private static var margins: CGSize { CGSize(width: 13, height: 13) }
+    private static var margins: CGSize { CGSize(width: 16, height: 13) }
 
     @Binding var audio: AudioSettings
     /// Of the running virtual machine.
@@ -59,7 +59,17 @@ struct SoundField<Switches: View>: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            ThresholdDial(audio: $audio)
+            HStack(spacing: 6) {
+                // As wide as the longest one, so that the dial stays in its place.
+                Text("−50").hidden()
+                    .overlay(alignment: .trailing) {
+                        if audio.gate { Counter(value: audio.gateLevel) } else { Text("Off").fixedSize() }
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .accessibilityHidden(true)
+                ThresholdDial(audio: $audio)
+            }
             sound
         }
         .padding(.horizontal, Self.margins.width)
@@ -82,17 +92,15 @@ struct SoundField<Switches: View>: View {
     }
 }
 
-/// A dial for the noise gate's level. The pin with the number stays in the middle, and the marks, one for each dB, turn
-/// under its line.
+/// A dial for the noise gate's level. The red line stays in the middle, and the marks, one for each dB, turn under it.
 @available(macOS 26.0, *)
 private struct ThresholdDial: View {
+    static let needle = Color(red: 1, green: 0.27, blue: 0.25)
     /// From one mark to the next.
     static let step: CGFloat = 7
     /// How many marks there are up and down from the line, with one that comes or goes.
     private static let reach = 7
-    private static let markWidth: CGFloat = 11
-    /// Of the line, before the marks and after them.
-    private static let lineStart: CGFloat = 9, lineEnd: CGFloat = 4
+    private static let markWidth: CGFloat = 11, needleWidth: CGFloat = 22
 
     @Binding var audio: AudioSettings
     @State private var move: GateMove?
@@ -102,7 +110,7 @@ private struct ThresholdDial: View {
 
     var body: some View {
         ZStack(alignment: .leading) {
-            Color.clear.frame(width: ThresholdPin.head.width + Self.lineStart + Self.markWidth + Self.lineEnd)
+            Color.clear
             Animated(Double(audio.gatePlace)) { place in
                 ZStack(alignment: .leading) {
                     ForEach(-Self.reach...Self.reach, id: \.self) { index in
@@ -112,26 +120,13 @@ private struct ThresholdDial: View {
                             .fill(.white)
                             .frame(width: Self.markWidth, height: 1)
                             .opacity(Self.brightness(abs(distance)))
-                            .offset(x: ThresholdPin.head.width + Self.lineStart, y: -distance * Self.step)
+                            .offset(y: -distance * Self.step)
                     }
                 }
             }
-            // White like a switch that is on, and like one that is off without the gate.
-            ThresholdPin()
-                .fill(.white.opacity(audio.gate ? 0.96 : 0.24))
-                .frame(height: ThresholdPin.head.height)
-                .overlay(alignment: .leading) {
-                    Group { if audio.gate { Counter(value: audio.gateLevel) } else { Text("Off") } }
-                        .font(.system(size: 12, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(audio.gate ? .black : .white)
-                        .fixedSize()
-                        .frame(width: ThresholdPin.head.width)
-                        .accessibilityHidden(true)
-                }
-                .animation(.easeOut(duration: 0.2), value: audio.gate)
+            Capsule().fill(audio.gate ? Self.needle : .white.opacity(0.5)).frame(width: Self.needleWidth, height: 1.5)
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(width: Self.needleWidth)
         .contentShape(Rectangle().inset(by: -8))
         .gesture(DragGesture(minimumDistance: 0)
             .updating($isDragging) { _, isDragging, _ in isDragging = true }
@@ -160,35 +155,6 @@ private struct ThresholdDial: View {
     }
 }
 
-/// A round head on the left that flows into a line to the right.
-@available(macOS 26.0, *)
-private struct ThresholdPin: Shape {
-    static let head = CGSize(width: 40, height: 23)
-    private static let lineWidth: CGFloat = 2.5
-    /// Of the curves between the head and the line.
-    private static let neck: CGFloat = 9
-
-    func path(in rect: CGRect) -> Path {
-        let radius = rect.height / 2, half = Self.lineWidth / 2, middle = rect.midY
-        let left = CGPoint(x: rect.minX + radius, y: middle), right = CGPoint(x: rect.minX + Self.head.width - radius, y: middle)
-        // The neck's circles touch the head and the line.
-        let rise = half + Self.neck, reach = radius + Self.neck, run = (reach * reach - rise * rise).squareRoot()
-        let turn = Angle(radians: atan2(rise, run))
-        return Path {
-            $0.addArc(center: left, radius: radius, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
-            $0.addArc(center: right, radius: radius, startAngle: .degrees(-90), endAngle: -turn, clockwise: false)
-            $0.addArc(center: CGPoint(x: right.x + run, y: middle - rise), radius: Self.neck,
-                      startAngle: .degrees(180) - turn, endAngle: .degrees(90), clockwise: true)
-            $0.addArc(center: CGPoint(x: rect.maxX - half, y: middle), radius: half,
-                      startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
-            $0.addArc(center: CGPoint(x: right.x + run, y: middle + rise), radius: Self.neck,
-                      startAngle: .degrees(-90), endAngle: .degrees(-180) + turn, clockwise: true)
-            $0.addArc(center: right, radius: radius, startAngle: turn, endAngle: .degrees(90), clockwise: false)
-            $0.closeSubpath()
-        }
-    }
-}
-
 /// The microphone's sound as the game gets it, after all that changes it: one plain white wave. On the left are
 /// the low pitches with long waves, on the right the high ones with short waves, and it is higher where the pitches are
 /// louder. It stays in its place and is gone at both ends.
@@ -208,7 +174,11 @@ private struct MicrophoneWave: View {
             let moment = motion.moment
             Canvas { context, size in
                 let middle = size.height / 2, count = Int(size.width) + 1, step = size.width / CGFloat(max(count - 1, 1))
-                let heights = moment.heights(count: count).map { Self.lineWidth / 2 + $0 * (middle - Self.lineWidth / 2) }
+                let heights = moment.heights(count: count).enumerated().map { index, height in
+                    // The line gets thinner to a point at both ends.
+                    let line = Self.lineWidth / 2 * min(CGFloat(min(index, count - 1 - index)) * step / 24, 1)
+                    return line + height * (middle - Self.lineWidth / 2)
+                }
                 let top = heights.enumerated().map { CGPoint(x: CGFloat($0) * step, y: middle - $1) }
                 let bottom = heights.enumerated().reversed().map { CGPoint(x: CGFloat($0) * step, y: middle + $1) }
                 context.fill(Path { $0.addLines(top + bottom) }, with: .color(.white.opacity(0.9)))
@@ -247,7 +217,7 @@ private final class WaveMotion {
                 let crest = 0.5 + 0.5 * sin(2 * .pi * crests)
                 // Also a quiet voice can be seen well.
                 let loudness = 1 - exp(-2.6 * sum / weights)
-                return loudness * (0.2 + 0.8 * crest) * sin(.pi * place)
+                return loudness * (0.2 + 0.8 * crest) * pow(sin(.pi * place), 2)
             }
         }
     }

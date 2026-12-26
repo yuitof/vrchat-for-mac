@@ -1614,11 +1614,12 @@ guest's pointer is free. They are gone during mouse-look.
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
 - **The microphone's field** has no title. The switches for echo suppression, voice isolation and the automatic gain are in its top right
   corner. The sound now is a wave (ADR-0056) that stays under them. It shows what
-  the game gets, after the gate and the gain, so there is no line for the threshold in it. The automatic gain is an A with
-  arrows up and down, not a microphone, which would look muted with the line through it.
-- **The noise gate's threshold** is a dial at the left. A white pin stays in the middle of the field, with as many
-  thin marks above as below: a round head with the number, without a unit, that flows into the line over the marks. The project
-  owner gave a picture of it (2026-12-26). It was a red line with the number beside it. Two fingers that swipe up or down anywhere on the field
+  the game gets, after the gate and the gain, so there is no line for the threshold in it. The automatic gain has Apple's
+  `waveform` symbol: in the round button it is the closest to the icon of YouTube's stable volume, which the project owner
+  asked for, bars of sound in a circle. Tried before: a wand, a microphone, which looked muted with the line through it, and an A with arrows.
+- **The noise gate's threshold** is a dial at the left. Its red line stays in the middle of the field, with as many
+  thin marks above as below, and the number beside it has no unit. The project owner tried a white pin with the number in its
+  head, and went back to this one (2026-12-26). Two fingers that swipe up or down anywhere on the field
   turn it, up for a higher level also with natural scrolling. All the way down, the gate is off.
 - **Its number counts** like a mechanical counter: digits go down while it increases and up while it
   decreases. The view is the one of the guest disk branch, where the owner asked for the same.
@@ -1676,7 +1677,7 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 
 The microphone's field shows the pitches from low to high, and how loud each one is now. At first each was a bar. The owner then
 asked for a wave like Siri's in black and white (2026-12-26): one plain shape (`MicrophoneWave`), long waves on the left for the low
-pitches, short ones on the right for the high ones, and nothing at both ends. It is higher where the pitches are louder.
+pitches, short ones on the right for the high ones, and it gets thinner to a point at both ends. It is higher where the pitches are louder.
 Its crests stay in their places, and only their height changes. Silence is a line. Tried before: four waves in layers, one that was the same on both
 sides, one that always moved to the right, and one that swayed.
 
