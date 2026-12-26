@@ -1235,6 +1235,13 @@ round. The rings are a third shader in `app/GlassLens.metal`. A shader cannot dr
 of the field, and the text field shows its text there once the water is still. It takes what is typed
 before that too. Without Metal's compiler the texts only blur. SwiftUI animated the shader's values a
 second time, so the rings lagged behind the blur and were never seen; the modifier turns that off.
+The title of a slider turns into a warning, and back, in the same way (requested by the project owner). The
+new disk's field is called **New disk name**, not **Disk name**: next to **Disk to use**, which begins with the
+same word, the change was hard to notice.
+
+**The fields for numbers take only digits.** Other keys do not reach them, and what else is pasted goes at once. The
+letters used to stay in the field while the app left them out. An empty field also showed its title as a prompt, which ran
+through the row as the field went; it has no prompt now.
 
 **The numbers of the sliders are counters** (requested by the project owner). A number passes all
 numbers on its way to the new one, on wheels like those of a mechanical counter: tens turn while the
@@ -1594,6 +1601,9 @@ guest's pointer is free. They are gone during mouse-look.
   others are slightly dimmed, and letting go takes it. On the bar itself, letting go changes nothing. The quality that
   is set is beside the camera's icon when the bar opens, which is therefore up to two rows lower than the first bar. It stays
   there until it closes, also when another one is chosen, and has the new one beside the icon the next time.
+  The choice that is set has a plain highlight, because a drop there looked like glass on glass (the project owner). It
+  becomes a drop of clear glass only while the pointer, still held, is on the choices, and the one around the camera's icon is
+  then a plain circle.
 - **The microphone's field** has no title. The switches for echo suppression and voice isolation are in its top right
   corner over the sound, which is blurred and dimmer behind them. It shows the sound now as bars that grow up and down from the middle, one for each pitch (ADR-0056). They show what
   the game gets, after the gate and the gain, so there is no line for the threshold in them.
