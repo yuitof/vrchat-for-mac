@@ -1215,8 +1215,9 @@ draws its own. The choices of camera quality other than the current one are dim,
 it. A press lifts a lens from it, which is larger than the track and bends, magnifies and tints the
 names under it in the Mac's accent color, and is gone once it has arrived. Less and more grow the lens
 under a press, which repeats faster the longer it lasts. A slider at rest is only its bar and its marks.
-Under the pointer a white ellipse grows out of the end of the bar, and it shrinks back into it when the
-pointer leaves. Held, the ellipse is a lens, and the bar stays white (all requested by the project owner;
+Under the pointer a white capsule grows out of the end of the bar, and it shrinks back into it when the
+pointer leaves. It is 20 × 16 pt, like the thumb of a slider in macOS 26 (requested by the project owner with a picture; it was an ellipse
+of 30 × 18 pt before). Held, the capsule is a larger lens of the same shape, and the bar stays white (all requested by the project owner;
 at first the thumb was a capsule that always showed, and a held slider's bar took the accent color).
 Without a thumb the bar fills the track at the last mark.
 `app/GlassLens.metal` draws
@@ -1569,7 +1570,8 @@ guest's pointer is free. They are gone during mouse-look.
 
 - **The dots** come with one round ripple through the game. When the pointer is within 40 points of them they
   grow into a bar with a gear, a speaker and a camera, and a round button for the website comes off its lower
-  end like a drop. That has no ripple. Nothing fades: what goes shrinks.
+  end like a drop. That has no ripple. Nothing fades: what goes shrinks. Each icon grows out of its dot, and one of the
+  two can always be seen.
 - **The gear and the speaker** each open a field of glass. The open one has a circle around its icon, and the icon
   is filled. So is the one under the pointer. All icons are white and none takes the accent color.
 - **Everything is on one grid.** Circles are 32 points wide and 7 from each other and from the ends of what they are
@@ -1577,15 +1579,21 @@ guest's pointer is free. They are gone during mouse-look.
   camera's qualities, each level with an icon. The bar is 40 wide, with less space beside its circles than at
   its ends. All glass is 10 points from the window and from other glass.
 - **The settings' field goes to the window's edge, under the bar.** Its rows have the whole width, and the bar
-  covers a little of their corner. Until the pointer is over it the bar is only the three dots, in a plain circle
-  without glass of its own on the field's. As a bar it has glass, like the list of guest disks, because it is
-  over the field and not in it. There is no button for the website there.
+  covers a little of their corner. Until the pointer is over it the bar is only the three dots, which look like Reset in the
+  other corner: a plain circle without glass or an edge, around the center of the field's corner. That is 3 points left
+  of the bar's middle. The circle takes the place of the glass while the field opens. As a bar it has the glass and
+  the tone of the lists of guest disks and of folders (`PanelGlass`), because it is over the field and not in it. That fades to
+  the clear glass when the sound's field takes the place of the settings. There is no button for the website there.
+- **The bar and the sound's field are the same clear glass,** with the same black on it. The system makes narrow clear glass
+  lighter, so the bar's container also has a piece as large as that field, outside the window.
 - **A press opens a field at once,** not its release. While the button is held, its circle is a larger drop of clear
   glass that bends the icons under it. It goes with the pointer up and down the bar, over all three icons, and what
   is beside the bar changes with it. A click on the open one closes it, on the release.
 - **The camera** has no field. While the bar is held there, a second bar beside it has the qualities. Up and down left of
   the bar moves through them and leaves the icon. The one that the pointer is on is white in a pale capsule, the
-  others are slightly dimmed, and letting go takes it. On the bar itself, letting go changes nothing.
+  others are slightly dimmed, and letting go takes it. On the bar itself, letting go changes nothing. The quality that
+  is set is beside the camera's icon when the bar opens, which is therefore up to two rows lower than the first bar. It stays
+  there until it closes, also when another one is chosen, and has the new one beside the icon the next time.
 - **The microphone's field** has no title. The switches for echo suppression and voice isolation are in its top right
   corner over the sound, which is blurred and dimmer behind them. It shows the sound now as bars that grow up and down from the middle, one for each pitch (ADR-0056). They show what
   the game gets, after the gate and the gain, so there is no line for the threshold in them.
@@ -1604,6 +1612,27 @@ whole bar; a bar that became the field; a drop in the accent color, and then ico
 **[V]** In the real sidebar with a moving picture in place of VRChat, 73 checks pass: opening, closing and changing
 fields by clicks, drags, keys and swipes, the camera, the dial in both directions, and the settings.
 VRChat itself, a person at the microphone and macOS 15 are still to be tested.
+
+**[V]** Beside the sound's field, the bar's gray over a white picture is 96 of 255 and the field's 95. They were 115 and 95.
+
+**[V]** A film of single frames showed the edge of the glass a frame behind it, up to 35 points. The window server keeps the
+picture before while the GPU still draws the new one. That was so with a SwiftUI shader effect, with a synchronous canvas,
+and with a Metal layer that presents with the transaction. So `DropRim` is a part of the glass's view, waits for the GPU and
+then gives an ordinary layer the finished picture. Over an even gray, the edge was late in 5 to 11 of about 27 frames while
+the settings opened, and in none or one after that, by 8 pixels.
+
+**[V]** The main thread waits 0.5 ms for a picture (median; 2.5 ms at the 95th percentile). With another load that keeps the
+GPU busy for 14 ms of each 16.7, it is 3.4 ms and 9.7 ms, and the edge still keeps up. Nothing is drawn while nothing moves.
+With VRChat itself it is still to be measured.
+
+**[V]** Without glass to draw, the layer has no picture. A cleared one is black by default, and covered the right half of the game
+while no field was open.
+
+**[V]** Over the settings, the bar's gray and that of the open list of disks are 89 and 90 of 255 over a mixed picture, 134 and 135
+over a white one, and 64 and 67 over a black one.
+
+**[V]** Fields and the bar keep one order: the field's glass, what is on it, the bar. When the order changed with the field, the
+sound's controls were behind the glass from one frame to the next.
 
 ## ADR-0055 — Let the microphone's gain follow the voice (requested by the project owner, 2026-12-25)
 
