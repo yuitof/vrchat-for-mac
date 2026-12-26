@@ -60,6 +60,7 @@ unsafe extern "C" {
     fn vfmx_layer_guest_desktop(layer: *mut c_void) -> u64;
     fn vfmx_layer_window_state(layer: *mut c_void, guest_pixels: u64, guest_fullscreen: u32) -> u32;
     fn vfmx_layer_pace(layer: *mut c_void);
+    fn vfmx_blur_corner(command_buffer: *mut c_void, drawable: *mut c_void);
     fn vfmx_cmdbuf_wait_async(cb: *mut c_void, f: EventCb, ctx: *mut c_void);
     fn vfmx_event_wait_async(e: *mut c_void, value: u64, timeout_ms: u64, f: EventCb, ctx: *mut c_void);
     fn vfmx_command_buffer(q: Obj) -> Obj;
@@ -183,6 +184,10 @@ pub fn layer_guest_desktop(layer: u64) -> u64 {
 /// Before a drawable for a layer: pace it while its window is hidden (window.m).
 pub fn layer_pace(layer: u64) {
     unsafe { vfmx_layer_pace(layer as *mut c_void) }
+}
+/// Before a present: blur the frame's corner while the sidebar wants it (window.m).
+pub fn blur_corner(command_buffer: u64, drawable: u64) {
+    unsafe { vfmx_blur_corner(command_buffer as *mut c_void, drawable as *mut c_void) }
 }
 /// Close the window and drop the references window_create returned.
 pub fn window_release(view: u64, layer: u64) {

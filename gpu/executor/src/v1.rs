@@ -941,6 +941,10 @@ impl V1 {
             if call.name == "_MetalLayer_nextDrawable" {
                 crate::metal::layer_pace(rd(&params, 0, 8)?); // the translated (host) layer
             }
+            if call.name.starts_with("_MTLCommandBuffer_presentDrawable") {
+                // the translated (host) command buffer, which is open and without an encoder, and the drawable
+                crate::metal::blur_corner(rd(&params, 0, 8)?, rd(&params, 8, 8)?);
+            }
             let status = self.dxmt.call(index, params.as_mut_ptr())?;
             if status == 0 && call.name == "_WMTQueryDisplaySettingForLayer" {
                 let layer = rd(&params, t::off::UNIXCALL_QUERY_DISPLAY_SETTING_FOR_LAYER__LAYER, 8)?;

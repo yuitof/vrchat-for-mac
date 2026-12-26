@@ -34,6 +34,7 @@
 #include <time.h>
 #include <unistd.h>
 #import "../../../app/GameSidebar.h"
+#import "corner-blur.h"
 #include "../../../guest/input-agent/display-layout.h"
 #include "../../../guest/input-agent/clipboard-protocol.h"
 #include "../../../guest/input-agent/virtio-pointer.h"
@@ -527,6 +528,7 @@ static const struct {
 @property(nonatomic, copy) NSDictionary *savedWindowState;
 @property(nonatomic, strong) id<VfmGameSidebar> sidebar; // nil without Liquid Glass
 @property(nonatomic, strong) NSTimer *sidebarButtonTimer; // shrinks the bar
+@property(atomic, strong) VfmCornerBlur *cornerBlur; // set once, with the sidebar
 @property(atomic) BOOL samplesBackdrop;   // set once, with the sidebar
 @property(atomic) CGRect backdropPlace;   // in the frame, 0 to 1 from its top left; empty until asked for
 @property(nonatomic) double lastBackdrop; // executor thread only
@@ -633,6 +635,11 @@ static NSRect window_rect(VfmView *view, CGRect place) {
                       toView:nil];
 }
 
+static void place_blur(VfmView *view) {
+    static const CGFloat radius = 12; // in the corner, in points
+    [view.cornerBlur setPlace:place_in_frame(view, view.sidebar.blurFrame) radius:radius / MAX(NSHeight(view.gameLayer.frame), 1)];
+}
+
 // Copies the place from a frame that is on the display, and gives its color to the sidebar, or the picture.
 static void read_backdrop(VfmView *view, id<MTLTexture> frame, CGRect place, BOOL ripple) {
     static id<MTLCommandQueue> queue;
@@ -714,6 +721,7 @@ static void sample_backdrop(VfmView *view, id<CAMetalDrawable> drawable) {
     view.lastBackdrop = now;
     dispatch_async(dispatch_get_main_queue(), ^{
         view.backdropPlace = place_in_frame(view, view.sidebar.backdropFrame);
+        place_blur(view);
         // The ripple is over, or the window has another size.
         if (!CGRectIsEmpty(view.ripplePlace)) view.ripplePlace = place_in_frame(view, view.sidebar.rippleFrame);
     });
@@ -1548,7 +1556,24 @@ static void add_sidebar(NSWindow *window, VfmView *view) {
             }
         }
         activateLauncher:^{ activate_launcher(); }];
+    if (view.sidebar && view.gameLayer.device) {
+        view.cornerBlur = [[VfmCornerBlur alloc] initWithDevice:view.gameLayer.device];
+        view.sidebar.blurChanged = ^{ if (weak) place_blur(weak); };
+    }
     view.samplesBackdrop = view.sidebar != nil;
+}
+
+// The guest is about to present DRAWABLE with COMMANDS, which has no open encoder.
+void vfmx_blur_corner(void *commands, void *drawable) {
+    @autoreleasepool {
+        @try {
+            id<CAMetalDrawable> frame = (__bridge id<CAMetalDrawable>)drawable;
+            if (![frame.layer isKindOfClass:VfmMetalLayer.class]) return;
+            [((VfmView *)frame.layer.delegate).cornerBlur encodeInto:(__bridge id<MTLCommandBuffer>)commands frame:frame.texture];
+        } @catch (NSException *e) {
+            NSLog(@"vfm-window: no blur: %@", e.reason);
+        }
+    }
 }
 
 @interface VfmWindowDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate, NSMenuItemValidation>

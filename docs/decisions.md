@@ -1513,7 +1513,7 @@ first had no panel behind them. The owner then asked for a field of glass there,
 - **The Settings and sound icons are always white** on that glass, and do not turn dark over a bright game.
   The Settings menu command works meanwhile. The noise gate is off while its bar
   is at the bottom.
-- **The game** is a little darker and softer around them, but can still be seen well.
+- **The game** is a little darker and softer around them, but can still be seen well. (Now only softer: ADR-0054.)
 - **The sliders** are 4 points wide, as in the macOS display for volume and brightness, and can be taken from 12 points beside them. The bright fill is the setting,
   from −20 to +20 dB, with a mark beside it every 10 dB. The sound now is a dimmer fill over it, up to a sharp
   edge of its own. Across the microphone's
@@ -1579,8 +1579,9 @@ guest's pointer is free. They are gone during mouse-look.
   grow into a bar with a gear, a speaker and a camera, and a round button for the website comes off its lower
   end like a drop. That has no ripple. Nothing fades: what goes shrinks. Each icon grows out of its dot, and one of the
   two can always be seen.
-- **The gear and the speaker** each open a field of glass. The open one has a circle around its icon, and the icon
-  is filled. So is the one under the pointer. All icons are white and none takes the accent color.
+- **The gear and the speaker** each open a field of glass. The icon of the open one
+  is filled. So is the one under the pointer. All icons are white and none takes the accent color. There was a circle around
+  the open one, which the project owner wanted only during a press.
 - **Everything is on one grid.** Circles are 32 points wide and 7 from each other and from the ends of what they are
   in. Three of them make the bar 124 high, which is the height of the sound's field beside it and of the
   camera's qualities, each level with an icon. The bar is 40 wide, with less space beside its circles than at
@@ -1593,8 +1594,8 @@ guest's pointer is free. They are gone during mouse-look.
   the clear glass when the sound's field takes the place of the settings. There is no button for the website there.
 - **The bar and the sound's field are the same clear glass,** with the same black on it. The system makes narrow clear glass
   lighter, so the bar's container also has a piece as large as that field, outside the window.
-- **A press opens a field at once,** not its release. While the button is held, its circle is a larger drop of clear
-  glass that bends the icons under it. It goes with the pointer up and down the bar, over all three icons, and what
+- **A press opens a field at once,** not its release. While the button is held, a drop of clear
+  glass is around it that bends the icons under it. It goes with the pointer up and down the bar, over all three icons, and what
   is beside the bar changes with it. A click on the open one closes it, on the release.
 - **The camera** has no field. While the bar is held there, a second bar beside it has the qualities. Up and down left of
   the bar moves through them and leaves the icon. The one that the pointer is on is white in a pale capsule, the
@@ -1604,6 +1605,12 @@ guest's pointer is free. They are gone during mouse-look.
   The choice that is set has a plain highlight, because a drop there looked like glass on glass (the project owner). It
   becomes a drop of clear glass only while the pointer, still held, is on the choices, and the one around the camera's icon is
   then a plain circle.
+- **The game is blurred** behind the sound's field and the camera's choices, and as bright as before (the project owner
+  asked for the same blur behind both, without the dimming there was). The blur is strongest in the corner, 12 points, and
+  gets weaker until there is none, so it has no edge. The executor adds it to the game's frame just before it is presented
+  (`corner-blur.m`), and only while one of the two is open. **[V]** 1.2 to 1.4 ms on the graphics chip of an M1 Max at a low clock, for 1520 × 1040 pixels.
+  The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
+  where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
 - **The microphone's field** has no title. The switches for echo suppression and voice isolation are in its top right
   corner over the sound, which is blurred and dimmer behind them. It shows the sound now as bars that grow up and down from the middle, one for each pitch (ADR-0056). They show what
   the game gets, after the gate and the gain, so there is no line for the threshold in them.

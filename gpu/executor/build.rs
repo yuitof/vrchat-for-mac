@@ -9,6 +9,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../guest/input-agent/clipboard-protocol.h");
     println!("cargo:rerun-if-changed=../../guest/input-agent/virtio-pointer.h");
     println!("cargo:rerun-if-changed=../../app/GameSidebar.h");
+    println!("cargo:rerun-if-changed=src/corner-blur.h");
     // An executor can register with Launch Services before starting its AppKit loop.
     println!("cargo:rerun-if-changed=Info.plist");
     let info = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("Info.plist");
@@ -18,7 +19,7 @@ fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let lib = out.join("libvfmxshim.a");
     let mut objs = Vec::new();
-    for src in ["src/metal_shim.m", "src/window.m", "src/display-layout.m"] {
+    for src in ["src/metal_shim.m", "src/window.m", "src/display-layout.m", "src/corner-blur.m"] {
         println!("cargo:rerun-if-changed={src}");
         let obj = out.join(PathBuf::from(src).with_extension("o").file_name().unwrap());
         let ok = Command::new("clang")
