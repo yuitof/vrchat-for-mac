@@ -124,6 +124,7 @@ swiftc -O -target arm64-apple-macos26.0 -parse-as-library \
     "$root/app/SoundControls.swift" "$root/app/MissionControlObserver.swift" \
     "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
+    "$root/app/WidgetData.swift" "$root/app/WidgetExport.swift" \
     -o "$macos/VRChatForMac"
 swiftc -O -target arm64-apple-macos26.0 "$root/app/IconTool.swift" -o "$macos/vfm-icon"
 # The game window's Settings sidebar (ADR-0048), which the executor loads.
@@ -134,11 +135,20 @@ swiftc -O -target arm64-apple-macos26.0 -parse-as-library -emit-library -module-
     "$root/app/SoundField.swift" "$root/app/Counter.swift" "$root/app/GlassDrops.swift" "$root/app/GlassLens.swift" "$root/app/HostResources.swift" \
     -Xlinker -install_name -Xlinker @rpath/libvfm_sidebar.dylib \
     -o "$frameworks/libvfm_sidebar.dylib"
+# The desktop and Notification Center widgets (ADR-0060), which macOS runs in their own sandbox.
+widgets="$app/Contents/PlugIns/VRChatWidgets.appex"
+mkdir -p "$widgets/Contents/MacOS"
+swiftc -O -target arm64-apple-macos26.0 -parse-as-library -application-extension -module-name VRChatWidgets \
+    "$root/app/WidgetData.swift" "$root/app/widgets/Widgets.swift" \
+    -Xlinker -e -Xlinker _NSExtensionMain \
+    -o "$widgets/Contents/MacOS/VRChatWidgets"
+cp "$root/app/widgets/Info.plist" "$widgets/Contents/Info.plist"
 plist="$app/Contents/Info.plist"
 cp "$root/app/Info.plist" "$plist"
 # Release builds carry the release's version (VFM_VERSION, e.g. 0.2.0).
 if [ -n "${VFM_VERSION:-}" ]; then
     plutil -replace CFBundleShortVersionString -string "$VFM_VERSION" "$plist"
+    plutil -replace CFBundleShortVersionString -string "$VFM_VERSION" "$widgets/Contents/Info.plist"
 fi
 # Settings shows which build this is: a release's version and commit, or for a build from a
 # checkout the last release, the commits since then and the commit.
@@ -198,6 +208,7 @@ for library in "$frameworks"/*.dylib; do
 done
 codesign --force --sign - "$macos/VRChat" "$macos/vfm-icon"
 codesign --force --sign - --entitlements "$root/vmm/vfm-vmm.entitlements" "$macos/vfm-vmm"
+codesign --force --sign - --entitlements "$root/app/widgets/Widgets.entitlements" "$widgets"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 case $artwork in

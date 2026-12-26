@@ -1801,6 +1801,39 @@ people with older systems to have it.
 **[V]** macOS 26.6 refused an app whose minimum was above it (`-10825`) and ran nothing of it. `install.sh` stopped where
 `sw_vers` said 15.7. **[I]** Neither was tried on macOS 15.
 
+## ADR-0060 — Widgets for pictures and launches (requested by the project owner, 2026-12-26)
+
+The owner wants widgets with the pictures of the screenshots folders, and a calendar of the days VRChat was played,
+colored by how often it started.
+
+**Decision.** The app has a WidgetKit extension with two widgets, *Pictures* and *Launch Calendar*. The launcher
+writes what they show to `Application Support/VRChat for Mac/Widgets` (`app/WidgetExport.swift`), and the extension
+only reads it (`app/widgets/`).
+
+- macOS only loads sandboxed widgets. The usual way to share files, an app group, needs a paid developer account, and
+  the app is signed ad hoc. The extension has a temporary exception instead: read access to that one folder.
+- The launcher copies the 30 newest pictures there at each launch, and when the folders change while the VM runs. On
+  the same APFS volume a copy is a clone and takes no space. So the extension needs no access to the folders, which
+  the user can choose anywhere. A deleted picture stays in the widget until the next launch.
+- The guest writes the pictures and is not trusted. The launcher copies only regular files of at most 128 MiB, opens
+  them without following links, and does not decode them. The extension does, in its sandbox.
+- It looks in the default folder, the saved one and those chosen before, and in their months (`2026-12`), but in no
+  other subfolder.
+- A launch counts when the game window opens, also after **Clear Cache…**, not when the launcher starts. Only a number
+  for each day is saved. Earlier launches are not known: nothing recorded them.
+- A click on a picture opens the app with a link (`vfm-picture:`), which names a copy from the launcher's own list. The
+  app does not register the scheme, so web pages cannot use it. If the app was closed, it opens the picture and quits.
+  SwiftUI keeps such links from the app delegate and closes a window for them, so the launcher handles the Apple Event.
+- The calendar uses one hue in four steps (1, 2, 3, and 4 or more launches), with other steps in Dark Mode. Where macOS
+  tints widgets, opacity has the same four steps.
+
+**[V]** macOS 26 registers the ad hoc signed extension. A program with the same sandbox read the folder, and could not
+read the pictures' own folder or the guest disks, or write. Links, FIFOs and other subfolders were not copied. Links from
+the widget's scheme opened the listed picture and nothing else, with the app closed and open.
+
+Not tested yet: the widgets in the gallery and on the desktop (they were only drawn off-screen, in both appearances),
+a click on a real widget, and a count from a real start of the game.
+
 ## ADR-0061 — Keep the microphone free of gaps (2026-12-27)
 
 **Context.** The project owner found the voice way worse than in a QuickTime Player recording. The host put 10 ms of silence

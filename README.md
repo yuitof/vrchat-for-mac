@@ -102,7 +102,7 @@ curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstal
 It quits VRChat and removes the app, logs, shader cache, settings and camera and microphone
 permissions. It asks before deleting the virtual disk, which holds the Steam sign-in and VRChat;
 `--keep-data` keeps it and `--yes` deletes it without asking. Docker data from source installs is
-removed too. Your screenshots folder stays.
+removed too. Your screenshots folder stays. The widgets' launch history goes with the virtual disk.
 
 ## Trying it (development)
 
@@ -290,6 +290,17 @@ warning offers to clear the cache.
 VRChat camera photos and keyboard screenshots appear in `~/Pictures/VRChat/` on the Mac
 within a few seconds. Choose a different folder under **Settings → Screenshots → Save to**. The new
 folder takes effect the next time the app starts.
+
+Two widgets come with the app. Control-click the desktop, choose **Edit Widgets** and search for
+VRChat:
+
+- **Pictures** shows one of your 30 newest pictures from the screenshots folders, a different one each
+  hour. Click it to open the picture. This does not start VRChat.
+- **Launch Calendar** colors the days you played, stronger for more launches. It counts from the first
+  launch of a version that has it. Click it to start VRChat.
+
+They appear after the app has been opened once, and change while it runs: a new picture shows within a
+few seconds.
 
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an

@@ -181,6 +181,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
     private weak var folderPanel: NSOpenPanel?
+    private let widgets = WidgetExport()
     private var missionControl: MissionControlObserver?
     private var readiness: Task<Void, Never>?
     private var gameLaunch: Process?
@@ -965,6 +966,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             screenshotsUnavailable = true
             NSLog("Could not prepare the VRChat screenshot folder. %@", error.localizedDescription)
         }
+        widgets.follow(screenshotsFolders)
         if launchConfiguration.diskCapacityGiB > 0 {
             arguments += ["--disk-capacity-gib", String(launchConfiguration.diskCapacityGiB)]
         }
@@ -1004,6 +1006,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                 MainActor.assumeIsolated {
                     guard let self, self.windowReadyToken == receivedToken, !self.stopping,
                           !self.signingOutOfSteam else { return }
+                    if self.startup != .ready { self.widgets.countLaunch() }
                     self.setMilestone(.ready)
                     if NSApp.activationPolicy() == .regular, NSApp.setActivationPolicy(.accessory) {
                         // The Dock keeps the launcher's tile for about 550 ms as it removes it.
@@ -1506,6 +1509,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         readiness = nil
         cancelGameLaunch()
         cancelWindowEvents()
+        widgets.stop()
         signingOutOfSteam = false
         vm = nil
         cameraPermission = nil
@@ -2016,9 +2020,31 @@ private final class LauncherSettingsWindow: NSWindow {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    private var launched = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenu()
+        launched = true
         Runtime.shared.launch()
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // SwiftUI would take the link, close the window in front for it and not tell the delegate.
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(openPicture(_:reply:)),
+            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
+
+    /// A click on the picture widget opens the app with the picture's link.
+    @objc private func openPicture(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        let link = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue
+        // Only pictures that this app listed for the widget. The link names a copy, not a path.
+        if let picture = WidgetData.pictures().first(where: { $0.link?.absoluteString == link }) {
+            let original = URL(filePath: picture.original)
+            NSWorkspace.shared.open(FileManager.default.fileExists(atPath: original.path) ? original : picture.copy)
+        }
+        // Looking at a picture does not start VRChat.
+        if !launched { NSApp.terminate(nil) }
     }
 
     private func installMenu() {

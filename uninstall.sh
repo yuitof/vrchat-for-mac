@@ -101,6 +101,9 @@ if [ "$keep_data" = no ]; then
     remove "$support"
 else
     remove "$support/Window State"
+    # Copies of screenshots. The launch history stays with the disk.
+    remove "$support/Widgets/Pictures"
+    remove "$support/Widgets/pictures.json"
 fi
 remove "$HOME/Library/Logs/VRChat for Mac"
 remove "$HOME/Library/Caches/vfm"

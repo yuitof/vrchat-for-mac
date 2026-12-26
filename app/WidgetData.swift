@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT
+import Foundation
+
+/// What the launcher writes for the widgets (ADR-0060). The extension's sandbox can read this folder
+/// and nothing else of the user's.
+enum WidgetData {
+    static let picturesKind = "Pictures"
+    static let launchesKind = "Launches"
+    /// The scheme of a picture's link. No app registers it, so web pages and other apps cannot open it.
+    static let pictureScheme = "vfm-picture"
+
+    static let folder: URL = {
+        // In the extension, FileManager's home folder is its container.
+        let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
+        return URL(filePath: home, directoryHint: .isDirectory)
+            .appending(path: "Library/Application Support/VRChat for Mac/Widgets", directoryHint: .isDirectory)
+    }()
+    static let picturesFolder = folder.appending(path: "Pictures", directoryHint: .isDirectory)
+    static let picturesFile = folder.appending(path: "pictures.json")
+    static let launchesFile = folder.appending(path: "launches.json")
+
+    /// A copy of a recent picture, so the widgets need no access to the folder the user chose.
+    struct Picture: Codable, Equatable {
+        /// The copy's name in `picturesFolder`.
+        var file: String
+        var original: String
+        var date: Date
+
+        var copy: URL { WidgetData.picturesFolder.appending(path: file) }
+        var link: URL? { URL(string: "\(WidgetData.pictureScheme):\(file)") }
+    }
+
+    /// Newest first.
+    static func pictures() -> [Picture] {
+        (try? JSONDecoder().decode([Picture].self, from: Data(contentsOf: picturesFile))) ?? []
+    }
+
+    /// How often the game started, by day ("2026-12-26"). Empty if it never did.
+    static func launches() throws -> [String: Int] {
+        do {
+            return try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: launchesFile))
+        } catch CocoaError.fileReadNoSuchFile {
+            return [:]
+        }
+    }
+
+    /// The day in the time zone of the Mac at that time. A later change of time zone moves nothing.
+    static func day(_ date: Date) -> String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+}
