@@ -612,7 +612,8 @@ struct GuestDiskRows: View {
                         if let warning = draft.newDiskNameWarning {
                             WarningLabel(warning).transition(.blurReplace)
                         } else {
-                            Text("Disk name").transition(.blurReplace)
+                            // Not "Disk name": next to "Disk to use", the change was hard to notice.
+                            Text("New disk name").transition(.blurReplace)
                         }
                     }
                     .animation(usesGlassControls ? .smooth(duration: 0.25) : nil, value: draft.newDiskNameWarning)
@@ -690,7 +691,7 @@ private struct NewDiskNameField: View {
 
     @ViewBuilder
     private var field: some View {
-        let field = TextField("Disk name", text: name, prompt: Text(Self.example))
+        let field = TextField("New disk name", text: name, prompt: Text(Self.example))
             .labelsHidden()
             .onExitCommand { withAnimation(usesGlassControls ? .smooth(duration: 0.25) : nil) { draft.newDisk = nil } }
         if usesGlassControls {
@@ -742,7 +743,8 @@ private struct NameFieldPicture: View {
     var body: some View {
         Text(name.isEmpty ? NewDiskNameField.example : name)
             .foregroundStyle(name.isEmpty ? Color(nsColor: .placeholderTextColor) : .white)
-            .opacity(showsText || draft.newDisk == nil ? 1 : 0)
+            // At once, because the text field is gone at once.
+            .animation(nil) { $0.opacity(showsText || draft.newDisk == nil ? 1 : 0) }
             .modifier(NameFieldLayout())
             .background(.white.opacity(0.2), in: Capsule())
             .overlay(alignment: .trailing) {

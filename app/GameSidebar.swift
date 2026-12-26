@@ -127,6 +127,18 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         withAnimation(.easeInOut(duration: 0.35)) { model.backdrop = new }
     }
 
+    var blurFrame: NSRect {
+        guard model.blursGame else { return .zero }
+        let size = SidebarLayout.blurSize
+        let top = overlay.isFlipped ? 0 : overlay.bounds.maxY - size.height
+        return overlay.convert(CGRect(x: overlay.bounds.maxX - size.width, y: top, width: size.width, height: size.height), to: nil)
+    }
+
+    var blurChanged: () -> Void {
+        get { model.blurChanged }
+        set { model.blurChanged = newValue }
+    }
+
     func clickedBeside() { model.dismiss() }
 
     /// Whether the event is a part of a swipe that closes the field, which nothing else gets.
@@ -308,6 +320,8 @@ private enum SidebarLayout {
     static let windowCornerRadius: CGFloat = 26
     /// From the window to all glass.
     static let margin: CGFloat = 10
+    /// From the corner to where the game behind the sound's field or the camera's choices is sharp again.
+    static let blurSize = CGSize(width: 460, height: 270)
     /// Of round buttons, and of the circle around an icon in the bar.
     static let buttonSize = (windowCornerRadius - margin) * 2
     /// From a field or the bar to the round buttons in it, and between those.
@@ -482,6 +496,10 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     }
     var hasInfo: Bool { hasBar && !holdsBar }
 
+    /// Behind the sound's field and the camera's choices.
+    var blursGame: Bool { picksCamera || expanded && presented == .sound }
+    var blurChanged = {}
+
     /// A press on the bar, which can go on from one icon to the next.
     struct BarHold: Equatable {
         /// From the icon's center to the pointer.
@@ -494,15 +512,15 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     @Published private(set) var barHold: BarHold?
     /// Where the circle around the chosen icon is, in icons from the top.
     @Published private(set) var thumbPlace: CGFloat = 0
-    var hasThumb: Bool { expanded || holdsThumb }
-    /// It is then a drop of glass.
+    /// It is there only during a press, and is then a drop of glass.
     var holdsThumb: Bool { barHold != nil }
-    var chosenIcon: Int? { hasThumb ? Int(thumbPlace.rounded()) : nil }
+    /// This one is filled.
+    var chosenIcon: Int? { expanded || holdsThumb ? Int(thumbPlace.rounded()) : nil }
 
     /// A new one appears in its place.
     func moveThumb(to place: CGFloat, with animation: Animation = .spring(duration: 0.35, bounce: 0.2)) {
         guard place != thumbPlace else { return }
-        withAnimation(hasThumb && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? animation : nil) { thumbPlace = place }
+        withAnimation(holdsThumb && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? animation : nil) { thumbPlace = place }
     }
 
     /// DRAG is the press in the window. What an icon has shows at once, and changes with the icon that the pointer is on.
@@ -539,6 +557,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     private func showIcon(_ icon: Int) {
         if let part = SidebarPart(rawValue: icon) {
             picksCamera = false
+            isOnChoices = false
             return select(part)
         }
         guard let current = Self.cameraQualities.firstIndex(where: { $0.id == draft?.cameraQuality }) else { return }
@@ -554,6 +573,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         barHold = nil
         if picksCamera {
             picksCamera = false
+            isOnChoices = false
             chooseCamera(cameraPick.highlighted)
         } else if hold.closes, !hold.hasMoved {
             dismiss()
@@ -565,6 +585,8 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// Their places from the top. The second one is chosen when the button is let go. The first one is beside the camera's icon,
     /// and stays the same until the next press, so that the choices do not move while they are there.
     @Published private(set) var cameraPick = (current: 0, highlighted: 0)
+    /// The pointer is on the choices, so the drop of glass is there and not in the bar.
+    @Published private(set) var isOnChoices = false
     /// The best one is at the top.
     static let cameraQualities = Array(CameraQuality.choices.reversed())
     var cameraQuality: ChoicePicker.Choice? { Self.cameraQualities.first { $0.id == draft?.cameraQuality } }
@@ -572,8 +594,9 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     /// Away from the choices, and without a POINT, it is the one that is set.
     private func highlightQuality(at point: CGPoint?, in game: CGRect) {
         guard picksCamera else { return }
-        let new = point.flatMap { SidebarLayout.choice(at: $0, of: Self.cameraQualities.count, current: cameraPick.current, in: game) }
-            ?? cameraPick.current
+        let pointed = point.flatMap { SidebarLayout.choice(at: $0, of: Self.cameraQualities.count, current: cameraPick.current, in: game) }
+        if isOnChoices != (pointed != nil) { isOnChoices = pointed != nil }
+        let new = pointed ?? cameraPick.current
         guard new != cameraPick.highlighted else { return }
         cameraPick.highlighted = new
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -797,17 +820,12 @@ private struct SidebarView: View {
     var body: some View {
         GeometryReader { geometry in
             let game = CGRect(origin: .zero, size: geometry.size)
-            let needs = model.needs(of: model.presented ?? .settings), isSound = model.presented == .sound
+            let needs = model.needs(of: model.presented ?? .settings)
             ZStack(alignment: .topLeading) {
                 Color.clear
                 if let ripple = model.ripple {
                     RippleView(ripple: ripple, layout: SidebarLayout.drops(in: game))
                         .id(ObjectIdentifier(ripple))
-                }
-                if model.presented != nil {
-                    SoundShade(isBright: model.backdrop.isBright)
-                        .opacity(model.expanded && isSound ? 1 : 0)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
                 // Fields come out from under the bar. Their order never changes, or what is on one would be behind the glass
                 // of the other from one moment to the next. Text in rows needs the other glass, which is less clear.
@@ -849,6 +867,7 @@ private struct SidebarView: View {
                 }
             }
         }
+        .onChange(of: model.blursGame) { model.blurChanged() }
         .ignoresSafeArea()
         // The text is light in light mode too, so the glass is dark.
         .environment(\.colorScheme, .dark)
@@ -1077,9 +1096,8 @@ private struct BarIcons: View {
     }
 }
 
-/// The dots or the icons, with a circle around the one whose field is open, which is filled. While that is held, the
-/// circle is a drop of clear glass, which goes with the pointer from icon to icon and bends the icons under it. The icon in it and the one
-/// under the pointer are filled too.
+/// The dots or the icons. The one whose field is open is filled, and so is the one under the pointer. While the bar is held, a
+/// drop of clear glass is around the chosen one. It goes with the pointer from icon to icon and bends the icons under it.
 @available(macOS 26.0, *)
 private struct BarSymbols: View {
     @ObservedObject var model: SidebarModel
@@ -1091,6 +1109,8 @@ private struct BarSymbols: View {
         index == model.chosenIcon || index == hovered && model.hasBar && !model.holdsThumb
     }
 
+    private var holdsDrop: Bool { model.holdsThumb && !model.isOnChoices }
+
     /// Around the bar, for the glass, which is wider.
     private static let room: CGFloat = 16
 
@@ -1098,8 +1118,8 @@ private struct BarSymbols: View {
         let frame = drops.bar.frame.insetBy(dx: -Self.room, dy: -Self.room)
         // The model moves it.
         Animated(model.thumbPlace) { thumb in
-            Animated(model.holdsThumb ? 1.0 : 0) { lift in
-                Animated(model.hasThumb ? 1.0 : 0) { size in
+            Animated(holdsDrop ? 1.0 : 0) { lift in
+                Animated(model.holdsThumb ? 1.0 : 0) { size in
                     let center = CGPoint(x: drops.center.x - frame.minX, y: drops.icon(0).y - frame.minY + thumb * drops.layout.step)
                     let width = (SidebarLayout.buttonSize + 18 * lift) * size, strength = min(max(lift, 0), 1)
                     ZStack(alignment: .topLeading) {
@@ -1132,9 +1152,9 @@ private struct BarSymbols: View {
                     .frame(width: max(frame.width, 1), height: max(frame.height, 1))
                     .modifier(GlassLens(center: center, size: CGSize(width: width, height: width), strength: strength * size))
                 }
-                .animation(reducesMotion ? nil : model.hasThumb ? .spring(duration: 0.3, bounce: 0.25) : .easeIn(duration: 0.18), value: model.hasThumb)
+                .animation(reducesMotion ? nil : model.holdsThumb ? .spring(duration: 0.3, bounce: 0.25) : .easeIn(duration: 0.18), value: model.holdsThumb)
             }
-            .animation(reducesMotion ? nil : model.holdsThumb ? GlassTrack.lift : GlassTrack.settle, value: model.holdsThumb)
+            .animation(reducesMotion ? nil : holdsDrop ? GlassTrack.lift : GlassTrack.settle, value: holdsDrop)
         }
         .offset(x: frame.minX, y: frame.minY)
     }
@@ -1151,36 +1171,50 @@ private struct BarSymbols: View {
     }
 }
 
-/// The camera's qualities in a bar of their own. The one that a release would choose looks like a button that is on.
+/// The camera's qualities in a bar of their own. The one that a release would choose has a plain highlight, because glass
+/// on the bar's glass is too much. It is a drop only while the pointer is on the choices.
 @available(macOS 26.0, *)
 private struct CameraChoices: View {
     @ObservedObject var model: SidebarModel
     let drops: CornerDrops
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
+    /// Around the bar, for the drop, which is wider.
+    private static let room: CGFloat = 16
+
     var body: some View {
         let height = SidebarLayout.buttonSize, inset = SidebarLayout.buttonMargin, shown = Flow.ease(drops.popped, 0.35, 1)
-        VStack(spacing: inset) {
-            ForEach(Array(SidebarModel.cameraQualities.enumerated()), id: \.element.id) { index, quality in
-                Text(quality.name)
-                    .foregroundStyle(.white.opacity(index == model.cameraPick.highlighted ? 1 : 0.7))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: height)
+        let frame = drops.choices.insetBy(dx: -Self.room, dy: -Self.room), glass = drops.camera.frame
+        let highlighted = model.cameraPick.highlighted
+        Animated(CGFloat(highlighted)) { place in
+            Animated(model.isOnChoices ? 1.0 : 0) { lift in
+                let strength = min(max(lift, 0), 1)
+                let center = CGPoint(x: frame.width / 2, y: Self.room + inset + height / 2 + place * SidebarLayout.iconStep)
+                let size = CGSize(width: drops.choices.width - 2 * inset + 20 * lift, height: height + 10 * lift)
+                ZStack {
+                    Capsule().fill(.white.opacity(0.16 - 0.04 * strength))
+                        .frame(width: size.width, height: size.height)
+                        .position(center)
+                    VStack(spacing: inset) {
+                        ForEach(Array(SidebarModel.cameraQualities.enumerated()), id: \.element.id) { index, quality in
+                            Text(quality.name)
+                                .foregroundStyle(.white.opacity(index == highlighted ? 1 : 0.7))
+                                .frame(height: height)
+                        }
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                }
+                .frame(width: frame.width, height: frame.height)
+                .modifier(GlassLens(center: center, size: size, strength: strength))
             }
+            .animation(reducesMotion ? nil : model.isOnChoices ? GlassTrack.lift : GlassTrack.settle, value: model.isOnChoices)
         }
-        .font(.system(size: 13, weight: .semibold))
-        .background(alignment: .top) {
-            // Like the circle around an icon.
-            Capsule().fill(.white.opacity(0.22)).strokeBorder(.white.opacity(0.4), lineWidth: 1).frame(height: height)
-                .offset(y: CGFloat(model.cameraPick.highlighted) * SidebarLayout.iconStep)
-        }
-        .animation(reducesMotion ? nil : .spring(duration: 0.2, bounce: 0.2), value: model.cameraPick.highlighted)
-        .padding(inset)
-        .frame(width: drops.choices.width, height: drops.choices.height)
-        .scaleEffect(0.7 + 0.3 * shown, anchor: .trailing)
+        .animation(reducesMotion ? nil : .spring(duration: 0.2, bounce: 0.2), value: highlighted)
+        // With the glass, so that the drop does not come out of it on the way.
+        .scaleEffect(max(min(glass.width / drops.choices.width, glass.height / drops.choices.height), 0.01))
         .opacity(shown)
         .blur(radius: 6 * (1 - shown))
-        .position(x: drops.choices.midX, y: drops.choices.midY)
+        .position(x: glass.midX, y: glass.midY)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -1217,6 +1251,7 @@ private struct SoundPanel: View {
         SoundField(audio: $draft.audio, levels: model.levels, isOpen: model.expanded) {
             FieldSwitch(model: model, effect: .echoSuppression, isOn: $draft.audio.echoSuppression)
             FieldSwitch(model: model, effect: .voiceIsolation, isOn: $draft.audio.isolation)
+            FieldSwitch(model: model, effect: .automaticGain, isOn: $draft.audio.automaticGain)
         }
         .foregroundStyle(.white)
         .onChange(of: draft.audio) { model.saveSoon() }
@@ -1251,27 +1286,6 @@ private struct FieldSwitch: View {
         .accessibilityLabel(effect.title)
         .accessibilityValue(isOn ? "On" : "Off")
         .accessibilityAddTraits(.isToggle)
-    }
-}
-
-/// Makes the game around the sound's field a little darker and softer. It can still be seen well.
-private struct SoundShade: View {
-    /// The game. The dark material would make a bright one gray.
-    let isBright: Bool
-
-    var body: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial).environment(\.colorScheme, isBright ? .light : .dark).opacity(isBright ? 0.5 : 0.28)
-            Color.black.opacity(isBright ? 0.12 : 0)
-        }
-            .mask {
-                EllipticalGradient(stops: [.init(color: .black, location: 0.4), .init(color: .black.opacity(0.75), location: 0.6),
-                                           .init(color: .black.opacity(0.25), location: 0.82), .init(color: .clear, location: 1)],
-                                   center: .topTrailing, startRadiusFraction: 0, endRadiusFraction: 1)
-            }
-            .frame(maxWidth: 580, maxHeight: 360)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }
 
@@ -1917,7 +1931,7 @@ private struct MemoryRow: View {
     }
 }
 
-/// A title and a number over a slider. A warning takes the title's place, so that nothing moves.
+/// A title and a number over a slider. A warning takes the title's place as in water, so that nothing moves.
 @available(macOS 26.0, *)
 private struct SliderRow<Number: View, Slider: View>: View {
     let title: LocalizedStringKey
@@ -1930,9 +1944,9 @@ private struct SliderRow<Number: View, Slider: View>: View {
             HStack {
                 ZStack(alignment: .leading) {
                     if let warning {
-                        WarningLabel(warning).transition(.blurReplace)
+                        WarningLabel(warning).changesInWater(true)
                     } else {
-                        Text(title).transition(.blurReplace)
+                        Text(title).changesInWater(true)
                     }
                 }
                 .animation(.smooth(duration: 0.25), value: warning)
@@ -1968,10 +1982,11 @@ private struct TypedNumber: View {
     var body: some View {
         HStack(spacing: 4) {
             if isTyping {
+                // Without a prompt, the field shows its title while it goes, because it is empty then.
                 TextField(title, text: Binding { isTyping ? model.typing?.text ?? "" : "" } set: {
                     // SwiftUI also sets the text while it takes the field away.
-                    if isTyping { model.typing?.text = String($0.filter(\.isWholeNumber).prefix(6)) }
-                })
+                    if isTyping { model.typing?.text = $0 }
+                }, prompt: Text(verbatim: ""))
                     .textFieldStyle(.plain)
                     .labelsHidden()
                     .monospacedDigit()
@@ -1983,6 +1998,20 @@ private struct TypedNumber: View {
                     .onSubmit { model.finishTyping() }
                     .onExitCommand { model.typing = nil }
                     .onChange(of: isFocused) { if !isFocused, isTyping { model.finishTyping() } }
+                    // Other keys never reach the field.
+                    .onKeyPress(phases: [.down, .repeat]) { press in
+                        guard press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+                        let isText = press.characters.contains {
+                            $0.isLetter || $0.isPunctuation || $0.isSymbol || $0 == " "
+                        }
+                        return isText ? .handled : .ignored
+                    }
+                    // For what is pasted. Not in the binding: the field would go on showing it.
+                    .onChange(of: model.typing?.text) { _, typed in
+                        guard isTyping, let typed else { return }
+                        let digits = String(typed.filter(\.isWholeNumber).prefix(6))
+                        if digits != typed { model.typing?.text = digits }
+                    }
                 Text(unit)
             } else {
                 ZStack(alignment: .trailing) {

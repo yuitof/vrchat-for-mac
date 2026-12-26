@@ -38,7 +38,7 @@ final class GateMove {
     }
 }
 
-/// The SWITCHES in the top right corner over the sound, whose dial and bars have their middle at that of the field.
+/// The SWITCHES in the top right corner over the sound, whose dial and dots have their middle at that of the field.
 @available(macOS 26.0, *)
 struct SoundField<Switches: View>: View {
     /// Its size, with the height of the bar beside it.
@@ -53,11 +53,12 @@ struct SoundField<Switches: View>: View {
     let levels: AudioLevels?
     let isOpen: Bool
     @ViewBuilder let switches: Switches
-    @State private var switchesSize = CGSize.zero
+    @State private var switchesHeight: CGFloat = 0
+    @State private var motion = DotMotion()
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 14) {
             HStack(spacing: 6) {
                 // As wide as the longest one, so that the dial stays in its place.
                 Text("−50").hidden()
@@ -69,14 +70,14 @@ struct SoundField<Switches: View>: View {
                     .accessibilityHidden(true)
                 ThresholdDial(audio: $audio)
             }
-            spectrum
+            sound
         }
         .padding(.horizontal, Self.margins.width)
         .padding(.vertical, Self.margins.height)
         .animation(reducesMotion ? nil : .interactiveSpring(response: 0.18, dampingFraction: 0.9), value: audio.gatePlace)
         .overlay(alignment: .topTrailing) {
             HStack(spacing: Self.inset) { switches }
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { switchesSize = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { switchesHeight = $0 }
                 .padding(Self.inset)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -84,26 +85,10 @@ struct SoundField<Switches: View>: View {
         .accessibilityLabel("Microphone")
     }
 
-    /// Blurred and dimmer behind the switches, so that they can be seen well.
-    private var spectrum: some View {
-        let bars = MicrophoneSpectrum(levels: levels, isRunning: isOpen && levels != nil)
-        return ZStack {
-            bars.mask {
-                Rectangle()
-                    .overlay(alignment: .topTrailing) { behindSwitches.blendMode(.destinationOut) }
-                    .compositingGroup()
-            }
-            bars.blur(radius: 4).opacity(0.38).mask(alignment: .topTrailing) { behindSwitches }
-        }
-    }
-
-    /// A soft shape around them, in the space of the bars.
-    private var behindSwitches: some View {
-        let room: CGFloat = 5
-        return Capsule()
-            .frame(width: switchesSize.width + 2 * room, height: switchesSize.height + 2 * room)
-            .blur(radius: 4)
-            .offset(x: Self.margins.width - Self.inset + room, y: Self.inset - Self.margins.height - room)
+    /// As high as it can be without going under the switches.
+    private var sound: some View {
+        MicrophoneDots(levels: levels, isRunning: isOpen && levels != nil, motion: motion)
+            .frame(height: max(Self.size.height - 2 * (Self.inset + switchesHeight + 3), 0))
     }
 }
 
@@ -133,13 +118,13 @@ private struct ThresholdDial: View {
                         let distance = place - place.rounded() + Double(index)
                         Capsule()
                             .fill(.white)
-                            .frame(width: Self.markWidth, height: 1.5)
+                            .frame(width: Self.markWidth, height: 1)
                             .opacity(Self.brightness(abs(distance)))
                             .offset(y: -distance * Self.step)
                     }
                 }
             }
-            Capsule().fill(audio.gate ? Self.needle : .white.opacity(0.5)).frame(width: Self.needleWidth, height: 2)
+            Capsule().fill(audio.gate ? Self.needle : .white.opacity(0.5)).frame(width: Self.needleWidth, height: 1.5)
         }
         .frame(width: Self.needleWidth)
         .contentShape(Rectangle().inset(by: -8))
@@ -159,7 +144,7 @@ private struct ThresholdDial: View {
 
     /// Of a mark that is DISTANCE marks from the line: less further away, and none under it.
     private static func brightness(_ distance: Double) -> Double {
-        min(distance, 1) * max(0, 0.95 - 0.14 * max(0, distance - 1)) * min(1, max(0, Double(reach) - distance))
+        min(distance, 1) * max(0, 0.6 - 0.085 * max(0, distance - 1)) * min(1, max(0, Double(reach) - distance))
     }
 
     private func follow(_ distance: CGFloat) {
@@ -170,42 +155,100 @@ private struct ThresholdDial: View {
     }
 }
 
-/// The microphone's sound as the game gets it, after all that changes it. Each bar is a pitch, from low at the left to
-/// high at the right, and grows up and down from the middle as that pitch gets louder.
+/// The microphone's sound as the game gets it, after all that changes it, in round dots. Each column is a pitch, from low at
+/// the left to high at the right, and grows up and down from the middle as that pitch gets louder. The dots get smaller
+/// toward its tips. Silence is a row of small dots.
 @available(macOS 26.0, *)
-private struct MicrophoneSpectrum: View {
-    private static let width: CGFloat = 3
-    /// In dBFS, from no height to all of it.
-    private static let scale = -72.0...(-26)
-    /// Voices have less of the high pitches, so these are shown louder, by this many dB for each octave from 1 kHz.
-    private static let tilt = 3.0
+private struct MicrophoneDots: View {
+    /// From one dot to the next, in both directions.
+    private static let step: CGFloat = 3.2
+    /// Of the largest dots. A little is left between them.
+    private static let size: CGFloat = 2.9
+    /// Over how many dots a column gets smaller.
+    private static let tip: CGFloat = 2.6
 
     let levels: AudioLevels?
     let isRunning: Bool
-
-    /// How far a band reaches from the middle, from 0 to 1.
-    private static func reach(_ level: Double, band: Int) -> Double {
-        let range = AudioLevels.frequencies, place = (Double(band) + 0.5) / Double(AudioLevels.bandCount)
-        let octaves = log2(range.lowerBound / 1000 * pow(range.upperBound / range.lowerBound, place))
-        return min(max((level + tilt * octaves - scale.lowerBound) / (scale.upperBound - scale.lowerBound), 0), 1)
-    }
+    let motion: DotMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { _ in
-            let spectrum = levels?.spectrum
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { timeline in
+            let _ = motion.advance(to: timeline.date.timeIntervalSinceReferenceDate, levels: levels)
+            // A new value for each frame: SwiftUI does not see that the motion has changed.
+            let moment = motion.moment
             Canvas { context, size in
-                let count = AudioLevels.bandCount, step = (size.width - Self.width) / CGFloat(count - 1)
-                for band in 0..<count {
-                    let height = max(Self.width, size.height * (spectrum.map { Self.reach($0[band], band: band) } ?? 0))
-                    let bar = CGRect(x: CGFloat(band) * step, y: (size.height - height) / 2, width: Self.width, height: height)
-                    // Less for one that is only a dot.
-                    let opacity = 0.45 + 0.5 * min((height - Self.width) / 6, 1)
-                    context.fill(Path(roundedRect: bar, cornerRadius: Self.width / 2), with: .color(.white.opacity(opacity)))
+                let columns = max(Int((size.width - Self.size) / Self.step) + 1, 2), rows = Int((size.height - Self.size) / 2 / Self.step)
+                // In the middle of the space, also with a part of a dot left over.
+                let start = (size.width - CGFloat(columns - 1) * Self.step) / 2
+                let dots = Path { path in
+                    for (column, height) in moment.heights(count: columns).enumerated() {
+                        let reach = height * CGFloat(rows) + 1
+                        for row in -rows...rows {
+                            let part = min((reach - CGFloat(abs(row))) / Self.tip, 1)
+                            guard part > 0.1 else { continue }
+                            let width = Self.size * part
+                            path.addEllipse(in: CGRect(x: start + CGFloat(column) * Self.step - width / 2,
+                                                       y: size.height / 2 + CGFloat(row) * Self.step - width / 2, width: width, height: width))
+                        }
+                    }
                 }
+                context.fill(dots, with: .color(.white.opacity(0.8)))
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// The columns' heights. They follow the sound at once when it gets louder, and sink a little slower.
+@available(macOS 26.0, *)
+@MainActor
+private final class DotMotion {
+    struct Moment {
+        /// Of the exponential from the level to the height: the louder it is, the more a small change does.
+        private static let growth = 3.0
+        /// At each end the columns get lower over this part of the width.
+        private static let end = 0.2
+
+        /// Of each band, from 0 to 1.
+        var reach = [Double](repeating: 0, count: AudioLevels.bandCount)
+
+        /// COUNT columns from left to right, from 0 to 1.
+        func heights(count: Int) -> [Double] {
+            (0..<count).map { column in
+                let place = Double(column) / Double(count - 1), band = place * Double(reach.count - 1), low = Int(band)
+                let level = reach[low] + (band - Double(low)) * (reach[min(low + 1, reach.count - 1)] - reach[low])
+                let inside = min(min(place, 1 - place) / Self.end, 1)
+                return (exp(Self.growth * level) - 1) / (exp(Self.growth) - 1) * inside * inside * (3 - 2 * inside)
+            }
+        }
+    }
+
+    /// In dBFS, from no height to all of it.
+    private static let scale = -66.0...(-31)
+    /// Voices have less of the high pitches, so these are shown louder, by this many dB for each octave from 1 kHz.
+    private static let tilt = 3.0
+
+    private(set) var moment = Moment()
+    private var time: TimeInterval?
+
+    func advance(to now: TimeInterval, levels: AudioLevels?) {
+        // After a pause it goes on from where it was.
+        let step = min(max(now - (time ?? now), 0), 0.1)
+        time = now
+        guard step > 0 else { return }
+        let spectrum = levels?.spectrum
+        let rise = 1 - exp(-step / 0.02), fall = 1 - exp(-step / 0.06)
+        for band in moment.reach.indices {
+            let target = spectrum.map { Self.reach($0[band], band: band) } ?? 0, now = moment.reach[band]
+            moment.reach[band] += (target - now) * (target > now ? rise : fall)
+        }
+    }
+
+    private static func reach(_ level: Double, band: Int) -> Double {
+        let range = AudioLevels.frequencies, place = (Double(band) + 0.5) / Double(AudioLevels.bandCount)
+        let octaves = log2(range.lowerBound / 1000 * pow(range.upperBound / range.lowerBound, place))
+        return min(max((level + tilt * octaves - scale.lowerBound) / (scale.upperBound - scale.lowerBound), 0), 1)
     }
 }
 #endif

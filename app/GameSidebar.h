@@ -38,6 +38,10 @@ NS_SWIFT_UI_ACTOR
 // game's picture there in every frame. `frame` is what `image` really covers.
 @property(nonatomic, readonly) NSRect rippleFrame;
 - (void)updateRippleWithImage:(CGImageRef)image frame:(NSRect)frame;
+// The place in the window where the game is blurred from the top right corner on, or empty while it is not.
+// `blurChanged` runs on the main thread when that starts or ends.
+@property(nonatomic, readonly) NSRect blurFrame;
+@property(nonatomic, copy) void (^blurChanged)(void);
 @end
 
 NS_ASSUME_NONNULL_END

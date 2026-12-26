@@ -43,7 +43,7 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
     }
 }
 
-/// Its symbol, a sound with its fading echo or a voice, as large as the game window's other icons.
+/// Its symbol, such as a sound with its fading echo or a voice, as large as the game window's other icons.
 struct MicrophoneEffectSymbol: View {
     let effect: MicrophoneEffect
 
@@ -56,7 +56,7 @@ struct MicrophoneEffectSymbol: View {
             }
         case .voiceIsolation: Image(systemName: "person.wave.2.fill").font(.system(size: 12, weight: .semibold))
         case .noiseGate: Image(systemName: "door.left.hand.closed")
-        case .automaticGain: Image(systemName: "wand.and.sparkles")
+        case .automaticGain: Image(systemName: "waveform")
         }
     }
 
