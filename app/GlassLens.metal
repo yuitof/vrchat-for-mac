@@ -14,26 +14,18 @@ static float capsule_distance(float2 p, float2 half_size) {
     return length(p - float2(clamp(p.x, r - half_size.x, half_size.x - r), 0)) - r;
 }
 
-// Below 0 inside an ellipse. It is the distance only near the edge.
-static float ellipse_distance(float2 p, float2 half_size) {
-    float2 q = p / half_size;
-    float k = length(q);
-    if (k < 1e-3) return -min(half_size.x, half_size.y);
-    return k * (k - 1) / length(q / half_size);
-}
-
-// LAYER as seen through a piece of clear glass, with its lit edge. The glass is a capsule, or an ellipse if
-// ELLIPSE is not 0. LIFT is 0 for no glass, 1 for all of it.
+// LAYER as seen through a piece of clear glass, with its lit edge. The glass is a capsule.
+// LIFT is 0 for no glass, 1 for all of it.
 [[ stitchable ]] half4 glass_lens(float2 position, SwiftUI::Layer layer, float2 center, float2 half_size,
-                                  float lift, float ellipse) {
+                                  float lift) {
     float2 p = position - center;
-    float d = ellipse > 0 ? ellipse_distance(p, half_size) : capsule_distance(p, half_size);
+    float d = capsule_distance(p, half_size);
     half4 outside = layer.sample(position);
     if (d > 0.75 || lift <= 0.001) return outside;
 
     float r = min(half_size.x, half_size.y);
     float2 spine = float2(clamp(p.x, r - half_size.x, half_size.x - r), 0);
-    float2 normal = normalize((ellipse > 0 ? p * r * r / (half_size * half_size) : p - spine) + float2(0, 1e-4));
+    float2 normal = normalize(p - spine + float2(0, 1e-4));
     // The rim is round, like a drop, and squeezes what is under it. A stronger bend would mirror it.
     float t = saturate(-d / (r * 0.85));
     float bend = (1 - t) * (1 - t) * r * 0.42 * lift;

@@ -1215,8 +1215,9 @@ draws its own. The choices of camera quality other than the current one are dim,
 it. A press lifts a lens from it, which is larger than the track and bends, magnifies and tints the
 names under it in the Mac's accent color, and is gone once it has arrived. Less and more grow the lens
 under a press, which repeats faster the longer it lasts. A slider at rest is only its bar and its marks.
-Under the pointer a white ellipse grows out of the end of the bar, and it shrinks back into it when the
-pointer leaves. Held, the ellipse is a lens, and the bar stays white (all requested by the project owner;
+Under the pointer a white capsule grows out of the end of the bar, and it shrinks back into it when the
+pointer leaves. It is 20 × 16 pt, like the thumb of a slider in macOS 26 (requested by the project owner with a picture; it was an ellipse
+of 30 × 18 pt before). Held, the capsule is a larger lens of the same shape, and the bar stays white (all requested by the project owner;
 at first the thumb was a capsule that always showed, and a held slider's bar took the accent color).
 Without a thumb the bar fills the track at the last mark.
 `app/GlassLens.metal` draws

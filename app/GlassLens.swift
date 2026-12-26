@@ -13,19 +13,7 @@ enum GlassShader {
     static func function(_ name: String) -> ShaderFunction? { library.map { ShaderFunction(library: $0, name: name) } }
 }
 
-private struct LensShape: InsettableShape {
-    let isEllipse: Bool
-    var inset: CGFloat = 0
-
-    func path(in rect: CGRect) -> Path {
-        let rect = rect.insetBy(dx: inset, dy: inset)
-        return isEllipse ? Path(ellipseIn: rect) : Capsule().path(in: rect)
-    }
-
-    func inset(by amount: CGFloat) -> LensShape { LensShape(isEllipse: isEllipse, inset: inset + amount) }
-}
-
-/// Shows what is under a capsule or an ellipse through a lens, which SwiftUI's own glass cannot do on the
+/// Shows what is under a capsule through a lens, which SwiftUI's own glass cannot do on the
 /// sidebar.
 struct GlassLens: ViewModifier {
     /// Nil in a build without Metal's compiler: the lens then bends nothing.
@@ -34,15 +22,13 @@ struct GlassLens: ViewModifier {
     let center: CGPoint
     let size: CGSize
     let strength: CGFloat
-    var isEllipse = false
 
     func body(content: Content) -> some View {
-        let shape = LensShape(isEllipse: isEllipse)
+        let shape = Capsule(style: .circular)
         Group {
             if let function = Self.function {
                 content.layerEffect(Shader(function: function, arguments: [
                     .float2(center), .float2(size.width / 2, size.height / 2), .float(strength),
-                    .float(isEllipse ? 1 : 0),
                 ]), maxSampleOffset: CGSize(width: 24, height: 24), isEnabled: strength > 0)
             } else {
                 content.overlay {

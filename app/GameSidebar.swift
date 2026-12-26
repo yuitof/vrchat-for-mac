@@ -2166,7 +2166,8 @@ private struct GlassSlider: View {
 @available(macOS 26.0, *)
 private struct GlassSliderTrack: View, Animatable {
     static let height: CGFloat = 26
-    static let thumb = CGSize(width: 30, height: 18)
+    /// That of macOS 26 in a slider with a bar as high as this one.
+    static let thumb = CGSize(width: 20, height: 16)
     /// The height of the bar.
     private static let bar: CGFloat = 6
     private static let room: CGFloat = 16
@@ -2199,8 +2200,9 @@ private struct GlassSliderTrack: View, Animatable {
     var body: some View {
         let strength = min(max(lift, 0), 1)
         let grown = max(presence, 0)
-        let size = CGSize(width: (Self.bar + (Self.thumb.width - Self.bar) * grown + 16 * lift) * (1 + stretch),
-                          height: (Self.bar + (Self.thumb.height - Self.bar) * grown + 10 * lift)
+        // Held, it is larger in the same shape.
+        let size = CGSize(width: (Self.bar + (Self.thumb.width - Self.bar) * grown + 15 * lift) * (1 + stretch),
+                          height: (Self.bar + (Self.thumb.height - Self.bar) * grown + 12 * lift)
                               * (1 - stretch * 0.55))
         // An overlay, because a thumb that springs past the end must not make the track wider: the end
         // would move with it, without end.
@@ -2214,7 +2216,7 @@ private struct GlassSliderTrack: View, Animatable {
                         .frame(width: 2, height: 5)
                         .position(x: mark, y: Self.height / 2 + 10)
                 }
-                Ellipse()
+                Capsule()
                     .fill(.white.opacity(1 - strength))
                     .shadow(color: .black.opacity(0.25 * (1 - strength) * min(grown, 1)), radius: 3, y: 1)
                     .frame(width: size.width, height: size.height)
@@ -2223,7 +2225,7 @@ private struct GlassSliderTrack: View, Animatable {
         }
         .padding(Self.room)
         .modifier(GlassLens(center: CGPoint(x: thumb + Self.room, y: Self.height / 2 + Self.room), size: size,
-                            strength: strength, isEllipse: true))
+                            strength: strength))
         .padding(-Self.room)
     }
 }
