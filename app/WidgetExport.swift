@@ -7,6 +7,7 @@ import WidgetKit
 /// Adds up the play time and copies the newest pictures for the widgets (ADR-0060).
 final class WidgetExport: @unchecked Sendable {
     private static let maximumPictures = 30
+    private static let saveInterval: TimeInterval = 15 * 60
     /// The largest picture of VRChat's camera, 8K, takes less.
     private static let maximumPictureBytes: off_t = 128 << 20
     private static let pictureTypes: Set = ["png", "jpg", "jpeg"]
@@ -27,15 +28,12 @@ final class WidgetExport: @unchecked Sendable {
             guard playing != (self.playTimer != nil) else { return }
             if playing {
                 self.countedUntil = now
-                // Saved each minute, so a crash loses no more than that.
+                // A crash loses no more than this. macOS also limits how often widgets reload.
                 let timer = DispatchSource.makeTimerSource(queue: self.queue)
-                timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(5))
-                var minutes = 0
+                timer.schedule(deadline: .now() + Self.saveInterval, repeating: Self.saveInterval, leeway: .seconds(10))
                 timer.setEventHandler { [weak self] in
                     self?.savePlayTime(until: .now)
-                    minutes += 1
-                    // macOS limits how often widgets reload.
-                    if minutes.isMultiple(of: 15) { WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.playTimeKind) }
+                    WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.playTimeKind)
                 }
                 timer.activate()
                 self.playTimer = timer

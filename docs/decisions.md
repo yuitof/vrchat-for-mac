@@ -1821,8 +1821,8 @@ only reads it (`app/widgets/`).
   other subfolder.
 - Time counts from the game's first window until it closes, restarts or signs out of Steam, or the VM shuts down. The
   launcher's own states say so (`startup` and `stopping`). The clock stands still while the Mac sleeps. A game that is
-  open but not used counts. Only the seconds of each day are saved, at the end and each minute, so a crash loses no
-  more than that. Midnight splits a session. Earlier play is not known: nothing recorded it.
+  open but not used counts. Only the seconds of each day are saved, at the end and every 15 minutes (chosen by the owner),
+  so a crash loses no more than that. Midnight splits a session. Earlier play is not known: nothing recorded it.
 - macOS limits how often widgets reload, so the calendar does every 15 minutes of play and at the end.
 - A click on a picture opens the app with a link (`vfm-picture:`), which names a copy from the launcher's own list. The
   app does not register the scheme, so web pages cannot use it. If the app was closed, it opens the picture and quits.
@@ -1836,7 +1836,7 @@ only reads it (`app/widgets/`).
 **[V]** macOS 26 registers the ad hoc signed extension. A program with the same sandbox read the folder, and could not
 read the pictures' own folder or the guest disks, or write. Links, FIFOs and other subfolders were not copied. Links from
 the widget's scheme opened the listed picture and nothing else, with the app closed and open. Sessions with a pause
-between them, one longer than a minute, and one over midnight added up as they should in a test program.
+between them, one longer than the time between two saves (shortened for the test), and one over midnight added up as they should in a test program.
 
 Not tested yet: the widgets in the gallery and on the desktop (they were only drawn off-screen, in both appearances),
 a click on a real widget, and the time of a real session.
