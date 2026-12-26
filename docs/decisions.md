@@ -1805,6 +1805,7 @@ people with older systems to have it.
 
 The owner wants widgets with the pictures of the screenshots folders, and a calendar of the days VRChat was played,
 colored by how long. The calendar counted launches at first, and the owner chose the time of all sessions of a day.
+The pictures can be switched between the user's own and photos from Knowbody Online.
 
 **Decision.** The app has a WidgetKit extension with two widgets, *Pictures* and *Play Calendar*. The launcher
 writes what they show to `Application Support/VRChat for Mac/Widgets` (`app/WidgetExport.swift`), and the extension
@@ -1827,9 +1828,14 @@ only reads it (`app/widgets/`).
 - A click on a picture opens the app with a link (`vfm-picture:`), which names a copy from the launcher's own list. The
   app does not register the scheme, so web pages cannot use it. If the app was closed, it opens the picture and quits.
   SwiftUI keeps such links from the app delegate and closes a window for them, so the launcher handles the Apple Event.
-- Without pictures, the widget shows eight photos by VRChat players in random order (requested by the owner). They are
-  part of the extension, so it needs no network. Their license, CC BY-SA 4.0, asks for credit: the photographer's name
-  is on the photo and a click opens its page (`docs/licensing.md` §8). They stay out of the MIT license.
+- The user chooses in the widget's own settings (**Edit** in its menu) between artworks, the default, and screenshots.
+  So two widgets can show both. Without screenshots it shows artworks.
+- That setting is an App Intent. macOS reads it from a file that Xcode makes for its projects, so
+  `scripts/build-app.sh` runs the same tool, `appintentsmetadataprocessor`. The Command Line Tools do not have it.
+- The artworks are eight photos by VRChat players in random order, a new one each hour. They are part of the extension,
+  so it needs no network. Their license, CC BY-SA 4.0, asks for credit: the photographer's name is on the photo and a
+  click opens its page (`docs/licensing.md` §8). They stay out of the MIT license.
+- The calendar has the small and the medium size. The owner found the large one unnecessary.
 - The calendar uses one hue in four steps (up to 1, 2 and 4 hours, and more), with other steps in Dark Mode. Where macOS
   tints widgets, opacity has the same four steps.
 
@@ -1839,7 +1845,7 @@ the widget's scheme opened the listed picture and nothing else, with the app clo
 between them, one longer than the time between two saves (shortened for the test), and one over midnight added up as they should in a test program.
 
 Not tested yet: the widgets in the gallery and on the desktop (they were only drawn off-screen, in both appearances),
-a click on a real widget, and the time of a real session.
+its setting and a click there, and the time of a real session.
 
 ## ADR-0061 — Keep the microphone free of gaps (2026-12-27)
 

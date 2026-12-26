@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import AppIntents
 import ImageIO
 import SwiftUI
 import WidgetKit
@@ -13,13 +14,33 @@ struct VRChatWidgets: WidgetBundle {
 
 // MARK: - Pictures
 
+/// What the user chooses under Edit in the widget's menu.
+enum PictureSource: String, AppEnum {
+    case artwork, screenshots
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Pictures"
+    static let caseDisplayRepresentations: [PictureSource: DisplayRepresentation] = [
+        .artwork: "Artwork",
+        .screenshots: "My Screenshots",
+    ]
+}
+
+struct PicturesIntent: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Pictures"
+    static let description = IntentDescription("Choose what the widget shows.")
+
+    @Parameter(title: "Show", default: .artwork)
+    var source: PictureSource
+}
+
 struct PicturesWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetData.picturesKind, provider: PicturesProvider()) { entry in
+        AppIntentConfiguration(kind: WidgetData.picturesKind, intent: PicturesIntent.self,
+                               provider: PicturesProvider()) { entry in
             PictureView(entry: entry)
         }
         .configurationDisplayName("Pictures")
-        .description("Your newest VRChat pictures, or photos by other players until you take one.")
+        .description("Photos by VRChat players or your newest screenshots, a different one each hour. Edit the widget to choose.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
         .contentMarginsDisabled()
         .containerBackgroundRemovable(false)
@@ -29,39 +50,44 @@ struct PicturesWidget: Widget {
 struct PictureEntry: TimelineEntry {
     var date: Date
     var picture: WidgetData.Picture?
-    /// In place of a picture.
+    /// In place of a screenshot.
     var artwork: WidgetData.Artwork?
     var image: CGImage?
 }
 
-struct PicturesProvider: TimelineProvider {
+struct PicturesProvider: AppIntentTimelineProvider {
     private static let hour: TimeInterval = 3600
     private static let entriesPerTimeline = 8
 
     func placeholder(in context: Context) -> PictureEntry { PictureEntry(date: .now) }
 
-    func getSnapshot(in context: Context, completion: @escaping (PictureEntry) -> Void) {
-        completion(Self.entry(at: .now, WidgetData.pictures(), filling: context.displaySize))
+    /// None if the widget shows artworks. It also does until there are screenshots.
+    private static func pictures(for intent: PicturesIntent) -> [WidgetData.Picture] {
+        intent.source == .screenshots ? WidgetData.pictures() : []
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<PictureEntry>) -> Void) {
-        let pictures = WidgetData.pictures()
+    func snapshot(for intent: PicturesIntent, in context: Context) async -> PictureEntry {
+        Self.entry(at: .now, Self.pictures(for: intent), filling: context.displaySize)
+    }
+
+    func timeline(for intent: PicturesIntent, in context: Context) async -> Timeline<PictureEntry> {
+        let now = Date.now, pictures = Self.pictures(for: intent)
         guard let newest = pictures.first else {
-            // The launcher reloads the widget when there are pictures.
+            // The launcher reloads the widget when there are new screenshots.
             let entries = WidgetData.artworks.shuffled().enumerated().map { index, artwork in
-                Self.entry(at: .now + Double(index) * Self.hour, artwork, filling: context.displaySize)
+                Self.entry(at: now + Double(index) * Self.hour, artwork, filling: context.displaySize)
             }
-            return completion(Timeline(entries: entries, policy: .atEnd))
+            return Timeline(entries: entries, policy: .after(now + Double(entries.count) * Self.hour))
         }
         // A new picture stays for its first hour.
-        let now = Date.now, start = min(newest.date, now)
+        let start = min(newest.date, now)
         let hours = (now.timeIntervalSince(start) / Self.hour).rounded(.down)
         let changes = pictures.count > 1 ? Self.entriesPerTimeline : 1
         let entries = (0..<changes).map { index in
             let date = index == 0 ? now : start.addingTimeInterval((hours + Double(index)) * Self.hour)
             return Self.entry(at: date, pictures, filling: context.displaySize)
         }
-        completion(Timeline(entries: entries, policy: pictures.count > 1 ? .atEnd : .never))
+        return Timeline(entries: entries, policy: pictures.count > 1 ? .atEnd : .never)
     }
 
     static func entry(at date: Date, _ pictures: [WidgetData.Picture], filling size: CGSize) -> PictureEntry {
@@ -158,7 +184,7 @@ struct PlayTimeWidget: Widget {
         }
         .configurationDisplayName("Play Calendar")
         .description("How long you played VRChat each day. A stronger color means more time.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 
@@ -201,8 +227,7 @@ struct PlayTimeView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = PlayCalendar(size: geometry.size, bands: family == .systemLarge ? 2 : 1,
-                                        showsMonths: family != .systemSmall, today: entry.date)
+            let layout = PlayCalendar(size: geometry.size, showsMonths: family != .systemSmall, today: entry.date)
             let times = layout.days.map { entry.playTime[WidgetData.day($0)] ?? 0 }
             let played = times.count { $0 > 0 }, days = played == 1 ? "1 day" : "\(played) days"
             let today = entry.playTime[WidgetData.day(entry.date)] ?? 0, total = times.reduce(0, +)
@@ -219,15 +244,12 @@ struct PlayTimeView: View {
                 }
                 .lineLimit(1)
                 .frame(height: PlayCalendar.headerHeight, alignment: .top)
-                ForEach(0..<layout.bands, id: \.self) { band in
-                    if band > 0 { Spacer(minLength: 0) }
-                    PlayBand(layout: layout, weeks: layout.weeks(in: band), playTime: entry.playTime)
-                }
+                PlayWeeks(layout: layout, playTime: entry.playTime)
             }
             .accessibilityElement()
             .accessibilityLabel("VRChat play time")
             .accessibilityValue("""
-                \(Self.time(today, .wide)) today. In the last \(layout.weekCount) weeks, \
+                \(Self.time(today, .wide)) today. In the last \(layout.weeks.count) weeks, \
                 \(Self.time(total, .wide)) in \(days).
                 """)
         }
@@ -244,46 +266,38 @@ struct PlayTimeView: View {
 struct PlayCalendar {
     static let headerHeight: CGFloat = 24
     static let monthHeight: CGFloat = 14
-    static let bandSpacing: CGFloat = 10
     /// The space between two days, as a part of `pitch`.
     static let gap: CGFloat = 0.18
 
-    var bands: Int
     var showsMonths: Bool
     /// The distance from one day to the next.
     var pitch: CGFloat
-    var columns: Int
     /// Each week's first day, oldest first.
-    private var starts: [Date] = []
+    private(set) var weeks: [Date] = []
     private var today: Date
 
-    init(size: CGSize, bands: Int, showsMonths: Bool, today: Date) {
-        self.bands = bands
+    init(size: CGSize, showsMonths: Bool, today: Date) {
         self.showsMonths = showsMonths
         self.today = today
-        let height = (size.height - Self.headerHeight - CGFloat(bands - 1) * Self.bandSpacing) / CGFloat(bands)
-            - (showsMonths ? Self.monthHeight : 0)
+        let height = size.height - Self.headerHeight - (showsMonths ? Self.monthHeight : 0)
         let fitting = max(1, height / 7)
         // Whole weeks from edge to edge. The last has no space after it.
-        columns = max(1, Int((size.width / fitting + Self.gap).rounded(.up)))
+        let columns = max(1, Int((size.width / fitting + Self.gap).rounded(.up)))
         pitch = min(fitting, size.width / (CGFloat(columns) - Self.gap))
         let calendar = Calendar.current
         guard let week = calendar.dateInterval(of: .weekOfYear, for: today)?.start else { return }
-        starts = (0..<columns * bands).reversed().compactMap { calendar.date(byAdding: .weekOfYear, value: -$0, to: week) }
+        weeks = (0..<columns).reversed().compactMap { calendar.date(byAdding: .weekOfYear, value: -$0, to: week) }
     }
 
-    var weekCount: Int { starts.count }
-    var days: [Date] { starts.flatMap(days(from:)) }
-
-    func weeks(in band: Int) -> [Date] { Array(starts.dropFirst(band * columns).prefix(columns)) }
+    var days: [Date] { weeks.flatMap(days(from:)) }
 
     /// The days of a week up to today.
     func days(from start: Date) -> [Date] {
         (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: start) }.filter { $0 <= today }
     }
 
-    /// The month above a week: the first of a band, and each that has a month's first day.
-    func month(above index: Int, of weeks: [Date]) -> String? {
+    /// The month above a week: the first week, and each that has a month's first day.
+    func month(above index: Int) -> String? {
         let calendar = Calendar.current
         func newMonth(_ start: Date) -> Date? { days(from: start).first { calendar.component(.day, from: $0) == 1 } }
         if let first = newMonth(weeks[index]) {
@@ -295,20 +309,19 @@ struct PlayCalendar {
     }
 }
 
-struct PlayBand: View {
+struct PlayWeeks: View {
     var layout: PlayCalendar
-    var weeks: [Date]
     var playTime: [String: Int]
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(weeks.enumerated()), id: \.offset) { index, start in
+            ForEach(Array(layout.weeks.enumerated()), id: \.offset) { index, start in
                 VStack(spacing: 0) {
                     if layout.showsMonths {
                         Color.clear
                             .frame(height: PlayCalendar.monthHeight)
                             .overlay(alignment: .topLeading) {
-                                if let month = layout.month(above: index, of: weeks) {
+                                if let month = layout.month(above: index) {
                                     Text(month)
                                         .font(.system(size: 9))
                                         .foregroundStyle(.secondary)

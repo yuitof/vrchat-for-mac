@@ -294,10 +294,11 @@ folder takes effect the next time the app starts.
 Two widgets come with the app. Control-click the desktop, choose **Edit Widgets** and search for
 VRChat:
 
-- **Pictures** shows one of your 30 newest pictures from the screenshots folders, a different one each
-  hour. Until you take one, it shows photos by HeliusRift and Solo from
-  [Knowbody Online](https://knowbody.online/), in random order. Click it to open the picture, or the
-  photo's page. This does not start VRChat.
+- **Pictures** shows photos taken in VRChat by HeliusRift and Solo, from
+  [Knowbody Online](https://knowbody.online/), a different one each hour. To see your own, Control-click
+  the widget, choose **Edit** and set **Show** to **My Screenshots**: it then goes through your 30
+  newest pictures from the screenshots folders. Click the widget to open the picture, or the photo's
+  page. This does not start VRChat.
 - **Play Calendar** shows how long you played today, and colors each day by the total of its sessions:
   up to 1, 2 and 4 hours, and more. Time counts while the game window is open, but not while the Mac
   sleeps, from the first launch of a version that has the widget. Click it to start VRChat.

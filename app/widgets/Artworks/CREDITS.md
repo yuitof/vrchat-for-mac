@@ -1,7 +1,7 @@
 # Artworks
 
-The *Pictures* widget of VRChat for Mac shows these photos while there are no pictures in the
-screenshots folders. They were taken in VRChat by the photographers below and shared on
+The *Pictures* widget of VRChat for Mac shows these photos unless it is set to
+show the user's own screenshots. They were taken in VRChat by the photographers below and shared on
 [Knowbody Online](https://knowbody.online/).
 
 The photos, and these versions of them, are licensed under

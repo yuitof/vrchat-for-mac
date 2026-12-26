@@ -226,7 +226,7 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Uploads before its change of
   April 28, 2025 stay under CC BY-NC-SA 4.0, so none of those is used. The dates are in the
   addresses of the files.
-- The widget shows the photographer's name on the photo, and a click opens the photo's page. The
+- **[V]** The widget shows the photographer's name on the photo, and a click opens the photo's page. The
   release's `THIRD-PARTY-NOTICES.md` lists the photos.
 - **[V]** The files are new encodings of the pixels alone. VRChat's and VRCX's metadata can name
   players and instances.

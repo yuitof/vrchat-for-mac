@@ -138,13 +138,27 @@ swiftc -O -target arm64-apple-macos26.0 -parse-as-library -emit-library -module-
 # The desktop and Notification Center widgets (ADR-0060), which macOS runs in their own sandbox.
 widgets="$app/Contents/PlugIns/VRChatWidgets.appex"
 mkdir -p "$widgets/Contents/MacOS"
-swiftc -O -target arm64-apple-macos26.0 -parse-as-library -application-extension -module-name VRChatWidgets \
+intents="$publish_temp/intents"
+mkdir "$intents"
+printf '%s\n' "$root/app/WidgetData.swift" "$root/app/widgets/Widgets.swift" > "$intents/sources"
+printf '%s\n' "$intents/values" > "$intents/value-files"
+printf '["AppIntent", "AppEnum"]\n' > "$intents/protocols.json"
+swiftc -O -wmo -target arm64-apple-macos26.0 -parse-as-library -application-extension -module-name VRChatWidgets \
+    -emit-const-values-path "$intents/values" \
+    -Xfrontend -const-gather-protocols-file -Xfrontend "$intents/protocols.json" \
     "$root/app/WidgetData.swift" "$root/app/widgets/Widgets.swift" \
     -Xlinker -e -Xlinker _NSExtensionMain \
     -o "$widgets/Contents/MacOS/VRChatWidgets"
 cp "$root/app/widgets/Info.plist" "$widgets/Contents/Info.plist"
 mkdir -p "$widgets/Contents/Resources"
 cp -R "$root/app/widgets/Artworks" "$widgets/Contents/Resources/"
+# macOS reads the widget's setting from this file, which Xcode makes for its projects.
+sdk=$(xcrun --sdk macosx --show-sdk-path)
+xcrun appintentsmetadataprocessor --force --output "$widgets/Contents/Resources" --module-name VRChatWidgets \
+    --toolchain-dir "$(dirname -- "$(dirname -- "$(dirname -- "$(xcrun --find swiftc)")")")" --sdk-root "$sdk" \
+    --xcode-version "$(xcodebuild -version | sed -n 's/^Build version //p')" \
+    --platform-family macOS --deployment-target 26.0 --target-triple arm64-apple-macos26.0 \
+    --source-file-list "$intents/sources" --swift-const-vals-list "$intents/value-files" >&2
 plist="$app/Contents/Info.plist"
 cp "$root/app/Info.plist" "$plist"
 # Release builds carry the release's version (VFM_VERSION, e.g. 0.2.0).
