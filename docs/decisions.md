@@ -1654,8 +1654,8 @@ macOS 26 keep them as they were.
   SwiftUI's own scroll views and not for a web page, not even in SwiftUI's `WebView`. The agreement's page
   therefore has the full height of its text, inside such a scroll view, and passes the scroll wheel and the
   Page Up, Page Down, Home, End and arrow keys on to it. The height comes from the page, so it is limited.
-- **The game window's corners** (radius 26) come from an empty toolbar, as there. The splash has no frame and is
-  clipped to the same radius.
+- **The game window's corners** (radius 26) come from an empty toolbar, as there. The splash keeps its
+  sharp corners (requested by the project owner, 2026-12-26).
 - **The default button's label is white by a color on the label itself.** The system's is light blue on the accent
   color, and a color on the button does not change it.
 

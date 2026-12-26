@@ -2148,12 +2148,6 @@ struct StartupSplash: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var artworkIndex = 0
 
-    /// The game window's, which follows the splash (ADR-0057).
-    private static let cornerRadius: CGFloat = {
-        if #available(macOS 26.0, *) { return 26 }
-        return 0
-    }()
-
     private static let artwork = ["cover-art", "campfire", "treehouse"].compactMap { name in
         Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "SplashArtwork")
             .flatMap { NSImage(contentsOf: $0) }
@@ -2162,7 +2156,6 @@ struct StartupSplash: View {
     var body: some View {
         loadingView
         .frame(width: 660, height: 357)
-        .clipShape(.rect(cornerRadius: Self.cornerRadius))
         .background(SplashWindowBinding())
     }
 
