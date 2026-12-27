@@ -113,21 +113,21 @@ Isolation removes sound that is not a voice. It keeps any voice and only weakens
 so the gate is what silences other people: it opens when a 10 ms period, after isolation and gain, is
 louder than its level, and closes 200 ms after the last one. Raise the level until people nearby
 no longer open it and the player still does. The gate comes after the gain, so its level
-is on the same scale as the automatic gain's target, and a fixed gain shifts what opens it. The gain's limiter
+is on the same scale as what the automatic gain brings a voice to, and a fixed gain shifts what opens it. The gain's limiter
 keeps a loud voice from clipping. It does not change the Mac's input volume.
 
 The launcher writes these settings and the game's volume to a private file, given to the VMM as
 `--audio-settings`, and the audio service reads it every 100 ms. Changes apply to devices in use.
-The file has six lines: `volume DB`, `echo on|off`, `isolation on|off`, `gate DB|off`, `gain DB|auto` and `target DB`.
+The file has five lines: `volume DB`, `echo on|off`, `isolation on|off`, `gate DB|off` and `gain DB|auto`.
 The launcher log reports each change.
 
 ### Automatic gain (ADR-0055)
 
 By default the gain follows the voice (`audio/src/loudness.rs`). It brings the louder parts of the voice to
-a target, −18 dBFS unless the player sets another from −88 to 0, by −40 to +20 dB:
+−18 dBFS, by −20 to +20 dB:
 
-- Only periods over −50 dBFS before the gain count. Between words, and while nobody speaks, the gain stays
-  where it is. The gate's level does not matter, so a voice that it silences can still come up and open it.
+- Only periods over −70 dBFS before the gain count, or −50 without voice isolation. Between words, and while
+  nobody speaks, the gain stays where it is. The gate's level does not matter, so a voice that it silences can still come up and open it.
 - The voice's level is an average of about three seconds of speech. Sound more than 10 dB below it, such
   as other people in the room, does not count, but lowers the level by 0.1 dB a second, so that a player who
   moved away from the microphone is heard again after a while.

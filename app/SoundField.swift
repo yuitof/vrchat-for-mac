@@ -1,63 +1,37 @@
 // SPDX-License-Identifier: MIT
 //
-// What is in the game window's sound field (ADR-0054): the microphone's sound now as others hear it (ADR-0056), with
-// sliders for the voice's loudness and the noise gate's level. Two fingers that swipe up or down move them.
+// What is in the game window's sound field (ADR-0054): the microphone's sound now as others hear it (ADR-0056), with a
+// slider for the noise gate's level. Two fingers that swipe up or down move it.
 #if compiler(>=6.2)
 import SwiftUI
 
-/// What the field's two sliders set.
-@available(macOS 26.0, *)
-enum SoundSlider {
-    /// How loud the automatic gain makes the voice.
-    case target
-    /// The noise gate's level.
-    case threshold
-
-    func place(in audio: AudioSettings) -> Double { self == .target ? audio.targetPlace : audio.gatePlace }
-
-    /// It is off all the way down, and the target also at the threshold.
-    func isOn(in audio: AudioSettings) -> Bool { self == .target ? audio.automaticGain : audio.gate }
-
-    /// Of its line through the sound, and of its long mark.
-    var color: Color { self == .target ? .white.opacity(0.6) : Color(red: 1, green: 0.27, blue: 0.25) }
-
-    var help: String {
-        switch self {
-        case .target:
-            "Loudness of your voice: swipe up or down here with two fingers.\n\nThe automatic gain brings your voice to this level, a little at a time while you speak. Swipe up if others find you too quiet, and down if you are too loud. Down at the red line, or all the way down, the automatic gain is off."
-        case .threshold:
-            "Threshold of the noise gate: swipe up or down with two fingers.\n\nWhile you are quieter than this, others do not hear you. The sound beside it still shows, dimmed below the red line. Swipe up if others hear people around you. Swipe down if your own words are cut off. All the way down, the gate is off."
-        }
-    }
-}
-
-/// Where the sliders are while they move, and what two fingers do to them.
+/// Where the noise gate's slider is while it moves, and what two fingers do to it.
 @available(macOS 26.0, *)
 @MainActor
-final class SoundSliders: ObservableObject {
-    /// In dBFS, between two marks. A slider that rests is where its setting is.
-    @Published fileprivate(set) var moving: [SoundSlider: Double] = [:]
-    /// The one that a swipe moves, which is the threshold's unless the pointer is over the other one.
-    var swiped = SoundSlider.threshold
+final class GateSlider: ObservableObject {
+    /// Of the line through the sound, and of the slider's long mark.
+    static let color = Color.white.opacity(0.6)
+
+    /// In dBFS, between two marks. While it rests it is where its setting is.
+    @Published fileprivate(set) var moving: Double?
     private var move: SliderMove?
     private var time: TimeInterval = 0
     private var rest: Task<Void, Never>?
 
-    /// In dBFS. Off is at the bottom, and for the target at the threshold.
-    func level(of slider: SoundSlider, in audio: AudioSettings) -> Double {
-        if slider.isOn(in: audio) { return moving[slider] ?? slider.place(in: audio) }
-        return slider == .target ? level(of: .threshold, in: audio) : AudioSettings.levelRange.lowerBound
+    /// In dBFS. Off is at the bottom.
+    func level(in audio: AudioSettings) -> Double {
+        audio.gate ? moving ?? audio.gateLevel : AudioSettings.levelRange.lowerBound
     }
 
-    /// Moves a slider with two fingers or a mouse wheel. Up is louder, whichever way the Mac scrolls. A swipe stays with its
-    /// slider, also in the scrolling that it leaves behind (inertia).
+    /// Moves it with two fingers or a mouse wheel. Up is louder, whichever way the Mac scrolls. The scrolling that a swipe
+    /// leaves behind (inertia) moves it too.
     func scroll(_ event: NSEvent, in audio: inout AudioSettings) {
         rest?.cancel()
         if event.phase.contains(.began) || event.timestamp - time > 0.5 { move = nil }
-        // Inertia only goes on with a swipe on the sliders, not with one from before the field opened.
+        // Inertia only goes on with a swipe on the field, not with one from before it opened.
         guard move != nil || event.momentumPhase == [] else { return }
         time = event.timestamp
-        let current = move ?? SliderMove(swiped, audio, self)
+        let current = move ?? SliderMove(self, audio)
         move = current
         let change = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
         if event.hasPreciseScrollingDeltas {
@@ -78,49 +52,36 @@ final class SoundSliders: ObservableObject {
     }
 }
 
-/// A slider on its way. Its setting is always at the closest mark.
+/// The slider on its way. Its setting is always at the closest mark.
 @available(macOS 26.0, *)
 @MainActor
 final class SliderMove {
-    private let slider: SoundSlider
-    private let sliders: SoundSliders
+    private let slider: GateSlider
     /// In dBFS, down to where it is off.
     private(set) var place: Double
     /// The level for when it is off.
     private let kept: Double
-    /// The target that the threshold cannot go over. It is off while the threshold is there.
-    private let limit: Double?
     /// From one tick of the trackpad to the next, in dB.
     private let feel: Double
 
-    init(_ slider: SoundSlider, _ audio: AudioSettings, _ sliders: SoundSliders, feel: Double = AudioSettings.mark) {
-        (self.slider, self.sliders, self.feel) = (slider, sliders, feel)
-        place = slider.place(in: audio)
-        kept = slider == .target ? audio.target : audio.gateLevel
-        limit = slider == .threshold && audio.automaticGain ? audio.target : nil
+    init(_ slider: GateSlider, _ audio: AudioSettings, feel: Double = AudioSettings.mark) {
+        (self.slider, self.feel) = (slider, feel)
+        (place, kept) = (audio.gatePlace, audio.gateLevel)
     }
 
     func move(by change: Double, in audio: inout AudioSettings) {
-        let wereOn = [audio.gate, audio.automaticGain], old = sliders.level(of: slider, in: audio) / feel
-        place = min(max(place + change, slider == .target ? audio.gatePlace : AudioSettings.off),
-                    limit ?? AudioSettings.levelRange.upperBound)
-        let level = AudioSettings.atMark(place)
-        switch slider {
-        case .target: audio.moveTarget(to: level, keeping: kept)
-        case .threshold:
-            audio.moveGate(to: level, keeping: kept)
-            if let limit { audio.automaticGain = !audio.gate || audio.gateLevel < limit }
-        }
-        sliders.moving[slider] = max(place, AudioSettings.levelRange.lowerBound)
-        // The trackpad ticks when another mark gets the closest to the line, and where something turns on or off.
-        let new = sliders.level(of: slider, in: audio) / feel
-        if wereOn != [audio.gate, audio.automaticGain] || new.rounded() != old.rounded() {
+        let wasOn = audio.gate, old = slider.level(in: audio) / feel
+        place = min(max(place + change, AudioSettings.off), AudioSettings.levelRange.upperBound)
+        audio.moveGate(to: AudioSettings.atMark(place), keeping: kept)
+        slider.moving = max(place, AudioSettings.levelRange.lowerBound)
+        // The trackpad ticks when another mark gets the closest to the line, and where the gate turns on or off.
+        if wasOn != audio.gate || (slider.level(in: audio) / feel).rounded() != old.rounded() {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         }
     }
 
     /// Goes to the closest mark.
-    func rest() { sliders.moving[slider] = nil }
+    func rest() { slider.moving = nil }
 
     /// By one mark, or from the lowest level to off and back.
     func step(up: Bool, in audio: inout AudioSettings) {
@@ -130,22 +91,22 @@ final class SliderMove {
     }
 }
 
-/// The sound between the threshold's slider and the target's, and the SWITCHES side by side over its top right corner.
+/// The noise gate's slider and the sound, with the SWITCHES side by side over its top right corner.
 @available(macOS 26.0, *)
 struct SoundField<Switches: View>: View {
     /// Its size, with the height of the bar beside it. With that bar and the gap between them it is as wide as the settings' field,
     /// which goes under the bar (SidebarLayout.settingsWidth).
     static var size: CGSize { CGSize(width: 350, height: 124) }
-    /// Above the switches and between them, as in the bar.
+    /// From the switches to the field's edges and between them, as in the bar.
     private static var inset: CGFloat { 7 }
-    /// Around the sliders. The sound is between them, from the same bottom up to the switches.
+    /// Around the slider and the sound, which have the same bottom. The sound goes up to the switches.
     private static var margins: CGSize { CGSize(width: 16, height: 15.5) }
 
     @Binding var audio: AudioSettings
     /// Of the running virtual machine.
     let levels: AudioLevels?
     let isOpen: Bool
-    @ObservedObject var sliders: SoundSliders
+    @ObservedObject var slider: GateSlider
     @ViewBuilder let switches: Switches
     @State private var switchesSize = CGSize.zero
     @State private var motion = DotMotion()
@@ -153,52 +114,46 @@ struct SoundField<Switches: View>: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            LevelSlider(slider: .threshold, audio: $audio, sliders: sliders)
+            LevelSlider(audio: $audio, slider: slider)
             sound
-            LevelSlider(slider: .target, audio: $audio, sliders: sliders)
-                .onHover { sliders.swiped = $0 ? .target : .threshold }
-                .onDisappear { sliders.swiped = .threshold }
         }
         .padding(.horizontal, Self.margins.width)
         .padding(.vertical, Self.margins.height)
-        .animation(moves, value: [SoundSlider.threshold, .target].map { sliders.level(of: $0, in: audio) })
+        .animation(reducesMotion ? nil : .interactiveSpring(response: 0.16, dampingFraction: 0.9), value: slider.level(in: audio))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Microphone")
     }
 
-    private var moves: Animation? { reducesMotion ? nil : .interactiveSpring(response: 0.16, dampingFraction: 0.9) }
-
     private var sound: some View {
-        MicrophoneDots(levels: levels, threshold: DotMotion.reach(sliders.level(of: .threshold, in: audio)),
-                       cover: (switchesSize, Self.inset + Self.margins.height + MicrophoneDots.height - Self.size.height),
-                       isRunning: isOpen && levels != nil, motion: motion)
-            .overlay { LevelLines(audio: $audio, sliders: sliders) }
+        // From the sound's top right corner to that of the switches.
+        let corner = CGSize(width: Self.margins.width - Self.inset, height: Self.inset + Self.margins.height + MicrophoneDots.height - Self.size.height)
+        return MicrophoneDots(levels: levels, threshold: DotMotion.reach(slider.level(in: audio)), cover: (switchesSize, corner),
+                              isRunning: isOpen && levels != nil, motion: motion)
+            .overlay { LevelLine(audio: $audio, slider: slider) }
             .frame(height: MicrophoneDots.height)
             .frame(maxHeight: .infinity, alignment: .bottom)
             .overlay(alignment: .topTrailing) {
                 HStack(spacing: Self.inset) { switches }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { switchesSize = $0 }
-                    .offset(y: Self.inset - Self.margins.height)
+                    .offset(x: corner.width, y: Self.inset - Self.margins.height)
             }
     }
 }
 
-/// A slider beside the sound. It rests only where its long mark is level with its line through the sound.
+/// The slider beside the sound. It rests only where its long mark is level with the line through the sound.
 @available(macOS 26.0, *)
 private struct LevelSlider: View {
     /// How far the pointer or the fingers go for 1 dB. That is a little more than the marks do.
     nonisolated static let speed: CGFloat = 20
 
-    let slider: SoundSlider
     @Binding var audio: AudioSettings
-    let sliders: SoundSliders
+    let slider: GateSlider
     @State private var drag: LevelDrag?
     @GestureState private var isDragging = false
 
     var body: some View {
-        LevelMarks(slider: slider, level: sliders.level(of: slider, in: audio),
-                   color: slider.isOn(in: audio) ? slider.color : audio.gate || audio.automaticGain ? nil : .white.opacity(0.25))
+        LevelMarks(level: slider.level(in: audio), color: audio.gate ? GateSlider.color : .white.opacity(0.25))
         .contentShape(Rectangle().inset(by: -8))
         .gesture(DragGesture(minimumDistance: 0)
             .updating($isDragging) { _, isDragging, _ in isDragging = true }
@@ -207,30 +162,24 @@ private struct LevelSlider: View {
         .onChange(of: isDragging) { if !isDragging { (drag, _) = (nil, drag?.move.rest()) } }
         .focusable(interactions: .activate)
         .onMoveCommand { direction in
-            if direction == .up { SliderMove(slider, audio, sliders).step(up: true, in: &audio) }
-            if direction == .down { SliderMove(slider, audio, sliders).step(up: false, in: &audio) }
+            if direction == .up { SliderMove(slider, audio).step(up: true, in: &audio) }
+            if direction == .down { SliderMove(slider, audio).step(up: false, in: &audio) }
         }
-        .help(slider.help)
-        .accessibilityRepresentation {
-            VStack {
-                switch slider {
-                case .target: TargetRepresentation(audio: $audio)
-                case .threshold: GateRepresentation(audio: $audio)
-                }
-            }
-        }
+        .help("Threshold of the noise gate: swipe up or down with two fingers.\n\nWhile you are quieter than this, others do not hear you. The sound beside it still shows, dimmed below the line. Swipe up if others hear people around you. Swipe down if your own words are cut off. All the way down, the gate is off.")
+        .accessibilityRepresentation { VStack { GateRepresentation(audio: $audio) } }
     }
 
     private func follow(_ distance: CGFloat) {
-        let current = drag ?? LevelDrag(SliderMove(slider, audio, sliders), speed: Self.speed)
+        let current = drag ?? LevelDrag(SliderMove(slider, audio), speed: Self.speed)
         drag = current
         current.follow(distance, &audio)
     }
 }
 
-/// A slider's marks, one for each half dB, which go much faster than its line through the sound. The one that is closest to the
+/// The slider's marks, one for each half dB, which go much faster than its line through the sound. The one that is closest to the
 /// line gets long and gets its color, but only when it has been the closest for a moment, so not while the slider goes fast. It
-/// gets short again as soon as another one is closer. While only what this slider sets is off, all are short. With both off, each slider has a dim long one at the bottom.
+/// gets short again as soon as another one is closer. While
+/// the gate is off, a dim long one is at the bottom.
 @available(macOS 26.0, *)
 private struct LevelMarks: View {
     /// From one mark to the next.
@@ -238,10 +187,9 @@ private struct LevelMarks: View {
     /// How long a mark is the closest before it gets long.
     private static let delay = Duration.milliseconds(120)
 
-    let slider: SoundSlider
     let level: Double
-    /// Of the long mark, if there is one.
-    let color: Color?
+    /// Of the long mark.
+    let color: Color
     /// None until the closest one has been that for long enough.
     @State private var long: Int?
 
@@ -255,10 +203,8 @@ private struct LevelMarks: View {
                 let reach = Int(height / Self.step) + 1
                 ForEach(middle - reach...middle + reach, id: \.self) { index in
                     let y = line + (Double(index) - position) * Self.step
-                    LevelMark(isLong: color != nil && index == closest && index == long, color: color ?? slider.color,
-                              brightness: Self.brightness(min(y, height - y) / height),
-                              // The long one goes from the edge toward the sound.
-                              side: slider == .threshold ? .leading : .trailing)
+                    LevelMark(isLong: index == closest && index == long, color: color,
+                              brightness: Self.brightness(min(y, height - y) / height))
                         .opacity(Self.visible(min(y, height - y)))
                         .position(x: space.size.width / 2, y: y)
                         .transition(.identity)
@@ -287,7 +233,7 @@ private struct LevelMarks: View {
     }
 }
 
-/// A mark of a slider. It grows and gets its color in the same time however fast the slider goes.
+/// A mark of the slider. It grows and gets its color in the same time however fast the slider goes.
 @available(macOS 26.0, *)
 private struct LevelMark: View {
     private static let shortWidth: CGFloat = 11
@@ -297,7 +243,6 @@ private struct LevelMark: View {
     let color: Color
     /// While it is short.
     let brightness: Double
-    let side: Alignment
 
     var body: some View {
         // Only this part is animated. The brightness and the place go with the slider.
@@ -307,17 +252,18 @@ private struct LevelMark: View {
                 Capsule().fill(color).opacity(part)
             }
             .frame(width: Self.shortWidth + (Self.longWidth - Self.shortWidth) * part, height: 1 + 0.5 * part)
-            .frame(width: Self.longWidth, alignment: side)
+            // It grows toward the sound.
+            .frame(width: Self.longWidth, alignment: .leading)
         }
         .animation(.easeOut(duration: 0.1), value: isLong)
     }
 }
 
-/// A drag of a slider or its line.
+/// A drag of the slider or its line.
 @available(macOS 26.0, *)
 @MainActor
 private final class LevelDrag {
-    /// How far a line goes for 1 dB.
+    /// How far the line goes for 1 dB.
     nonisolated static let lineSpeed = (MicrophoneDots.top(of: 0, in: MicrophoneDots.height) - MicrophoneDots.top(of: 1, in: MicrophoneDots.height))
         / (DotMotion.scale.upperBound - DotMotion.scale.lowerBound)
 
@@ -334,57 +280,43 @@ private final class LevelDrag {
     }
 }
 
-/// What the sliders are set to, through the sound. The lines can be dragged too. One is gone while what it shows is off.
+/// The noise gate's level, through the sound. The line can be dragged too. It is gone while the gate is off.
 @available(macOS 26.0, *)
-private struct LevelLines: View {
-    private static let shown = [SoundSlider.target, .threshold]
-    /// How far above and below a line a drag can begin.
+private struct LevelLine: View {
+    /// How far above and below it a drag can begin.
     private static let reach: CGFloat = 8
 
     @Binding var audio: AudioSettings
-    let sliders: SoundSliders
+    let slider: GateSlider
     @State private var drag: LevelDrag?
     @GestureState private var isDragging = false
 
     var body: some View {
         GeometryReader { space in
-            let height = space.size.height
-            ZStack {
-                ForEach(Self.shown, id: \.self) { slider in
-                    Capsule()
-                        .fill(slider.color)
-                        .frame(width: space.size.width, height: 1.5)
-                        .position(x: space.size.width / 2, y: top(of: slider, in: height))
-                        .opacity(slider.isOn(in: audio) ? 1 : 0)
-                }
-            }
-            .contentShape(Path { path in
-                for slider in Self.shown where slider.isOn(in: audio) {
-                    path.addRect(CGRect(x: 0, y: top(of: slider, in: height) - Self.reach, width: space.size.width, height: 2 * Self.reach))
-                }
-            })
-            .gesture(DragGesture(minimumDistance: 0)
-                .updating($isDragging) { _, isDragging, _ in isDragging = true }
-                .onChanged { follow($0, in: height) }
-                .onEnded { follow($0, in: height) })
+            let top = MicrophoneDots.top(of: DotMotion.reach(slider.level(in: audio)), in: space.size.height)
+            Capsule()
+                .fill(GateSlider.color)
+                .frame(width: space.size.width, height: 1.5)
+                .position(x: space.size.width / 2, y: top)
+                .opacity(audio.gate ? 1 : 0)
+                .contentShape(Path { path in
+                    guard audio.gate else { return }
+                    path.addRect(CGRect(x: 0, y: top - Self.reach, width: space.size.width, height: 2 * Self.reach))
+                })
+                .gesture(DragGesture(minimumDistance: 0)
+                    .updating($isDragging) { _, isDragging, _ in isDragging = true }
+                    .onChanged { follow($0.translation.height) }
+                    .onEnded { follow($0.translation.height) })
         }
         .onChange(of: isDragging) { if !isDragging { (drag, _) = (nil, drag?.move.rest()) } }
         .accessibilityHidden(true)
     }
 
-    private func top(of slider: SoundSlider, in height: CGFloat) -> CGFloat {
-        MicrophoneDots.top(of: DotMotion.reach(sliders.level(of: slider, in: audio)), in: height)
-    }
-
-    /// It begins with the closer line.
-    private func follow(_ gesture: DragGesture.Value, in height: CGFloat) {
-        if drag == nil {
-            let distance = { abs(top(of: $0, in: height) - gesture.startLocation.y) }
-            guard let slider = Self.shown.filter({ $0.isOn(in: audio) }).min(by: { distance($0) < distance($1) }) else { return }
-            // The line goes fast, so a tick of the trackpad at each mark would be too much.
-            drag = LevelDrag(SliderMove(slider, audio, sliders, feel: 5), speed: LevelDrag.lineSpeed)
-        }
-        drag?.follow(gesture.translation.height, &audio)
+    private func follow(_ distance: CGFloat) {
+        // The line goes fast, so a tick of the trackpad at each mark would be too much.
+        let current = drag ?? LevelDrag(SliderMove(slider, audio, feel: 5), speed: LevelDrag.lineSpeed)
+        drag = current
+        current.follow(distance, &audio)
     }
 }
 
@@ -406,8 +338,8 @@ private struct MicrophoneDots: View {
     let levels: AudioLevels?
     /// How high the noise gate's line is, from 0 to 1.
     let threshold: Double
-    /// The switches' size, and how far they are under the top. They are at the right.
-    let cover: (size: CGSize, top: CGFloat)
+    /// The switches' size, and how far their top right corner is right of and under that of the sound.
+    let cover: (size: CGSize, corner: CGSize)
     let isRunning: Bool
     let motion: DotMotion
 
@@ -449,7 +381,7 @@ private struct MicrophoneDots: View {
                         context.fill(dimmed, with: .color(.white.opacity(0.3)))
                     }
                     // One picture becomes the other over a soft edge.
-                    let covered = CGRect(origin: CGPoint(x: size.width - cover.size.width, y: cover.top), size: cover.size)
+                    let covered = CGRect(origin: CGPoint(x: size.width + cover.corner.width - cover.size.width, y: cover.corner.height), size: cover.size)
                         .insetBy(dx: -Self.halo, dy: -Self.halo)
                     func mask(_ layer: inout GraphicsContext) {
                         layer.addFilter(.blur(radius: Self.halo / 2))
@@ -478,7 +410,7 @@ private struct MicrophoneDots: View {
 @available(macOS 26.0, *)
 @MainActor
 private final class DotMotion {
-    /// In dBFS, from no height to all of it. The sliders go over all of it.
+    /// In dBFS, from no height to all of it. The slider goes over all of it.
     nonisolated static let scale = AudioSettings.levelRange
     /// At each end the columns get lower over this part of the width.
     private static let end = 0.2
