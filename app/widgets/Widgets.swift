@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-import AppIntents
 import ImageIO
 import SwiftUI
 import WidgetKit
@@ -14,34 +13,13 @@ struct VRChatWidgets: WidgetBundle {
 
 // MARK: - Pictures
 
-/// What the user chooses under Edit in the widget's menu.
-enum PictureSource: String, AppEnum {
-    case both, artwork, screenshots
-
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Pictures"
-    static let caseDisplayRepresentations: [PictureSource: DisplayRepresentation] = [
-        .both: "Artwork and My Screenshots",
-        .artwork: "Artwork",
-        .screenshots: "My Screenshots",
-    ]
-}
-
-struct PicturesIntent: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "Pictures"
-    static let description = IntentDescription("Choose what the widget shows.")
-
-    @Parameter(title: "Show", default: .both)
-    var source: PictureSource
-}
-
 struct PicturesWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: WidgetData.picturesKind, intent: PicturesIntent.self,
-                               provider: PicturesProvider()) { entry in
+        StaticConfiguration(kind: WidgetData.picturesKind, provider: PicturesProvider()) { entry in
             PictureView(entry: entry)
         }
         .configurationDisplayName("Pictures")
-        .description("Photos by VRChat players and your newest screenshots, a different one each hour. Edit the widget to choose.")
+        .description("Photos by VRChat players and your newest screenshots. Click the widget to see them all and to choose what it shows.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
         .containerBackgroundRemovable(false)
@@ -56,83 +34,77 @@ struct PictureEntry: TimelineEntry {
     var image: CGImage?
 }
 
-struct PicturesProvider: AppIntentTimelineProvider {
-    private static let hour: TimeInterval = 3600
+struct PicturesProvider: TimelineProvider {
     private static let entriesPerTimeline = 8
 
     func placeholder(in context: Context) -> PictureEntry { PictureEntry(date: .now) }
-
-    /// None if the widget shows only artworks. Without screenshots it always does.
-    private static func pictures(for intent: PicturesIntent) -> [WidgetData.Picture] {
-        intent.source == .artwork ? [] : WidgetData.pictures()
-    }
 
     private enum Choice {
         case picture(WidgetData.Picture), artwork(WidgetData.Artwork)
     }
 
-    /// In random order. Up to half are screenshots, so that a few do not get lost among the artworks.
-    private static func mix(_ pictures: [WidgetData.Picture]) -> [Choice] {
-        let pictures = pictures.shuffled().prefix(entriesPerTimeline / 2)
-        let artworks = WidgetData.artworks.shuffled().prefix(entriesPerTimeline - pictures.count)
-        return (pictures.map(Choice.picture) + artworks.map(Choice.artwork)).shuffled()
-    }
-
-    private static func entry(at date: Date, _ choice: Choice, filling size: CGSize) -> PictureEntry {
-        switch choice {
-        case .picture(let picture): entry(at: date, [picture], filling: size)
-        case .artwork(let artwork): entry(at: date, artwork, filling: size)
-        }
-    }
-
-    func snapshot(for intent: PicturesIntent, in context: Context) async -> PictureEntry {
-        let pictures = Self.pictures(for: intent)
-        if intent.source != .screenshots, let choice = Self.mix(pictures).first {
-            return Self.entry(at: .now, choice, filling: context.displaySize)
-        }
-        return Self.entry(at: .now, pictures, filling: context.displaySize)
-    }
-
-    func timeline(for intent: PicturesIntent, in context: Context) async -> Timeline<PictureEntry> {
-        let now = Date.now, pictures = Self.pictures(for: intent)
-        guard intent.source == .screenshots, let newest = pictures.first else {
-            // The launcher reloads the widget when there are new screenshots.
-            let entries = Self.mix(pictures).enumerated().map { index, choice in
-                Self.entry(at: now + Double(index) * Self.hour, choice, filling: context.displaySize)
+    /// The next pictures, one for each interval. The launcher reloads the widget when there are new
+    /// screenshots, and the viewer when the user changes the settings.
+    private static func choices(_ settings: WidgetData.Settings, at date: Date) -> [Choice] {
+        if !settings.changes { return kept(settings).map { [$0] } ?? [] }
+        let artworks = WidgetData.artworks().list.shuffled()
+        let pictures = settings.source == .artwork ? [] : WidgetData.pictures()
+        guard let newest = pictures.first else { return artworks.prefix(entriesPerTimeline).map(Choice.artwork) }
+        if settings.source == .screenshots {
+            guard settings.order == .newest else {
+                return pictures.shuffled().prefix(entriesPerTimeline).map(Choice.picture)
             }
-            return Timeline(entries: entries, policy: .after(now + Double(entries.count) * Self.hour))
+            // A new picture comes first, then older ones.
+            let start = max(newest.date, settings.saved)
+            let step = Int(max(0, date.timeIntervalSince(start)) / (Double(settings.interval) * 60))
+            return (0..<min(entriesPerTimeline, pictures.count)).map { .picture(pictures[(step + $0) % pictures.count]) }
         }
-        // A new picture stays for its first hour.
-        let start = min(newest.date, now)
-        let hours = (now.timeIntervalSince(start) / Self.hour).rounded(.down)
-        let changes = pictures.count > 1 ? Self.entriesPerTimeline : 1
-        let entries = (0..<changes).map { index in
-            let date = index == 0 ? now : start.addingTimeInterval((hours + Double(index)) * Self.hour)
-            return Self.entry(at: date, pictures, filling: context.displaySize)
-        }
-        return Timeline(entries: entries, policy: pictures.count > 1 ? .atEnd : .never)
+        // Up to half are screenshots, so that a few do not get lost among the artworks.
+        let mine = pictures.shuffled().prefix(entriesPerTimeline / 2)
+        return (mine.map(Choice.picture) + artworks.prefix(entriesPerTimeline - mine.count).map(Choice.artwork)).shuffled()
     }
 
-    static func entry(at date: Date, _ pictures: [WidgetData.Picture], filling size: CGSize) -> PictureEntry {
-        let hours = pictures.first.map { Int(max(0, date.timeIntervalSince($0.date)) / hour) } ?? 0
-        // A picture that cannot be read is skipped.
-        for offset in pictures.indices {
-            let picture = pictures[(hours + offset) % pictures.count]
-            if let image = autoreleasepool(invoking: { image(picture.copy, filling: size) }) {
+    /// The one picture of a widget that never changes: the user's choice, or one that stays the same until
+    /// the settings change.
+    private static func kept(_ settings: WidgetData.Settings) -> Choice? {
+        let artworks = WidgetData.artworks().list, pictures = WidgetData.pictures()
+        if let picture = pictures.first(where: { $0.original == settings.kept }) { return .picture(picture) }
+        if let artwork = artworks.first(where: { $0.id == settings.kept }) { return .artwork(artwork) }
+        if settings.source == .screenshots, settings.order == .newest, let newest = pictures.first { return .picture(newest) }
+        var all: [Choice] = settings.source == .artwork ? [] : pictures.map(Choice.picture)
+        if settings.source != .screenshots || all.isEmpty { all += artworks.map(Choice.artwork) }
+        guard !all.isEmpty else { return nil }
+        return all[Int(max(0, settings.saved.timeIntervalSinceReferenceDate)) % all.count]
+    }
+
+    private static func entry(at date: Date, _ choice: Choice?, filling size: CGSize) -> PictureEntry {
+        switch choice {
+        case .picture(let picture):
+            if let image = image(picture.copy, filling: size) {
                 return PictureEntry(date: date, picture: picture, image: image)
             }
+            // It cannot be read, or the launcher deleted it.
+            return entry(at: date, WidgetData.artworks().list.randomElement().map(Choice.artwork), filling: size)
+        case .artwork(let artwork):
+            let image = image(WidgetData.artworks().folder.appending(path: artwork.file), filling: size)
+            return PictureEntry(date: date, artwork: image == nil ? nil : artwork, image: image)
+        case nil: return PictureEntry(date: date)
         }
-        return entry(at: date, WidgetData.artworks.randomElement(), filling: size)
     }
 
-    private static func entry(at date: Date, _ artwork: WidgetData.Artwork?, filling size: CGSize) -> PictureEntry {
-        guard let artwork else { return PictureEntry(date: date) }
-        // The launcher saves them in its folder. The extension's own are for the time before that.
-        let folders = [WidgetData.artworksFolder, Bundle.main.resourceURL?.appending(path: "Artworks")].compactMap(\.self)
-        let image = folders.lazy.compactMap { folder in
-            autoreleasepool { Self.image(folder.appending(path: "\(artwork.id).jpg"), filling: size) }
-        }.first
-        return PictureEntry(date: date, artwork: image == nil ? nil : artwork, image: image)
+    func getSnapshot(in context: Context, completion: @escaping (PictureEntry) -> Void) {
+        completion(Self.entry(at: .now, Self.choices(.load(), at: .now).first, filling: context.displaySize))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<PictureEntry>) -> Void) {
+        let now = Date.now, settings = WidgetData.Settings.load(), interval = Double(settings.interval) * 60
+        let entries = Self.choices(settings, at: now).enumerated().map { index, choice in
+            autoreleasepool { Self.entry(at: now + Double(index) * interval, choice, filling: context.displaySize) }
+        }
+        guard !entries.isEmpty else {
+            return completion(Timeline(entries: [PictureEntry(date: now)], policy: .after(now + 3600)))
+        }
+        completion(Timeline(entries: entries, policy: !settings.changes ? .never : .after(now + Double(entries.count) * interval)))
     }
 
     /// The picture, no larger than it needs to be to fill the widget on a Retina display.
@@ -250,18 +222,22 @@ struct PlayTimeProvider: TimelineProvider {
 
 struct PlayTimeView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var colorScheme
     var entry: PlayTimeEntry
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = PlayCalendar(size: geometry.size, showsMonths: family != .systemSmall, today: entry.date)
+            let layout = PlayCalendar(size: geometry.size, today: entry.date)
             let times = layout.days.map { entry.playTime[WidgetData.day($0)] ?? 0 }
             let played = times.count { $0 > 0 }, days = played == 1 ? "1 day" : "\(played) days"
             let today = entry.playTime[WidgetData.day(entry.date)] ?? 0, total = times.reduce(0, +)
+            let day = WidgetData.day(entry.date), month = entry.playTime.filter { $0.key.prefix(7) == day.prefix(7) }
+                .values.reduce(0, +)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("\(Self.time(today, .narrow)) today")
-                        .font(.headline)
+                    Text(family == .systemSmall ? "\(Self.time(month, .narrow)) this month" : "\(Self.time(today, .narrow)) today")
+                        .font(.callout)
+                        .minimumScaleFactor(0.8)
                     Spacer(minLength: 4)
                     if family != .systemSmall {
                         Text("\(Self.time(total, .narrow)) in \(days)")
@@ -271,16 +247,17 @@ struct PlayTimeView: View {
                 }
                 .lineLimit(1)
                 .frame(height: PlayCalendar.headerHeight, alignment: .top)
-                PlayWeeks(layout: layout, playTime: entry.playTime)
+                PlayWeeks(layout: layout, playTime: entry.playTime, scale: PlayScale(entry.playTime, today: entry.date))
             }
             .accessibilityElement()
             .accessibilityLabel("VRChat play time")
             .accessibilityValue("""
-                \(Self.time(today, .wide)) today. In the last \(layout.weeks.count) weeks, \
+                \(Self.time(today, .wide)) today, \(Self.time(month, .wide)) this month. In the last \(layout.weeks.count) weeks, \
                 \(Self.time(total, .wide)) in \(days).
                 """)
         }
-        .containerBackground(.background, for: .widget)
+        // GitHub's page colors, which its empty days are made for.
+        .containerBackground(colorScheme == .dark ? Color(hex: 0x0d1117) : .white, for: .widget)
     }
 
     /// In hours and minutes. Less than a minute counts as one.
@@ -294,19 +271,17 @@ struct PlayCalendar {
     static let headerHeight: CGFloat = 24
     static let monthHeight: CGFloat = 14
     /// The space between two days, as a part of `pitch`.
-    static let gap: CGFloat = 0.18
+    static let gap: CGFloat = 3 / 13
 
-    var showsMonths: Bool
     /// The distance from one day to the next.
     var pitch: CGFloat
     /// Each week's first day, oldest first.
     private(set) var weeks: [Date] = []
     private var today: Date
 
-    init(size: CGSize, showsMonths: Bool, today: Date) {
-        self.showsMonths = showsMonths
+    init(size: CGSize, today: Date) {
         self.today = today
-        let height = size.height - Self.headerHeight - (showsMonths ? Self.monthHeight : 0)
+        let height = size.height - Self.headerHeight - Self.monthHeight
         let fitting = max(1, height / 7)
         // Whole weeks from edge to edge. The last has no space after it.
         let columns = max(1, Int((size.width / fitting + Self.gap).rounded(.up)))
@@ -323,41 +298,58 @@ struct PlayCalendar {
         (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: start) }.filter { $0 <= today }
     }
 
+    /// A label needs the space of three weeks. In the last ones it ends with its week.
+    func endsWithWeek(at index: Int) -> Bool { index + 2 >= weeks.count }
+
     /// The month above a week: the first week, and each that has a month's first day.
     func month(above index: Int) -> String? {
         let calendar = Calendar.current
         func newMonth(_ start: Date) -> Date? { days(from: start).first { calendar.component(.day, from: $0) == 1 } }
         if let first = newMonth(weeks[index]) {
-            // A label needs the space of three weeks.
-            return index + 2 < weeks.count ? first.formatted(.dateTime.month(.abbreviated)) : nil
+            return first.formatted(.dateTime.month(.abbreviated))
         }
         guard index == 0, !weeks.dropFirst().prefix(2).contains(where: { newMonth($0) != nil }) else { return nil }
         return weeks[0].formatted(.dateTime.month(.abbreviated))
     }
 }
 
+/// GitHub's four steps: equal parts of the time from nothing to the longest day of the last year. A year with
+/// very few much longer days would look pale, so the longest 1% of the days played do not count.
+struct PlayScale {
+    private var longest: Int
+
+    init(_ playTime: [String: Int], today: Date) {
+        let first = Calendar.current.date(byAdding: .year, value: -1, to: today).map(WidgetData.day) ?? ""
+        let times = playTime.filter { $0.key > first && $0.value > 0 }.values.sorted()
+        longest = times.isEmpty ? 1 : times[(times.count * 99 + 99) / 100 - 1]
+    }
+
+    /// 0 for a day without VRChat, else 1 to 4.
+    func level(_ seconds: Int) -> Int { min(4, (max(0, seconds) * 4 + longest - 1) / longest) }
+}
+
 struct PlayWeeks: View {
     var layout: PlayCalendar
     var playTime: [String: Int]
+    var scale: PlayScale
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             ForEach(Array(layout.weeks.enumerated()), id: \.offset) { index, start in
                 VStack(spacing: 0) {
-                    if layout.showsMonths {
-                        Color.clear
-                            .frame(height: PlayCalendar.monthHeight)
-                            .overlay(alignment: .topLeading) {
-                                if let month = layout.month(above: index) {
-                                    Text(month)
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(.secondary)
-                                        .fixedSize()
-                                }
+                    Color.clear
+                        .frame(height: PlayCalendar.monthHeight)
+                        .overlay(alignment: layout.endsWithWeek(at: index) ? .topTrailing : .topLeading) {
+                            if let month = layout.month(above: index) {
+                                Text(month)
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
+                                    .padding(.trailing, layout.endsWithWeek(at: index) ? layout.pitch * PlayCalendar.gap : 0)
                             }
-                    }
+                        }
                     ForEach(layout.days(from: start), id: \.self) { day in
-                        DayCell(seconds: playTime[WidgetData.day(day)] ?? 0, size: layout.pitch * (1 - PlayCalendar.gap))
+                        DayCell(level: scale.level(playTime[WidgetData.day(day)] ?? 0), size: layout.pitch * (1 - PlayCalendar.gap))
                             .frame(width: layout.pitch, height: layout.pitch, alignment: .topLeading)
                     }
                 }
@@ -370,28 +362,31 @@ struct PlayWeeks: View {
 struct DayCell: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.widgetRenderingMode) private var renderingMode
-    var seconds: Int
+    var level: Int
     var size: CGFloat
 
-    /// One hue, further from the background with more time: up to 1, 2 and 4 hours, and more.
-    private static let light: [UInt32] = [0x84b9f3, 0x338ced, 0x1b64be, 0x0e3d7e]
-    private static let dark: [UInt32] = [0x1757ac, 0x257de0, 0x6aabf1, 0xb6d5f8]
+    /// The blue that GitHub's contribution graph has for winter, from its style sheets.
+    private static let light: [UInt32] = [0xeff2f5, 0xb6e3ff, 0x54aeff, 0x0969da, 0x0a3069]
+    private static let dark: [UInt32] = [0x151b23, 0x0c2d6b, 0x1158c7, 0x58a6ff, 0xcae8ff]
     /// Where macOS replaces the colors, only opacity remains.
-    private static let opacities = [0.35, 0.55, 0.78, 1]
-
-    private var level: Int { [1, 2, 4].count { seconds >= $0 * 3600 } }
+    private static let opacities = [0.09, 0.35, 0.55, 0.78, 1]
 
     private var style: Color {
-        guard seconds > 0 else { return .primary.opacity(0.09) }
         guard renderingMode == .fullColor else { return .primary.opacity(Self.opacities[level]) }
-        let hex = (colorScheme == .dark ? Self.dark : Self.light)[level]
-        return Color(red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 0xff) / 255, blue: Double(hex & 0xff) / 255)
+        return Color(hex: (colorScheme == .dark ? Self.dark : Self.light)[level])
     }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-            .fill(style)
+        let shape = RoundedRectangle(cornerRadius: size * 0.2)
+        shape.fill(style)
+            .overlay { shape.strokeBorder(Color(hex: colorScheme == .dark ? 0x010409 : 0x1f2328).opacity(0.05), lineWidth: 0.5) }
             .frame(width: size, height: size)
-            .widgetAccentable(seconds > 0)
+            .widgetAccentable(level > 0)
+    }
+}
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 0xff) / 255, blue: Double(hex & 0xff) / 255)
     }
 }

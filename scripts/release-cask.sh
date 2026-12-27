@@ -71,7 +71,7 @@ cask "vrchat-for-mac" do
 
   # The launcher shuts Steam and the virtual machine down before it quits. Wait for that, so
   # the app is not removed under a running virtual machine.
-  uninstall quit:   "org.vfm.launcher",
+  uninstall quit:   ["org.vfm.launcher", "org.vfm.launcher.pictures"],
             script: {
               executable: "/bin/sh",
               args:       [
@@ -90,7 +90,9 @@ cask "vrchat-for-mac" do
     "~/Library/Caches/vfm",
     "~/Library/Containers/org.vfm.launcher.widgets",
     "~/Library/Logs/VRChat for Mac",
+    "~/Library/Preferences/org.vfm.launcher.pictures.plist",
     "~/Library/Preferences/org.vfm.launcher.plist",
+    "~/Library/Saved Application State/org.vfm.launcher.pictures.savedState",
     "~/Library/Saved Application State/org.vfm.launcher.savedState",
   ]
 

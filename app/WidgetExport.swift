@@ -10,7 +10,6 @@ final class WidgetExport: @unchecked Sendable {
     private static let saveInterval: TimeInterval = 15 * 60
     /// The largest picture of VRChat's camera, 8K, takes less.
     private static let maximumPictureBytes: off_t = 128 << 20
-    private static let pictureTypes: Set = ["png", "jpg", "jpeg"]
 
     private let queue = DispatchQueue(label: "org.vfm.launcher.widgets", qos: .utility)
     /// Only used on `queue`.
@@ -77,14 +76,8 @@ final class WidgetExport: @unchecked Sendable {
     func follow(_ folders: [String]) {
         queue.async {
             self.stopWatching()
-            // The guest can write in these folders, but it cannot choose them. Links in the chosen
-            // path are the user's, and later ones are not followed.
-            self.folders = folders.compactMap { folder in
-                guard let path = realpath(folder, nil) else { return nil }
-                defer { free(path) }
-                return String(cString: path)
-            }
-            Self.saveArtworks()
+            self.folders = Screenshot.resolve(folders)
+            ArtworkStore.saveBundled()
             self.updatePictures()
             self.watch()
         }
@@ -127,23 +120,24 @@ final class WidgetExport: @unchecked Sendable {
                                                 attributes: [.posixPermissions: 0o700])
     }
 
-    /// The folder always matches the app's, so an update also removes artworks.
-    private static func saveArtworks() {
-        guard let source = Bundle.main.builtInPlugInsURL?
-            .appending(path: "VRChatWidgets.appex/Contents/Resources/Artworks", directoryHint: .isDirectory) else { return }
-        let files = FileManager.default, destination = WidgetData.artworksFolder
-        guard !files.contentsEqual(atPath: source.path, andPath: destination.path) else { return }
-        do {
-            try createFolder(WidgetData.folder)
-            if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
-            try files.copyItem(at: source, to: destination)
-        } catch {
-            NSLog("Could not save the artworks for the widgets. %@", error.localizedDescription)
+    /// What the viewer asks for in a process of its own: macOS reloads widgets only for their app.
+    static func update(_ folders: [String], fetchArtworks: Bool) async {
+        let export = WidgetExport()
+        await withCheckedContinuation { done in
+            export.queue.async {
+                export.folders = Screenshot.resolve(folders)
+                ArtworkStore.saveBundled()
+                export.updatePictures {
+                    WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.picturesKind)
+                    done.resume()
+                }
+            }
         }
+        if fetchArtworks { await ArtworkStore.fetch() }
     }
 
     /// Copies the pictures if the user has a widget for them, and deletes the copies if not.
-    private func updatePictures() {
+    private func updatePictures(done: (() -> Void)? = nil) {
         WidgetCenter.shared.getCurrentConfigurations { result in
             self.queue.async {
                 switch result {
@@ -155,6 +149,7 @@ final class WidgetExport: @unchecked Sendable {
                 case .failure(let error):
                     NSLog("Could not look for widgets. %@", error.localizedDescription)
                 }
+                done?()
             }
         }
     }
@@ -162,16 +157,18 @@ final class WidgetExport: @unchecked Sendable {
     private func copyPictures() {
         do {
             try Self.createFolder(WidgetData.picturesFolder)
-            let found = folders.flatMap(Self.pictures).sorted { $0.date > $1.date }
             var pictures: [WidgetData.Picture] = []
-            for picture in found where pictures.count < Self.maximumPictures {
+            let kept = WidgetData.Settings.load().kept
+            for screenshot in Screenshot.list(in: folders)
+            where pictures.count < Self.maximumPictures || screenshot.url.path == kept {
+                let picture = Self.picture(screenshot)
                 if Self.copy(picture) { pictures.append(picture) }
             }
             guard pictures != WidgetData.pictures() else { return }
             try JSONEncoder().encode(pictures).write(to: WidgetData.picturesFile, options: .atomic)
-            let kept = Set(pictures.map(\.file))
+            let names = Set(pictures.map(\.file))
             for name in try FileManager.default.contentsOfDirectory(atPath: WidgetData.picturesFolder.path)
-            where !kept.contains(name) {
+            where !names.contains(name) {
                 try? FileManager.default.removeItem(at: WidgetData.picturesFolder.appending(path: name))
             }
             WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.picturesKind)
@@ -180,26 +177,13 @@ final class WidgetExport: @unchecked Sendable {
         }
     }
 
-    /// The pictures in a screenshots folder and its months ("2026-12"), where the guest puts them.
-    private static func pictures(in folder: String) -> [WidgetData.Picture] {
-        let files = FileManager.default
-        let root = URL(filePath: folder, directoryHint: .isDirectory)
-        let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
-        func contents(_ url: URL) -> [URL] {
-            (try? files.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)) ?? []
-        }
-        let top = contents(root)
-        let months = top.filter { $0.lastPathComponent.range(of: "^[0-9]{4}-[0-9]{2}$", options: .regularExpression) != nil }
-        return (top + months.flatMap(contents)).compactMap { url in
-            let type = url.pathExtension.lowercased()
-            guard pictureTypes.contains(type), let values = try? url.resourceValues(forKeys: Set(keys)),
-                  values.isRegularFile == true, let date = values.contentModificationDate,
-                  let size = values.fileSize, size > 0 else { return nil }
-            // The same picture keeps its name, so it is copied once.
-            let identity = SHA256.hash(data: Data("\(url.path)|\(size)|\(date.timeIntervalSince1970)".utf8))
-            let name = identity.prefix(16).map { String(format: "%02x", $0) }.joined()
-            return WidgetData.Picture(file: "\(name).\(type)", original: url.path, date: date)
-        }
+    /// The same picture keeps its name, so it is copied once.
+    private static func picture(_ screenshot: Screenshot) -> WidgetData.Picture {
+        let path = screenshot.url.path
+        let identity = SHA256.hash(data: Data("\(path)|\(screenshot.size)|\(screenshot.modified.timeIntervalSince1970)".utf8))
+        let name = identity.prefix(16).map { String(format: "%02x", $0) }.joined()
+        return WidgetData.Picture(file: "\(name).\(screenshot.url.pathExtension.lowercased())", original: path,
+                                  date: screenshot.taken)
     }
 
     /// Only the sandboxed extension decodes the picture, because the guest wrote it. The copy is a

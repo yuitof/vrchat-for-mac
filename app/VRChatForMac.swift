@@ -125,8 +125,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     static let shared = Runtime()
-    static let defaultScreenshotsFolder = FileManager.default.homeDirectoryForCurrentUser
-        .appending(path: "Pictures/VRChat", directoryHint: .isDirectory).path
+    static let defaultScreenshotsFolder = Screenshot.defaultFolder
 
     /// Set when the user starts VRChat from the first-run Settings window.
     private static let completedFirstRunSetupKey = "completedFirstRunSetup"
@@ -174,14 +173,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     /// The default folder, the saved one and those the user chose in this launcher's panel, if they
     /// still exist. The sidebar lists them and can save no others.
     private var screenshotsFolders: [String] {
-        let saved = savedConfiguration.screenshotsFolder
-        let chosen = UserDefaults.standard.stringArray(forKey: "screenshotsFolders") ?? []
-        let others = chosen.filter { folder in
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory) && isDirectory.boolValue
-        }
-        return ([Self.defaultScreenshotsFolder] + (others.contains(saved) ? [] : [saved]) + others)
-            .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        Screenshot.folders(.standard)
     }
     private weak var folderPanel: NSOpenPanel?
     private let widgets = WidgetExport()
@@ -975,6 +967,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             NSLog("Could not prepare the VRChat screenshot folder. %@", error.localizedDescription)
         }
         widgets.follow(screenshotsFolders)
+        Task { await ArtworkStore.fetch() }
         if launchConfiguration.diskCapacityGiB > 0 {
             arguments += ["--disk-capacity-gib", String(launchConfiguration.diskCapacityGiB)]
         }
@@ -2042,17 +2035,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
 
-    /// A click on the picture widget opens the app with the link of the picture or artwork.
+    /// A click on the picture widget opens the app with the link of the picture or artwork, for the viewer.
     @objc private func openPicture(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-        let link = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue
-        // Only what this app has for the widget. The link names a copy or an artwork, not a path or a page.
-        if let picture = WidgetData.pictures().first(where: { $0.link?.absoluteString == link }) {
-            let original = URL(filePath: picture.original)
-            NSWorkspace.shared.open(FileManager.default.fileExists(atPath: original.path) ? original : picture.copy)
-        } else if let page = WidgetData.artworks.first(where: { $0.link?.absoluteString == link })?.page {
-            NSWorkspace.shared.open(page)
+        if let link = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+           link.hasPrefix(WidgetData.pictureScheme + ":") {
+            let viewer = Bundle.main.bundleURL.appending(path: "Contents/Helpers/VRChat Pictures.app")
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSApp.yieldActivation(toApplicationWithBundleIdentifier: Bundle(url: viewer)?.bundleIdentifier ?? "")
+            // At once, because this app may not have finished launching and is about to quit.
+            let opened = DispatchSemaphore(value: 0)
+            if let url = URL(string: link) {
+                NSWorkspace.shared.open([url], withApplicationAt: viewer, configuration: configuration) { _, error in
+                    if let error { NSLog("Could not open the pictures. %@", error.localizedDescription) }
+                    opened.signal()
+                }
+                _ = opened.wait(timeout: .now() + 10)
+            }
         }
-        // Looking at a picture does not start VRChat.
+        // Looking at pictures does not start VRChat.
         if !launched { NSApp.terminate(nil) }
     }
 
@@ -2332,6 +2333,19 @@ extension NSScreen {
 }
 
 @main
+enum Main {
+    @MainActor static func main() {
+        // The viewer runs this for the widgets. It has no window or Dock icon.
+        guard CommandLine.arguments.contains("--update-widgets") else { return VRChatForMacApp.main() }
+        Task.detached {
+            await WidgetExport.update(Screenshot.folders(.standard),
+                                      fetchArtworks: CommandLine.arguments.contains("--fetch-artworks"))
+            exit(0)
+        }
+        dispatchMain()
+    }
+}
+
 struct VRChatForMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 

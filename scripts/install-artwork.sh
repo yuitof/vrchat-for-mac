@@ -2,7 +2,7 @@
 # Add the VRChat and Steam artwork to an installed VRChat.app on this Mac: the splash images,
 # the Steam logo for the sign-in window and the app icon. The artwork never ships with the app
 # (docs/licensing.md §5-6), so the installer runs this on each Mac. It downloads the files from
-# VRChat's Press Kit and Valve's About page, checks their SHA-256 hashes, makes the icon and signs
+# VRChat's Press Kit and Valve's About page, checks their SHA-256 hashes, makes the icons and signs
 # the app again. A file that cannot be downloaded is left out with a warning; the app then shows
 # the plain splash or sign-in window. Running it again replaces what it can download and keeps
 # the rest.
@@ -102,38 +102,61 @@ if [ -z "$press_kit" ] && ! download 'the Steam logo' \
   - the Steam logo"
 fi
 
-# Make the icon before touching the app.
-icon_dir="$work/icon"
-icon_name=
-if [ -f "$work/VRChat Logo Black.svg" ]; then
-    mkdir "$icon_dir"
-    "$icon_tool" prepare "$work/VRChat Logo Black.svg" "$icon_dir/Blue Gradient.icon"
-    # Any installed Xcode compiles the Liquid Glass icon (Xcode 26 or later reads .icon files),
-    # tried in find-xcode.sh's order. The Command Line Tools have no actool.
-    sh "$(dirname -- "$0")/find-xcode.sh" > "$work/xcodes" || true
+# Makes an icon in the new folder DIR: AppIcon.icns and, with Xcode, Assets.car and the icon's name in
+# the file "name". OPTION is empty or --white.
+make_icon() {
+    mkdir "$1"
+    # Without quotes, an empty option is no argument.
+    # shellcheck disable=SC2086
+    "$icon_tool" prepare $3 "$work/VRChat Logo Black.svg" "$1/$2.icon"
     tried_xcode=no
     while IFS= read -r developer; do
         [ -x "$developer/usr/bin/actool" ] || continue
         tried_xcode=yes
-        if DEVELOPER_DIR=$developer xcrun actool --compile "$icon_dir" --platform macosx \
-            --minimum-deployment-target 26.0 --app-icon 'Blue Gradient' --target-device mac \
-            --output-partial-info-plist "$icon_dir/IconInfo.plist" "$icon_dir/Blue Gradient.icon" \
+        if DEVELOPER_DIR=$developer xcrun actool --compile "$1" --platform macosx \
+            --minimum-deployment-target 26.0 --app-icon "$2" --target-device mac \
+            --output-partial-info-plist "$1/IconInfo.plist" "$1/$2.icon" \
             >/dev/null 2>"$work/actool.log" &&
-            [ -s "$icon_dir/Assets.car" ] && [ -s "$icon_dir/Blue Gradient.icns" ]; then
-            icon_name=$(plutil -extract CFBundleIconName raw "$icon_dir/IconInfo.plist")
-            mv "$icon_dir/Blue Gradient.icns" "$icon_dir/AppIcon.icns"
-            break
+            [ -s "$1/Assets.car" ] && [ -s "$1/$2.icns" ]; then
+            plutil -extract CFBundleIconName raw "$1/IconInfo.plist" > "$1/name"
+            mv "$1/$2.icns" "$1/AppIcon.icns"
+            return
         fi
-        rm -f -- "$icon_dir/Assets.car" "$icon_dir/Blue Gradient.icns" "$icon_dir/IconInfo.plist"
+        rm -f -- "$1/Assets.car" "$1/$2.icns" "$1/IconInfo.plist"
     done < "$work/xcodes"
-    if [ "$tried_xcode" = yes ] && [ -z "$icon_name" ]; then
+    if [ "$tried_xcode" = yes ]; then
         printf 'Xcode could not compile the Liquid Glass icon. Using the plain icon.\n' >&2
         tail -n 5 "$work/actool.log" >&2 2>/dev/null || true
         if grep -qi license "$work/actool.log" 2>/dev/null; then
             printf 'Accept the Xcode license (sudo xcodebuild -license accept), then run the installer again.\n' >&2
         fi
     fi
-    [ -n "$icon_name" ] || "$icon_tool" render "$icon_dir/Blue Gradient.icon" "$icon_dir/AppIcon.icns"
+    "$icon_tool" render "$1/$2.icon" "$1/AppIcon.icns"
+}
+
+# Puts the icon in DIR into the app with CONTENTS.
+add_icon() {
+    rm -f -- "$2/Resources/Assets.car"
+    plutil -remove CFBundleIconFile "$2/Info.plist" 2>/dev/null || true
+    plutil -remove CFBundleIconName "$2/Info.plist" 2>/dev/null || true
+    cp -- "$1/AppIcon.icns" "$2/Resources/AppIcon.icns"
+    plutil -insert CFBundleIconFile -string AppIcon.icns "$2/Info.plist"
+    if [ -s "$1/name" ]; then
+        cp -- "$1/Assets.car" "$2/Resources/Assets.car"
+        plutil -insert CFBundleIconName -string "$(cat "$1/name")" "$2/Info.plist"
+    fi
+}
+
+# Make the icons before touching the app. The picture viewer inside it has a white one.
+viewer="$contents/Helpers/VRChat Pictures.app"
+icon_dir="$work/icon"
+viewer_icon_dir="$work/viewer-icon"
+if [ -f "$work/VRChat Logo Black.svg" ]; then
+    # Any installed Xcode compiles the Liquid Glass icon (Xcode 26 or later reads .icon files),
+    # tried in find-xcode.sh's order. The Command Line Tools have no actool.
+    sh "$(dirname -- "$0")/find-xcode.sh" > "$work/xcodes" || true
+    make_icon "$icon_dir" 'Blue Gradient' ''
+    [ ! -d "$viewer" ] || make_icon "$viewer_icon_dir" 'White Gradient' --white
 fi
 
 # Replace each piece of an earlier run's artwork that has a new version, then sign the app again.
@@ -150,18 +173,12 @@ if [ -f "$work/steam.svg" ]; then
 elif [ -n "$press_kit" ]; then
     rm -f -- "$resources/SteamLogo.svg"
 fi
-if [ -f "$icon_dir/AppIcon.icns" ]; then
-    rm -f -- "$resources/Assets.car"
-    plutil -remove CFBundleIconFile "$plist" 2>/dev/null || true
-    plutil -remove CFBundleIconName "$plist" 2>/dev/null || true
-    cp -- "$icon_dir/AppIcon.icns" "$resources/AppIcon.icns"
-    plutil -insert CFBundleIconFile -string AppIcon.icns "$plist"
-    if [ -n "$icon_name" ]; then
-        cp -- "$icon_dir/Assets.car" "$resources/Assets.car"
-        plutil -insert CFBundleIconName -string "$icon_name" "$plist"
-    fi
+[ ! -f "$icon_dir/AppIcon.icns" ] || add_icon "$icon_dir" "$contents"
+if [ -f "$viewer_icon_dir/AppIcon.icns" ]; then
+    add_icon "$viewer_icon_dir" "$viewer/Contents"
+    codesign --force --sign - "$viewer"
 fi
-# The nested code keeps its signatures. Only the app's own seal covers the new resources.
+# The other nested code keeps its signatures. Only the app's own seal covers the new resources.
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 # Finder and the Dock pick up the new icon when the bundle's date changes.

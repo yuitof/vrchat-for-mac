@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // vfm-icon: builds the app icon on the user's Mac from the VRChat Press Kit wordmark.
 //
-//   vfm-icon prepare "VRChat Logo Black.svg" output.icon   Icon Composer package for actool
-//   vfm-icon render input.icon output.icns                 plain icon for Macs without Xcode
+//   vfm-icon prepare [--white] "VRChat Logo Black.svg" output.icon   Icon Composer package for actool
+//   vfm-icon render input.icon output.icns                           plain icon for Macs without Xcode
+//
+// --white makes the picture viewer's icon: the same wordmark and gradient, in white instead of blue.
 //
 // It ships inside VRChat.app so that installing needs no Python or developer tools. The artwork
 // never ships with the app (docs/licensing.md §5).
@@ -24,7 +26,9 @@ private func escaped(_ value: String) -> String {
 }
 
 /// Places the wordmark on a square canvas and writes the Icon Composer package.
-func prepare(source: URL, package: URL) throws {
+func prepare(source: URL, package: URL, white: Bool) throws {
+    let stops = white ? ["#ffffff", "#eef1f6", "#d3dae6"] : ["#115ec4", "#075192", "#003980"]
+    let fill = white ? "0.933333,0.945098,0.964706" : "0.027451,0.317647,0.572549"
     let document = try XMLDocument(contentsOf: source, options: [.nodeLoadExternalEntitiesNever])
     guard let original = document.rootElement(), original.localName == "svg", original.uri == svgNamespace,
           original.attribute(forName: "viewBox")?.stringValue == "0 0 1200 600" else {
@@ -59,14 +63,14 @@ func prepare(source: URL, package: URL) throws {
     let background = """
         <svg xmlns="\(svgNamespace)" width="1024" height="1024" viewBox="0 0 1024 1024">
           <defs>
-            <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="381.401" y1="24.599"
+            <linearGradient id="background" gradientUnits="userSpaceOnUse" x1="381.401" y1="24.599"
                             x2="642.599" y2="999.401" color-interpolation="sRGB">
-              <stop offset="0" stop-color="#115ec4"/>
-              <stop offset=".5" stop-color="#075192"/>
-              <stop offset="1" stop-color="#003980"/>
+              <stop offset="0" stop-color="\(stops[0])"/>
+              <stop offset=".5" stop-color="\(stops[1])"/>
+              <stop offset="1" stop-color="\(stops[2])"/>
             </linearGradient>
           </defs>
-          <rect width="1024" height="1024" fill="url(#blue)"/>
+          <rect width="1024" height="1024" fill="url(#background)"/>
         </svg>
 
         """
@@ -74,7 +78,7 @@ func prepare(source: URL, package: URL) throws {
     // Icon Composer stores the foreground first and masks the square canvas at display time.
     let icon = """
         {
-          "fill-specializations": [{"value": {"solid": "srgb:0.027451,0.317647,0.572549,1.000000"}}],
+          "fill-specializations": [{"value": {"solid": "srgb:\(fill),1.000000"}}],
           "groups": [
             {
               "name": "VRChat wordmark",
@@ -83,8 +87,8 @@ func prepare(source: URL, package: URL) throws {
               "translucency": {"enabled": false, "value": 0.5}
             },
             {
-              "name": "Blue background",
-              "layers": [{"name": "Blue background", "glass": false, "image-name": "Background.svg"}],
+              "name": "Background",
+              "layers": [{"name": "Background", "glass": false, "image-name": "Background.svg"}],
               "shadow": {"kind": "neutral", "opacity": 0},
               "specular": false,
               "translucency": {"enabled": false, "value": 0.5}
@@ -133,7 +137,8 @@ func render(package: URL, output: URL) throws {
             shadow.shadowOffset = NSSize(width: 0, height: -10 * unit)
             shadow.shadowBlurRadius = 20 * unit
             shadow.set()
-            NSColor(srgbRed: 0.027451, green: 0.317647, blue: 0.572549, alpha: 1).setFill()
+            // Only its shadow shows. The background covers it.
+            NSColor.gray.setFill()
             path.fill()
             NSGraphicsContext.restoreGraphicsState()
             path.addClip()
@@ -161,12 +166,14 @@ let arguments = CommandLine.arguments
 do {
     switch (arguments.count, arguments.count > 1 ? arguments[1] : "") {
     case (4, "prepare"):
-        try prepare(source: URL(fileURLWithPath: arguments[2]), package: URL(fileURLWithPath: arguments[3]))
+        try prepare(source: URL(fileURLWithPath: arguments[2]), package: URL(fileURLWithPath: arguments[3]), white: false)
+    case (5, "prepare") where arguments[2] == "--white":
+        try prepare(source: URL(fileURLWithPath: arguments[3]), package: URL(fileURLWithPath: arguments[4]), white: true)
     case (4, "render"):
         try render(package: URL(fileURLWithPath: arguments[2]), output: URL(fileURLWithPath: arguments[3]))
     default:
         FileHandle.standardError.write(Data("""
-            Usage: vfm-icon prepare wordmark.svg output.icon
+            Usage: vfm-icon prepare [--white] wordmark.svg output.icon
                    vfm-icon render input.icon output.icns
 
             """.utf8))
