@@ -85,8 +85,10 @@ cask "vrchat-for-mac" do
 
   # The virtual disk holds the Steam sign-in and the VRChat installation.
   zap trash: [
+    "~/Library/Application Scripts/org.vfm.launcher.widgets",
     "~/Library/Application Support/VRChat for Mac",
     "~/Library/Caches/vfm",
+    "~/Library/Containers/org.vfm.launcher.widgets",
     "~/Library/Logs/VRChat for Mac",
     "~/Library/Preferences/org.vfm.launcher.plist",
     "~/Library/Saved Application State/org.vfm.launcher.savedState",

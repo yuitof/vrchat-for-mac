@@ -3,9 +3,9 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh
 #
-# Quits VRChat, then removes the app, the virtual disk with its SSH key (it holds the Steam
-# sign-in and the VRChat installation), the logs, the shader cache, the launcher's settings and
-# its camera and microphone permissions. Docker images and volumes that a source install
+# Quits VRChat, then removes the app with its widgets, the virtual disk with its SSH key (it holds
+# the Steam sign-in and the VRChat installation), the logs, the shader cache, the launcher's settings
+# and its camera and microphone permissions. Docker images and volumes that a source install
 # (install.sh --from-source) left behind are removed when Docker is running. The screenshots
 # folder chosen in Settings is kept. The uninstaller asks before deleting the virtual disk.
 #
@@ -114,6 +114,10 @@ if defaults read "$bundle_id" >/dev/null 2>&1; then
     say "    removed the launcher's settings"
 fi
 remove "$HOME/Library/Preferences/$bundle_id.plist"
+# macOS keeps what the widgets showed here, screenshots included. It can refuse to let a terminal in.
+for folder in "$HOME/Library/Containers/$bundle_id.widgets" "$HOME/Library/Application Scripts/$bundle_id.widgets"; do
+    remove "$folder" 2>/dev/null || say "    could not remove $folder; move it to the Trash in Finder"
+done
 for service in Camera Microphone; do
     tccutil reset "$service" "$bundle_id" >/dev/null 2>&1 || true
 done

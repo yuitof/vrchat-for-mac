@@ -99,7 +99,7 @@ To remove VRChat for Mac installed with the command above, run:
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh
 ```
 
-It quits VRChat and removes the app, logs, shader cache, settings and camera and microphone
+It quits VRChat and removes the app with its widgets, logs, shader cache, settings and camera and microphone
 permissions. It asks before deleting the virtual disk, which holds the Steam sign-in and VRChat;
 `--keep-data` keeps it and `--yes` deletes it without asking. Docker data from source installs is
 removed too. Your screenshots folder stays. The widgets' play time goes with the virtual disk.
