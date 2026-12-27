@@ -1908,8 +1908,8 @@ Applications folder, and **[V]** Spotlight does not list it.
   sheets, and four equal steps up to the longest day. **[V]** Five public profiles have equal steps up to
   a maximum that leaves out unusual days. **[I]** GitHub does not publish that rule, and the calendar leaves out the longest 1% of
   days. The small calendar shows the month's total.
-  The background is not black or white (the owner): Dark Mode has GitHub's "Dark dimmed" theme, and Light Mode a light
-  gray, with darker empty days.
+  The background is not black or white (the owner): Dark Mode has the blues of GitHub's "Dark dimmed"
+  theme on a slate between that theme's and the dark one's, and Light Mode a light gray.
 
 **[V]** Downloads were tested with a local server: new and older versions, a wrong hash, a missing file, a path as an ID, a
 broken list and no network. In a test window, the button in Settings sent its request and the panel stayed open.
