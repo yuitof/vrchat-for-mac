@@ -42,7 +42,7 @@ struct PicturesWidget: Widget {
         }
         .configurationDisplayName("Pictures")
         .description("Photos by VRChat players and your newest screenshots, a different one each hour. Edit the widget to choose.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
         .containerBackgroundRemovable(false)
     }

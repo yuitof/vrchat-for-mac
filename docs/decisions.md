@@ -1843,7 +1843,8 @@ only reads it (`app/widgets/`).
   again at each launch. The extension uses its own before the first launch. Their license, CC BY-SA
   4.0, asks for credit: the photographer's name is on the photo and a click opens its page (`docs/licensing.md` §8).
   They stay out of the MIT license.
-- The calendar has the small and the medium size. The owner found the large one unnecessary.
+- *Pictures* has the small, medium and large sizes, and the calendar the small and medium ones. The owner found the next
+  larger size of each unnecessary.
 - The calendar uses one hue in four steps (up to 1, 2 and 4 hours, and more), with other steps in Dark Mode. Where macOS
   tints widgets, opacity has the same four steps.
 
