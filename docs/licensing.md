@@ -219,9 +219,9 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
 
 ## 8. Photos in the widget
 
-- **[V]** The *Pictures* widget (ADR-0060) contains eight photos by HeliusRift and Solo from Knowbody
-  Online, selected 2026-12-26 at the owner's request. [CREDITS.md](../app/widgets/Artworks/CREDITS.md)
-  has their pages, dates, changes and the hashes of the originals. It is also in the app.
+- **[V]** The *Pictures* widget (ADR-0060) contains 20 photos by HeliusRift, Solo, ASHWOLF3, Hallow O'
+  Kin, santirovi, Maple_syrup7 and Hecka from Knowbody Online, selected 2026-12-26 and 2026-12-27 at
+  the owner's request. [CREDITS.md](../app/widgets/Artworks/CREDITS.md) has their pages, dates, changes and the hashes of the originals. It is also in the app.
 - **[V]** The [Knowbody Online License](https://knowbody.online/page/terms) is
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Uploads before its change of
   April 28, 2025 stay under CC BY-NC-SA 4.0, so none of those is used. The dates are in the
@@ -231,5 +231,6 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
 - **[V]** The files are new encodings of the pixels alone. VRChat's and VRCX's metadata can name
   players and instances.
 - **[I]** The photos show avatars and a festival world (Furality Somna), whose designs belong to
-  their creators. The license covers the photographs. Photos with a band's logo were left out.
+  their creators. The license covers the photographs. Photos with logos or well-known characters were
+  left out.
 - Remove a photo from the app if its photographer or the owner of an avatar in it asks.

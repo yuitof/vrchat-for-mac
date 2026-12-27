@@ -128,7 +128,7 @@ install time and is not part of this release (\`docs/licensing.md\` §5–6).
 | FEX | \`system.img\` | MIT | \`upstream-sources.tar\` |
 | Fedora 45 packages | \`system.img\` | see \`guest-packages.tsv\` and \`fex-mesa-packages.tsv\` | \`fedora-sources.tar.part*\` (join with \`cat fedora-sources.tar.part* > fedora-sources.tar\`) |
 | Homebrew libraries (libslirp, GLib, gettext's libintl, PCRE2) | \`VRChat.app/Contents/Frameworks\` | see \`homebrew-libraries.tsv\` in \`homebrew-sources.tar\` | \`homebrew-sources.tar\` |
-| Photos by HeliusRift and Solo ([Knowbody Online](https://knowbody.online/)) | \`VRChat.app\` (\`Contents/PlugIns/VRChatWidgets.appex/Contents/Resources/Artworks\`) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), reduced and converted | \`CREDITS.md\` beside them, and the project source |
+| Photos by HeliusRift, Solo, ASHWOLF3, Hallow O' Kin, santirovi, Maple_syrup7 and Hecka ([Knowbody Online](https://knowbody.online/)) | \`VRChat.app\` (\`Contents/PlugIns/VRChatWidgets.appex/Contents/Resources/Artworks\`) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), reduced and converted | \`CREDITS.md\` beside them, and the project source |
 | Rust crates (from crates.io) | \`VRChat.app\` | see \`rust-crates.tsv\` (mostly MIT or Apache-2.0) | \`Cargo.lock\` in the project source; crates.io |
 
 The LGPL libraries in \`VRChat.app/Contents/Frameworks\` are separate dynamic libraries that can be

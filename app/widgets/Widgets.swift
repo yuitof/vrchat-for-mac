@@ -74,7 +74,8 @@ struct PicturesProvider: AppIntentTimelineProvider {
         let now = Date.now, pictures = Self.pictures(for: intent)
         guard let newest = pictures.first else {
             // The launcher reloads the widget when there are new screenshots.
-            let entries = WidgetData.artworks.shuffled().enumerated().map { index, artwork in
+            let artworks = WidgetData.artworks.shuffled().prefix(Self.entriesPerTimeline)
+            let entries = artworks.enumerated().map { index, artwork in
                 Self.entry(at: now + Double(index) * Self.hour, artwork, filling: context.displaySize)
             }
             return Timeline(entries: entries, policy: .after(now + Double(entries.count) * Self.hour))

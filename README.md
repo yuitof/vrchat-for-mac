@@ -294,7 +294,7 @@ folder takes effect the next time the app starts.
 Two widgets come with the app. Control-click the desktop, choose **Edit Widgets** and search for
 VRChat:
 
-- **Pictures** shows photos taken in VRChat by HeliusRift and Solo, from
+- **Pictures** shows 20 photos taken in VRChat by seven of its players, from
   [Knowbody Online](https://knowbody.online/), a different one each hour. To see your own, Control-click
   the widget, choose **Edit** and set **Show** to **My Screenshots**: it then goes through your 30
   newest pictures from the screenshots folders. Click the widget to open the picture, or the photo's

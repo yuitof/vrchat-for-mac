@@ -1832,9 +1832,11 @@ only reads it (`app/widgets/`).
   So two widgets can show both. Without screenshots it shows artworks.
 - That setting is an App Intent. macOS reads it from a file that Xcode makes for its projects, so
   `scripts/build-app.sh` runs the same tool, `appintentsmetadataprocessor`. The Command Line Tools do not have it.
-- The artworks are eight photos by VRChat players in random order, a new one each hour. They are part of the extension,
-  so it needs no network. Their license, CC BY-SA 4.0, asks for credit: the photographer's name is on the photo and a
-  click opens its page (`docs/licensing.md` §8). They stay out of the MIT license.
+- The artworks are 20 photos by seven VRChat players in random order, a new one each hour. The owner asked for more
+  than the first eight, and more photographers. A timeline has eight of them, because the extension holds the images of
+  a whole timeline in memory. The photos are part of the extension, so it needs no network. Their license, CC BY-SA
+  4.0, asks for credit: the photographer's name is on the photo and a click opens its page (`docs/licensing.md` §8).
+  They stay out of the MIT license.
 - The calendar has the small and the medium size. The owner found the large one unnecessary.
 - The calendar uses one hue in four steps (up to 1, 2 and 4 hours, and more), with other steps in Dark Mode. Where macOS
   tints widgets, opacity has the same four steps.

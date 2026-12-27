@@ -30,8 +30,7 @@ enum WidgetData {
         var link: URL? { URL(string: "\(WidgetData.pictureScheme):\(file)") }
     }
 
-    /// A photo by a VRChat player, shown while there are no pictures. Credits and license:
-    /// app/widgets/Artworks/CREDITS.md.
+    /// A photo by a VRChat player. Credits and license: app/widgets/Artworks/CREDITS.md.
     struct Artwork: Equatable {
         /// On Knowbody Online, and the name of the file.
         var id: String
@@ -46,6 +45,12 @@ enum WidgetData {
         Artwork(id: "7KbiR", photographer: "HeliusRift"), Artwork(id: "7KSzI", photographer: "HeliusRift"),
         Artwork(id: "7KtXP", photographer: "HeliusRift"), Artwork(id: "WboJt", photographer: "HeliusRift"),
         Artwork(id: "WCNri", photographer: "Solo"), Artwork(id: "WWcTI", photographer: "Solo"),
+        Artwork(id: "W72e2", photographer: "ASHWOLF3"), Artwork(id: "W73ey", photographer: "ASHWOLF3"),
+        Artwork(id: "W76NY", photographer: "ASHWOLF3"), Artwork(id: "W7dXl", photographer: "ASHWOLF3"),
+        Artwork(id: "W7rU9", photographer: "ASHWOLF3"), Artwork(id: "5RHFI", photographer: "Hallow O' Kin"),
+        Artwork(id: "WPOF9", photographer: "Hallow O' Kin"), Artwork(id: "2zAZO", photographer: "santirovi"),
+        Artwork(id: "FThsO", photographer: "santirovi"), Artwork(id: "LqzhA", photographer: "Maple_syrup7"),
+        Artwork(id: "WWMSN", photographer: "Maple_syrup7"), Artwork(id: "L5sIX", photographer: "Hecka"),
     ]
 
     /// Newest first.
