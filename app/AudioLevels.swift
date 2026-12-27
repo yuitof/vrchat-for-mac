@@ -11,8 +11,8 @@ final class AudioLevels {
         let output: Double
     }
 
-    /// Bands of the same musical width between two frequencies in Hz, lowest first (audio/src/spectrum.rs).
-    static let bandCount = 40, frequencies = 80.0...10_000.0
+    /// Bands of the same musical width from 80 Hz to 10 kHz, lowest first (audio/src/spectrum.rs).
+    static let bandCount = 40
     private static let spectrumOffset = 32
     static let byteCount = spectrumOffset + bandCount * MemoryLayout<Float>.size
     private let page: UnsafeMutableRawPointer
@@ -34,7 +34,7 @@ final class AudioLevels {
     /// Nil while nothing plays.
     var game: Meter? { meter(at: 16) }
 
-    /// How loud each band is in what the game gets from the microphone, in dBFS. Nil while the game does not listen.
+    /// How loud each band is in the microphone's sound before the noise gate, in dBFS. Nil while the game does not listen.
     var spectrum: [Double]? {
         guard microphone != nil else { return nil }
         return (0..<Self.bandCount).map {

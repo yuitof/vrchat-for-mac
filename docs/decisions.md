@@ -1391,7 +1391,8 @@ that own no audio device. Apple's voice-processing I/O unit, which made other ap
 
 - **Order.** Echo cancellation comes first, because its model of the speaker-to-microphone path
   needs an unprocessed microphone **[I]**. The gate follows isolation, so noise does not open it.
-  The gain is last, so it does not move the gate's level.
+  The gain was last, so that it did not move the gate's level. Since 2026-12-27 it comes before the gate (requested by the
+  owner), so that the gate's level, the target and the sound in the game window are on one scale (ADR-0054).
 - **The gate's timing is ours.** Apple ships no gate. The expander does the opening and closing,
   but its detector has no hold and cut up to 20 % of speech frames. The service measures each
   period's level, holds the gate open for 200 ms and moves the expander's threshold.
@@ -1609,25 +1610,46 @@ guest's pointer is free. They are gone during mouse-look.
 - **The game is blurred** behind the sound's field and the camera's choices, and as bright as before (the project owner
   asked for the same blur behind both, without the dimming there was). The blur is strongest in the corner, 6 points, and
   gets weaker until there is none, so it has no edge. The executor adds it to the game's frame just before it is presented
-  (`corner-blur.m`), and only while one of the two is open. It reaches 460 × 270
+  (`corner-blur.m`), and only while one of the two is open. It reaches 512 × 270
   points; twice the strength over 760 × 520 was too much for the owner. **[V]** 0.6 to 0.7 ms on the graphics chip of an M1 Max at a low clock, for 920 × 540 pixels.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
-- **The microphone's field** has no title. The switches for echo suppression, voice isolation and the automatic gain are in its top right
-  corner. The sound now is in dots (ADR-0056), which stay under them. It shows what
-  the game gets, after the gate and the gain, so there is no line for the threshold in it. The automatic gain has Apple's
-  `waveform` symbol: in the round button it is the closest to the icon of YouTube's stable volume, which the project owner
-  asked for, bars of sound in a circle. Tried before: a wand, a microphone, which looked muted with the line through it, and an A with arrows.
-- **The noise gate's threshold** is a dial at the left. Its red line stays in the middle of the field, with as many
-  thin marks above as below, and the number beside it has no unit. The project owner tried a white pin with the number in its
-  head, and went back to this one (2026-12-26). Two fingers that swipe up or down anywhere on the field
-  turn it, up for a higher level also with natural scrolling. All the way down, the gate is off.
-- **Its number counts** like a mechanical counter: digits go down while it increases and up while it
-  decreases. The view is the one of the guest disk branch, where the owner asked for the same.
+- **The microphone's field** has no title. It is 350 points wide, with the sound and a slider at each side of it (the owner asked for a
+  narrower sound, 2026-12-27; 400 points were too wide and 304 too narrow).
+  With the bar and the gap beside it, that is the width of the settings' field, so both have their left edge at one place. The sound now is in dots (ADR-0056). The switches for
+  echo suppression and voice isolation are side by side at the top right, beside the right slider (requested by the owner,
+  2026-12-27). Tried before: over that slider, and at the top left. The loudest sound ends just under them, and the dots
+  around them, up to 10 points away, are blurred and dimmed. The sliders are higher than the sound.
+- **Two sliders** are on the scale of the sound: the noise gate's threshold at the left, and the automatic gain's target at the
+  right (requested by the owner, 2026-12-27). Each has a line through the sound that moves with the value, red for the threshold and
+  gray for the target, and can be dragged too. Dots under the red line are dimmed. All the way down, what the slider sets is
+  off and its line is gone. That replaced the switch of the automatic gain.
+- **A slider has marks,** one for each half dB, that get clear toward the top and bottom. The one that is closest to the line grows
+  and gets the line's color, in 0.1 seconds, when it has been the closest for 0.12 seconds. So none gets long while the slider
+  goes fast. The one before gets short at once, without that wait (requested by the owner, 2026-12-27). The trackpad ticks at each mark that gets
+  the closest, and the slider rests only where one is level with the line. The marks go 25 times as fast as the
+  line, and the fingers 31 times, because the owner wanted the line slower several times. Tried before: only short marks, and one
+  long mark that stayed with the line while the short ones passed it.
+- **Both sliders go over the whole scale,** from −88 to 0 dBFS (requested by the owner, 2026-12-27). The gate went up to −20 before.
+  The automatic gain adds at most 20 dB and takes off at most 40, so a quiet voice does not reach the highest targets, nor a loud
+  one the lowest.
+- **The threshold is never above the target,** and where they are equal the automatic gain is off (requested by the owner,
+  2026-12-27). The target's slider goes down only to the threshold, where its line is gone. A threshold that comes up to the target
+  stops there and turns it off, and turns it on again if it goes back down in the same movement. While the automatic gain is off,
+  the threshold can go anywhere, and the target's marks go with it. A slider has no long mark while only what it sets is off. With both
+  off, each has a dim one at the bottom (requested by the owner). With the gate off, the target is off at the bottom.
+- **The lines are only a guide.** The gate compares the loudness of the whole sound, and the target is that of
+  the whole voice, while the dots show single pitches, which are quieter. All three are after the gain and before the gate.
+- **There is no number.** One was between the sliders, for the one that was moved last, until the owner took it out (2026-12-27).
+- **Two fingers** that swipe up or down on the field move the threshold, or the target while the pointer is over its slider. Up is a
+  higher level also with natural scrolling. It has the inertia of macOS's scrolling, also down to off (requested by the owner,
+  2026-12-27; it was left out at first), and ends on a mark. A drag of a line is much faster, because the line stays under the pointer. There the
+  trackpad ticks at each 5 dB, as each dB was too much for the owner.
 - **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
   macOS 26. The gain is automatic by default (ADR-0055). Without it, the gain is the one that was set there.
 
-**Tried before:** a field of its own for the camera; dots one above the other; a threshold line that moved along a
+**Tried before:** a dial for the threshold, whose red line stayed in the middle while the marks turned under it, and before
+that a white pin with the number in its head; a field of its own for the camera; dots one above the other; a threshold line that moved along a
 fixed scale and through the bars of the sound; bars that grew from the bottom, and bars for the last seconds; a higher field; a ripple around the
 whole bar; a bar that became the field; a drop in the accent color, and then icons in it.
 
@@ -1661,13 +1683,14 @@ sound's controls were behind the glass from one frame to the next.
 The game window no longer has a gain, and the owner wants the app to set it.
 
 **Decision.** Our own small rule sets the gain of Apple's limiter, which ADR-0050 already uses
-(`audio/src/loudness.rs`, numbers in `docs/audio.md`). It is on by default. The Settings window can turn it off for a
-fixed gain.
+(`audio/src/loudness.rs`, numbers in `docs/audio.md`). It is on by default. A slider in the game window sets how loud it makes
+the voice, from −88 to 0 dBFS, and turns it off at its lowest place (requested by the owner, 2026-12-27; ADR-0054). A new target
+is reached as slowly as any other change, and only while someone speaks.
 
 - Apple's automatic gain is a part of its voice-processing I/O unit, which was rejected because it makes other apps
   quieter (ADR-0050).
-- The gate and voice isolation decide what is a voice, so noise does not raise the gain. Where neither is on, steady
-  noise over −50 dBFS does **[I]**.
+- Voice isolation decides what is a voice, so noise does not raise the gain. Without it, steady noise over −50 dBFS does **[I]**.
+  The gate's level did too, until the gate came after the gain (2026-12-27). With it, a voice under that level could never come up.
 - The microphone's own volume in macOS is not touched: other apps use it too.
 
 **[V]** In unit tests, the same voice-like signal at two levels 12 dB apart came out equally loud, at −13.7 dBFS at
@@ -1678,16 +1701,20 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 
 The microphone's field shows the pitches from low to high, and how loud each one is now. At first each was a bar. The owner then
 gave a picture of a sound in round dots (2026-12-26), which it now is (`MicrophoneDots`): each column is a pitch, and its
-dots get smaller toward the tips. The columns stay in their places and get lower toward both ends. Their height is
-exponential, so that a small change does more where it is loud. Silence is a row of small dots. The scale is set with
-synthetic speech at the level that the automatic gain gives. Tried before: a wave like Siri's in black and white, in layers, as one plain shape, moving and still.
+top three dots get smaller toward the tip (40, 60 and 80% from the top). The dots are 4.7 points wide, 48 columns of up to 12, each about 1.7 semitones;
+the owner found 2.9 points too fine and 5.5 a little too big. A dot grows from nothing when it appears and shrinks when it
+goes (requested by the owner, 2026-12-27). The columns stay in their places, grow up from the bottom, and get lower toward both ends. Their
+height is linear in dB, from −88 dBFS to 0 dBFS, which is 8 dB for each dot (requested by the owner, 2026-12-27; it was 6 dB before). Silence is a row of small dots. Tried before: a wave
+like Siri's in black and white, in layers, as one plain shape, moving and still; and dots that grew up and down from the
+middle, with an exponential height, full at −31 dBFS, and the high pitches shown louder.
 
-**Decision.** The VMM works them out from what the guest gets, with Accelerate's Fourier transform
+**Decision.** The VMM works them out from the sound after the gain and before the noise gate (requested by the owner,
+2026-12-27; it was what the guest gets), with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
 
 - 40 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
   than the transform can tell apart, so neighbours there look alike.
-- The window adds 3 dB for each octave over 1 kHz and takes as much off below it, because voices have less of the high pitches.
+- The window shows all pitches on the same scale.
 - The file still has no samples. It is in a private folder, and the guest cannot read it.
 
 **[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time

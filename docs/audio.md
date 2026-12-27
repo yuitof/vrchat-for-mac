@@ -98,7 +98,7 @@ between the channels. The Mac's output volume and other apps stay as they are. A
 processed. The limiter is created at the first other volume, adds 2 ms, and then stays until the
 queue closes. The echo canceller's reference is taken after it.
 
-## Voice isolation, noise gate and gain (ADR-0050)
+## Voice isolation, gain and noise gate (ADR-0050)
 
 After the echo canceller, each Mac input queue runs up to three of Apple's effect units on the
 host (`audio/src/voice.rs`):
@@ -106,34 +106,35 @@ host (`audio/src/voice.rs`):
 | Setting         | Unit                  | Default   | Added delay |
 | --------------- | --------------------- | --------- | ----------- |
 | Voice isolation | `AUSoundIsolation`    | on        | 56 ms       |
-| Noise gate      | `AUDynamicsProcessor` | −50 dBFS  | 5 ms        |
 | Gain            | `AUPeakLimiter`       | automatic | 2 ms        |
+| Noise gate      | `AUDynamicsProcessor` | −50 dBFS  | 5 ms        |
 
 Isolation removes sound that is not a voice. It keeps any voice and only weakens distant ones,
-so the gate is what silences other people: it opens when a 10 ms period, after isolation, is
+so the gate is what silences other people: it opens when a 10 ms period, after isolation and gain, is
 louder than its level, and closes 200 ms after the last one. Raise the level until people nearby
-no longer open it and the player still does. The gain follows the gate, so it does not shift the
-gate's level, and its limiter keeps a loud voice from clipping. It does not change the Mac's
-input volume.
+no longer open it and the player still does. The gate comes after the gain, so its level
+is on the same scale as the automatic gain's target, and a fixed gain shifts what opens it. The gain's limiter
+keeps a loud voice from clipping. It does not change the Mac's input volume.
 
 The launcher writes these settings and the game's volume to a private file, given to the VMM as
 `--audio-settings`, and the audio service reads it every 100 ms. Changes apply to devices in use.
-The file has five lines: `volume DB`, `echo on|off`, `isolation on|off`, `gate DB|off` and `gain DB|auto`.
+The file has six lines: `volume DB`, `echo on|off`, `isolation on|off`, `gate DB|off`, `gain DB|auto` and `target DB`.
 The launcher log reports each change.
 
 ### Automatic gain (ADR-0055)
 
 By default the gain follows the voice (`audio/src/loudness.rs`). It brings the louder parts of the voice to
-−18 dBFS, by −20 to +20 dB:
+a target, −18 dBFS unless the player sets another from −88 to 0, by −40 to +20 dB:
 
-- Only periods over the gate's level, and over −50 dBFS in any case, count. Between words, and while nobody
-  speaks, the gain stays where it is.
+- Only periods over −50 dBFS before the gain count. Between words, and while nobody speaks, the gain stays
+  where it is. The gate's level does not matter, so a voice that it silences can still come up and open it.
 - The voice's level is an average of about three seconds of speech. Sound more than 10 dB below it, such
   as other people in the room, does not count, but lowers the level by 0.1 dB a second, so that a player who
   moved away from the microphone is heard again after a while.
 - The gain rises by up to 3 dB and falls by up to 12 dB in a second of speech.
 
-It cannot tell the player from someone equally loud, and raises all that passes the gate alike.
+It cannot tell the player from someone equally loud, and raises all that isolation leaves alike. Without isolation, steady
+noise over −50 dBFS turns it up while nobody speaks, and can then open the gate.
 
 ## Echo suppression's switch and live levels (ADR-0053)
 
@@ -146,12 +147,12 @@ then the game's, and after them the microphone's spectrum (ADR-0056), but no sam
 
 | Offset | Type  | Microphone                                                     | Game (from offset 16)  |
 | ------ | ----- | -------------------------------------------------------------- | ---------------------- |
-| 0      | `f32` | dBFS after isolation, which the gate compares with its level   | dBFS from the guest    |
-| 4      | `f32` | dBFS after gate and gain, which the guest gets                 | dBFS after the volume  |
+| 0      | `f32` | dBFS after isolation and gain, which the gate compares with its level | dBFS from the guest    |
+| 4      | `f32` | dBFS after the gate, which the guest gets                      | dBFS after the volume  |
 | 8      | `u64` | when they were written, in ns of `CLOCK_UPTIME_RAW`            | the same               |
 
-From offset 32 there are 40 `f32`, the dBFS of bands with the same musical width from 80 Hz to 10 kHz in what the
-guest gets from the microphone. They are as old as its meter.
+From offset 32 there are 40 `f32`, the dBFS of bands with the same musical width from 80 Hz to 10 kHz in the
+microphone's sound after the gain and before the gate. They are as old as its meter.
 
 A level rises at once and falls by 30 dB a second. Readers ignore a meter that is older than 0.3 s, as it
 is while the guest does not record or play.

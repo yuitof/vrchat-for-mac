@@ -34,7 +34,7 @@ struct Meter {
 struct Page {
     microphone: Meter,
     game: Meter,
-    /// Of what the guest gets from the microphone, as dBFS. Written with that meter.
+    /// Of the microphone's sound before the gate, as dBFS. Written with that meter.
     spectrum: [AtomicU32; BANDS],
 }
 

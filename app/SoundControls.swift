@@ -36,9 +36,9 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
         case .voiceIsolation:
             "Removes background noise such as fans and typing, and makes distant voices quieter. Your voice reaches the game about 0.06 seconds later."
         case .noiseGate:
-            "Silences the microphone while it is quieter than the gate level, the line across the slider."
+            "Silences the microphone while it is quieter than the gate level, the red line."
         case .automaticGain:
-            "Makes a quiet voice louder and a loud one quieter, so that others always hear you about as loud. Turn it off to set the gain yourself."
+            "Makes a quiet voice louder and a loud one quieter, so that others always hear you about as loud. The right slider sets how loud."
         }
     }
 }
@@ -89,36 +89,54 @@ struct Slash: ViewModifier {
 }
 
 extension AudioSettings {
-    /// Below the lowest level is a place where the noise gate is off.
-    static let gateOff = gateRange.lowerBound - 6
+    /// Below the lowest level is a place where the gate is off. The automatic gain is off there too, and at the gate's level:
+    /// a target there would be a voice that the gate silences.
+    static let offStep = 6.0, off = levelRange.lowerBound - offStep
 
     /// Where the gate's line is, in dBFS.
-    var gatePlace: Int { gate ? gateLevel : Self.gateOff }
-    var gateText: String { gate ? Self.text(gateLevel, isChange: false) : "Off" }
+    var gatePlace: Double { gate ? gateLevel : Self.off }
+    /// Where the automatic gain's target is, in dBFS.
+    var targetPlace: Double { automaticGain ? target : gatePlace }
 
-    /// Moves the line to PLACE. KEPT is the level for when it is off.
-    mutating func moveGate(to place: Int, keeping kept: Int) {
-        let range = Self.gateRange, turnsOn = place > (Self.gateOff + range.lowerBound) / 2
-        let level = turnsOn ? min(max(place, range.lowerBound), range.upperBound) : kept
-        guard level != gateLevel || turnsOn != gate else { return }
-        if turnsOn != gate || turnsOn && level == AudioSettings().gateLevel {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        }
-        (gateLevel, gate) = (level, turnsOn)
+    /// Moves the line to PLACE. KEPT is the level for when it is off, halfway to the place under all levels.
+    mutating func moveGate(to place: Double, keeping kept: Double) {
+        gate = place > Self.levelRange.lowerBound - Self.offStep / 2
+        gateLevel = gate ? Self.level(place) : kept
     }
+
+    /// Moves the automatic gain's target in the same way.
+    mutating func moveTarget(to place: Double, keeping kept: Double) {
+        automaticGain = place > (gate ? gateLevel : Self.levelRange.lowerBound - Self.offStep / 2)
+        target = automaticGain ? Self.level(place) : kept
+    }
+
+    mutating func turnGate(on isOn: Bool) {
+        gate = isOn
+        if isOn, automaticGain { separate() }
+    }
+
+    mutating func turnAutomaticGain(on isOn: Bool) {
+        automaticGain = isOn
+        if isOn, gate { separate() }
+    }
+
+    /// With both on, the target is above the gate's level.
+    private mutating func separate() {
+        gateLevel = min(gateLevel, Self.levelRange.upperBound - Self.mark)
+        target = max(target, gateLevel + Self.mark)
+    }
+
+    private static func level(_ place: Double) -> Double { min(max(place, levelRange.lowerBound), levelRange.upperBound) }
 }
 
 /// What assistive apps get in place of a drawn control.
 struct LevelRepresentation: View {
     let title: String
-    @Binding var value: Int
-    let range: ClosedRange<Int>
-    let isChange: Bool
+    @Binding var value: Double
 
     var body: some View {
-        Slider(value: Binding { Double(value) } set: { value = Int($0.rounded()) },
-               in: Double(range.lowerBound)...Double(range.upperBound), step: 1) { Text(title) }
-            .accessibilityValue(AudioSettings.text(value, isChange: isChange))
+        Slider(value: $value, in: AudioSettings.levelRange, step: 1) { Text(title) }
+            .accessibilityValue(AudioSettings.text(value))
     }
 }
 
@@ -126,8 +144,18 @@ struct GateRepresentation: View {
     @Binding var audio: AudioSettings
 
     var body: some View {
-        LevelRepresentation(title: "Gate level", value: $audio.gateLevel, range: AudioSettings.gateRange, isChange: false)
+        LevelRepresentation(title: "Gate level", value: Binding { audio.gateLevel } set: { audio.moveGate(to: $0, keeping: $0) })
             .disabled(!audio.gate)
-        Toggle(MicrophoneEffect.noiseGate.title, isOn: $audio.gate)
+        Toggle(MicrophoneEffect.noiseGate.title, isOn: Binding { audio.gate } set: { audio.turnGate(on: $0) })
+    }
+}
+
+struct TargetRepresentation: View {
+    @Binding var audio: AudioSettings
+
+    var body: some View {
+        LevelRepresentation(title: "Loudness of your voice", value: Binding { audio.target } set: { audio.moveTarget(to: $0, keeping: $0) })
+            .disabled(!audio.automaticGain)
+        Toggle(MicrophoneEffect.automaticGain.title, isOn: Binding { audio.automaticGain } set: { audio.turnAutomaticGain(on: $0) })
     }
 }

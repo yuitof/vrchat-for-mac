@@ -321,7 +321,7 @@ private enum SidebarLayout {
     /// From the window to all glass.
     static let margin: CGFloat = 10
     /// From the corner to where the game behind the sound's field or the camera's choices is sharp again.
-    static let blurSize = CGSize(width: 460, height: 270)
+    static let blurSize = CGSize(width: 512, height: 270)
     /// Of round buttons, and of the circle around an icon in the bar.
     static let buttonSize = (windowCornerRadius - margin) * 2
     /// From a field or the bar to the round buttons in it, and between those.
@@ -728,12 +728,12 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 
     func openWebsite() { Task { await send(SettingsRequest(action: .openWebsite)) } }
 
-    private var gateMove: GateMove?
+    let sliders = SoundSliders()
 
-    /// Two fingers on the sound's field move the noise gate's level.
-    func scrollGate(_ event: NSEvent) {
+    /// Two fingers on the sound's field move one of its sliders.
+    func scrollSlider(_ event: NSEvent) {
         guard let draft else { return }
-        gateMove = GateMove.scroll(event, gateMove, in: &draft.audio)
+        sliders.scroll(event, in: &draft.audio)
     }
 
     func measured(header: CGFloat? = nil, rows: CGFloat? = nil) {
@@ -1248,10 +1248,9 @@ private struct SoundPanel: View {
     @ObservedObject var draft: SettingsDraft
 
     var body: some View {
-        SoundField(audio: $draft.audio, levels: model.levels, isOpen: model.expanded) {
+        SoundField(audio: $draft.audio, levels: model.levels, isOpen: model.expanded, sliders: model.sliders) {
             FieldSwitch(model: model, effect: .echoSuppression, isOn: $draft.audio.echoSuppression)
             FieldSwitch(model: model, effect: .voiceIsolation, isOn: $draft.audio.isolation)
-            FieldSwitch(model: model, effect: .automaticGain, isOn: $draft.audio.automaticGain)
         }
         .foregroundStyle(.white)
         .onChange(of: draft.audio) { model.saveSoon() }
@@ -1294,7 +1293,11 @@ private extension AudioSettings {
     var summary: String {
         let effects = MicrophoneEffect.allCases.map { effect in
             let isOn = self[keyPath: effect.setting]
-            let level = effect == .noiseGate && isOn ? ", \(Self.text(gateLevel, isChange: false))" : ""
+            let level = switch effect {
+            case .noiseGate where isOn: ", \(Self.text(gateLevel))"
+            case .automaticGain where isOn: ", \(Self.text(target))"
+            default: ""
+            }
             return "\(effect.title): \(isOn ? "on" : "off")\(level)"
         }
         let fixed = automaticGain ? [] : ["Gain: \(Self.text(gain, isChange: true))"]
@@ -2971,7 +2974,7 @@ private final class SidebarOverlay: NSView {
         }
 
         override func scrollWheel(with event: NSEvent) {
-            if model.expanded, model.presented == .sound { model.scrollGate(event) } else { super.scrollWheel(with: event) }
+            if model.expanded, model.presented == .sound { model.scrollSlider(event) } else { super.scrollWheel(with: event) }
         }
     }
 

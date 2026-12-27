@@ -1,8 +1,8 @@
-//! Voice isolation, a noise gate and gain for the guest's microphones (ADR-0050).
+//! Voice isolation, gain and a noise gate for the guest's microphones (ADR-0050).
 //!
 //! Three of Apple's effect units run in order on each captured period, after the echo
-//! canceller: AUSoundIsolation keeps voices and removes other sound, AUDynamicsProcessor's
-//! expander is the gate, and AUPeakLimiter applies the gain without clipping. The gain is
+//! canceller: AUSoundIsolation keeps voices and removes other sound, AUPeakLimiter applies
+//! the gain without clipping, and AUDynamicsProcessor's expander is the gate. The gain is
 //! fixed, or follows how loud the voice is (see `loudness`, ADR-0055). Each can be
 //! off, and all can change while a microphone is in use. The units own no audio device, so
 //! unlike Apple's voice-processing I/O unit they do not change other apps' audio.
@@ -65,8 +65,8 @@ impl Step {
 #[derive(Default)]
 struct Chain {
     isolation: Step,
-    gate: Step,
     limiter: Step,
+    gate: Step,
     /// What the gate's and limiter's units were last set to.
     threshold: f32,
     gain: f32,
@@ -154,7 +154,19 @@ impl Chain {
         if let Some(unit) = self.isolation.active(settings.isolation) {
             status = unit.run(samples, frames);
         }
+        // Also while the gain is fixed, so that it is right as soon as it follows the voice.
+        let level = level_db(&samples[0][..frames]);
+        let followed = self.loudness.follow(level, settings.target);
+        if let Some(unit) = self.limiter.active(settings.gain != Some(0.0)) {
+            let gain = settings.gain.unwrap_or(followed);
+            if gain != self.gain {
+                unit.set(PRE_GAIN, gain);
+                self.gain = gain;
+            }
+            status = status.min(unit.run(samples, frames));
+        }
         let input = level_db(&samples[0][..frames]);
+        self.spectrum.follow(&samples[0][..frames]);
         if let Some(unit) = self.gate.active(settings.gate.is_some()) {
             let above = settings.gate.is_some_and(|gate| input > gate);
             self.hold = if above {
@@ -173,18 +185,7 @@ impl Chain {
             }
             status = status.min(unit.run(samples, frames));
         }
-        // Also while the gain is fixed, so that it is right as soon as it follows the voice.
-        let followed = self.loudness.follow(input, settings.gate);
-        if let Some(unit) = self.limiter.active(settings.gain != Some(0.0)) {
-            let gain = settings.gain.unwrap_or(followed);
-            if gain != self.gain {
-                unit.set(PRE_GAIN, gain);
-                self.gain = gain;
-            }
-            status = status.min(unit.run(samples, frames));
-        }
         let output = level_db(&samples[0][..frames]);
-        self.spectrum.follow(&samples[0][..frames]);
         levels::show(&self.spectrum.bands);
         self.levels.update(Source::Microphone, input, output);
         if status != 0 && !self.reported {
@@ -351,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn gain_changes_the_level_without_clipping_or_moving_the_gate() {
+    fn the_gate_follows_the_gain_which_does_not_clip() {
         let boost = Settings {
             gate: Some(-40.0),
             gain: Some(12.0),
@@ -362,9 +363,15 @@ mod tests {
             assert!((levels[40] + 18.0).abs() < 0.5, "{levels:?}");
             let (loud, peak) = play(voice, 50, tone(-6.0));
             assert!(loud[40] > -6.0 && peak < i16::MAX, "{} {peak}", loud[40]);
-            // 12 dB louder this would be above the gate's level.
-            let (quiet, _) = play(voice, 50, tone(-46.0));
+            // Only with the gain is this above the gate's level.
+            let (raised, _) = play(voice, 50, tone(-46.0));
+            assert!((raised[40] + 34.0).abs() < 0.5, "{raised:?}");
+            let (quiet, _) = play(voice, 50, tone(-56.0));
             assert!(quiet[40] < -90.0, "{quiet:?}");
+            // The spectrum still shows what the gate silences.
+            let bands = voice.0.lock().unwrap().spectrum.bands;
+            let loudest = bands.into_iter().fold(f32::MIN, f32::max);
+            assert!((loudest + 44.0).abs() < 2.0, "{loudest}");
             // Changes while the microphone is in use.
             change(
                 voice,
@@ -397,6 +404,21 @@ mod tests {
         let (quiet, loud) = (loudest(-26.0), loudest(-14.0));
         eprintln!("quiet {quiet:.1} dBFS, loud {loud:.1} dBFS");
         assert!((quiet - loud).abs() < 2.0, "{quiet:.1} {loud:.1}");
+    }
+
+    #[test]
+    fn automatic_gain_brings_a_quiet_voice_over_the_gate() {
+        let settings = Settings {
+            gate: Some(-30.0),
+            gain: None,
+            target: -18.0,
+            ..OFF
+        };
+        with(settings, |voice| {
+            let (levels, _) = play(voice, 800, tone(-36.0));
+            assert!(levels[100] < -90.0, "{}", levels[100]);
+            assert!((levels[799] + 18.0).abs() < 0.5, "{}", levels[799]);
+        });
     }
 
     #[test]
