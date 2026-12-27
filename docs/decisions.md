@@ -1836,6 +1836,8 @@ only reads it (`app/widgets/`).
   (**Edit** in its menu). Without screenshots it shows artworks.
 - That setting is an App Intent. macOS reads it from a file that Xcode makes for its projects, so
   `scripts/build-app.sh` runs the same tool, `appintentsmetadataprocessor`. The Command Line Tools do not have it.
+  **[V]** macOS did not find the setting of a test app in `/private/tmp`, and its *Pictures* widgets then failed to load.
+  The same app worked in `~/Applications`.
 - The artworks are 20 photos by seven VRChat players in random order, a new one each hour. The owner asked for more
   than the first eight, and more photographers. A timeline has eight of them, because the extension holds the images of
   a whole timeline in memory. The photos are part of the app, so it needs no network. The launcher also saves
