@@ -34,14 +34,13 @@ enum WidgetData {
 
     /// A photo by a VRChat player. Credits and license: app/widgets/Artworks/CREDITS.md.
     struct Artwork: Codable, Equatable, Identifiable {
-        /// On Knowbody Online, and the name of the file.
+        /// The name of the file.
         var id: String
         var photographer: String
         /// Of the file.
         var sha256: String
 
         var file: String { "\(id).jpg" }
-        var page: URL? { URL(string: "https://knowbody.online/image/\(id)") }
         var link: URL? { URL(string: "\(WidgetData.pictureScheme):artwork/\(id)") }
         /// The list can come from the network, and `id` becomes a file name.
         var isValid: Bool {

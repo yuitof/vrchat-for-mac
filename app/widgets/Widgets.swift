@@ -168,7 +168,7 @@ struct PictureView: View {
         .containerBackground(.background, for: .widget)
     }
 
-    /// The license of the artworks asks for the photographer's name. The click leads to the rest.
+    /// The license of the artworks asks for the photographer's name. The viewer has the license, and CREDITS.md the rest.
     @ViewBuilder private var credit: some View {
         if let artwork = entry.artwork {
             Text("Photo by \(artwork.photographer)")

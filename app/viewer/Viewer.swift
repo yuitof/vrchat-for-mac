@@ -19,7 +19,7 @@ struct ViewerItem: Identifiable, Equatable {
     var caption: String
     var time: String?
     var label: String
-    var page: URL?
+    var isArtwork = false
 }
 
 @MainActor
@@ -63,7 +63,7 @@ final class ViewerModel: ObservableObject {
         let (folder, list) = WidgetData.artworks()
         artworks = list.map {
             ViewerItem(id: $0.id, url: folder.appending(path: $0.file), caption: $0.photographer,
-                       label: "Photo by \($0.photographer)", page: $0.page)
+                       label: "Photo by \($0.photographer)", isArtwork: true)
         }
     }
 
@@ -367,10 +367,8 @@ struct PictureActions: View {
     var body: some View {
         Button("Show in Widget") { model.keep(item) }
             .disabled(model.isKept(item))
-        Divider()
-        if let page = item.page {
-            Link("Open on Knowbody Online", destination: page)
-        } else {
+        if !item.isArtwork {
+            Divider()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             Button("Open") { NSWorkspace.shared.open(item.url) }
         }
@@ -393,12 +391,10 @@ struct PictureDetail: View {
                     .keyboardShortcut(.leftArrow, modifiers: [])
                     .disabled(!model.canStep(-1))
                 VStack(spacing: 2) {
-                    Text(item.page == nil ? [item.caption, item.time].compactMap(\.self).joined(separator: ", ") : item.label)
+                    Text(item.isArtwork ? item.label : [item.caption, item.time].compactMap(\.self).joined(separator: ", "))
                         .font(.headline)
                     HStack(spacing: 4) {
-                        if let page = item.page {
-                            Link("Knowbody Online", destination: page)
-                            Text("·").foregroundStyle(.secondary)
+                        if item.isArtwork {
                             Link("CC BY-SA 4.0", destination: URL(string: "https://creativecommons.org/licenses/by-sa/4.0/")!)
                         } else {
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
