@@ -195,7 +195,8 @@ Proton profile and the game installation to this share. See ADR-0007 for storage
 The widgets are an app extension (`Contents/PlugIns/VRChatWidgets.appex`) that macOS runs in its own
 sandbox. The launcher writes what they show to `Application Support/VRChat for Mac/Widgets`: the
 play time of each day, and copies of the newest pictures. Only the extension decodes the pictures,
-because the guest wrote them (ADR-0060).
+because the guest wrote them (ADR-0060). A click on the picture widget opens `Contents/Helpers/VRChat Pictures.app`, which
+draws screenshots with Quick Look and saves the widget's settings in the same folder (ADR-0062).
 
 `vfm-vmm --share DIRECTORY` exposes a Mac folder for manual file exchange through the
 `vfm-share` tag. Use `scripts/guest-mount-share.sh` to mount it in the guest at

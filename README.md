@@ -296,11 +296,17 @@ VRChat:
 
 - **Pictures** shows your 30 newest pictures from the screenshots folders, mixed with 20 photos taken in
   VRChat by seven of its players, from [Knowbody Online](https://knowbody.online/). They come in random
-  order, a different one each hour. To see only one kind, Control-click the widget, choose **Edit** and
-  change **Show**. Click the widget to open the picture, or the photo's page. This does not start VRChat.
-- **Play Calendar** shows how long you played today, and colors each day by the total of its sessions:
-  up to 1, 2 and 4 hours, and more. Time counts while the game window is open, but not while the Mac
-  sleeps, from the first launch of a version that has the widget. Click it to start VRChat.
+  order, a different one each hour. Click the widget to open **VRChat Pictures**.
+- **Play Calendar** shows how long you played today, or this month in the small size. As in GitHub's graph,
+  each day's blue shows how long you played compared with your longest days. Time counts while the game window is open,
+  but not while the Mac sleeps, from the first launch of a version that has the widget. Click it to start
+  VRChat.
+
+**VRChat Pictures** shows all your screenshots and the photos, and does not start VRChat. You can also open it with
+the picture button at the top of the game window's Settings. Its menu in the top right corner sets what all *Pictures*
+widgets show and how often they change, from every 10 seconds to never. To keep one picture in the widget,
+Control-click it and choose **Show in Widget**. When the project adds photos, the app downloads them from GitHub, unless its
+check for updates is off.
 
 They appear after the app has been opened once, and change while it runs: a new picture shows within a
 few seconds, and the play time is updated every 15 minutes and when you quit.

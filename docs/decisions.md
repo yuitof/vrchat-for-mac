@@ -1806,6 +1806,8 @@ people with older systems to have it.
 The owner wants widgets with the pictures of the screenshots folders, and a calendar of the days VRChat was played,
 colored by how long. The calendar counted launches at first, and the owner chose the time of all sessions of a day.
 The pictures are the user's own and photos from Knowbody Online, mixed at random. A setting shows only one kind.
+ADR-0062 changes what a click on a picture does, where the settings are, how often pictures change, where artworks
+come from and the calendar's colors.
 
 **Decision.** The app has a WidgetKit extension with two widgets, *Pictures* and *Play Calendar*. The launcher
 writes what they show to `Application Support/VRChat for Mac/Widgets` (`app/WidgetExport.swift`), and the extension
@@ -1828,27 +1830,18 @@ only reads it (`app/widgets/`).
   open but not used counts. Only the seconds of each day are saved, at the end and every 15 minutes (chosen by the owner),
   so a crash loses no more than that. Midnight splits a session. Earlier play is not known: nothing recorded it.
 - macOS limits how often widgets reload, so the calendar does every 15 minutes of play and at the end.
-- A click on a picture opens the app with a link (`vfm-picture:`), which names a copy from the launcher's own list. The
-  app does not register the scheme, so web pages cannot use it. If the app was closed, it opens the picture and quits.
-  SwiftUI keeps such links from the app delegate and closes a window for them, so the launcher handles the Apple Event.
-- The widget mixes artworks and screenshots by default. Up to half of the eight pictures in a timeline are screenshots,
-  so that a few do not get lost among the artworks. The user can choose only one kind in the widget's own settings
-  (**Edit** in its menu). Without screenshots it shows artworks.
-- That setting is an App Intent. macOS reads it from a file that Xcode makes for its projects, so
-  `scripts/build-app.sh` runs the same tool, `appintentsmetadataprocessor`. The Command Line Tools do not have it.
-  **[V]** macOS did not find the setting of a test app in `/private/tmp`, and its *Pictures* widgets then failed to load.
-  The same app worked in `~/Applications`.
-- The artworks are 20 photos by seven VRChat players in random order, a new one each hour. The owner asked for more
-  than the first eight, and more photographers. A timeline has eight of them, because the extension holds the images of
-  a whole timeline in memory. The photos are part of the app, so it needs no network. The launcher also saves
-  them in `Widgets/Artworks` (requested by the owner), where the widget reads them, and makes that folder match the app
-  again at each launch. The extension uses its own before the first launch. Their license, CC BY-SA
-  4.0, asks for credit: the photographer's name is on the photo and a click opens its page (`docs/licensing.md` §8).
-  They stay out of the MIT license.
+- A click on a picture opens the app with a link (`vfm-picture:`), which names a copy from the launcher's own list or an
+  artwork. The app does not register the scheme, so web pages cannot use it. SwiftUI keeps such links from the app
+  delegate and closes a window for them, so the launcher handles the Apple Event.
+- The widget mixes artworks and screenshots by default. Up to half of the pictures in a timeline are screenshots,
+  so that a few do not get lost among the artworks. Without screenshots it shows artworks.
+- The artworks are 20 photos by seven VRChat players. The owner asked for more than the first eight, and more
+  photographers. The launcher also saves them in `Widgets/Artworks` (requested by the owner), where the widget reads
+  them. The extension uses its own before the first launch. Their license, CC BY-SA 4.0, asks for credit: the
+  photographer's name is on the photo (`docs/licensing.md` §8). They stay out of the MIT license.
 - *Pictures* has the small, medium and large sizes, and the calendar the small and medium ones. The owner found the next
   larger size of each unnecessary.
-- The calendar uses one hue in four steps (up to 1, 2 and 4 hours, and more), with other steps in Dark Mode. Where macOS
-  tints widgets, opacity has the same four steps.
+- Where macOS tints widgets, the calendar's four steps are steps of opacity.
 
 **[V]** macOS 26 registers the ad hoc signed extension. A program with the same sandbox read the folder, and could not
 read the pictures' own folder or the guest disks, or write. Links, FIFOs and other subfolders were not copied. Links from
@@ -1858,13 +1851,13 @@ between them, one longer than the time between two saves (shortened for the test
 The launcher found a small *Pictures* widget that the owner had added from a test app, and copied, added and removed
 pictures as the folder changed. An app without a widget deleted the copies.
 
-Not tested yet: how the widgets look on the desktop (they were only drawn off-screen, in both appearances), the setting
-and a click there, and the time of a real session.
+Not tested yet: how the widgets look on the desktop (they were only drawn off-screen, in both appearances), a click
+there, and the time of a real session.
 
 ## ADR-0061 — Keep the microphone free of gaps (2026-12-27)
 
 **Context.** The project owner found the voice way worse than in a QuickTime Player recording. The host put 10 ms of silence
-into it, and later left out 10 ms, about every ten seconds. (ADR-0060 is the widgets', on their branch.)
+into it, and later left out 10 ms, about every ten seconds.
 
 **Decision.** A reserve between Core Audio and the guest (`audio/src/reserve.rs`) waits for late sound instead of adding
 silence. When it gets too long or short, it is corrected by 5 to 15 ms where the sound resembles itself, with a crossfade. That
@@ -1876,3 +1869,48 @@ reports a microphone that is late.
 - **Echo suppression keeps its defaults.** Other settings hardly kept more of the voice.
 
 Measurements are in `docs/measurements/2026-12-27-microphone-quality.md`.
+
+## ADR-0062 — An app for the pictures, and artworks from the repository (requested by the project owner, 2026-12-27)
+
+The owner wants a small app that opens with a click on the *Pictures* widget: a viewer for screenshots and artworks,
+after the look of macOS's Clock, where the user also chooses what the widget shows. The owner also asked whether artworks
+could come from the repository, so that they can change without a release.
+
+**Decision.** *VRChat Pictures* (`app/viewer/`) is an app inside the app, in `Contents/Helpers`. It is not in the
+Applications folder, and **[V]** Spotlight does not list it.
+
+- **It is a process of its own,** so that looking at pictures does not start VRChat. The launcher passes the widget's
+  link on and quits if it was closed. The game window's Settings have a button beside Reset that opens the viewer. The
+  sidebar is in a sandbox and asks the launcher (`openPictures`). The owner first wanted it in the bar, then in Settings.
+- **Screenshots are drawn by Quick Look,** in its own process, because the guest wrote them.
+- **The look is the owner's choice:** a dark window with one color for the bar and what is under it, tabs for the two kinds,
+  tiles of a fixed size with the photographer or the date, Clock's smallest window (600 × 640), and a picture that
+  grows out of its tile. Pictures get darker toward the top edge, under the bar. The owner tried a blur there first and
+  did not keep it. macOS's own scroll edge effect gave the bar another color.
+- **The settings are in the viewer's menu,** which follows Clock's menu for timers: what the widget shows, the order of
+  screenshots, and the time (own, presets, recent ones or never). They are in `Widgets/settings.json`. They were an App Intent
+  in the widget's **Edit** menu before, which needed a tool of Xcode in the build. With **Show in Widget** the widget
+  keeps one picture. All *Pictures* widgets share the settings.
+- **The time is in hours, minutes and seconds,** from 10 seconds. Apple's documentation advises against changes more often than
+  about every 5 minutes, and that was the limit at first. **[V]** macOS 26.6 accepted a timeline of 240 pictures 10 seconds
+  apart and changed them on time, and the extension took 15 MB at most for a small widget. macOS asks for new timelines only a
+  few dozen times a day, so one lasts at least 40 minutes, and its 8 to 20 pictures come again and again until then.
+- **Only the app may reload its widgets.** The viewer therefore runs the launcher's program with `--update-widgets`, which has
+  no window and starts no VM.
+- **Artworks come from `app/widgets/Artworks` on the repository's `main`.** `artworks.json` has a version, and the SHA-256 of
+  each photo. The app downloads a list with a higher version, checks every photo, and only then replaces the saved
+  ones. The photos in the app stay for use without a network. This is a request to GitHub, as for updates (ADR-0033): only
+  release builds make it, and not if the check for updates is off. A list can only name files by their ID, and the app
+  never runs anything from there.
+- **The viewer's icon** is the launcher's with a white gradient in place of the blue one. It is made on the user's
+  Mac too (`docs/licensing.md` §5).
+- **The calendar follows GitHub's graph** (requested by the owner): the blue colors of its winter palette from its style
+  sheets, on its backgrounds, and four equal steps up to the longest day. **[V]** Five public profiles have equal steps up to
+  a maximum that leaves out unusual days. **[I]** GitHub does not publish that rule, and the calendar leaves out the longest 1% of
+  days. The small calendar shows the month's total.
+
+**[V]** Downloads were tested with a local server: new and older versions, a wrong hash, a missing file, a path as an ID, a
+broken list and no network. In a test window, the button in Settings sent its request and the panel stayed open.
+
+Not tested yet: a download from the real repository, the button in a running game, and a click on a widget on the
+desktop.

@@ -9,7 +9,7 @@ import Foundation
 
 struct SettingsRequest: Codable {
     enum Action: String, Codable {
-        case load, check, apply, chooseScreenshotsFolder, openWebsite
+        case load, check, apply, chooseScreenshotsFolder, openPictures, openWebsite
         case addGuestDisk, cancelGuestDisk, chooseComingDisk, showGuestDiskLog, deleteGuestDisk
 
         /// The user can take any time in the launcher's dialog. The launcher answers the rest at once.

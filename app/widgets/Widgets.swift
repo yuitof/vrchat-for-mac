@@ -35,7 +35,14 @@ struct PictureEntry: TimelineEntry {
 }
 
 struct PicturesProvider: TimelineProvider {
-    private static let entriesPerTimeline = 8
+    /// macOS asks for a new timeline only a few dozen times a day. With a short interval, the pictures of one come
+    /// again and again until then.
+    private static let shortestTimeline: TimeInterval = 40 * 60
+
+    /// Up to 20, but large ones take much more memory.
+    private static func count(_ interval: Int, in context: Context) -> Int {
+        context.family == .systemLarge ? 8 : min(max(Int(shortestTimeline) / interval, 8), 20)
+    }
 
     func placeholder(in context: Context) -> PictureEntry { PictureEntry(date: .now) }
 
@@ -45,23 +52,23 @@ struct PicturesProvider: TimelineProvider {
 
     /// The next pictures, one for each interval. The launcher reloads the widget when there are new
     /// screenshots, and the viewer when the user changes the settings.
-    private static func choices(_ settings: WidgetData.Settings, at date: Date) -> [Choice] {
+    private static func choices(_ settings: WidgetData.Settings, count: Int, at date: Date) -> [Choice] {
         if !settings.changes { return kept(settings).map { [$0] } ?? [] }
         let artworks = WidgetData.artworks().list.shuffled()
         let pictures = settings.source == .artwork ? [] : WidgetData.pictures()
-        guard let newest = pictures.first else { return artworks.prefix(entriesPerTimeline).map(Choice.artwork) }
+        guard let newest = pictures.first else { return artworks.prefix(count).map(Choice.artwork) }
         if settings.source == .screenshots {
             guard settings.order == .newest else {
-                return pictures.shuffled().prefix(entriesPerTimeline).map(Choice.picture)
+                return pictures.shuffled().prefix(count).map(Choice.picture)
             }
             // A new picture comes first, then older ones.
             let start = max(newest.date, settings.saved)
-            let step = Int(max(0, date.timeIntervalSince(start)) / (Double(settings.interval) * 60))
-            return (0..<min(entriesPerTimeline, pictures.count)).map { .picture(pictures[(step + $0) % pictures.count]) }
+            let step = Int(max(0, date.timeIntervalSince(start)) / Double(settings.interval))
+            return (0..<min(count, pictures.count)).map { .picture(pictures[(step + $0) % pictures.count]) }
         }
         // Up to half are screenshots, so that a few do not get lost among the artworks.
-        let mine = pictures.shuffled().prefix(entriesPerTimeline / 2)
-        return (mine.map(Choice.picture) + artworks.prefix(entriesPerTimeline - mine.count).map(Choice.artwork)).shuffled()
+        let mine = pictures.shuffled().prefix(count / 2)
+        return (mine.map(Choice.picture) + artworks.prefix(count - mine.count).map(Choice.artwork)).shuffled()
     }
 
     /// The one picture of a widget that never changes: the user's choice, or one that stays the same until
@@ -93,13 +100,22 @@ struct PicturesProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PictureEntry) -> Void) {
-        completion(Self.entry(at: .now, Self.choices(.load(), at: .now).first, filling: context.displaySize))
+        completion(Self.entry(at: .now, Self.choices(.load(), count: 2, at: .now).first, filling: context.displaySize))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PictureEntry>) -> Void) {
-        let now = Date.now, settings = WidgetData.Settings.load(), interval = Double(settings.interval) * 60
-        let entries = Self.choices(settings, at: now).enumerated().map { index, choice in
+        let now = Date.now, settings = WidgetData.Settings.load(), interval = Double(settings.interval)
+        var entries = Self.choices(settings, count: Self.count(settings.interval, in: context), at: now).enumerated().map { index, choice in
             autoreleasepool { Self.entry(at: now + Double(index) * interval, choice, filling: context.displaySize) }
+        }
+        if entries.count > 1 {
+            let count = max(entries.count, Int((Self.shortestTimeline / interval).rounded(.up)))
+            let pictures = entries.count
+            for index in pictures..<count {
+                var entry = entries[index % pictures]
+                entry.date = now + Double(index) * interval
+                entries.append(entry)
+            }
         }
         guard !entries.isEmpty else {
             return completion(Timeline(entries: [PictureEntry(date: now)], policy: .after(now + 3600)))

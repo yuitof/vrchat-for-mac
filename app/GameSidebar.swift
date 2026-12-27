@@ -726,6 +726,8 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         }
     }
 
+    func openPictures() { Task { await send(SettingsRequest(action: .openPictures)) } }
+
     func openWebsite() { Task { await send(SettingsRequest(action: .openWebsite)) } }
 
     let gateSlider = GateSlider()
@@ -1549,7 +1551,7 @@ private struct GlassSettings: View {
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
             }
-            ResetButton(model: model, draft: draft)
+            HeaderButtons(model: model, draft: draft)
         }
         .padding([.top, .horizontal], SidebarLayout.buttonMargin)
         .padding(.bottom, SidebarLayout.headerInset)
@@ -2602,16 +2604,16 @@ private struct GlassIconStyle: LabelStyle {
     }
 }
 
-/// Reset, in the sidebar's upper left corner.
+/// Reset and the pictures, in the sidebar's upper left corner.
 @available(macOS 26.0, *)
-private struct ResetButton: View {
+private struct HeaderButtons: View {
     let model: SidebarModel
     @ObservedObject var draft: SettingsDraft
     @State private var resets = 0
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        HStack {
+        HStack(spacing: SidebarLayout.buttonMargin) {
             Button("Reset", systemImage: "arrow.counterclockwise") {
                 resets += 1
                 withAnimation(reducesMotion ? nil : GlassTrack.settle) { draft.restoreDefaults(.withoutSound) }
@@ -2621,6 +2623,9 @@ private struct ResetButton: View {
             .symbolEffect(.rotate.counterClockwise, options: .speed(2.5), value: resets)
             .disabled(draft.showsDefaults(.withoutSound))
             .help("Reset to this Mac’s recommended settings.")
+            // An app of its own (ADR-0062).
+            Button("Pictures", systemImage: "photo", action: model.openPictures)
+                .help("Open your screenshots in VRChat Pictures.")
             Spacer()
         }
         .labelStyle(GlassIconStyle())

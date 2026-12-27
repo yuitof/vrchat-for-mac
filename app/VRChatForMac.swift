@@ -756,6 +756,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             // The user confirms it in the launcher's own alert.
             error = await deleteGuestDisk(request.disk ?? "")
             if deletionAlert == nil { _ = focusGameWindow() }
+        case .openPictures:
+            PictureViewer.open()
         case .openWebsite:
             NSWorkspace.shared.open(Self.website)
         }
@@ -2039,19 +2041,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func openPicture(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         if let link = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
            link.hasPrefix(WidgetData.pictureScheme + ":") {
-            let viewer = Bundle.main.bundleURL.appending(path: "Contents/Helpers/VRChat Pictures.app")
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = true
-            NSApp.yieldActivation(toApplicationWithBundleIdentifier: Bundle(url: viewer)?.bundleIdentifier ?? "")
             // At once, because this app may not have finished launching and is about to quit.
             let opened = DispatchSemaphore(value: 0)
-            if let url = URL(string: link) {
-                NSWorkspace.shared.open([url], withApplicationAt: viewer, configuration: configuration) { _, error in
-                    if let error { NSLog("Could not open the pictures. %@", error.localizedDescription) }
-                    opened.signal()
-                }
-                _ = opened.wait(timeout: .now() + 10)
-            }
+            PictureViewer.open(link) { opened.signal() }
+            _ = opened.wait(timeout: .now() + 10)
         }
         // Looking at pictures does not start VRChat.
         if !launched { NSApp.terminate(nil) }
@@ -2329,6 +2322,28 @@ extension NSScreen {
     /// The Core Graphics display ID, shared with the game window's process.
     var displayID: CGDirectDisplayID? {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+}
+
+/// The app inside this one that shows the pictures.
+enum PictureViewer {
+    /// With the LINK of a picture or artwork, it shows where that is. DONE comes on another thread.
+    @MainActor static func open(_ link: String? = nil, done: @escaping @Sendable () -> Void = {}) {
+        let viewer = Bundle.main.bundleURL.appending(path: "Contents/Helpers/VRChat Pictures.app")
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        if let identifier = Bundle(url: viewer)?.bundleIdentifier {
+            NSApp.yieldActivation(toApplicationWithBundleIdentifier: identifier)
+        }
+        let finished: @Sendable (NSRunningApplication?, (any Error)?) -> Void = { _, error in
+            if let error { NSLog("Could not open the pictures. %@", error.localizedDescription) }
+            done()
+        }
+        if let url = link.flatMap(URL.init(string:)) {
+            NSWorkspace.shared.open([url], withApplicationAt: viewer, configuration: configuration, completionHandler: finished)
+        } else {
+            NSWorkspace.shared.openApplication(at: viewer, configuration: configuration, completionHandler: finished)
+        }
     }
 }
 

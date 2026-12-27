@@ -129,7 +129,8 @@ Reviewed 2026-12-14 for the unofficial macOS launcher’s Dock icon and startup 
 **[V]** The app is built and published without the artwork. On each Mac, the installer runs
 `scripts/install-artwork.sh` from the app. It downloads the files from VRChat's official Press Kit
 to a temporary local folder, adds the splash images and the icon made from the wordmark to the
-installed app, signs it again and removes the temporary files. The `--press-kit` option reads files
+installed app, signs it again and removes the temporary files. The picture viewer inside the app gets the same icon with a
+white gradient in place of the blue one. The `--press-kit` option reads files
 the user supplies. Use of the artwork remains subject to the applicable VRChat terms and brand
 guidelines.
 
@@ -226,7 +227,7 @@ out of Git. [U.S. Copyright Office guidance on obtaining permission](https://www
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Uploads before its change of
   April 28, 2025 stay under CC BY-NC-SA 4.0, so none of those is used. The dates are in the
   addresses of the files.
-- **[V]** The widget shows the photographer's name on the photo, and a click opens the photo's page. The
+- **[V]** The widget shows the photographer's name on the photo, and a click opens the viewer, which links to the photo's page. The
   release's `THIRD-PARTY-NOTICES.md` lists the photos.
 - **[V]** The files are new encodings of the pixels alone. VRChat's and VRCX's metadata can name
   players and instances.

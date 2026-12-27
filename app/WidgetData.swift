@@ -93,14 +93,14 @@ enum WidgetData {
     struct Settings: Codable, Equatable {
         enum Source: String, Codable, CaseIterable { case both, screenshots, artwork }
         enum Order: String, Codable, CaseIterable { case newest, random }
-        /// In minutes. macOS does not promise to redraw a widget more often than the shortest.
-        static let intervals = 5...(23 * 60 + 59)
+        /// In seconds.
+        static let intervals = 10...(24 * 60 * 60 - 1)
 
         var source = Source.both
         /// Only of screenshots alone.
         var order = Order.newest
-        /// Until the next picture, in minutes.
-        var interval = 60
+        /// Until the next picture, in seconds.
+        var interval = 60 * 60
         /// False keeps one picture.
         var changes = true
         /// That picture if the user chose one: an artwork's `id` or a screenshot's path.

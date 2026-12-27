@@ -37,6 +37,7 @@ vrchat-for-mac/
 │                                GlassLens.* the clear glass that bends what is under it (ADR-0054)
 │                                widgets/ is the widget extension; WidgetExport.swift writes what it
 │                                shows, and both use WidgetData.swift (ADR-0060)
+│                                viewer/ is VRChat Pictures; ArtworkStore.swift gets new artworks (ADR-0062)
 │                                SoundControls.swift has the names, symbols and limits of the microphone's settings
 ├── site/                        project website and install guide, static HTML/CSS/JS (ADR-0027) [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]

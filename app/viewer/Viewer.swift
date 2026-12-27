@@ -43,7 +43,7 @@ final class ViewerModel: ObservableObject {
     /// The times the user chose, the last one first.
     @Published private(set) var recentIntervals = (UserDefaults.standard.array(forKey: recentIntervalsKey) as? [Int] ?? [])
         .filter(WidgetData.Settings.intervals.contains)
-    private static let recentIntervalsKey = "recentIntervals"
+    private static let recentIntervalsKey = "recentIntervalsInSeconds"
     private var update: Task<Void, Never>?
 
     var items: [ViewerItem] { tab == .screenshots ? screenshots : artworks }
@@ -111,12 +111,12 @@ final class ViewerModel: ObservableObject {
     }
 
     /// Nil keeps one picture.
-    func change(every minutes: Int?) {
+    func change(every seconds: Int?) {
         var settings = settings
-        settings.changes = minutes != nil
-        if let minutes {
-            settings.interval = minutes
-            recentIntervals = Array(([minutes] + recentIntervals.filter { $0 != minutes }).prefix(6))
+        settings.changes = seconds != nil
+        if let seconds {
+            settings.interval = seconds
+            recentIntervals = Array(([seconds] + recentIntervals.filter { $0 != seconds }).prefix(6))
             UserDefaults.standard.set(recentIntervals, forKey: Self.recentIntervalsKey)
         }
         self.settings = settings
@@ -205,6 +205,7 @@ struct ViewerView: View {
             Color(Self.background).ignoresSafeArea()
             grid
                 .scrollEdgeEffectHidden()
+                .overlay(alignment: .top) { shade }
                 .opacity(model.isExpanded ? 0 : 1)
                 .allowsHitTesting(model.opened == nil)
                 .accessibilityHidden(model.opened != nil)
@@ -239,6 +240,16 @@ struct ViewerView: View {
         // With the bar, the window's smallest size is the Clock app's, 600 by 640.
         .frame(minWidth: 600, minHeight: 640 - Self.barHeight)
         .preferredColorScheme(.dark)
+    }
+
+    /// Pictures get darker toward the top edge. macOS's own effect would give the bar another color than the window's.
+    private var shade: some View {
+        LinearGradient(stops: [.init(color: Color(Self.background).opacity(0.8), location: 0),
+                               .init(color: Color(Self.background).opacity(0.45), location: 0.55),
+                               .init(color: Color(Self.background).opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+            .frame(height: Self.barHeight + 20)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 
     @ViewBuilder private var grid: some View {
@@ -285,49 +296,6 @@ struct ViewerView: View {
     }
 }
 
-/// Blurs the part of a picture that is under the bar. macOS's own effect would give the bar another color
-/// than the window's.
-struct BlurUnderBar: ViewModifier {
-    /// Below the bar, where the blur ends.
-    nonisolated private static let fade: CGFloat = 18
-    /// More than a tile's height.
-    nonisolated private static let reach: CGFloat = 400
-
-    func body(content: Content) -> some View {
-        content
-            .mask { edge(above: .clear, below: .black) }
-            .overlay {
-                content
-                    .visualEffect { content, geometry in
-                        let isNear = Self.top(geometry) < Self.fade
-                        return content.blur(radius: isNear ? 12 : 0).opacity(isNear ? 0.6 : 0)
-                    }
-                    .mask { edge(above: .black, below: .clear) }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-    }
-
-    /// The viewer's coordinates begin under the bar.
-    nonisolated private static func top(_ geometry: GeometryProxy) -> CGFloat {
-        geometry.frame(in: .named(ViewerView.space)).minY
-    }
-
-    private func edge(above: Color, below: Color) -> some View {
-        Color.clear.overlay(alignment: .top) {
-            VStack(spacing: 0) {
-                above.frame(height: Self.reach)
-                LinearGradient(colors: [above, below], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
-                below.frame(height: Self.reach)
-            }
-            // The blur and the ring around the clicked picture are wider than the picture.
-            .padding(.horizontal, -30)
-            .fixedSize(horizontal: false, vertical: true)
-            .visualEffect { content, geometry in content.offset(y: -Self.top(geometry) - Self.reach) }
-        }
-    }
-}
-
 /// As many tiles of one size as fit. The rest of the width goes between them, and half as much to each edge.
 struct TileColumns {
     private static let smallestGap: CGFloat = 44
@@ -370,7 +338,6 @@ struct PictureTile: View {
                     .overlay {
                         if item.id == model.clicked { Self.shape.inset(by: -4).stroke(Color.accentColor, lineWidth: 2.5) }
                     }
-                    .modifier(BlurUnderBar())
                     .contentShape(Self.shape)
             }
             .buttonStyle(.plain)
@@ -383,7 +350,6 @@ struct PictureTile: View {
                 if let time = item.time { Text(time).font(.caption).foregroundStyle(.secondary) }
             }
             .lineLimit(1)
-            .modifier(BlurUnderBar())
             .accessibilityHidden(true)
         }
         .contextMenu { PictureActions(model: model, item: item) }
@@ -528,7 +494,8 @@ struct LargePicture: View {
 struct WidgetMenu: View {
     @ObservedObject var model: ViewerModel
     var chooseTime: () -> Void
-    private static let presets = [5, 10, 15, 20, 30, 45, 60, 120, 360, 720]
+    /// In minutes, those of the Clock app and two longer ones.
+    private static let presets = [1, 2, 3, 4, 5, 10, 15, 20, 30, 45, 60, 120, 360, 720]
 
     var body: some View {
         Menu("Widget", systemImage: "slider.horizontal.3") {
@@ -551,7 +518,7 @@ struct WidgetMenu: View {
             }
             Section("Change Every") {
                 Button("Custom Time…", action: chooseTime)
-                Menu("Presets") { ForEach(Self.presets, id: \.self, content: time) }
+                Menu("Presets") { ForEach(Self.presets, id: \.self) { time($0 * 60) } }
                 Toggle("Never", isOn: Binding { !model.settings.changes } set: { _ in model.change(every: nil) })
             }
             Section("Recents") { ForEach(recents, id: \.self, content: time) }
@@ -567,10 +534,10 @@ struct WidgetMenu: View {
         return model.recentIntervals.contains(current) ? model.recentIntervals : [current] + model.recentIntervals
     }
 
-    private func time(_ minutes: Int) -> some View {
-        Toggle(Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .wide)), isOn: Binding {
-            model.settings.changes && model.settings.interval == minutes
-        } set: { _ in model.change(every: minutes) })
+    private func time(_ seconds: Int) -> some View {
+        Toggle(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)), isOn: Binding {
+            model.settings.changes && model.settings.interval == seconds
+        } set: { _ in model.change(every: seconds) })
     }
 
     /// Another source ends the choice of one picture.
@@ -587,69 +554,88 @@ struct WidgetMenu: View {
 struct IntervalSheet: View {
     @ObservedObject var model: ViewerModel
     @Environment(\.dismiss) private var dismiss
-    @State private var minutes = 0
+    @State private var seconds = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            IntervalField(minutes: $minutes)
-            Text("The widget changes its picture this often, every 5 minutes at most.")
-                .font(.callout)
+            IntervalField(seconds: $seconds)
+            Text("The shortest time is \(WidgetData.Settings.intervals.lowerBound) seconds.")
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.top, 14)
-                .padding(.bottom, 24)
+                .padding(.top, 22)
+            Spacer()
             HStack(spacing: 12) {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button { dismiss() } label: { Text("Cancel").frame(width: 42) }
                     .keyboardShortcut(.cancelAction)
-                Button("Set") {
-                    model.change(every: minutes)
+                Button {
+                    model.change(every: seconds)
                     dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
-                .disabled(!WidgetData.Settings.intervals.contains(minutes))
+                } label: { Text("Set").frame(width: 42) }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
+                    .disabled(!WidgetData.Settings.intervals.contains(seconds))
             }
-            .controlSize(.large)
+            .buttonBorderShape(.roundedRectangle(radius: 6))
         }
-        .padding(20)
-        .frame(width: 460)
-        .onAppear { minutes = model.settings.interval }
+        .font(.system(size: 13))
+        .padding(.top, 19)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 20)
+        // The width and the gray of the Clock app's. There are fewer rows.
+        .frame(width: 500, height: 220)
+        .presentationBackground(Color(white: 30.0 / 255))
+        .onAppear { seconds = model.settings.interval }
     }
 }
 
-/// Hours and minutes like in the Clock app's timers: click a number, then type or use the arrow keys.
+/// Hours, minutes and seconds like in the Clock app's timers: click a number, then type or use the arrow keys.
 struct IntervalField: View {
-    private enum Part { case hours, minutes }
+    private enum Part: Int, CaseIterable {
+        case hours, minutes, seconds
 
-    @Binding var minutes: Int
+        var label: String { ["hr", "min", "sec"][rawValue] }
+        var name: String { ["Hours", "Minutes", "Seconds"][rawValue] }
+        var unit: Int { [3600, 60, 1][rawValue] }
+        var count: Int { self == .hours ? 24 : 60 }
+    }
+
+    @Binding var seconds: Int
     @FocusState private var focus: Part?
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            number(.hours, "hr")
-            Text(":").font(Self.font).padding(.bottom, 5)
-            number(.minutes, "min")
+        HStack(alignment: .bottom, spacing: 0) {
+            number(.hours)
+            colon
+            number(.minutes)
+            colon
+            number(.seconds)
         }
-        .onAppear { focus = .minutes }
+        // Later than the sheet's own choice, which is the first number.
+        .task {
+            try? await Task.sleep(for: .milliseconds(50))
+            focus = .minutes
+        }
     }
 
-    private static let font = Font.system(size: 56, weight: .thin).monospacedDigit()
+    private static let font = Font(NSFont.monospacedDigitSystemFont(ofSize: 54, weight: .init(-0.5)))
+
+    private var colon: some View { Text(":").font(Self.font).fixedSize().frame(width: 8).offset(y: -4).accessibilityHidden(true) }
 
     private subscript(_ part: Part) -> Int {
-        get { part == .hours ? minutes / 60 : minutes % 60 }
-        nonmutating set { minutes = part == .hours ? newValue * 60 + minutes % 60 : minutes / 60 * 60 + newValue }
+        get { seconds / part.unit % part.count }
+        nonmutating set { seconds += (newValue - self[part]) * part.unit }
     }
 
-    private func number(_ part: Part, _ label: String) -> some View {
+    private func number(_ part: Part) -> some View {
         let value = self[part]
-        return VStack(spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+        return VStack(spacing: 14) {
+            Text(part.label).foregroundStyle(.secondary)
             Text(String(format: "%02d", value))
                 .font(Self.font)
-                .padding(.horizontal, 6)
-                .background(Color.accentColor.opacity(focus == part ? 0.35 : 0), in: .rect(cornerRadius: 10))
+                .fixedSize()
+                .frame(width: 66)
+                .background(Color.accentColor.opacity(focus == part ? 0.35 : 0), in: .rect(cornerRadius: 8))
                 .contentShape(.rect)
                 .focusable(interactions: .edit)
                 .focused($focus, equals: part)
@@ -658,7 +644,7 @@ struct IntervalField: View {
                 .onKeyPress(phases: [.down, .repeat]) { press(part, $0) }
         }
         .accessibilityElement()
-        .accessibilityLabel(part == .hours ? "Hours" : "Minutes")
+        .accessibilityLabel(part.name)
         .accessibilityValue("\(value)")
         .accessibilityAdjustableAction { step(part, $0 == .increment ? 1 : -1) }
     }
@@ -667,24 +653,22 @@ struct IntervalField: View {
         switch press.key {
         case .upArrow: step(part, 1)
         case .downArrow: step(part, -1)
-        case .leftArrow: focus = .hours
-        case .rightArrow: focus = .minutes
+        case .leftArrow: focus = Part(rawValue: part.rawValue - 1) ?? part
+        case .rightArrow: focus = Part(rawValue: part.rawValue + 1) ?? part
         case .delete: self[part] /= 10
         default:
             guard let digit = press.characters.first?.wholeNumberValue, press.modifiers.subtracting(.numericPad).isEmpty else {
                 return .ignored
             }
             let typed = self[part] * 10 + digit
-            self[part] = typed < Self.count(part) ? typed : digit
+            self[part] = typed < part.count ? typed : digit
         }
         return .handled
     }
 
     private func step(_ part: Part, _ offset: Int) {
-        self[part] = (self[part] + offset + Self.count(part)) % Self.count(part)
+        self[part] = (self[part] + offset + part.count) % part.count
     }
-
-    private static func count(_ part: Part) -> Int { part == .hours ? 24 : 60 }
 }
 
 @MainActor

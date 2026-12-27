@@ -108,6 +108,7 @@ else
     remove "$support/Widgets/Artworks"
     remove "$support/Widgets/Pictures"
     remove "$support/Widgets/pictures.json"
+    remove "$support/Widgets/settings.json"
 fi
 remove "$HOME/Library/Logs/VRChat for Mac"
 remove "$HOME/Library/Caches/vfm"

@@ -1,7 +1,6 @@
 # Artworks
 
-The *Pictures* widget of VRChat for Mac shows these photos unless it is set to
-show the user's own screenshots. They were taken in VRChat by the photographers below and shared on
+VRChat Pictures and the *Pictures* widget of VRChat for Mac show these photos. They were taken in VRChat by the photographers below and shared on
 [Knowbody Online](https://knowbody.online/).
 
 The photos, and these versions of them, are licensed under
@@ -11,6 +10,9 @@ under the MIT License of the project. The photographers do not endorse it.
 Changes: reduced from 3840 × 2160 or 2560 × 1440 to 1600 × 900, converted to JPEG, metadata removed.
 LqzhA.jpg is also cropped to the avatar. The widget crops the photos to its shape and shows the
 photographer's name over them.
+
+To change the photos, add or remove the files, update the table below and `artworks.json` (with the output of
+`shasum -a 256` for each new file), and raise its `version`. Installed apps download the new version from the `main` branch.
 
 | File | Photographer | Uploaded | SHA-256 of the original |
 |---|---|---|---|
