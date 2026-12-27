@@ -1989,9 +1989,17 @@ Moving the app to the Trash leaves the guest disks behind, which take many gigab
 - The command is off while an update runs, because the installer would put the app back.
 - Docker data from source installs stays: an app does not have Docker's command in its path.
 
-**Consequences.** **[V]** On the M1 Max with macOS 26.6 (2026-12-27), a copy of the app with another bundle identifier and a
-separate home folder: its uninstaller changed nothing while the copy was open, and once it had quit moved the app and
-a guest disk to the Trash and deleted the logs. The installed VRChat, its settings and its disk stayed as they were. With stand-ins
-for the system's tools: keeping the disks, a VRChat that does not quit and a Trash that refuses the app, after which everything
-was still there, and the use from Terminal as before. **[U]** Not tried yet: the menu commands, the question, the alert with
-the result, the shutdown of a running virtual machine that this starts, and the Homebrew message.
+- **The launcher puts its menu back after each event.** When another window got the keyboard, SwiftUI took the launcher's
+  items out of the menu bar and left only Enter Full Screen, so Uninstall was gone, and Settings, Edit and Quit with it.
+
+**Consequences.** **[V]** On the M1 Max with macOS 26.6 (2026-12-27), with copies of the app that had another bundle
+identifier and a separate home folder:
+
+- From the launcher's menu, with the checkbox off: the app went to the Trash, the logs were deleted and the guest disk stayed.
+- With the event that the game window's command posts, the checkbox on and the virtual machine starting: the virtual machine
+  shut down, and the app and the disk went to the Trash. Both times the alert named the result. The installed VRChat, its
+  settings and its disk stayed as they were.
+- With stand-ins for the system's tools: a VRChat that does not quit and a Trash that refuses the app, after which everything
+  was still there, and the use from Terminal as before.
+
+**[U]** Not tried yet: a click on the command in the game's own menu, also in fullscreen, and the Homebrew message.

@@ -2147,6 +2147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if !launched { NSApp.terminate(nil) }
     }
 
+    private var menuItems: [NSMenuItem] = []
+
     private func installMenu() {
         let menu = NSMenu()
         func addMenu(_ title: String) -> NSMenu {
@@ -2186,6 +2188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         NSApp.mainMenu = menu
         NSApp.helpMenu = help
+        menuItems = menu.items
     }
 
     @objc private func openSettings() {
@@ -2210,6 +2213,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard item.action == #selector(revealLog(_:)) else { return true }
         guard let url = item.representedObject as? URL else { return false }
         return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// Comes after each event. When another window gets the keyboard, SwiftUI takes the items out of
+    /// the menu bar and leaves one of its own with only Enter Full Screen.
+    func applicationDidUpdate(_ notification: Notification) {
+        if launched, NSApp.mainMenu?.items != menuItems { installMenu() }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

@@ -192,7 +192,7 @@ say "Your VRChat screenshots folder is kept."
 if [ "$keep_data" = no ]; then
     result="The app and its guest disks are in the Trash. Empty it to free up their storage space."
 else
-    result="The app is in the Trash. Your guest disks are still in $support."
+    result="The app is in the Trash. Your guest disks are still in Library/Application Support/VRChat for Mac in your home folder."
 fi
 result="$result Your VRChat screenshots folder is kept."
 [ -z "$left_over" ] || result="$result
