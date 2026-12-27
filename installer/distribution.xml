@@ -10,7 +10,7 @@
     <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
     <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
     <allowed-os-versions>
-        <os-version min="15.0"/>
+        <os-version min="26.0"/>
     </allowed-os-versions>
     <choices-outline>
         <line choice="default"/>

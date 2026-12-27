@@ -228,7 +228,8 @@ jobs:
 
   pkg:
     needs: [app, rootfs]
-    runs-on: macos-15
+    # Installs the package, which needs macOS 26 (ADR-0059).
+    runs-on: macos-26
     steps:
       - *clone
       - uses: actions/download-artifact@v4
