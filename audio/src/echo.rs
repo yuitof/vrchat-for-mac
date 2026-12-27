@@ -182,6 +182,28 @@ mod tests {
         (before, after)
     }
 
+    /// Runs a microphone recording (mono) and what the game played meanwhile (stereo), both
+    /// signed 16-bit at 48 kHz, through the canceller.
+    #[test]
+    #[ignore = "needs recordings"]
+    fn cancel_a_recording() {
+        let path = |name| std::env::var_os(name).unwrap_or_else(|| panic!("set {name}"));
+        let mut mic = std::fs::read(path("VFM_VOICE_IN")).unwrap();
+        let played = std::fs::read(path("VFM_VOICE_PLAYED")).unwrap();
+        settings::tests::with(Settings { echo: true, ..OFF }, || {
+            let claims = (Claim::new(true, 1).unwrap(), Claim::new(false, 2).unwrap());
+            let period = PERIOD_FRAMES * 2;
+            for (mic, played) in mic
+                .chunks_exact_mut(period)
+                .zip(played.chunks_exact(period * 2))
+            {
+                render(&claims.0, played);
+                capture(&claims.1, mic);
+            }
+        });
+        std::fs::write(path("VFM_VOICE_OUT"), mic).unwrap();
+    }
+
     #[test]
     fn the_canceller_removes_a_delayed_echo_of_the_reference() {
         let on = Settings { echo: true, ..OFF };

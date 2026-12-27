@@ -71,6 +71,11 @@ up; buffer now T ms`). vfm-audio reports cycles still running when the next was 
 [2026-12-19](measurements/2026-12-19-audio-dropouts.md) and
 [2026-12-20](measurements/2026-12-20-mac-paced-audio.md) measurements.
 
+The microphone has a reserve too (`audio/src/reserve.rs`, ADR-0061). It fills with 40 ms before the guest
+gets the first period, and a request waits up to 60 ms for a late one. Its least in about a second is kept near
+one period, or up to four after it ran dry, by repeating or leaving out 5 to 15 ms with a crossfade where the
+sound resembles itself. The log reports sound that was late all the same (`… was N ms late, and the guest left out M ms of it`).
+
 ## Echo cancellation (ADR-0046)
 
 WebRTC's AEC3 removes the game's sound from the microphone on the host. The first Mac
