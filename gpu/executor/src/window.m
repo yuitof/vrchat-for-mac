@@ -1695,6 +1695,14 @@ static SEL mac_editing_action(NSInteger operation) {
         activate_launcher();
     }];
 }
+// The launcher asks first and does the work. This process handles guest data, so it can only ask for that.
+- (void)uninstallLauncher:(id)sender {
+    (void)sender;
+    const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
+    if (!readyEvent) return;
+    post_launcher_request([NSString stringWithFormat:@"%s.uninstall", readyEvent], current_game_window());
+    activate_launcher();
+}
 - (void)windowDidBecomeKey:(NSNotification *)n {
     VfmView *v = (VfmView *)((NSWindow *)n.object).contentView;
     v.needsDesktopSync = YES;
@@ -2113,6 +2121,8 @@ static void install_game_menu(VfmWindowDelegate *target) {
     [appMenu addItem:NSMenuItem.separatorItem];
     [appMenu addItemWithTitle:@"Clear Cache…" action:@selector(clearVRChatCache:) keyEquivalent:@""].target = target;
     [appMenu addItemWithTitle:@"Sign Out of Steam…" action:@selector(signOutOfSteam:) keyEquivalent:@""].target = target;
+    [appMenu addItem:NSMenuItem.separatorItem];
+    [appMenu addItemWithTitle:@"Uninstall VRChat for Mac…" action:@selector(uninstallLauncher:) keyEquivalent:@""].target = target;
     [appMenu addItem:NSMenuItem.separatorItem];
     [appMenu addItemWithTitle:@"Quit VRChat" action:@selector(terminate:) keyEquivalent:@"q"];
     appItem.submenu = appMenu;

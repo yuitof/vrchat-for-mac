@@ -192,6 +192,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var settingsToken: Int32?
     private var clearCacheToken: Int32?
     private var steamSignOutToken: Int32?
+    private var uninstallToken: Int32?
     private var logTokens: [Int32] = []
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow? {
@@ -237,6 +238,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var reopenAfterShutdown = false
     private var forceStartupShutdown = false
     private var signingOutOfSteam = false
+    private var uninstalling = false
+    private var uninstallAlert: NSAlert?
 
     /// Set by scripts/build-app.sh: a release's version, or the last release and the commit.
     private static let buildVersion = Bundle.main.object(forInfoDictionaryKey: "VFMBuildVersion") as? String
@@ -677,6 +680,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         }
         alert.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        return await firstButtonChosen(in: alert)
+    }
+
+    /// Shows ALERT over the Settings window or the game.
+    private func firstButtonChosen(in alert: NSAlert) async -> Bool {
         // AppKit ignores Quit while an alert is open. The launcher must still quit when the game closes.
         alert.window.preventsApplicationTerminationWhenModal = false
         if let settingsWindow, settingsWindow.isVisible {
@@ -690,6 +698,82 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             RunLoop.main.perform {
                 MainActor.assumeIsolated { continuation.resume(returning: alert.runModal() == .alertFirstButtonReturn) }
             }
+        }
+    }
+
+    /// Not while the installer replaces the app: it would finish after the uninstaller.
+    var canUninstall: Bool { updater == nil && !stopping && !signingOutOfSteam && !uninstalling }
+
+    /// Asks, then quits and leaves the rest to the uninstaller that the app carries (ADR-0063).
+    func uninstall() async {
+        if let uninstallAlert {
+            NSApp.activate()
+            uninstallAlert.window.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard canUninstall else { return }
+        let alert = NSAlert()
+        uninstallAlert = alert
+        defer { uninstallAlert = nil }
+        if installedWithHomebrew {
+            let command = "brew uninstall --cask vrchat-for-mac"
+            alert.messageText = "Use Homebrew to uninstall VRChat for Mac"
+            alert.informativeText = "You installed it with Homebrew. Quit VRChat, then enter this command in Terminal:\n\n"
+                + "\(command)\n\nTo remove the guest disks too, add --zap to the command."
+            alert.addButton(withTitle: "Copy Command")
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            guard await firstButtonChosen(in: alert) else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(command, forType: .string)
+            return
+        }
+
+        let disks = availableInstances
+        alert.messageText = "Uninstall VRChat for Mac?"
+        alert.informativeText = "VRChat quits, and the app moves to the Trash. Its settings and logs are deleted. "
+            + "Your screenshots stay where they are."
+        if !disks.isEmpty {
+            let size = ByteCountFormatter.string(fromByteCount: disks.reduce(0) { $0 + diskUsage($1) }, countStyle: .file)
+            let names = disks.count == 1 ? "guest disk" : "\(disks.count) guest disks"
+            alert.informativeText += "\n\nThe \(names) with your Steam sign-in and VRChat can stay for a later installation."
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = "Move the \(names) to the Trash too (\(size))"
+            alert.suppressionButton?.state = .on
+        }
+        alert.addButton(withTitle: "Uninstall").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        // VRChat can quit or update in the meantime.
+        guard await firstButtonChosen(in: alert), canUninstall else { return }
+
+        let uninstaller = Process()
+        uninstaller.executableURL = URL(fileURLWithPath: "/bin/sh")
+        uninstaller.arguments = [Installer.workspace.appending(path: "uninstall.sh").path,
+                                 "--app", Bundle.main.bundleURL.path, "--from-app", String(getpid())]
+            + (alert.suppressionButton?.state == .off ? ["--keep-data"] : [])
+        uninstaller.standardInput = FileHandle.nullDevice
+        uninstaller.standardOutput = FileHandle.nullDevice
+        uninstaller.standardError = FileHandle.nullDevice
+        do {
+            // It waits until this process and the virtual machine are gone.
+            try uninstaller.run()
+        } catch {
+            let failure = NSAlert(error: error)
+            failure.messageText = "VRChat for Mac wasn’t uninstalled"
+            _ = await firstButtonChosen(in: failure)
+            return
+        }
+        uninstalling = true
+        guestDisks.cancel()
+        for viewer in NSRunningApplication.runningApplications(withBundleIdentifier: "org.vfm.launcher.pictures") {
+            viewer.terminate()
+        }
+        closeSession()
+    }
+
+    /// Homebrew would go on listing an app that something else removed.
+    private var installedWithHomebrew: Bool {
+        ReleaseCheck.repository != nil && ["/opt/homebrew", "/usr/local"].contains {
+            FileManager.default.fileExists(atPath: "\($0)/Caskroom/vrchat-for-mac")
         }
     }
 
@@ -1070,6 +1154,17 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                 return
             }
             steamSignOutToken = token
+            let uninstallResult = notify_register_dispatch("\(windowReadyEvent).uninstall", &token, .main) { [weak self] token in
+                MainActor.assumeIsolated {
+                    guard let self, self.uninstallToken == token else { return }
+                    Task { await self.uninstall() }
+                }
+            }
+            if uninstallResult == NOTIFY_STATUS_OK {
+                uninstallToken = token
+            } else {
+                NSLog("Could not listen for uninstall requests (%u).", uninstallResult)
+            }
             // Finder requests stay in the launcher; the executor has no access to the log files.
             for (event, url) in [("vm-log", log), ("launch-log", launchLog)] {
                 let result = notify_register_dispatch("\(windowReadyEvent).\(event)", &token, .main) { [weak self] token in
@@ -1589,7 +1684,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 
     /// Keep a single reopen request while the previous VM finishes powering off.
     func showSplashForReopen() -> Bool {
-        guard stopping else { return false }
+        guard stopping, !uninstalling else { return false }
         if !reopenAfterShutdown {
             reopenAfterShutdown = true
             setMilestone(.finishingPreviousSession)
@@ -1632,12 +1727,14 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let settingsToken { notify_cancel(settingsToken) }
         if let clearCacheToken { notify_cancel(clearCacheToken) }
         if let steamSignOutToken { notify_cancel(steamSignOutToken) }
+        if let uninstallToken { notify_cancel(uninstallToken) }
         for token in logTokens { notify_cancel(token) }
         closeToken = nil
         windowReadyToken = nil
         settingsToken = nil
         clearCacheToken = nil
         steamSignOutToken = nil
+        uninstallToken = nil
         logTokens.removeAll()
         gameActivationEvent = nil
     }
@@ -2066,6 +2163,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Cache clearing requires a running game and is handled by the game window.
         app.addItem(withTitle: "Clear Cache…", action: nil, keyEquivalent: "").isEnabled = false
         app.addItem(.separator())
+        app.addItem(withTitle: "Uninstall VRChat for Mac…", action: #selector(uninstall), keyEquivalent: "").target = self
+        app.addItem(.separator())
         app.addItem(withTitle: "Quit VRChat", action: #selector(quitVRChat), keyEquivalent: "q").target = self
 
         let edit = addMenu("Edit")
@@ -2093,6 +2192,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Runtime.shared.showSettings()
     }
 
+    @objc private func uninstall() {
+        Task { await Runtime.shared.uninstall() }
+    }
+
     @objc private func quitVRChat() {
         Runtime.shared.closeSession()
     }
@@ -2103,6 +2206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(uninstall) { return Runtime.shared.canUninstall }
         guard item.action == #selector(revealLog(_:)) else { return true }
         guard let url = item.representedObject as? URL else { return false }
         return FileManager.default.fileExists(atPath: url.path)

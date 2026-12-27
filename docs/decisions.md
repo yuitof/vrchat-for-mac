@@ -1164,8 +1164,8 @@ separate instance and another app name: the package is 284 MB and builds in 8 s.
 disk and key. Both ran with the `installer` command, and the update also in the Installer app. With
 port 2222 in use the install failed, the alert named the port and the app and disk stayed as they
 were. A copy marked as downloaded was blocked with the alert and the Open Anyway button that the
-guide shows. **[U]** The confirmation after Open Anyway, macOS 15, a standard user and the `pkg` job
-on GitHub's runners are untested. Every release grows by the package's size.
+guide shows. **[U]** The confirmation after Open Anyway, a standard user and the `pkg` job on GitHub's
+runners are untested. Since ADR-0059 the package needs macOS 26, and the `pkg` job runs on it. Every release grows by the package's size.
 
 ## ADR-0048 — Show Settings as Liquid Glass inside the game window (requested by the project owner, 2026-12-23)
 
@@ -1967,3 +1967,31 @@ own screenshot, and the game went on.
 
 Not tested yet: a download from the real repository by a release, a click on the button in the running game's window, and a click
 on a widget on the desktop.
+
+## ADR-0063 — Uninstall from the app's menu (requested by the project owner, 2026-12-27)
+
+**Context.** The package (ADR-0047) is for people who do not use Terminal, but removing the app needed a command.
+Moving the app to the Trash leaves the guest disks behind, which take many gigabytes, without a word about them.
+
+**Decision.** **VRChat → Uninstall VRChat for Mac…** is in the launcher's menu and in the game window's.
+
+- **The launcher asks and starts the work.** The game window's process handles guest data, so its command only posts
+  an event, as for Settings. At worst, a guest that controls it can make the question appear.
+- **One uninstaller.** The app carries `uninstall.sh` and runs it with `--from-app PID`. The launcher shuts down Steam and
+  the virtual machine and quits. The script waits for that, removes what it removes from Terminal, and shows the result
+  in an alert, because the app is gone by then. If VRChat does not quit, it removes nothing and says so.
+- **The app and the guest disks go to the Trash**, as a deleted disk does (ADR-0049), so a mistake can be undone until
+  the Trash is emptied. From Terminal they are still deleted.
+- **A checkbox with the disks' size decides about them.** It is on: people who uninstall expect the space back, and
+  the Trash keeps the disks until they empty it.
+- **With Homebrew, the app shows the `brew` command instead** and can copy it. Homebrew would go on listing an app that
+  something else removed.
+- The command is off while an update runs, because the installer would put the app back.
+- Docker data from source installs stays: an app does not have Docker's command in its path.
+
+**Consequences.** **[V]** On the M1 Max with macOS 26.6 (2026-12-27), a copy of the app with another bundle identifier and a
+separate home folder: its uninstaller changed nothing while the copy was open, and once it had quit moved the app and
+a guest disk to the Trash and deleted the logs. The installed VRChat, its settings and its disk stayed as they were. With stand-ins
+for the system's tools: keeping the disks, a VRChat that does not quit and a Trash that refuses the app, after which everything
+was still there, and the use from Terminal as before. **[U]** Not tried yet: the menu commands, the question, the alert with
+the result, the shutdown of a running virtual machine that this starts, and the Homebrew message.
