@@ -1905,9 +1905,11 @@ Applications folder, and **[V]** Spotlight does not list it.
 - **The viewer's icon** is the launcher's with a white gradient in place of the blue one. It is made on the user's
   Mac too (`docs/licensing.md` §5).
 - **The calendar follows GitHub's graph** (requested by the owner): the blue colors of its winter palette from its style
-  sheets, on its backgrounds, and four equal steps up to the longest day. **[V]** Five public profiles have equal steps up to
+  sheets, and four equal steps up to the longest day. **[V]** Five public profiles have equal steps up to
   a maximum that leaves out unusual days. **[I]** GitHub does not publish that rule, and the calendar leaves out the longest 1% of
   days. The small calendar shows the month's total.
+  The background is not black or white (the owner): Dark Mode has GitHub's "Dark dimmed" theme, and Light Mode a light
+  gray, with darker empty days.
 
 **[V]** Downloads were tested with a local server: new and older versions, a wrong hash, a missing file, a path as an ID, a
 broken list and no network. In a test window, the button in Settings sent its request and the panel stayed open.

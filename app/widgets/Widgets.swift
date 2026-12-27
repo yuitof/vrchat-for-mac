@@ -272,8 +272,8 @@ struct PlayTimeView: View {
                 \(Self.time(total, .wide)) in \(days).
                 """)
         }
-        // GitHub's page colors, which its empty days are made for.
-        .containerBackground(colorScheme == .dark ? Color(hex: 0x0d1117) : .white, for: .widget)
+        // GitHub's "Dark dimmed" page and a light gray, because the owner wants neither black nor white.
+        .containerBackground(Color(hex: colorScheme == .dark ? 0x212830 : 0xeaeef2), for: .widget)
     }
 
     /// In hours and minutes. Less than a minute counts as one.
@@ -381,9 +381,10 @@ struct DayCell: View {
     var level: Int
     var size: CGFloat
 
-    /// The blue that GitHub's contribution graph has for winter, from its style sheets.
-    private static let light: [UInt32] = [0xeff2f5, 0xb6e3ff, 0x54aeff, 0x0969da, 0x0a3069]
-    private static let dark: [UInt32] = [0x151b23, 0x0c2d6b, 0x1158c7, 0x58a6ff, 0xcae8ff]
+    /// The blue that GitHub's contribution graph has for winter, from its style sheets. The light empty day is darker than
+    /// GitHub's, which is for a white page.
+    private static let light: [UInt32] = [0xd8dee4, 0xb6e3ff, 0x54aeff, 0x0969da, 0x0a3069]
+    private static let dark: [UInt32] = [0x2a313c, 0x143d79, 0x255ab2, 0x539bf5, 0xc6e6ff]
     /// Where macOS replaces the colors, only opacity remains.
     private static let opacities = [0.09, 0.35, 0.55, 0.78, 1]
 
