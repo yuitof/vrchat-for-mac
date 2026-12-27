@@ -370,7 +370,6 @@ struct PictureActions: View {
         if !item.isArtwork {
             Divider()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-            Button("Open") { NSWorkspace.shared.open(item.url) }
         }
     }
 }
