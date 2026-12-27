@@ -21,29 +21,45 @@ const MEMORY: f32 = 300.0;
 const RISE_STEP: f32 = 0.03;
 const FALL_STEP: f32 = 0.12;
 
+/// The highest that the gain brings the voice's peaks, in dBFS. The limiter takes off what is over
+/// -1. A little of that is not heard, but much more sounds overdriven, whatever the target.
+const PEAKS: f32 = 2.0;
+/// How fast the highest peak is forgotten, in dB in a period of a voice: 1 dB in a second.
+const PEAK_FALL: f32 = 0.01;
+
 /// Follows one microphone. Between words and while nobody speaks, the gain stays as it is.
 #[derive(Default)]
 pub(super) struct Loudness {
     /// The voice's average power, and the periods in it up to `MEMORY`.
     power: f32,
     periods: f32,
+    /// The voice's highest recent peak, in dBFS.
+    peak: f32,
     gain: f32,
 }
 
 impl Loudness {
-    /// The gain in dB for a period with this level in dBFS, before the gain. TARGET is what the
-    /// louder parts of the voice are brought to, in dBFS. Its peaks are about 15 dB higher.
-    pub(super) fn follow(&mut self, level: f32, target: f32) -> f32 {
+    /// The gain in dB for a period with this level and peak in dBFS, before the gain. TARGET is
+    /// what the louder parts of the voice are brought to, in dBFS, as far as its peaks, which are
+    /// about 15 dB higher, leave room.
+    pub(super) fn follow(&mut self, level: f32, peak: f32, target: f32) -> f32 {
         if level <= FLOOR {
             return self.gain;
         }
         if self.periods > 0.0 && level < 10.0 * self.power.log10() - RANGE {
             self.power *= 10f32.powf(-FALL / 10.0);
         } else {
+            self.peak = if self.periods > 0.0 {
+                peak.max(self.peak - PEAK_FALL)
+            } else {
+                peak
+            };
             self.periods = (self.periods + 1.0).min(MEMORY);
             self.power += (10f32.powf(level / 10.0) - self.power) / self.periods;
         }
-        let wanted = (target - 10.0 * self.power.log10()).clamp(LEAST, MOST);
+        let wanted = (target - 10.0 * self.power.log10())
+            .min(PEAKS - self.peak)
+            .clamp(LEAST, MOST);
         self.gain += (wanted - self.gain).clamp(-FALL_STEP, RISE_STEP);
         self.gain
     }
@@ -58,7 +74,7 @@ mod tests {
     /// The gain after so many seconds of a sound.
     fn after(loudness: &mut Loudness, seconds: usize, level: f32) -> f32 {
         (0..seconds * 100)
-            .map(|_| loudness.follow(level, TARGET))
+            .map(|_| loudness.follow(level, level + 12.0, TARGET))
             .last()
             .unwrap()
     }
@@ -76,9 +92,9 @@ mod tests {
     fn another_target_moves_the_same_voice() {
         let mut loudness = Loudness::default();
         after(&mut loudness, 8, -24.0);
-        for target in [-30.0, -10.0, -60.0] {
+        for target in [-30.0, -12.0, -60.0] {
             let gain = (0..800)
-                .map(|_| loudness.follow(-24.0, target))
+                .map(|_| loudness.follow(-24.0, -12.0, target))
                 .last()
                 .unwrap();
             assert!((gain - 24.0 - target).abs() < 0.1, "{target} {gain}");
@@ -86,22 +102,33 @@ mod tests {
     }
 
     #[test]
+    fn a_high_target_leaves_the_peaks_room() {
+        let mut loudness = Loudness::default();
+        let gain = (0..1500)
+            .map(|_| loudness.follow(-23.0, -8.0, 0.0))
+            .last()
+            .unwrap();
+        assert!((gain - 8.0 - PEAKS).abs() < 0.1, "{gain}");
+    }
+
+    #[test]
     fn the_gain_moves_slowly_and_only_with_a_voice() {
         let mut loudness = Loudness::default();
         let mut last = 0.0;
         for n in 0..2000 {
-            let gain = loudness.follow(if n < 1000 { -30.0 } else { -10.0 }, TARGET);
+            let level = if n < 1000 { -30.0 } else { -10.0 };
+            let gain = loudness.follow(level, level + 9.0, TARGET);
             let step = gain - last;
             assert!(step > -FALL_STEP - 1e-4 && step < RISE_STEP + 1e-4, "{n}");
             last = gain;
         }
         // Silence, quiet noise and a few key presses leave it.
         assert_eq!(after(&mut loudness, 60, -120.0), last);
-        assert_eq!(loudness.follow(-55.0, TARGET), last);
+        assert_eq!(loudness.follow(-55.0, -40.0, TARGET), last);
         let mut clicks = Loudness::default();
         for _ in 0..5 {
             after(&mut clicks, 1, -120.0);
-            clicks.follow(-45.0, TARGET);
+            clicks.follow(-45.0, -20.0, TARGET);
         }
         assert!(clicks.gain < 0.2, "{}", clicks.gain);
     }

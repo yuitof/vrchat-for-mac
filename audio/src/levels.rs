@@ -122,6 +122,12 @@ pub(super) fn level_db(samples: &[f32]) -> f32 {
     (10.0 * power.log10()).max(SILENCE)
 }
 
+/// The highest sample relative to full scale.
+pub(super) fn peak_db(samples: &[f32]) -> f32 {
+    let peak = samples.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
+    (20.0 * peak.log10()).max(SILENCE)
+}
+
 /// One microphone's or output's levels, in dBFS.
 pub(super) struct Levels {
     input: f32,

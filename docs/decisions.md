@@ -1804,3 +1804,20 @@ people with older systems to have it.
 
 **[V]** macOS 26.6 refused an app whose minimum was above it (`-10825`) and ran nothing of it. `install.sh` stopped where
 `sw_vers` said 15.7. **[I]** Neither was tried on macOS 15.
+
+## ADR-0061 — Keep the microphone free of gaps, and its gain below the limiter (2026-12-27)
+
+**Context.** The project owner found the voice way worse than in a QuickTime Player recording. The host put 10 ms of silence
+into it, and later left out 10 ms, about every ten seconds. A target near 0 dBFS drove the voice far into the limiter.
+
+**Decision.** (ADR-0060 is the widgets', on their branch.)
+
+- **A reserve between Core Audio and the guest** (`audio/src/reserve.rs`) waits for late sound instead of adding silence. When
+  it gets too long or short, it is corrected by 5 to 15 ms where the sound resembles itself, with a crossfade. That also
+  covers a microphone whose clock differs from the output's. It adds about 10 to 20 ms of delay **[I]**.
+- **The automatic gain stops where the voice's peaks reach +2 dBFS**, so the limiter takes off 2 to 3 dB at most once the gain has settled. The slider's
+  highest targets now mean "as loud as it stays clean", and differ less from one another. This changes ADR-0055.
+- **Echo suppression keeps its defaults.** Other settings hardly kept more of the voice.
+- The launcher log reports a microphone that is late.
+
+Measurements are in `docs/measurements/2026-12-27-microphone-quality.md`.

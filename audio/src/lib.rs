@@ -7,6 +7,7 @@ mod devices;
 mod echo;
 mod levels;
 mod loudness;
+mod reserve;
 mod settings;
 mod spectrum;
 mod units;
@@ -126,7 +127,9 @@ const PLAYBACK_PERIODS: Adapt = Adapt {
     window: Duration::from_secs(60),
     after_dry: Duration::from_secs(180),
 };
-const CAPTURE_PERIODS: usize = 3;
+/// How long the guest's request for a period may wait for the microphone. The guest holds
+/// between one and four periods, and Core Audio can deliver one more than 10 ms late.
+const CAPTURE_WAIT: Duration = Duration::from_millis(60);
 
 #[derive(Clone, Copy)]
 struct Adapt {
@@ -140,7 +143,10 @@ struct Adapt {
 struct QueueState {
     aq: AudioQueueRef,
     period: usize,
+    /// For playback.
     ring: Mutex<Ring>,
+    /// For capture.
+    reserve: Mutex<reserve::Reserve>,
     changed: Condvar,
     /// Playback buffers that Core Audio had to pad with silence.
     underruns: AtomicU32,
@@ -268,13 +274,7 @@ extern "C" fn input_callback(
     if let Some(voice) = &s.voice {
         voice.process(data);
     }
-    let data = &*data;
-    let mut ring = s.ring.lock().unwrap();
-    let data = &data[data.len().saturating_sub(ring.target)..];
-    let excess = (ring.samples.len() + data.len()).saturating_sub(ring.target);
-    ring.samples.drain(..excess); // keep the newest audio
-    ring.samples.extend(data);
-    drop(ring);
+    s.reserve.lock().unwrap().push(data);
     s.changed.notify_all();
     unsafe { AudioQueueEnqueueBuffer(aq, buf, 0, ptr::null()) };
 }
@@ -295,16 +295,11 @@ impl Queue {
             bits_per_channel: 16,
             reserved: 0,
         };
-        let target = period
-            * if output {
-                PLAYBACK_PERIODS.start
-            } else {
-                CAPTURE_PERIODS
-            };
         let mut queue = Self(Box::new(QueueState {
             aq: ptr::null_mut(),
             period,
-            ring: Mutex::new(Ring::new(target, output)),
+            ring: Mutex::new(Ring::new(period * PLAYBACK_PERIODS.start, output)),
+            reserve: Mutex::default(),
             changed: Condvar::new(),
             underruns: AtomicU32::new(0),
             echo: None,
@@ -408,20 +403,21 @@ impl Queue {
         s.ring.lock().unwrap().target / s.period * 10
     }
 
-    fn capture(&self, data: &mut [u8]) {
+    fn capture(&self, period: &mut [u8; PERIOD_FRAMES * 2]) {
         let s = &self.0;
-        let ring = s.ring.lock().unwrap();
-        let (mut ring, _) = s
+        let reserve = s.reserve.lock().unwrap();
+        let (mut reserve, _) = s
             .changed
-            .wait_timeout_while(ring, Duration::from_millis(12), |r| {
-                r.samples.len() < data.len()
-            })
+            .wait_timeout_while(reserve, CAPTURE_WAIT, |r| !r.ready())
             .unwrap();
-        let n = ring.samples.len().min(data.len()) & !1;
-        for (dst, src) in data.iter_mut().zip(ring.samples.drain(..n)) {
-            *dst = src;
-        }
-        data[n..].fill(0);
+        reserve.take(period);
+    }
+
+    /// Captured samples that the guest never got, and silence it got in place of sound, since
+    /// the queue opened.
+    fn gaps(&self) -> (u32, u32) {
+        let reserve = self.0.reserve.lock().unwrap();
+        (reserve.dropped, reserve.padded)
     }
 }
 
@@ -582,6 +578,47 @@ mod tests {
         }
         eprintln!("{empty} silent periods, {short} late quanta in {seconds} s");
         std::fs::write(path("VFM_VOICE_OUT"), pcm).unwrap();
+    }
+
+    /// Takes the default input's sound as the guest does (guest/audio/vfm-audio.c) and counts
+    /// gaps. Keeps no sound.
+    #[test]
+    #[ignore = "records the Mac's default input"]
+    fn the_microphone_has_no_gaps() {
+        let devices = devices::inventory().expect("read Core Audio devices");
+        let input = devices
+            .iter()
+            .find(|d| d.id == 0 && d.direction == devices::Direction::Input)
+            .expect("default input");
+        let queue = Queue::open(false, &input.uid).unwrap();
+        let mut held = 0usize; // samples in the guest's ring
+        let start = Instant::now();
+        let (mut quanta, mut short, mut loudest) = (0u64, 0usize, 0u16);
+        for second in 0..60u64 {
+            while start.elapsed() < Duration::from_secs(second + 1) {
+                if start.elapsed().as_secs_f64() >= (quanta + 1) as f64 * 1024.0 / 48000.0 {
+                    quanta += 1;
+                    short += 1024usize.saturating_sub(held);
+                    held = held.saturating_sub(1024);
+                }
+                if held < 3 * PERIOD_FRAMES {
+                    let mut period = [0; PERIOD_FRAMES * 2];
+                    queue.capture(&mut period);
+                    for bytes in period.as_chunks::<2>().0 {
+                        loudest = loudest.max(i16::from_le_bytes(*bytes).unsigned_abs());
+                    }
+                    held += PERIOD_FRAMES;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            if second % 5 == 4 || second == 0 {
+                let (dropped, padded) = queue.gaps();
+                eprintln!(
+                    "{:2} s: host padded {padded}, dropped {dropped}, guest short {short} samples; loudest {loudest}",
+                    second + 1
+                );
+            }
+        }
     }
 
     #[test]

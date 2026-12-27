@@ -2,7 +2,7 @@
 //! SPDX-License-Identifier: MIT
 
 use crate::devices::{self, Device, Direction};
-use crate::{PERIOD_FRAMES, Queue, settings};
+use crate::{PERIOD_FRAMES, Queue, RATE, settings};
 use std::fs::{self, DirBuilder};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
@@ -254,6 +254,8 @@ fn stream(
     let (mut seen, mut unreported, mut since) = (0, 0, Instant::now());
     // Periods received since the last report, to tell a slow guest from a late one.
     let mut received = 0u64;
+    // The microphone's gaps so far. Silence before its first sound is not one.
+    let (mut heard, mut gaps) = (false, (0, 0));
     let mut target_ms = queue.as_ref().map_or(0, Queue::target_ms);
     while !stop.load(Ordering::Relaxed) && still_connected(inventory, device) {
         if output {
@@ -300,6 +302,20 @@ fn stream(
             if let Some(queue) = &queue {
                 queue.prepare();
                 queue.capture(&mut capture);
+                heard |= capture.iter().any(|b| *b != 0);
+                let now = queue.gaps();
+                if !heard {
+                    gaps = now;
+                } else if now != gaps && since.elapsed() >= REPORT_INTERVAL {
+                    let ms = |samples: u32| samples * 1000 / RATE;
+                    eprintln!(
+                        "vfm-audio: {} was {} ms late, and the guest left out {} ms of it",
+                        device.name,
+                        ms(now.1 - gaps.1),
+                        ms(now.0 - gaps.0)
+                    );
+                    (gaps, since) = (now, Instant::now());
+                }
             } else {
                 // Denied microphone permission keeps the graph moving in silence.
                 thread::sleep(period);

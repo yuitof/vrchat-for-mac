@@ -10,7 +10,7 @@
 //! SPDX-License-Identifier: MIT
 
 use crate::PERIOD_FRAMES;
-use crate::levels::{self, Levels, Source, level_db};
+use crate::levels::{self, Levels, Source, level_db, peak_db};
 use crate::loudness::Loudness;
 use crate::settings::{self, Settings};
 use crate::spectrum::{self, Spectrum};
@@ -156,7 +156,8 @@ impl Chain {
         }
         // Also while the gain is fixed, so that it is right as soon as it follows the voice.
         let level = level_db(&samples[0][..frames]);
-        let followed = self.loudness.follow(level, settings.target);
+        let peak = peak_db(&samples[0][..frames]);
+        let followed = self.loudness.follow(level, peak, settings.target);
         if let Some(unit) = self.limiter.active(settings.gain != Some(0.0)) {
             let gain = settings.gain.unwrap_or(followed);
             if gain != self.gain {

@@ -71,6 +71,11 @@ up; buffer now T ms`). vfm-audio reports cycles still running when the next was 
 [2026-12-19](measurements/2026-12-19-audio-dropouts.md) and
 [2026-12-20](measurements/2026-12-20-mac-paced-audio.md) measurements.
 
+The microphone has a reserve too (`audio/src/reserve.rs`, ADR-0061). It fills with 40 ms before the guest
+gets the first period, and a request waits up to 60 ms for a late one. Its least in about a second is kept near
+one period, or up to four after it ran dry, by repeating or leaving out 5 to 15 ms with a crossfade where the
+sound resembles itself. The log reports sound that was late all the same (`… was N ms late, and the guest left out M ms of it`).
+
 ## Echo cancellation (ADR-0046)
 
 WebRTC's AEC3 removes the game's sound from the microphone on the host. The first Mac
@@ -131,6 +136,8 @@ a target, −18 dBFS unless the player sets another from −88 to 0, by −40 to
 - The voice's level is an average of about three seconds of speech. Sound more than 10 dB below it, such
   as other people in the room, does not count, but lowers the level by 0.1 dB a second, so that a player who
   moved away from the microphone is heard again after a while.
+- The voice's highest recent peak, forgotten by 1 dB in a second of speech, is not raised over +2 dBFS, whatever the target (ADR-0061).
+  The limiter takes off the rest. Peaks are about 15 dB over the voice's level, so targets over about −14 dBFS change little.
 - The gain rises by up to 3 dB and falls by up to 12 dB in a second of speech.
 
 It cannot tell the player from someone equally loud, and raises all that isolation leaves alike. Without isolation, steady
