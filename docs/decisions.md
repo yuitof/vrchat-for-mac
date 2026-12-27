@@ -1851,8 +1851,8 @@ between them, one longer than the time between two saves (shortened for the test
 The launcher found a small *Pictures* widget that the owner had added from a test app, and copied, added and removed
 pictures as the folder changed. An app without a widget deleted the copies.
 
-Not tested yet: how the widgets look on the desktop (they were only drawn off-screen, in both appearances), a click
-there, and the time of a real session.
+Not tested yet: how the widgets look on the desktop (they were only drawn off-screen, in both appearances), and a click
+there. **[V]** A session of a little over two minutes in VRChat added 138 seconds (2026-12-27).
 
 ## ADR-0061 — Keep the microphone free of gaps (2026-12-27)
 
@@ -1914,5 +1914,8 @@ Applications folder, and **[V]** Spotlight does not list it.
 **[V]** Downloads were tested with a local server: new and older versions, a wrong hash, a missing file, a path as an ID, a
 broken list and no network. In a test window, the button in Settings sent its request and the panel stayed open.
 
-Not tested yet: a download from the real repository, the button in a running game, and a click on a widget on the
-desktop.
+**[V]** With VRChat in a world, the launcher took the button's request and opened the viewer in front, with the user's
+own screenshot, and the game went on.
+
+Not tested yet: a download from the real repository by a release, a click on the button in the running game's window, and a click
+on a widget on the desktop.
