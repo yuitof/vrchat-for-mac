@@ -10,7 +10,7 @@
 //! SPDX-License-Identifier: MIT
 
 use crate::PERIOD_FRAMES;
-use crate::levels::{self, Levels, Source, level_db, peak_db};
+use crate::levels::{self, Levels, Source, level_db};
 use crate::loudness::Loudness;
 use crate::settings::{self, Settings};
 use crate::spectrum::{self, Spectrum};
@@ -151,13 +151,14 @@ impl Voice {
 impl Chain {
     fn run(&mut self, settings: Settings, samples: &mut [Samples; 1], frames: usize) {
         let mut status = 0;
+        let mut isolated = false;
         if let Some(unit) = self.isolation.active(settings.isolation) {
             status = unit.run(samples, frames);
+            isolated = status == 0;
         }
         // Also while the gain is fixed, so that it is right as soon as it follows the voice.
         let level = level_db(&samples[0][..frames]);
-        let peak = peak_db(&samples[0][..frames]);
-        let followed = self.loudness.follow(level, peak, settings.target);
+        let followed = self.loudness.follow(level, isolated);
         if let Some(unit) = self.limiter.active(settings.gain != Some(0.0)) {
             let gain = settings.gain.unwrap_or(followed);
             if gain != self.gain {
@@ -412,7 +413,6 @@ mod tests {
         let settings = Settings {
             gate: Some(-30.0),
             gain: None,
-            target: -18.0,
             ..OFF
         };
         with(settings, |voice| {

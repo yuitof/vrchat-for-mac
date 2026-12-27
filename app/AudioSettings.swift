@@ -7,10 +7,9 @@ import Foundation
 struct AudioSettings: Codable, Equatable {
     /// In whole dB. The VMM accepts the same ranges.
     static let gainRange = -20...20
-    /// Of the gate's level, the automatic gain's target and the sound that the game window shows, in dBFS. Each of the 12 dots
-    /// is 8 dB over the one under it.
+    /// Of the gate's level and the sound that the game window shows, in dBFS. Each of the 12 dots is 8 dB over the one under it.
     static let levelRange = -88.0...0
-    /// From one mark of their sliders to the next, in dB. They are always on a mark.
+    /// From one mark of the gate's slider to the next, in dB. Its level is always on a mark.
     static let mark = 0.5
     static func atMark(_ level: Double) -> Double { (level / mark).rounded() * mark }
 
@@ -25,12 +24,9 @@ struct AudioSettings: Codable, Equatable {
     /// Follows how loud the voice is (ADR-0055). GAIN is then not used.
     var automaticGain = true
     var gain = 0
-    /// How loud the automatic gain makes the voice, in dBFS.
-    var target = -18.0
 
     var isValid: Bool {
         Self.gainRange ~= volume && Self.levelRange ~= gateLevel && Self.gainRange ~= gain
-            && Self.levelRange ~= target
     }
 
     /// A level or a change of one, such as "−50 dB" and "+6 dB".
@@ -45,8 +41,7 @@ struct AudioSettings: Codable, Equatable {
     }
 
     private static let keys = (volume: "gameVolume", echoSuppression: "echoSuppression", isolation: "voiceIsolation",
-                               gate: "noiseGate", gateLevel: "noiseGateLevel", automaticGain: "automaticGain", gain: "microphoneGain",
-                               target: "automaticGainTarget")
+                               gate: "noiseGate", gateLevel: "noiseGateLevel", automaticGain: "automaticGain", gain: "microphoneGain")
 
     /// The saved settings. As with the other settings, a default value is stored as no value.
     static func load(from preferences: UserDefaults) -> Self {
@@ -58,7 +53,6 @@ struct AudioSettings: Codable, Equatable {
         settings.gateLevel = level(preferences.object(forKey: keys.gateLevel)) ?? settings.gateLevel
         settings.automaticGain = preferences.object(forKey: keys.automaticGain) as? Bool ?? settings.automaticGain
         settings.gain = level(preferences.object(forKey: keys.gain), in: gainRange) ?? settings.gain
-        settings.target = level(preferences.object(forKey: keys.target)) ?? settings.target
         return settings
     }
 
@@ -74,7 +68,6 @@ struct AudioSettings: Codable, Equatable {
         store(Self.keys.gateLevel, gateLevel, default: standard.gateLevel)
         store(Self.keys.automaticGain, automaticGain, default: standard.automaticGain)
         store(Self.keys.gain, gain, default: standard.gain)
-        store(Self.keys.target, target, default: standard.target)
     }
 
     private static func level(_ value: Any?) -> Double? {
@@ -94,7 +87,6 @@ struct AudioSettings: Codable, Equatable {
         isolation \(isolation ? "on" : "off")
         gate \(gate ? String(gateLevel) : "off")
         gain \(automaticGain ? "auto" : String(gain))
-        target \(target)
 
         """
     }

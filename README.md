@@ -225,8 +225,7 @@ the pointer is over it. Changes are saved as you make them.
 close the panel, click the gear again or beside the panel, press Escape, or swipe to the right with two fingers on the
 trackpad. Drag from the gear to the speaker, or back, to change between their panels. For the camera's quality,
 hold the camera button, slide to the left, then up or down to a quality, and let go. For the noise gate, swipe up or down with two
-fingers while the speaker's panel is open. All the way down, the gate is off. The same over the right slider sets
-how loud the automatic gain makes your voice, or turns it off. Press the
+fingers while the speaker's panel is open. All the way down, the gate is off. Press the
 disk or the screenshots location for a list of the others, and drag to one or click it. **New
 Disk…** and **Add Location…** are at the end of the lists. Hold **−** or **+** to change the number
 of CPU cores faster and faster. Drag a slider to change the guest's memory or the disk's maximum

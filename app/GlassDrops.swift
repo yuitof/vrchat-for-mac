@@ -254,6 +254,12 @@ struct DropGlass: NSViewRepresentable {
                 pieces.addSubview(glass)
                 self.isClear = nil
             }
+            // All of them go, also the one out of sight. The container's place would be the window's top left corner then,
+            // where that one showed for a moment.
+            guard drops.contains(where: { !$0.frame.isEmpty }) else {
+                for glass in pieces.subviews { glass.isHidden = true }
+                return
+            }
             // Only as large as it has to be, because the game is drawn again behind all of it.
             let place = DropRim.place(of: drops)
             if container.frame != place { container.frame = place }

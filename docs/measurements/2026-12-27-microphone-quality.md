@@ -23,16 +23,18 @@ or step in a tone in five minutes.
 
 ## Automatic gain
 
+Measured while the target still had a slider. It is now fixed at −18 dBFS (ADR-0055), and the limit for peaks was not kept.
+
 **[V]** `voice::tests::process_a_recording`, gate at −70 dBFS, automatic gain to 0 dBFS. The ratio is the
 part of the output that is a fixed filter of the input, to the rest, for 80 Hz to 24 kHz, in the second half:
 
-| Voice (RMS) | Before | Peaks to −1 | Peaks to +2 (chosen) | Peaks to +5 |
+| Voice (RMS) | Before | Peaks to −1 | Peaks to +2 | Peaks to +5 |
 | ----------- | ------ | ----------- | -------------------- | ----------- |
 | −33 dBFS    | 21 dB  | 21 dB       | 21 dB                | 21 dB       |
 | −23 dBFS    | 8 dB   | 21 dB       | 20 dB                | 15 dB       |
 | −15 dBFS    | —      | 27 dB       | 20 dB                | 14 dB       |
 
-With the default target, −18 dBFS, it was 28 dB before. Room noise still comes up with the gain, by up to 20 dB.
+With a target of −18 dBFS, it was 28 dB without a limit, for voices at −33 and −23 dBFS. Room noise still comes up with the gain, by up to 20 dB.
 
 ## Voice isolation
 

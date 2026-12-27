@@ -728,12 +728,12 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 
     func openWebsite() { Task { await send(SettingsRequest(action: .openWebsite)) } }
 
-    let sliders = SoundSliders()
+    let gateSlider = GateSlider()
 
-    /// Two fingers on the sound's field move one of its sliders.
-    func scrollSlider(_ event: NSEvent) {
+    /// Two fingers on the sound's field move the noise gate's level.
+    func scrollGate(_ event: NSEvent) {
         guard let draft else { return }
-        sliders.scroll(event, in: &draft.audio)
+        gateSlider.scroll(event, in: &draft.audio)
     }
 
     func measured(header: CGFloat? = nil, rows: CGFloat? = nil) {
@@ -1248,9 +1248,10 @@ private struct SoundPanel: View {
     @ObservedObject var draft: SettingsDraft
 
     var body: some View {
-        SoundField(audio: $draft.audio, levels: model.levels, isOpen: model.expanded, sliders: model.sliders) {
+        SoundField(audio: $draft.audio, levels: model.levels, isOpen: model.expanded, slider: model.gateSlider) {
             FieldSwitch(model: model, effect: .echoSuppression, isOn: $draft.audio.echoSuppression)
             FieldSwitch(model: model, effect: .voiceIsolation, isOn: $draft.audio.isolation)
+            FieldSwitch(model: model, effect: .automaticGain, isOn: $draft.audio.automaticGain)
         }
         .foregroundStyle(.white)
         .onChange(of: draft.audio) { model.saveSoon() }
@@ -1293,11 +1294,7 @@ private extension AudioSettings {
     var summary: String {
         let effects = MicrophoneEffect.allCases.map { effect in
             let isOn = self[keyPath: effect.setting]
-            let level = switch effect {
-            case .noiseGate where isOn: ", \(Self.text(gateLevel))"
-            case .automaticGain where isOn: ", \(Self.text(target))"
-            default: ""
-            }
+            let level = effect == .noiseGate && isOn ? ", \(Self.text(gateLevel))" : ""
             return "\(effect.title): \(isOn ? "on" : "off")\(level)"
         }
         let fixed = automaticGain ? [] : ["Gain: \(Self.text(gain, isChange: true))"]
@@ -2974,7 +2971,7 @@ private final class SidebarOverlay: NSView {
         }
 
         override func scrollWheel(with event: NSEvent) {
-            if model.expanded, model.presented == .sound { model.scrollSlider(event) } else { super.scrollWheel(with: event) }
+            if model.expanded, model.presented == .sound { model.scrollGate(event) } else { super.scrollWheel(with: event) }
         }
     }
 

@@ -1614,34 +1614,27 @@ guest's pointer is free. They are gone during mouse-look.
   points; twice the strength over 760 × 520 was too much for the owner. **[V]** 0.6 to 0.7 ms on the graphics chip of an M1 Max at a low clock, for 920 × 540 pixels.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
-- **The microphone's field** has no title. It is 350 points wide, with the sound and a slider at each side of it (the owner asked for a
-  narrower sound, 2026-12-27; 400 points were too wide and 304 too narrow).
+- **The microphone's field** has no title. It is 350 points wide, with a slider at the left and the sound in the rest (400 points
+  were too wide for the owner and 304 too narrow, 2026-12-27).
   With the bar and the gap beside it, that is the width of the settings' field, so both have their left edge at one place. The sound now is in dots (ADR-0056). The switches for
-  echo suppression and voice isolation are side by side at the top right, beside the right slider (requested by the owner,
-  2026-12-27). Tried before: over that slider, and at the top left. The loudest sound ends just under them, and the dots
-  around them, up to 10 points away, are blurred and dimmed. The sliders are higher than the sound.
-- **Two sliders** are on the scale of the sound: the noise gate's threshold at the left, and the automatic gain's target at the
-  right (requested by the owner, 2026-12-27). Each has a line through the sound that moves with the value, red for the threshold and
-  gray for the target, and can be dragged too. Dots under the red line are dimmed. All the way down, what the slider sets is
-  off and its line is gone. That replaced the switch of the automatic gain.
-- **A slider has marks,** one for each half dB, that get clear toward the top and bottom. The one that is closest to the line grows
+  echo suppression, voice isolation and the automatic gain are side by side at the top right (requested by the owner,
+  2026-12-27). The loudest sound ends just under them, and the dots
+  around them, up to 10 points away, are blurred and dimmed. The slider is higher than the sound.
+- **The slider** is on the scale of the sound and sets the noise gate's threshold. Its gray line through the sound moves with
+  the value and can be dragged too. Dots under it are dimmed. All the way down, the gate is off and the line is gone.
+- **The slider has marks,** one for each half dB, that get clear toward the top and bottom. The one that is closest to the line grows
   and gets the line's color, in 0.1 seconds, when it has been the closest for 0.12 seconds. So none gets long while the slider
   goes fast. The one before gets short at once, without that wait (requested by the owner, 2026-12-27). The trackpad ticks at each mark that gets
   the closest, and the slider rests only where one is level with the line. The marks go 25 times as fast as the
   line, and the fingers 31 times, because the owner wanted the line slower several times. Tried before: only short marks, and one
-  long mark that stayed with the line while the short ones passed it.
-- **Both sliders go over the whole scale,** from −88 to 0 dBFS (requested by the owner, 2026-12-27). The gate went up to −20 before.
-  The automatic gain adds at most 20 dB and takes off at most 40, so a quiet voice does not reach the highest targets, nor a loud
-  one the lowest.
-- **The threshold is never above the target,** and where they are equal the automatic gain is off (requested by the owner,
-  2026-12-27). The target's slider goes down only to the threshold, where its line is gone. A threshold that comes up to the target
-  stops there and turns it off, and turns it on again if it goes back down in the same movement. While the automatic gain is off,
-  the threshold can go anywhere, and the target's marks go with it. A slider has no long mark while only what it sets is off. With both
-  off, each has a dim one at the bottom (requested by the owner). With the gate off, the target is off at the bottom.
-- **The lines are only a guide.** The gate compares the loudness of the whole sound, and the target is that of
-  the whole voice, while the dots show single pitches, which are quieter. All three are after the gain and before the gate.
-- **There is no number.** One was between the sliders, for the one that was moved last, until the owner took it out (2026-12-27).
-- **Two fingers** that swipe up or down on the field move the threshold, or the target while the pointer is over its slider. Up is a
+  long mark that stayed with the line while the short ones passed it. With the gate off, a dim long one is at the bottom.
+- **It goes over the whole scale,** from −88 to 0 dBFS (requested by the owner, 2026-12-27). The gate went up to −20 before.
+- **The line is only a guide.** The gate compares the loudness of the whole sound, while the dots show single pitches, which
+  are quieter. Both are after the gain and before the gate.
+- **A second slider** at the right set the automatic gain's target for a day, with a gray line, while the threshold's was red. The
+  owner took it out for a fixed target (ADR-0055), and the switch of the automatic gain came back.
+- **There is no number.** One was beside the slider until the owner took it out (2026-12-27).
+- **Two fingers** that swipe up or down on the field move the threshold. Up is a
   higher level also with natural scrolling. It has the inertia of macOS's scrolling, also down to off (requested by the owner,
   2026-12-27; it was left out at first), and ends on a mark. A drag of a line is much faster, because the line stays under the pointer. There the
   trackpad ticks at each 5 dB, as each dB was too much for the owner.
@@ -1683,13 +1676,16 @@ sound's controls were behind the glass from one frame to the next.
 The game window no longer has a gain, and the owner wants the app to set it.
 
 **Decision.** Our own small rule sets the gain of Apple's limiter, which ADR-0050 already uses
-(`audio/src/loudness.rs`, numbers in `docs/audio.md`). It is on by default. A slider in the game window sets how loud it makes
-the voice, from −88 to 0 dBFS, and turns it off at its lowest place (requested by the owner, 2026-12-27; ADR-0054). A new target
-is reached as slowly as any other change, and only while someone speaks.
+(`audio/src/loudness.rs`, numbers in `docs/audio.md`). It is on by default, and has a switch in the game window (ADR-0054).
 
 - Apple's automatic gain is a part of its voice-processing I/O unit, which was rejected because it makes other apps
   quieter (ADR-0050).
-- Voice isolation decides what is a voice, so noise does not raise the gain. Without it, steady noise over −50 dBFS does **[I]**.
+- **The target is fixed,** at −18 dBFS (chosen by the owner, 2026-12-27). A slider for it, from −88 to 0 dBFS, was tried in the game.
+  The gain fell quickly to a low target and rose slowly from it, and only with what counted as a voice, so the player was
+  quieter with the automatic gain than without it **[I]**. With at most 20 dB, high targets also made no difference to a quiet voice.
+- Voice isolation decides what is a voice, so noise does not raise the gain. After it, all over −70 dBFS counts
+  (requested by the owner, 2026-12-27). It was −50, and at the owner's MacBook Pro only 5% of the periods in 40 seconds
+  were louder than that **[V]**; how much of that time was speech is not known. Without isolation it is still −50, and steady noise over that raises the gain **[I]**.
   The gate's level did too, until the gate came after the gain (2026-12-27). With it, a voice under that level could never come up.
 - The microphone's own volume in macOS is not touched: other apps use it too.
 
@@ -1701,7 +1697,7 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 
 The microphone's field shows the pitches from low to high, and how loud each one is now. At first each was a bar. The owner then
 gave a picture of a sound in round dots (2026-12-26), which it now is (`MicrophoneDots`): each column is a pitch, and its
-top three dots get smaller toward the tip (40, 60 and 80% from the top). The dots are 4.7 points wide, 48 columns of up to 12, each about 1.7 semitones;
+top three dots get smaller toward the tip (40, 60 and 80% from the top). The dots are 4.7 points wide, 55 columns of up to 12, each about 1.5 semitones;
 the owner found 2.9 points too fine and 5.5 a little too big. A dot grows from nothing when it appears and shrinks when it
 goes (requested by the owner, 2026-12-27). The columns stay in their places, grow up from the bottom, and get lower toward both ends. Their
 height is linear in dB, from −88 dBFS to 0 dBFS, which is 8 dB for each dot (requested by the owner, 2026-12-27; it was 6 dB before). Silence is a row of small dots. Tried before: a wave
@@ -1805,19 +1801,18 @@ people with older systems to have it.
 **[V]** macOS 26.6 refused an app whose minimum was above it (`-10825`) and ran nothing of it. `install.sh` stopped where
 `sw_vers` said 15.7. **[I]** Neither was tried on macOS 15.
 
-## ADR-0061 — Keep the microphone free of gaps, and its gain below the limiter (2026-12-27)
+## ADR-0061 — Keep the microphone free of gaps (2026-12-27)
 
 **Context.** The project owner found the voice way worse than in a QuickTime Player recording. The host put 10 ms of silence
-into it, and later left out 10 ms, about every ten seconds. A target near 0 dBFS drove the voice far into the limiter.
+into it, and later left out 10 ms, about every ten seconds. (ADR-0060 is the widgets', on their branch.)
 
-**Decision.** (ADR-0060 is the widgets', on their branch.)
+**Decision.** A reserve between Core Audio and the guest (`audio/src/reserve.rs`) waits for late sound instead of adding
+silence. When it gets too long or short, it is corrected by 5 to 15 ms where the sound resembles itself, with a crossfade. That
+also covers a microphone whose clock differs from the output's. It adds about 10 to 20 ms of delay **[I]**. The launcher log
+reports a microphone that is late.
 
-- **A reserve between Core Audio and the guest** (`audio/src/reserve.rs`) waits for late sound instead of adding silence. When
-  it gets too long or short, it is corrected by 5 to 15 ms where the sound resembles itself, with a crossfade. That also
-  covers a microphone whose clock differs from the output's. It adds about 10 to 20 ms of delay **[I]**.
-- **The automatic gain stops where the voice's peaks reach +2 dBFS**, so the limiter takes off 2 to 3 dB at most once the gain has settled. The slider's
-  highest targets now mean "as loud as it stays clean", and differ less from one another. This changes ADR-0055.
+- **The automatic gain has no limit for peaks.** A target of 0 dBFS, which the slider of that day allowed, drove the voice far into the
+  limiter. A limit was tried and helped, but the fixed target of −18 dBFS (ADR-0055) avoids the distortion by itself.
 - **Echo suppression keeps its defaults.** Other settings hardly kept more of the voice.
-- The launcher log reports a microphone that is late.
 
 Measurements are in `docs/measurements/2026-12-27-microphone-quality.md`.
