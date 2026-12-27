@@ -1,32 +1,40 @@
 // SPDX-License-Identifier: MIT
 #import "corner-blur.h"
 #import <Foundation/Foundation.h>
-#import <QuartzCore/QuartzCore.h>
 #include <simd/simd.h>
 
-static const double kDuration = 0.3;
-enum { kLevels = 5, kLargest = 4096 };
+// The textures' edges are at multiples of kStep, so that growing glass does not need new ones in each frame.
+enum { kLevels = 5, kLargest = 4096, kStep = 128 };
 
 // Everything is in pixels of the frame.
 typedef struct {
-    simd_float2 placeOrigin, placeSize; // of the whole blur
-    simd_float2 origin, size;           // of the part of it that is in the frame, which the textures have
-    float radius;
+    simd_float2 center, half; // half of its size
+    float corner, radius;
+} Shape;
+typedef struct {
+    Shape shapes[kVfmBlurShapes];
+    simd_float2 origin, size; // of the part of the frame that the textures have
+    float reach;
 } Corner;
 
 // Compiled here, because a build without Metal's compiler has the blur too.
 static NSString *const kSource =
     @"#include <metal_stdlib>\n"
      "using namespace metal;\n"
-     "struct Corner { float2 place_origin, place_size, origin, size; float radius; };\n"
+     "struct Shape { float2 center, half_size; float corner, radius; };\n"
+     "struct Corner { Shape shapes[2]; float2 origin, size; float reach; };\n"
      "vertex float4 corner_all(uint i [[vertex_id]]) {\n"
      "    return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1);\n"
      "}\n"
-     // The deviation at a point. It starts and ends without a kink that could be seen.
+     // The deviation at a point, by its distance from the glass. It starts and ends without a kink that could be seen.
      "static float deviation(float2 at, constant Corner &c) {\n"
-     "    float2 part = (at - c.place_origin) / c.place_size;\n"
-     "    float t = saturate((length(float2(1 - part.x, part.y)) - 0.15) / 0.85);\n"
-     "    return c.radius * (1 - t * t * t * (t * (6 * t - 15) + 10));\n"
+     "    float most = 0;\n"
+     "    for (constant Shape &s : c.shapes) {\n"
+     "        float2 beside = max(abs(at - s.center) - s.half_size + s.corner, 0.0);\n"
+     "        float t = saturate((length(beside) - s.corner) / c.reach);\n"
+     "        most = max(most, s.radius * (1 - t * t * t * (t * (6 * t - 15) + 10)));\n"
+     "    }\n"
+     "    return most;\n"
      "}\n"
      // One direction of a Gauss filter. Its samples are apart, and LEVEL has what is between them.
      "static float4 blurred(texture2d<float> from, float2 at, float2 way, float deviation, float level, float2 size) {\n"
@@ -40,6 +48,7 @@ static NSString *const kSource =
      "}\n"
      "fragment float4 corner_across(float4 at [[position]], texture2d<float> from [[texture(0)]], constant Corner &c [[buffer(0)]]) {\n"
      "    float d = deviation(at.xy + c.origin, c);\n"
+     "    if (d < 0.05) return from.read(uint2(at.xy));\n"
      "    return blurred(from, at.xy, float2(1, 0), d, max(0.0, log2(max(d * 0.325, 0.001))), c.size);\n"
      "}\n"
      "fragment float4 corner_down(float4 at [[position]], texture2d<float> from [[texture(0)]], constant Corner &c [[buffer(0)]]) {\n"
@@ -67,10 +76,10 @@ static BOOL can_blur(MTLPixelFormat format) {
     id<MTLRenderPipelineState> _across, _down;
     MTLPixelFormat _format, _asked; // of _down
     id<MTLTexture> _copy, _half;
-    CGRect _place;
-    CGFloat _radius;
-    BOOL _on;
-    double _changed, _from; // when it was turned on or off, and how much of it there was
+    VfmBlurShape _shapes[kVfmBlurShapes];
+    CGFloat _reach;
+    CGRect _area;    // of the frame, in _copy. It only grows until there is no blur.
+    CGSize _covered; // the frame's size then
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device {
@@ -111,35 +120,43 @@ static BOOL can_blur(MTLPixelFormat format) {
     });
 }
 
-- (double)partAt:(double)now {
-    double t = MIN(MAX((now - _changed) / kDuration, 0), 1);
-    return _from + ((_on ? 1 : 0) - _from) * t * t * (3 - 2 * t);
-}
-
-- (void)setPlace:(CGRect)place radius:(CGFloat)radius {
+- (void)setShapes:(const VfmBlurShape *)shapes reach:(CGFloat)reach {
     @synchronized(self) {
-        BOOL on = !CGRectIsEmpty(place);
-        if (on != _on) {
-            double now = CACurrentMediaTime();
-            _from = [self partAt:now];
-            _changed = now;
-            _on = on;
-        }
-        if (on) { _place = place; _radius = radius; }
+        for (int i = 0; i < kVfmBlurShapes; ++i) _shapes[i] = shapes[i];
+        _reach = reach;
     }
 }
 
 - (void)encodeInto:(id<MTLCommandBuffer>)commands frame:(id<MTLTexture>)frame {
     @synchronized(self) {
-        double part = [self partAt:CACurrentMediaTime()];
-        if (part <= 0) { _copy = _half = nil; return; }
+        double width = frame.width, height = frame.height;
+        CGRect whole = CGRectMake(0, 0, width, height), pixels = CGRectNull;
+        Corner corner = { .reach = (float)MAX(_reach * height, 1) };
+        for (int i = 0; i < kVfmBlurShapes; ++i) {
+            VfmBlurShape shape = _shapes[i];
+            CGRect place = CGRectMake(shape.place.origin.x * width, shape.place.origin.y * height,
+                                      shape.place.size.width * width, shape.place.size.height * height);
+            // Less cannot be seen.
+            if (CGRectIsEmpty(place) || shape.radius * height < 0.05) continue;
+            CGFloat half = MIN(place.size.width, place.size.height) / 2;
+            corner.shapes[i] = (Shape){
+                .center = simd_make_float2((float)CGRectGetMidX(place), (float)CGRectGetMidY(place)),
+                .half = simd_make_float2((float)place.size.width / 2, (float)place.size.height / 2),
+                .corner = (float)MIN(shape.corner * height, half),
+                .radius = (float)(shape.radius * height),
+            };
+            pixels = CGRectUnion(pixels, CGRectIntersection(CGRectInset(place, -corner.reach, -corner.reach), whole));
+        }
+        if (CGRectIsEmpty(pixels)) { _copy = _half = nil; _area = CGRectNull; return; }
         if (frame.isFramebufferOnly || frame.textureType != MTLTextureType2D || frame.device != _device || !can_blur(frame.pixelFormat)) return;
         if (_format != frame.pixelFormat || !_down) { [self prepare:frame.pixelFormat]; return; }
         if (!_across) return;
-        double width = frame.width, height = frame.height;
-        CGRect place = CGRectMake(_place.origin.x * width, _place.origin.y * height, _place.size.width * width, _place.size.height * height);
-        CGRect pixels = CGRectIntersection(CGRectIntegral(place), CGRectMake(0, 0, width, height));
-        if (CGRectIsEmpty(pixels) || pixels.size.width > kLargest || pixels.size.height > kLargest) return;
+        if (!_copy || !CGSizeEqualToSize(_covered, whole.size)) { _area = CGRectNull; _covered = whole.size; }
+        double left = floor(CGRectGetMinX(pixels) / kStep) * kStep, top = floor(CGRectGetMinY(pixels) / kStep) * kStep;
+        double right = ceil(CGRectGetMaxX(pixels) / kStep) * kStep, bottom = ceil(CGRectGetMaxY(pixels) / kStep) * kStep;
+        _area = CGRectUnion(_area, CGRectIntersection(CGRectMake(left, top, right - left, bottom - top), whole));
+        pixels = _area;
+        if (pixels.size.width > kLargest || pixels.size.height > kLargest) return;
         NSUInteger w = (NSUInteger)pixels.size.width, h = (NSUInteger)pixels.size.height;
         if (w < 32 || h < 32) return;
         if (_copy.width != w || _copy.height != h || _copy.pixelFormat != frame.pixelFormat) {
@@ -161,13 +178,8 @@ static BOOL can_blur(MTLPixelFormat format) {
                     toTexture:copy destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
         [blit generateMipmapsForTexture:copy];
         [blit endEncoding];
-        Corner corner = {
-            .placeOrigin = simd_make_float2((float)place.origin.x, (float)place.origin.y),
-            .placeSize = simd_make_float2((float)place.size.width, (float)place.size.height),
-            .origin = simd_make_float2((float)pixels.origin.x, (float)pixels.origin.y),
-            .size = simd_make_float2(w, h),
-            .radius = (float)(_radius * height * part),
-        };
+        corner.origin = simd_make_float2((float)pixels.origin.x, (float)pixels.origin.y);
+        corner.size = simd_make_float2(w, h);
         [self draw:across from:copy to:half load:MTLLoadActionDontCare in:CGRectMake(0, 0, w, h) corner:corner commands:commands];
         [self draw:down from:half to:frame load:MTLLoadActionLoad in:pixels corner:corner commands:commands];
         // The guest's command buffer may not keep what it uses.

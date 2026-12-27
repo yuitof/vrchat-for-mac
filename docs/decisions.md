@@ -1656,10 +1656,15 @@ guest's pointer is free. They are gone during mouse-look.
   becomes a drop of clear glass only while the pointer, still held, is on the choices, and the one around the camera's icon is
   then a plain circle.
 - **The game is blurred** behind the sound's field and the camera's choices, and as bright as before (the project owner
-  asked for the same blur behind both, without the dimming there was). The blur is strongest in the corner, 6 points, and
-  gets weaker until there is none, so it has no edge. The executor adds it to the game's frame just before it is presented
-  (`corner-blur.m`), and only while one of the two is open. It reaches 512 × 270
-  points; twice the strength over 760 × 520 was too much for the owner. **[V]** 0.6 to 0.7 ms on the graphics chip of an M1 Max at a low clock, for 920 × 540 pixels.
+  asked for the same blur behind both, without the dimming there was). The blur follows the glass (requested by the project
+  owner, 2026-12-27): it is 6 points, even behind the whole field or list, and gets weaker around its round outline until there
+  is none 100 points away, so it has no edge. It grows, shrinks and moves with the glass, also when that is swiped, and
+  both are there for a moment while one replaces the other. The bar and the settings' field have none of their own. The
+  executor adds it to the game's frame just before it is presented (`corner-blur.m`), and only while one of the two is
+  open. Before, it was strongest in the window's corner and always reached 512 × 270 points, so there was almost none at the
+  sound field's left end, and it did not fit the camera's list, whose place changes; twice the strength over 760 × 520 was too
+  much for the owner. **[V]** About 0.7 ms on the graphics chip of an M1 Max behind the sound's field, and 0.4 to 0.6 ms behind the
+  camera's choices, in a test window of 1100 × 640 points with a still picture in place of the game.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
 - **The microphone's field** has no title. It is 350 points wide, with a slider at the left and the sound in the rest (400 points

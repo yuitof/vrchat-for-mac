@@ -638,8 +638,14 @@ static NSRect window_rect(VfmView *view, CGRect place) {
 }
 
 static void place_blur(VfmView *view) {
-    static const CGFloat radius = 6; // in the corner, in points
-    [view.cornerBlur setPlace:place_in_frame(view, view.sidebar.blurFrame) radius:radius / MAX(NSHeight(view.gameLayer.frame), 1)];
+    static const CGFloat radius = 6, reach = 100; // behind the glass and around it, in points
+    CGFloat height = MAX(NSHeight(view.gameLayer.frame), 1);
+    VfmGlassShape glass[kVfmBlurShapes] = { view.sidebar.soundGlass, view.sidebar.cameraGlass };
+    VfmBlurShape shapes[kVfmBlurShapes];
+    for (int i = 0; i < kVfmBlurShapes; ++i) {
+        shapes[i] = (VfmBlurShape){ place_in_frame(view, glass[i].frame), glass[i].cornerRadius / height, radius * glass[i].blur / height };
+    }
+    [view.cornerBlur setShapes:shapes reach:reach / height];
 }
 
 // Copies the place from a frame that is on the display, and gives its color to the sidebar, or the picture.
@@ -1572,7 +1578,7 @@ static void add_sidebar(NSWindow *window, VfmView *view) {
         activateLauncher:^{ activate_launcher(); }];
     if (view.sidebar && view.gameLayer.device) {
         view.cornerBlur = [[VfmCornerBlur alloc] initWithDevice:view.gameLayer.device];
-        view.sidebar.blurChanged = ^{ if (weak) place_blur(weak); };
+        view.sidebar.glassMoved = ^{ if (weak) place_blur(weak); };
     }
     view.samplesBackdrop = view.sidebar != nil;
 }

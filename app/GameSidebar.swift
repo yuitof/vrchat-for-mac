@@ -127,16 +127,18 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         withAnimation(.easeInOut(duration: 0.35)) { model.backdrop = new }
     }
 
-    var blurFrame: NSRect {
-        guard model.blursGame else { return .zero }
-        let size = SidebarLayout.blurSize
-        let top = overlay.isFlipped ? 0 : overlay.bounds.maxY - size.height
-        return overlay.convert(CGRect(x: overlay.bounds.maxX - size.width, y: top, width: size.width, height: size.height), to: nil)
+    var soundGlass: VfmGlassShape { shape(of: model.blurring.sound) }
+    var cameraGlass: VfmGlassShape { shape(of: model.blurring.camera) }
+
+    var glassMoved: () -> Void {
+        get { model.glassMoved }
+        set { model.glassMoved = newValue }
     }
 
-    var blurChanged: () -> Void {
-        get { model.blurChanged }
-        set { model.blurChanged = newValue }
+    private func shape(of glass: BlurringGlass.Piece) -> VfmGlassShape {
+        var place = glass.drop.frame
+        if !overlay.isFlipped { place.origin.y = overlay.bounds.height - place.maxY }
+        return VfmGlassShape(frame: overlay.convert(place, to: nil), cornerRadius: glass.drop.radius, blur: glass.blur)
     }
 
     func clickedBeside() { model.dismiss() }
@@ -210,7 +212,10 @@ final class GameSidebar: NSObject, VfmGameSidebar {
 
     /// During play there is nothing over the game to draw or to take clicks.
     private func hideUnusedOverlay() {
-        if !isOpen, model.presented == nil, !model.showsButton { overlay.isHidden = true }
+        guard !isOpen, model.presented == nil, !model.showsButton else { return }
+        overlay.isHidden = true
+        // The last step of its animations may not come to a view that is hidden.
+        model.blurring = BlurringGlass()
     }
 
     private func animation(_ animation: Animation) -> Animation {
@@ -320,8 +325,6 @@ private enum SidebarLayout {
     static let windowCornerRadius: CGFloat = 26
     /// From the window to all glass.
     static let margin: CGFloat = 10
-    /// From the corner to where the game behind the sound's field or the camera's choices is sharp again.
-    static let blurSize = CGSize(width: 512, height: 270)
     /// Of round buttons, and of the circle around an icon in the bar.
     static let buttonSize = (windowCornerRadius - margin) * 2
     /// From a field or the bar to the round buttons in it, and between those.
@@ -496,9 +499,11 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     }
     var hasInfo: Bool { hasBar && !holdsBar }
 
-    /// Behind the sound's field and the camera's choices.
-    var blursGame: Bool { picksCamera || expanded && presented == .sound }
-    var blurChanged = {}
+    /// Not published: it follows the glass on the screen, and no view needs it.
+    var blurring = BlurringGlass() {
+        didSet { if blurring != oldValue { glassMoved() } }
+    }
+    var glassMoved = {}
 
     /// A press on the bar, which can go on from one icon to the next.
     struct BarHold: Equatable {
@@ -864,12 +869,12 @@ private struct SidebarView: View {
                         .opacity(1 - drops.held)
                 }
                 flow(game, needs) { drops, _ in
+                    BlurFollower(model: model, glass: BlurringGlass(drops)).frame(width: 0, height: 0).accessibilityHidden(true)
                     if drops.popped > 0 { CameraChoices(model: model, drops: drops) }
                     BarIcons(model: model, drops: drops, infoPress: $infoPress)
                 }
             }
         }
-        .onChange(of: model.blursGame) { model.blurChanged() }
         .ignoresSafeArea()
         // The text is light in light mode too, so the glass is dark.
         .environment(\.colorScheme, .dark)
@@ -925,6 +930,39 @@ private struct SidebarView: View {
             ProgressView()
         }
     }
+}
+
+/// The glass that the game is blurred behind, from the top left of the game. The settings' glass blurs the game itself.
+private struct BlurringGlass: Equatable {
+    struct Piece: Equatable {
+        var drop = Drop.none
+        /// How much of the blur there is, 0 to 1.
+        var blur = 0.0
+    }
+
+    var sound = Piece(), camera = Piece()
+
+    init() {}
+
+    init(_ drops: CornerDrops) {
+        // The springs go a little too far.
+        sound = Piece(drop: drops.opened, blur: Flow.part(drops.expanded, 0, 1) * Flow.part(drops.sounds, 0, 1))
+        sound.drop.frame.origin.x += drops.swiped
+        camera = Piece(drop: drops.camera, blur: Flow.part(drops.popped, 0, 1))
+        // Where the others are does not matter then.
+        if sound.blur == 0 { sound = Piece() }
+        if camera.blur == 0 { camera = Piece() }
+    }
+}
+
+/// Gives the model the glass at each step of its animations, as the glass itself gets them.
+@available(macOS 26.0, *)
+private struct BlurFollower: NSViewRepresentable {
+    let model: SidebarModel
+    let glass: BlurringGlass
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) { model.blurring = glass }
 }
 
 /// The glass of the bar and of the sound's field, which look the same. Each has a container, because the glass in one
