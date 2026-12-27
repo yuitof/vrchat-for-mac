@@ -1805,7 +1805,7 @@ people with older systems to have it.
 
 The owner wants widgets with the pictures of the screenshots folders, and a calendar of the days VRChat was played,
 colored by how long. The calendar counted launches at first, and the owner chose the time of all sessions of a day.
-The pictures can be switched between the user's own and photos from Knowbody Online.
+The pictures are the user's own and photos from Knowbody Online, mixed at random. A setting shows only one kind.
 
 **Decision.** The app has a WidgetKit extension with two widgets, *Pictures* and *Play Calendar*. The launcher
 writes what they show to `Application Support/VRChat for Mac/Widgets` (`app/WidgetExport.swift`), and the extension
@@ -1816,6 +1816,9 @@ only reads it (`app/widgets/`).
 - The launcher copies the 30 newest pictures there at each launch, and when the folders change while the VM runs. On
   the same APFS volume a copy is a clone and takes no space. So the extension needs no access to the folders, which
   the user can choose anywhere. A deleted picture stays in the widget until the next launch.
+- It copies them only if the user has a *Pictures* widget, and deletes the copies otherwise (requested by the owner).
+  macOS does not tell the app when a widget is added or removed. The launcher asks at each launch, when the folders
+  change, and every 15 minutes of play. Until then a new widget shows artworks.
 - The guest writes the pictures and is not trusted. The launcher copies only regular files of at most 128 MiB, opens
   them without following links, and does not decode them. The extension does, in its sandbox.
 - It looks in the default folder, the saved one and those chosen before, and in their months (`2026-12`), but in no
@@ -1828,13 +1831,16 @@ only reads it (`app/widgets/`).
 - A click on a picture opens the app with a link (`vfm-picture:`), which names a copy from the launcher's own list. The
   app does not register the scheme, so web pages cannot use it. If the app was closed, it opens the picture and quits.
   SwiftUI keeps such links from the app delegate and closes a window for them, so the launcher handles the Apple Event.
-- The user chooses in the widget's own settings (**Edit** in its menu) between artworks, the default, and screenshots.
-  So two widgets can show both. Without screenshots it shows artworks.
+- The widget mixes artworks and screenshots by default. Up to half of the eight pictures in a timeline are screenshots,
+  so that a few do not get lost among the artworks. The user can choose only one kind in the widget's own settings
+  (**Edit** in its menu). Without screenshots it shows artworks.
 - That setting is an App Intent. macOS reads it from a file that Xcode makes for its projects, so
   `scripts/build-app.sh` runs the same tool, `appintentsmetadataprocessor`. The Command Line Tools do not have it.
 - The artworks are 20 photos by seven VRChat players in random order, a new one each hour. The owner asked for more
   than the first eight, and more photographers. A timeline has eight of them, because the extension holds the images of
-  a whole timeline in memory. The photos are part of the extension, so it needs no network. Their license, CC BY-SA
+  a whole timeline in memory. The photos are part of the app, so it needs no network. The launcher also saves
+  them in `Widgets/Artworks` (requested by the owner), where the widget reads them, and makes that folder match the app
+  again at each launch. The extension uses its own before the first launch. Their license, CC BY-SA
   4.0, asks for credit: the photographer's name is on the photo and a click opens its page (`docs/licensing.md` §8).
   They stay out of the MIT license.
 - The calendar has the small and the medium size. The owner found the large one unnecessary.
@@ -1846,8 +1852,11 @@ read the pictures' own folder or the guest disks, or write. Links, FIFOs and oth
 the widget's scheme opened the listed picture and nothing else, with the app closed and open. Sessions with a pause
 between them, one longer than the time between two saves (shortened for the test), and one over midnight added up as they should in a test program.
 
-Not tested yet: the widgets in the gallery and on the desktop (they were only drawn off-screen, in both appearances),
-its setting and a click there, and the time of a real session.
+The launcher found a small *Pictures* widget that the owner had added from a test app, and copied, added and removed
+pictures as the folder changed. An app without a widget deleted the copies.
+
+Not tested yet: how the widgets look on the desktop (they were only drawn off-screen, in both appearances), the setting
+and a click there, and the time of a real session.
 
 ## ADR-0061 — Keep the microphone free of gaps (2026-12-27)
 

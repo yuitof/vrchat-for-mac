@@ -34,6 +34,8 @@ final class WidgetExport: @unchecked Sendable {
                 timer.setEventHandler { [weak self] in
                     self?.savePlayTime(until: .now)
                     WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.playTimeKind)
+                    // The user may have added or removed a widget. macOS does not say so.
+                    self?.updatePictures()
                 }
                 timer.activate()
                 self.playTimer = timer
@@ -52,7 +54,7 @@ final class WidgetExport: @unchecked Sendable {
         guard seconds > 0 else { return }
         countedUntil += .seconds(seconds)
         do {
-            try createFolders()
+            try Self.createFolder(WidgetData.folder)
             // An unreadable file stays as it is: writing would lose the days in it.
             var playTime = try WidgetData.playTime()
             for (day, seconds) in Self.days(of: seconds, until: .now) { playTime[day, default: 0] += seconds }
@@ -71,7 +73,7 @@ final class WidgetExport: @unchecked Sendable {
         return [(WidgetData.day(end), today), (WidgetData.day(midnight - 1), seconds - today)].filter { $0.1 > 0 }
     }
 
-    /// Copies the newest pictures now and whenever the folders change.
+    /// Saves the artworks, and copies the newest pictures now and whenever the folders change.
     func follow(_ folders: [String]) {
         queue.async {
             self.stopWatching()
@@ -82,7 +84,8 @@ final class WidgetExport: @unchecked Sendable {
                 defer { free(path) }
                 return String(cString: path)
             }
-            self.copyPictures()
+            Self.saveArtworks()
+            self.updatePictures()
             self.watch()
         }
     }
@@ -100,7 +103,7 @@ final class WidgetExport: @unchecked Sendable {
         context.release = { info in info.map { Unmanaged<WidgetExport>.fromOpaque($0).release() } }
         guard let stream = FSEventStreamCreate(nil, { _, info, _, _, _, _ in
             guard let info else { return }
-            Unmanaged<WidgetExport>.fromOpaque(info).takeUnretainedValue().copyPictures()
+            Unmanaged<WidgetExport>.fromOpaque(info).takeUnretainedValue().updatePictures()
         }, &context, folders as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 3,
            FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone)) else {
             NSLog("Could not watch the screenshots folders for the widgets.")
@@ -119,14 +122,46 @@ final class WidgetExport: @unchecked Sendable {
         self.stream = nil
     }
 
-    private func createFolders() throws {
-        try FileManager.default.createDirectory(at: WidgetData.picturesFolder, withIntermediateDirectories: true,
+    private static func createFolder(_ folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
+    }
+
+    /// The folder always matches the app's, so an update also removes artworks.
+    private static func saveArtworks() {
+        guard let source = Bundle.main.builtInPlugInsURL?
+            .appending(path: "VRChatWidgets.appex/Contents/Resources/Artworks", directoryHint: .isDirectory) else { return }
+        let files = FileManager.default, destination = WidgetData.artworksFolder
+        guard !files.contentsEqual(atPath: source.path, andPath: destination.path) else { return }
+        do {
+            try createFolder(WidgetData.folder)
+            if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
+            try files.copyItem(at: source, to: destination)
+        } catch {
+            NSLog("Could not save the artworks for the widgets. %@", error.localizedDescription)
+        }
+    }
+
+    /// Copies the pictures if the user has a widget for them, and deletes the copies if not.
+    private func updatePictures() {
+        WidgetCenter.shared.getCurrentConfigurations { result in
+            self.queue.async {
+                switch result {
+                case .success(let widgets) where widgets.contains { $0.kind == WidgetData.picturesKind }:
+                    self.copyPictures()
+                case .success:
+                    try? FileManager.default.removeItem(at: WidgetData.picturesFile)
+                    try? FileManager.default.removeItem(at: WidgetData.picturesFolder)
+                case .failure(let error):
+                    NSLog("Could not look for widgets. %@", error.localizedDescription)
+                }
+            }
+        }
     }
 
     private func copyPictures() {
         do {
-            try createFolders()
+            try Self.createFolder(WidgetData.picturesFolder)
             let found = folders.flatMap(Self.pictures).sorted { $0.date > $1.date }
             var pictures: [WidgetData.Picture] = []
             for picture in found where pictures.count < Self.maximumPictures {

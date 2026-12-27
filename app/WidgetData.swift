@@ -16,6 +16,7 @@ enum WidgetData {
             .appending(path: "Library/Application Support/VRChat for Mac/Widgets", directoryHint: .isDirectory)
     }()
     static let picturesFolder = folder.appending(path: "Pictures", directoryHint: .isDirectory)
+    static let artworksFolder = folder.appending(path: "Artworks", directoryHint: .isDirectory)
     static let picturesFile = folder.appending(path: "pictures.json")
     static let playTimeFile = folder.appending(path: "play-time.json")
 

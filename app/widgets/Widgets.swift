@@ -16,10 +16,11 @@ struct VRChatWidgets: WidgetBundle {
 
 /// What the user chooses under Edit in the widget's menu.
 enum PictureSource: String, AppEnum {
-    case artwork, screenshots
+    case both, artwork, screenshots
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Pictures"
     static let caseDisplayRepresentations: [PictureSource: DisplayRepresentation] = [
+        .both: "Artwork and My Screenshots",
         .artwork: "Artwork",
         .screenshots: "My Screenshots",
     ]
@@ -29,7 +30,7 @@ struct PicturesIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Pictures"
     static let description = IntentDescription("Choose what the widget shows.")
 
-    @Parameter(title: "Show", default: .artwork)
+    @Parameter(title: "Show", default: .both)
     var source: PictureSource
 }
 
@@ -40,7 +41,7 @@ struct PicturesWidget: Widget {
             PictureView(entry: entry)
         }
         .configurationDisplayName("Pictures")
-        .description("Photos by VRChat players or your newest screenshots, a different one each hour. Edit the widget to choose.")
+        .description("Photos by VRChat players and your newest screenshots, a different one each hour. Edit the widget to choose.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
         .contentMarginsDisabled()
         .containerBackgroundRemovable(false)
@@ -61,22 +62,43 @@ struct PicturesProvider: AppIntentTimelineProvider {
 
     func placeholder(in context: Context) -> PictureEntry { PictureEntry(date: .now) }
 
-    /// None if the widget shows artworks. It also does until there are screenshots.
+    /// None if the widget shows only artworks. Without screenshots it always does.
     private static func pictures(for intent: PicturesIntent) -> [WidgetData.Picture] {
-        intent.source == .screenshots ? WidgetData.pictures() : []
+        intent.source == .artwork ? [] : WidgetData.pictures()
+    }
+
+    private enum Choice {
+        case picture(WidgetData.Picture), artwork(WidgetData.Artwork)
+    }
+
+    /// In random order. Up to half are screenshots, so that a few do not get lost among the artworks.
+    private static func mix(_ pictures: [WidgetData.Picture]) -> [Choice] {
+        let pictures = pictures.shuffled().prefix(entriesPerTimeline / 2)
+        let artworks = WidgetData.artworks.shuffled().prefix(entriesPerTimeline - pictures.count)
+        return (pictures.map(Choice.picture) + artworks.map(Choice.artwork)).shuffled()
+    }
+
+    private static func entry(at date: Date, _ choice: Choice, filling size: CGSize) -> PictureEntry {
+        switch choice {
+        case .picture(let picture): entry(at: date, [picture], filling: size)
+        case .artwork(let artwork): entry(at: date, artwork, filling: size)
+        }
     }
 
     func snapshot(for intent: PicturesIntent, in context: Context) async -> PictureEntry {
-        Self.entry(at: .now, Self.pictures(for: intent), filling: context.displaySize)
+        let pictures = Self.pictures(for: intent)
+        if intent.source != .screenshots, let choice = Self.mix(pictures).first {
+            return Self.entry(at: .now, choice, filling: context.displaySize)
+        }
+        return Self.entry(at: .now, pictures, filling: context.displaySize)
     }
 
     func timeline(for intent: PicturesIntent, in context: Context) async -> Timeline<PictureEntry> {
         let now = Date.now, pictures = Self.pictures(for: intent)
-        guard let newest = pictures.first else {
+        guard intent.source == .screenshots, let newest = pictures.first else {
             // The launcher reloads the widget when there are new screenshots.
-            let artworks = WidgetData.artworks.shuffled().prefix(Self.entriesPerTimeline)
-            let entries = artworks.enumerated().map { index, artwork in
-                Self.entry(at: now + Double(index) * Self.hour, artwork, filling: context.displaySize)
+            let entries = Self.mix(pictures).enumerated().map { index, choice in
+                Self.entry(at: now + Double(index) * Self.hour, choice, filling: context.displaySize)
             }
             return Timeline(entries: entries, policy: .after(now + Double(entries.count) * Self.hour))
         }
@@ -104,9 +126,13 @@ struct PicturesProvider: AppIntentTimelineProvider {
     }
 
     private static func entry(at date: Date, _ artwork: WidgetData.Artwork?, filling size: CGSize) -> PictureEntry {
-        guard let artwork, let url = Bundle.main.url(forResource: artwork.id, withExtension: "jpg", subdirectory: "Artworks"),
-              let image = autoreleasepool(invoking: { image(url, filling: size) }) else { return PictureEntry(date: date) }
-        return PictureEntry(date: date, artwork: artwork, image: image)
+        guard let artwork else { return PictureEntry(date: date) }
+        // The launcher saves them in its folder. The extension's own are for the time before that.
+        let folders = [WidgetData.artworksFolder, Bundle.main.resourceURL?.appending(path: "Artworks")].compactMap(\.self)
+        let image = folders.lazy.compactMap { folder in
+            autoreleasepool { Self.image(folder.appending(path: "\(artwork.id).jpg"), filling: size) }
+        }.first
+        return PictureEntry(date: date, artwork: image == nil ? nil : artwork, image: image)
     }
 
     /// The picture, no larger than it needs to be to fill the widget on a Retina display.

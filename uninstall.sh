@@ -101,7 +101,8 @@ if [ "$keep_data" = no ]; then
     remove "$support"
 else
     remove "$support/Window State"
-    # Copies of screenshots. The play time stays with the disk.
+    # Copies of screenshots and artworks. The play time stays with the disk.
+    remove "$support/Widgets/Artworks"
     remove "$support/Widgets/Pictures"
     remove "$support/Widgets/pictures.json"
 fi
