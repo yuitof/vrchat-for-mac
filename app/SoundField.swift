@@ -259,8 +259,7 @@ private struct LevelMarks: View {
                               brightness: Self.brightness(min(y, height - y) / height),
                               // The long one goes from the edge toward the sound.
                               side: slider == .threshold ? .leading : .trailing)
-                        // One that was long is still in color when a fast swipe takes it past the end.
-                        .opacity(min(max(1 + min(y, height - y) / 5, 0), 1))
+                        .opacity(Self.visible(min(y, height - y)))
                         .position(x: space.size.width / 2, y: y)
                         .transition(.identity)
                 }
@@ -277,6 +276,9 @@ private struct LevelMarks: View {
             if (try? await Task.sleep(for: Self.delay)) != nil { long = closest }
         }
     }
+
+    /// Of a mark at DISTANCE from the closer end. One that was long is still in color when a fast swipe takes it past the end.
+    private static func visible(_ distance: Double) -> Double { min(max(1 + distance / 5, 0), 1) }
 
     /// Of a mark at DISTANCE from the closer end, as a part of the whole length. It gets clear toward the end.
     private static func brightness(_ distance: Double) -> Double {
