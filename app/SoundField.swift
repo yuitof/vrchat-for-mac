@@ -404,10 +404,9 @@ private struct MicrophoneDots: View {
     }
 }
 
-/// The sound as a fountain (ADR-0056). When it gets louder, one big drop shoots up from the bottom at the loudest pitch, and
-/// breaks into small ones that spread and fall. While a sound lasts, each column is a jet that gets as high as its pitch is
-/// loud. Gravity and the air's resistance slow all water down. The dots stay in their places, and each is as large as the
-/// water at its place.
+/// The sound as a fountain (ADR-0056). Each column shoots water straight up from the bottom, just fast enough to get as high as
+/// its pitch is loud. Gravity and the air's resistance slow the water down, and then it falls back. The dots stay in their
+/// places, and each is as large as the drop that passes it.
 @available(macOS 26.0, *)
 @MainActor
 private final class DotMotion {
@@ -415,51 +414,43 @@ private final class DotMotion {
     nonisolated static let scale = AudioSettings.levelRange
     /// At each end the columns get lower over this part of the width.
     private static let end = 0.2
-    /// Lengths are in dots and times in seconds.
-    private static let gravity = 170.0
-    private static let tick = 1.0 / 120
-    /// The jets follow the sound this slowly, so that a short one is mostly a drop.
-    private static let jetRise = 0.15, jetFall = 0.03
-    /// How often a jet swells in a second, and its size between two swells.
+    /// Heights are in dots and times in seconds.
+    nonisolated private static let gravity = 170.0
+    nonisolated private static let tick = 1.0 / 120
+    /// How often a column's water swells in a second, which makes drops of it, and the size between two of them.
     private static let swells = 11.0, thin = 0.3
-    /// How much louder the sound has to get for a big drop, in dots.
-    private static let burst = 2.5
-    /// The drop leaves when the sound has not got louder for this long.
-    private static let wait = 0.02
-    /// A big drop breaks when it is this much slower than at its start.
-    private static let breaking = 0.4
     /// In seconds, in which a dot gets through 63% of the way to its size.
     private static let growth = 0.018
     /// Of the dots at the bottom, which are always there.
     private static let still = 0.4
 
     private struct Water {
-        /// From the left and from the bottom.
-        var column: Double, row: Double
-        var aside: Double, up: Double
-        /// Of a dot in its middle. What is over 1 reaches the dots around it.
+        let column: Int
+        /// From the bottom.
+        var height = 0.0
+        var speed: Double
+        /// Of the dot that it passes, from 0 to 1.
         let size: Double
-        /// A big drop breaks at this speed.
-        var breaksAt: Double?
 
         /// At this speed the air's resistance is as strong as gravity. Small drops are slowed down more.
-        var fallSpeed: Double { Self.fallSpeed(size) }
-        static func fallSpeed(_ size: Double) -> Double { 46 * max(size, 0.6).squareRoot() }
+        private var fallSpeed: Double { 46 * max(size, 0.6).squareRoot() }
 
-        /// With which water of SIZE has to start to turn back at HEIGHT.
-        static func start(to height: Double, size: Double) -> Double {
-            let fall = fallSpeed(size)
-            return fall * (exp(2 * gravity * height / (fall * fall)) - 1).squareRoot()
+        /// Starts just fast enough to turn back at TOP.
+        init(column: Int, top: Double, size: Double) {
+            (self.column, self.size, speed) = (column, size, 0)
+            speed = fallSpeed * (exp(2 * gravity * top / (fallSpeed * fallSpeed)) - 1).squareRoot()
+        }
+
+        mutating func move() {
+            let old = speed
+            speed -= gravity * (1 + old * abs(old) / (fallSpeed * fallSpeed)) * tick
+            height += (old + speed) / 2 * tick
         }
     }
 
     private var water: [Water] = []
-    /// Of each column: how high its jet gets, and where it is between two swells, from 0 to 1.
-    private var jets: [Double] = [], swell: [Double] = []
-    /// The loudest column while the sound gets louder, and the time since it last did.
-    private var rising: (column: Int, height: Double, time: Double)?
-    /// The height that a sound has to be over for a new drop.
-    private var known = 0.0
+    /// Where each column is between two swells, from 0 to 1.
+    private var swell: [Double] = []
     /// Of each dot, from 0 to 1: column by column from the left, and each from the bottom.
     private(set) var scales: [Double] = []
     private var rows = 0
@@ -473,92 +464,40 @@ private final class DotMotion {
         time = now
         if rows != self.rows || scales.count != columns * rows {
             (scales, self.rows, water) = ([Double](repeating: 0, count: columns * rows), rows, [])
-            (jets, swell) = ([Double](repeating: 0, count: columns), (0..<columns).map { _ in .random(in: 0..<1) })
+            swell = (0..<columns).map { _ in .random(in: 0..<1) }
             for column in 0..<columns { scales[column * rows] = Self.still }
         }
         let reach = levels?.spectrum.map { $0.map(Self.reach) }
-        let heights = (0..<columns).map { column in
-            reach.map { Self.height(at: Double(column) / Double(columns - 1), of: $0) * Double(rows - 1) } ?? 0
-        }
         rest += step
         while rest >= Self.tick {
             rest -= Self.tick
-            move()
-            shootDrop(heights)
-            shootJets(heights)
+            for index in water.indices { water[index].move() }
+            water.removeAll { $0.height < 0 && $0.speed < 0 }
+            if let reach { shoot(reach, columns) }
         }
         let sizes = sizes(columns), part = 1 - exp(-step / Self.growth)
         for index in scales.indices { scales[index] += (sizes[index] - scales[index]) * part }
     }
 
-    private func move() {
-        var pieces: [Water] = []
-        for index in water.indices {
-            var drop = water[index]
-            let resistance = Self.gravity * hypot(drop.aside, drop.up) / (drop.fallSpeed * drop.fallSpeed)
-            let up = drop.up
-            drop.up -= (Self.gravity + resistance * up) * Self.tick
-            drop.aside -= resistance * drop.aside * Self.tick
-            drop.row += (up + drop.up) / 2 * Self.tick
-            drop.column += drop.aside * Self.tick
-            water[index] = drop
-            if let speed = drop.breaksAt, drop.up < speed { pieces += Self.pieces(of: drop) }
-        }
-        water.removeAll { $0.breaksAt.map { [up = $0.up] in up < $0 } ?? false || $0.row < -$0.size && $0.up < 0 }
-        water += pieces
-    }
-
-    /// Small drops all around the middle of a big one, which fly apart.
-    private static func pieces(of drop: Water) -> [Water] {
-        let count = Int((drop.size * 4).rounded())
-        return (0..<count).map { piece in
-            let angle = 2 * .pi * (Double(piece) + .random(in: -0.3...0.3)) / Double(count), away = Double.random(in: 0.3...1)
-            return Water(column: drop.column + cos(angle) * away * drop.size * 0.6, row: drop.row + sin(angle) * away * drop.size * 0.6,
-                         aside: drop.aside + cos(angle) * away * 26, up: drop.up * 0.8 + sin(angle) * away * 13, size: .random(in: 0.7...1.3))
-        }
-    }
-
-    private func shootDrop(_ heights: [Double]) {
-        guard let column = heights.indices.max(by: { heights[$0] < heights[$1] }) else { return }
-        let height = heights[column]
-        known += (min(height, known) - known) * (1 - exp(-Self.tick / 0.06))
-        if height > max(rising?.height ?? 0, known + Self.burst) {
-            rising = (column, height, 0)
-        } else if let now = rising {
-            rising?.time += Self.tick
-            guard now.time >= Self.wait else { return }
-            let size = 1.4 + 1.8 * min((now.height - known) / Double(rows - 1), 1)
-            let up = Water.start(to: now.height, size: size)
-            water.append(Water(column: Double(now.column), row: -size / 2, aside: .random(in: -3...3), up: up, size: size, breaksAt: up * Self.breaking))
-            (rising, known) = (nil, now.height)
-        }
-    }
-
-    private func shootJets(_ heights: [Double]) {
-        for column in jets.indices {
-            jets[column] += (heights[column] - jets[column]) * (1 - exp(-Self.tick / (heights[column] > jets[column] ? Self.jetRise : Self.jetFall)))
+    private func shoot(_ reach: [Double], _ columns: Int) {
+        for column in 0..<columns {
             swell[column] = (swell[column] + Self.swells * Self.tick * .random(in: 0.6...1.4)).truncatingRemainder(dividingBy: 1)
-            guard jets[column] > 0.5 else { continue }
-            let size = Self.thin + (1 - Self.thin) * (0.5 - 0.5 * cos(2 * .pi * swell[column]))
-            water.append(Water(column: Double(column), row: 0, aside: .random(in: -2.5...2.5), up: Water.start(to: jets[column], size: size), size: size))
+            let top = Self.height(at: Double(column) / Double(columns - 1), of: reach) * Double(rows - 1)
+            guard top > 0.5 else { continue }
+            water.append(Water(column: column, top: top, size: Self.thin + (1 - Self.thin) * (0.5 - 0.5 * cos(2 * .pi * swell[column]))))
         }
     }
 
-    /// Of all dots, from the most water at each.
+    /// Of all dots, from the largest drop at each.
     private func sizes(_ columns: Int) -> [Double] {
         var sizes = [Double](repeating: 0, count: scales.count)
         for column in 0..<columns { sizes[column * rows] = Self.still }
         for drop in water {
-            // Between two dots, a small drop is a little of both.
-            let around = max(drop.size, 1)
-            let across = max(Int((drop.column - around).rounded(.up)), 0)...max(Int(drop.column + around), 0)
-            let high = max(Int((drop.row - around).rounded(.up)), 0)...max(Int(drop.row + around), 0)
-            for column in across where column < columns {
-                for row in high where row < rows {
-                    let distance = hypot(drop.column - Double(column), drop.row - Double(row))
-                    let size = drop.size > 1 ? drop.size - distance : drop.size * (1 - distance * distance)
-                    sizes[column * rows + row] = max(sizes[column * rows + row], min(size, 1))
-                }
+            // Between two dots, it is a little of both.
+            let low = Int(drop.height.rounded(.down))
+            for row in low...low + 1 where 0..<rows ~= row {
+                let distance = drop.height - Double(row), dot = drop.column * rows + row
+                sizes[dot] = max(sizes[dot], drop.size * (1 - distance * distance))
             }
         }
         return sizes
