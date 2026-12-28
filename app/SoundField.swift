@@ -368,6 +368,8 @@ private struct MicrophoneDots: View {
     /// How many columns there are beside the sound, up to 6 points from the field's sides. Only thrown water gets there.
     /// Those at the left go on behind the slider.
     nonisolated static let sides = (left: 8, right: 2)
+    /// The last of the columns behind the slider's marks. All up to it are as dim as at the field's edge.
+    nonisolated private static let behindSlider = 5
     /// How many rows there are under the bottom one, up to 5 points from the field's bottom. Only water that falls beside the
     /// sound gets there.
     nonisolated static let below = 2
@@ -420,7 +422,7 @@ private struct MicrophoneDots: View {
                             func part(_ place: Int, of count: Int) -> Double {
                                 Self.dimmest + (1 - Self.dimmest) * min(Double(place) / min(Self.fade, Double(count)), 1)
                             }
-                            beside.append((Path(ellipseIn: dot), 0.8 * part(column, of: Self.sides.left) * part(columns - 1 - column, of: Self.sides.right)
+                            beside.append((Path(ellipseIn: dot), 0.8 * part(max(column - Self.behindSlider, 0), of: Self.sides.left - Self.behindSlider) * part(columns - 1 - column, of: Self.sides.right)
                                 * part(row, of: Self.below) * part(rows - 1 - row, of: rows)))
                         } else if y > line { dimmed.addEllipse(in: dot) } else { bright.addEllipse(in: dot) }
                     }

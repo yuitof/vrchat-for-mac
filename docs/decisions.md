@@ -1788,7 +1788,7 @@ middle, with an exponential height, full at −31 dBFS, and the high pitches sho
 - **Over the sound there are 8 more rows of dots, beside it 8 columns at the left and 2 at the right, and under it 2 rows**, up to the field's edges, so that thrown water does not vanish (requested by the owner,
   2026-12-28). The sound still ends at the 12th dot. Water bounces softly off the top and the sides.
   The bottom row of the sound stops the water, but beside it the water falls on to the field's bottom, runs along under the sound and drains.
-  The dots get dimmer toward these edges. Right behind each round switch the dots are blurred and dimmed, but not around it or behind the slider (requested by the owner).
+  The dots get dimmer toward these edges. Right behind each round switch the dots are blurred and dimmed, but not around it. Behind the slider's marks they are not blurred, but as dim as at the edge (requested by the owner).
 
 **[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
 through the whole chain, the shape followed the words and was flat in silence.
