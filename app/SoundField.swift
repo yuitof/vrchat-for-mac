@@ -456,6 +456,11 @@ private final class DotMotion {
     /// pointer at rest hides no sound.
     nonisolated private static let pointerRadius = 2.0
     private static let pointerRest = 0.5
+    /// From one hole in the line to the next, over and over, so that they do not look like a comb.
+    private static let gaps = [2.0, 3, 2, 4, 3, 2, 3, 3, 2, 4]
+    /// How fast water on the line flows to a hole, and how much of it goes through in a second.
+    private static let flow = 3.5, trickle = 9.0
+    private static let holes: [Double] = (0..<100).reduce(into: [0]) { $0.append($0.last! + gaps[$1 % gaps.count]) }
     /// The most that the pointer and the line push.
     private static let push = 70.0
     /// A clicked drop's size, the lowest that it gets, and the part of its first speed at which it breaks.
@@ -466,7 +471,9 @@ private final class DotMotion {
         var column: Double, height = 0.0
         var aside = 0.0, speed: Double
         /// Of a dot in its middle. What is over 1 reaches the dots around it.
-        let size: Double
+        var size: Double
+        /// The noise gate's line has it, or threw it. Other water goes through the line at rest.
+        var isCaught = false
         /// A big drop breaks at this speed.
         var breaksAt: Double?
 
@@ -629,16 +636,30 @@ private final class DotMotion {
         }
     }
 
-    /// The noise gate's line takes the water that it meets along. At rest the water goes through it.
+    /// The noise gate's line is like a sieve. It takes the water along that it meets while it moves. The water on it flows to
+    /// the holes and trickles through them, also once the line rests.
     private func moveLine(by step: Double) {
         guard let old = line else { return }
-        let new = old + step, speed = min(max(step / Self.tick, -Self.push), Self.push)
+        let new = old + step, speed = min(max(step / Self.tick, -Self.push), Self.push), moves = abs(speed) > 2
         line = new
-        guard abs(speed) > 2 else { return }
-        for index in water.indices where min(old, new) - 0.5...max(old, new) + 0.5 ~= water[index].height && water[index].breaksAt == nil {
-            water[index].height = new
-            let push = speed * .random(in: 0.9...1.5)
-            water[index].speed = speed > 0 ? max(water[index].speed, push) : min(water[index].speed, push)
+        for index in water.indices where water[index].breaksAt == nil {
+            var drop = water[index]
+            let meets = moves && min(old, new) - 0.5...max(old, new) + 0.5 ~= drop.height
+            // What it threw up falls back on it.
+            let lands = drop.isCaught && drop.speed <= max(speed, 0) && new - 1...new + 0.2 ~= drop.height
+            guard meets || lands else { continue }
+            let next = Self.holes.first { $0 >= drop.column } ?? drop.column, last = Self.holes.last { $0 < drop.column } ?? next
+            let way = (next - drop.column < drop.column - last ? next : last) - drop.column
+            drop.column += min(max(way, -Self.flow * Self.tick), Self.flow * Self.tick)
+            if abs(way) < 0.3, Double.random(in: 0..<1) < Self.trickle * Self.tick {
+                // Out on the other side, as a small drop that falls by itself.
+                (drop.isCaught, drop.size) = (false, min(drop.size, .random(in: 0.55...0.85)))
+                (drop.height, drop.speed, drop.aside) = (speed < 0 ? new + 0.8 : min(old, new) - 0.8, .random(in: -5...0), 0)
+            } else {
+                (drop.isCaught, drop.height, drop.aside) = (true, new, 0)
+                drop.speed = moves ? speed * .random(in: 0.95...1.2) : 0
+            }
+            water[index] = drop
         }
     }
 
