@@ -101,6 +101,8 @@ struct SoundField<Switches: View>: View {
     private static var inset: CGFloat { 7 }
     /// Around the slider and the sound, which have the same bottom. The sound goes up to the switches.
     private static var margins: CGSize { CGSize(width: 16, height: 15.5) }
+    /// Between the slider and the sound.
+    private static var sliderGap: CGFloat { 14 }
 
     @Binding var audio: AudioSettings
     /// Of the running virtual machine.
@@ -114,8 +116,9 @@ struct SoundField<Switches: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        HStack(spacing: 14) {
-            LevelSlider(audio: $audio, slider: slider)
+        HStack(spacing: Self.sliderGap) {
+            // Over the water beside the sound, so that it gets its clicks first.
+            LevelSlider(audio: $audio, slider: slider).zIndex(1)
             sound
         }
         .padding(.horizontal, Self.margins.width)
@@ -127,24 +130,28 @@ struct SoundField<Switches: View>: View {
     }
 
     private var sound: some View {
+        let sides = MicrophoneDots.sides, right = CGFloat(sides.right) * MicrophoneDots.step, left = CGFloat(sides.left) * MicrophoneDots.step
         // From the dots' top right corner to that of the switches.
-        let corner = CGSize(width: Self.margins.width - Self.inset, height: Self.inset + Self.margins.height + MicrophoneDots.fullHeight - Self.size.height)
+        let corner = CGSize(width: Self.margins.width - Self.inset - right, height: Self.inset + Self.margins.height + MicrophoneDots.fullHeight - Self.size.height)
         return Color.clear
             .frame(height: MicrophoneDots.height)
-            // Over the sound there is only thrown water, up to the field's top.
+            // Over the sound and beside it there is only thrown water, up to the field's edges.
             .overlay(alignment: .bottom) {
                 ZStack {
-                    MicrophoneDots(levels: levels, threshold: DotMotion.reach(slider.level(in: audio)), cover: (switchesSize, corner, Self.inset), isRunning: isOpen, motion: motion)
+                    MicrophoneDots(levels: levels, threshold: DotMotion.reach(slider.level(in: audio)), cover: (switchesSize, corner, Self.inset),
+                                   slider: left - Self.sliderGap - LevelMark.longWidth, isRunning: isOpen, motion: motion)
                     pointerArea
                 }
                 .frame(height: MicrophoneDots.fullHeight)
+                .padding(.leading, -left)
+                .padding(.trailing, -right)
             }
             .overlay { LevelLine(audio: $audio, slider: slider) }
             .frame(maxHeight: .infinity, alignment: .bottom)
             .overlay(alignment: .topTrailing) {
                 HStack(spacing: Self.inset) { switches }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { switchesSize = $0 }
-                    .offset(x: corner.width, y: Self.inset - Self.margins.height)
+                    .offset(x: Self.margins.width - Self.inset, y: Self.inset - Self.margins.height)
             }
     }
 
@@ -360,12 +367,19 @@ private struct MicrophoneDots: View {
     nonisolated static let ceiling = 11
     /// Of 20 dots, which end 5 points under the field's top. Only thrown water gets to those over the sound.
     nonisolated static let fullHeight = 19 * step + size
+    /// How many columns there are beside the sound, up to 6 points from the field's sides. Only thrown water gets there.
+    /// Those at the left go on behind the slider.
+    nonisolated static let sides = (left: 8, right: 2)
+    /// Toward the top and the sides the dots get dimmer over this many of them, down to this part.
+    nonisolated private static let fade = 6.0, dimmest = 0.44
 
     let levels: AudioLevels?
     /// How high the noise gate's line is, from 0 to 1.
     let threshold: Double
     /// The switches' size, how far their top right corner is right of and under that of the dots, and the gap between two.
     let cover: (size: CGSize, corner: CGSize, gap: CGFloat)
+    /// Where the slider beside the sound begins, from the left.
+    let slider: CGFloat
     let isRunning: Bool
     let motion: DotMotion
 
@@ -386,7 +400,7 @@ private struct MicrophoneDots: View {
 
     private func dots(below threshold: Double) -> some View {
         GeometryReader { space in
-            let columns = max(Int((space.size.width - Self.size) / Self.step) + 1, 2), rows = Self.rows(in: space.size.height) + 1
+            let columns = max(Int((space.size.width - Self.size) / Self.step) + 1, Self.sides.left + Self.sides.right + 2), rows = Self.rows(in: space.size.height) + 1
             TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { timeline in
                 let _ = motion.advance(to: timeline.date.timeIntervalSinceReferenceDate, levels: levels, columns: columns, rows: rows, space: space.size, line: threshold * Double(Self.ceiling))
                 // A new value for each frame: SwiftUI does not see that the motion has changed.
@@ -396,20 +410,31 @@ private struct MicrophoneDots: View {
                     let start = (size.width - CGFloat(columns - 1) * Self.step) / 2
                     let line = size.height - Self.height + Self.top(of: threshold, in: Self.height)
                     var bright = Path(), dimmed = Path()
+                    // Those beside the sound, by how bright they are.
+                    var beside: [(path: Path, opacity: Double)] = []
                     for (index, scale) in scales.enumerated() where scale > 0.02 {
                         let (column, row) = index.quotientAndRemainder(dividingBy: rows), width = Self.size * scale
                         let x = start + CGFloat(column) * Self.step, y = size.height - Self.size / 2 - CGFloat(row) * Self.step
                         let dot = CGRect(x: x - width / 2, y: y - width / 2, width: width, height: width)
-                        if y > line { dimmed.addEllipse(in: dot) } else { bright.addEllipse(in: dot) }
+                        if column < Self.sides.left || column >= columns - Self.sides.right {
+                            let edge = column < Self.sides.left ? Double(column) / min(Self.fade, Double(Self.sides.left))
+                                : Double(columns - 1 - column) / Double(Self.sides.right)
+                            let part = [edge, Double(rows - 1 - row) / Self.fade].map { Self.dimmest + (1 - Self.dimmest) * min($0, 1) }.reduce(1, *)
+                            beside.append((Path(ellipseIn: dot), (y > line ? 0.3 : 0.8) * part))
+                        } else if y > line { dimmed.addEllipse(in: dot) } else { bright.addEllipse(in: dot) }
                     }
                     func fill(_ context: GraphicsContext) {
-                        // Slightly dimmer toward the field's top, where only thrown water gets.
-                        context.fill(bright, with: .linearGradient(Gradient(colors: [.white.opacity(0.35), .white.opacity(0.8)]),
-                                                                   startPoint: CGPoint(x: 0, y: Self.size / 2), endPoint: CGPoint(x: 0, y: Self.size / 2 + 6 * Self.step)))
+                        // Dimmer toward the field's top, where only thrown water gets.
+                        context.fill(bright, with: .linearGradient(Gradient(colors: [.white.opacity(0.8 * Self.dimmest), .white.opacity(0.8)]),
+                                                                   startPoint: CGPoint(x: 0, y: Self.size / 2), endPoint: CGPoint(x: 0, y: Self.size / 2 + Self.fade * Self.step)))
                         context.fill(dimmed, with: .color(.white.opacity(0.3)))
+                        for dot in beside { context.fill(dot.path, with: .color(.white.opacity(dot.opacity))) }
                     }
-                    // Only right behind each of the round switches.
-                    var behind = Path()
+                    // Only right behind the slider and each of the round switches. The slider's part ends between two columns, so that
+                    // no dot is cut.
+                    let from = start - Self.step / 2, first = ((slider - from) / Self.step).rounded()
+                    let last = ((slider + LevelMark.longWidth - from) / Self.step).rounded(.up)
+                    var behind = Path(CGRect(x: from + first * Self.step, y: 0, width: (last - first) * Self.step, height: size.height))
                     let left = size.width + cover.corner.width - cover.size.width, width = cover.size.height
                     for x in stride(from: left, to: left + cover.size.width - width / 2, by: width + cover.gap) where width > 0 {
                         behind.addEllipse(in: CGRect(x: x, y: cover.corner.height, width: width, height: width))
@@ -491,8 +516,15 @@ private final class DotMotion {
             column += aside * tick
         }
 
-        /// Off the field's sides and top, softly.
+        /// Off the field's sides, top and upper round corners, softly.
         mutating func bounce(columns: Double, rows: Double) {
+            let radius = 3.0, middle = min(max(column, radius), columns - radius)
+            let away = hypot(column - middle, height - (rows - radius))
+            if height > rows - radius, away > radius {
+                let out = ((column - middle) / away, (height - rows + radius) / away), hit = aside * out.0 + speed * out.1
+                (column, height) = (middle + out.0 * radius, rows - radius + out.1 * radius)
+                if hit > 0 { (aside, speed) = (aside - 1.3 * hit * out.0, speed - 1.3 * hit * out.1) }
+            }
             if height > rows, speed > 0 { (height, speed) = (rows, -0.3 * speed) }
             if column < 0, aside < 0 { (column, aside) = (0, -0.4 * aside) }
             if column > columns, aside > 0 { (column, aside) = (columns, -0.4 * aside) }
@@ -551,7 +583,7 @@ private final class DotMotion {
             (scales, self.rows, water) = ([Double](repeating: 0, count: columns * rows), rows, [])
             swell = (0..<columns).map { _ in .random(in: 0..<1) }
             holes = (0..<columns).map { _ in Self.hole() }
-            for column in 0..<columns { scales[column * rows] = Self.still }
+            for column in Self.sound(columns) { scales[column * rows] = Self.still }
         }
         let reach = levels?.spectrum.map { $0.map(Self.reach) }
         /// In dots, from the one at the bottom left.
@@ -560,9 +592,9 @@ private final class DotMotion {
             return Disc(column: (place.x - start) / MicrophoneDots.step, height: (space.height - MicrophoneDots.size / 2 - place.y) / MicrophoneDots.step)
         }
         for click in clicks {
-            let place = dots(click), part = min(max(place.column / Double(columns - 1), 0), 1)
+            let place = dots(click), part = Self.place(place.column, columns)
             // Always over the water around it, where it can be seen.
-            let around = (reach.map { Self.height(at: part, of: $0) } ?? 0) * Double(MicrophoneDots.ceiling) + 3
+            let around = (reach.map { Self.height(at: min(max(part, 0), 1), of: $0) } ?? 0) * Double(MicrophoneDots.ceiling) + 3
             let speed = Water.start(to: min(max(place.height, around, Self.lowest), Double(rows - 1)), size: Self.bigDrop)
             water.append(Water(column: place.column, height: -Self.bigDrop / 2, speed: speed, size: Self.bigDrop, breaksAt: speed * Self.breaking))
         }
@@ -581,8 +613,8 @@ private final class DotMotion {
             }
             breakDrops()
             if let reach { shoot(reach, columns) }
-            if let goal { move(to: goal, in: Double(left)) }
-            moveLine(by: lineStep)
+            if let goal { move(to: goal, in: Double(left), columns) }
+            moveLine(by: lineStep, columns)
             water.removeAll { $0.height < -$0.size && $0.speed < 0 }
         }
         if ticks > 0 || self.line == nil { self.line = line }
@@ -590,10 +622,18 @@ private final class DotMotion {
         for index in scales.indices { scales[index] += (sizes[index] - scales[index]) * part }
     }
 
+    /// The columns that show the sound.
+    private static func sound(_ columns: Int) -> Range<Int> { MicrophoneDots.sides.left..<columns - MicrophoneDots.sides.right }
+
+    /// Of a column, from 0 to 1 over the sound.
+    private static func place(_ column: Double, _ columns: Int) -> Double {
+        (column - Double(sound(columns).lowerBound)) / Double(sound(columns).count - 1)
+    }
+
     private func shoot(_ reach: [Double], _ columns: Int) {
-        for column in 0..<columns {
+        for column in Self.sound(columns) {
             swell[column] = (swell[column] + Self.swells * Self.tick * .random(in: 0.6...1.4)).truncatingRemainder(dividingBy: 1)
-            let top = Self.height(at: Double(column) / Double(columns - 1), of: reach) * Double(MicrophoneDots.ceiling)
+            let top = Self.height(at: Self.place(Double(column), columns), of: reach) * Double(MicrophoneDots.ceiling)
             guard top > 0.5 else { continue }
             let size = Self.thin + (1 - Self.thin) * (0.5 - 0.5 * cos(2 * .pi * swell[column]))
             water.append(Water(column: Double(column), speed: Water.start(to: top, size: size), size: size))
@@ -617,7 +657,7 @@ private final class DotMotion {
     }
 
     /// The pointer goes to its new place in that many ticks, and pushes the water on its way.
-    private func move(to goal: Disc, in ticks: Double) {
+    private func move(to goal: Disc, in ticks: Double, _ columns: Int) {
         guard var disc else { return self.disc = goal }
         let way = (goal.column - disc.column, goal.height - disc.height)
         disc.column += way.0 / ticks
@@ -629,7 +669,7 @@ private final class DotMotion {
         for index in water.indices where water[index].breaksAt == nil { water[index].meet(disc) }
         // At the bottom it splashes, also in silence.
         let speed = hypot(disc.aside, disc.speed)
-        if disc.height < Self.pointerRadius, speed > 12, Double.random(in: 0..<1) < speed / 60 {
+        if Self.sound(columns) ~= Int(disc.column.rounded()), disc.height < Self.pointerRadius, speed > 12, Double.random(in: 0..<1) < speed / 60 {
             water.append(Water(column: disc.column + .random(in: -1...1), aside: disc.aside * 0.4 + .random(in: -6...6),
                                speed: 14 + min(speed, 60) * .random(in: 0.2...0.6), size: .random(in: 0.6...1.1)))
         }
@@ -640,7 +680,7 @@ private final class DotMotion {
 
     /// The noise gate's line is like a sieve. It takes the water along that it meets while it moves. The water on it trickles
     /// through holes that change all the time, also once the line rests.
-    private func moveLine(by step: Double) {
+    private func moveLine(by step: Double, _ columns: Int) {
         guard let old = line else { return }
         let new = old + step, speed = min(max(step / Self.tick, -Self.push), Self.push), moves = abs(speed) > 2
         line = new
@@ -650,8 +690,9 @@ private final class DotMotion {
             let meets = moves && min(old, new) - 0.5...max(old, new) + 0.5 ~= drop.height
             // What it threw up falls back on it.
             let lands = drop.isCaught && drop.speed <= max(speed, 0) && new - 1...new + 0.2 ~= drop.height
-            guard meets || lands else { continue }
-            let column = min(max(Int(drop.column.rounded()), 0), holes.count - 1)
+            // The line is only as wide as the sound.
+            let column = Int(drop.column.rounded())
+            guard meets || lands, Self.sound(columns) ~= column else { continue }
             if Double.random(in: 0..<1) < holes[column] * Self.trickle * Self.tick {
                 // Out on the other side, as a small drop that falls by itself.
                 (drop.isCaught, drop.size) = (false, min(drop.size, .random(in: 0.35...1)))
@@ -667,7 +708,7 @@ private final class DotMotion {
     /// Of all dots, from the most water at each.
     private func sizes(_ columns: Int) -> [Double] {
         var sizes = [Double](repeating: 0, count: scales.count)
-        for column in 0..<columns { sizes[column * rows] = Self.still }
+        for column in Self.sound(columns) { sizes[column * rows] = Self.still }
         for drop in water {
             let around = max(drop.size, 1)
             let across = Int((drop.column - around).rounded(.up))...Int((drop.column + around).rounded(.down))
