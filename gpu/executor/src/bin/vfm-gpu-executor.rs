@@ -271,13 +271,19 @@ fn start(blobs: &LinkBlobs, wake_w: i32) -> Option<Context<LinkBlobs>> {
     Some(ex)
 }
 
+/// The app bundle whose `Contents/MacOS` is `exe_dir`, if it is in one.
+fn app_bundle(exe_dir: &std::path::Path) -> Option<&std::path::Path> {
+    let bundle = exe_dir.parent()?.parent()?;
+    (exe_dir.ends_with("Contents/MacOS") && bundle.extension()? == "app").then_some(bundle)
+}
+
 /// The executor's sandbox (macOS Seatbelt), entered before it maps any guest memory
 /// or loads DXMT. Metal, the window server and AppKit need a large part of the
 /// system, so it starts from the system's defaults and takes away what a
 /// compromised executor could misuse:
 /// - the user's files: nothing in the home folder (documents, keychains, this
 ///   repository with the VM's disk image and Steam login) except preferences and
-///   fonts AppKit reads, its own binaries and DXMT, the shader cache and window state;
+///   fonts AppKit reads, its own app bundle (or binaries) and DXMT, the shader cache and window state;
 /// - writes outside the shader cache, window state and the system's temporary/cache folders, and in the
 ///   folder there that the launcher and the VMM share for the sound's settings and levels;
 /// - starting programs, and the network, except the input port on loopback.
@@ -309,6 +315,8 @@ fn enter_sandbox() {
         return;
     }
     let exe_dir = canon(std::env::current_exe().expect("executable").parent().unwrap().to_path_buf());
+    // Metal and AppKit look up the main bundle, and Metal crashes when it cannot be read.
+    let own_dir = app_bundle(&exe_dir).unwrap_or(&exe_dir);
     let dxmt_dir = std::env::var("VFM_DXMT_LIB")
         .ok()
         .map(|p| canon(p.into()))
@@ -325,7 +333,7 @@ fn enter_sandbox() {
         r#"(version 1)
 (allow default)
 (deny file-read* file-write* (subpath {home}))
-(allow file-read* (subpath {prefs}) (subpath {fonts}) (subpath {exe}) (subpath {dxmt}))
+(allow file-read* (subpath {prefs}) (subpath {fonts}) (subpath {own}) (subpath {dxmt}))
 (allow file-read* file-write* (subpath {cache}))
 (deny file-write* (subpath "/"))
 (allow file-write* (subpath {cache}) (subpath "/private/var/folders") (literal "/dev/null"))
@@ -338,7 +346,7 @@ fn enter_sandbox() {
         home = q(&home),
         prefs = q(&home.join("Library/Preferences")),
         fonts = q(&home.join("Library/Fonts")),
-        exe = q(&exe_dir),
+        own = q(own_dir),
         dxmt = q(&dxmt_dir),
         cache = q(&cache),
     );
@@ -389,4 +397,20 @@ fn main() {
     let arena = shm::map(&args[2], arena_len, false).expect("map arena");
     let ctx = Context::new(ctrl, NamedBlobs(vec![ctrl, arena])).expect("Metal device");
     serve(ctx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::app_bundle;
+    use std::path::Path;
+
+    #[test]
+    fn app_bundle_is_only_the_app_around_the_executable() {
+        let bundle = |p: &'static str| app_bundle(Path::new(p)).map(|b| b.to_str().unwrap());
+        assert_eq!(bundle("/Users/a/Apps/VRChat.app/Contents/MacOS"), Some("/Users/a/Apps/VRChat.app"));
+        assert_eq!(bundle("/Users/a/vrchat-for-mac/build/bin"), None);
+        assert_eq!(bundle("/Users/a/Contents/MacOS"), None);
+        assert_eq!(bundle("/Users/a/VRChat.app/Contents/Helpers"), None);
+        assert_eq!(bundle("/"), None);
+    }
 }
