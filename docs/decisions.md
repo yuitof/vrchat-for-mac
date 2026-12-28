@@ -2059,4 +2059,5 @@ with every Proton update. The audio modules keep the exact rule, because their s
 the current Proton runs with its own audio modules.
 
 **[V]** Results are in [2026-12-28](measurements/2026-12-28-camera.md). In VRChat, Selfie Expression followed
-the owner's face. **[U]** Not tried yet: unplugging a camera during use, and a build from GitHub Actions.
+the owner's face. **[U]** Not confirmed yet: the camera prompt on a Mac that
+never gave access, unplugging a camera during use, and a build from GitHub Actions.
