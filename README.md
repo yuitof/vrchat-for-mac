@@ -22,7 +22,7 @@ Start with the [documentation index](docs/README.md).
 
 ## Installing
 
-The [user guide](https://yuitof.github.io/vrchat-for-mac/guide.html) walks through each step,
+The [guide](https://yuitof.github.io/vrchat-for-mac/guide.html) walks through each step,
 from installing to the first launch, and explains the app's features and settings.
 
 You need an Apple silicon Mac with macOS 26 or later and at least 16 GB of free space, which
@@ -33,7 +33,7 @@ Download and open
 [VRChat-for-Mac.pkg](https://github.com/yuitof/vrchat-for-mac/releases/latest/download/VRChat-for-Mac.pkg).
 The package is not signed or notarized, so macOS blocks it until you click **Open Anyway** in
 System Settings → Privacy & Security
-([steps](https://yuitof.github.io/vrchat-for-mac/guide/install.html#open-anyway)). It carries the same
+([steps](https://yuitof.github.io/vrchat-for-mac/guide.html#open-anyway)). It carries the same
 app, Linux system and `install.sh` as below and installs them without an administrator password
 (ADR-0047). Its log is `~/Library/Logs/VRChat for Mac/pkg-install.log`.
 

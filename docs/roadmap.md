@@ -2,8 +2,7 @@
 
 Milestones follow the project plan's 18 steps. Each one has explicit success criteria and a
 reproducible test. Status: ✅ done, 🔜 next, ⏳ planned. Record results in `docs/measurements/` and
-link them here when a milestone closes. The website has the same state in plain words
-(`site/guide/status.html`). Update both.
+link them here when a milestone closes.
 
 | # | Milestone | Status |
 |---|---|---|

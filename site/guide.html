@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>VRChat for Mac User Guide</title>
+  <title>Getting started - VRChat for Mac</title>
   <meta name="description" content="Install VRChat for Mac, sign in to Steam, play VRChat on an Apple silicon Mac, and change its settings.">
   <meta name="theme-color" content="#000000">
   <meta property="og:title" content="VRChat for Mac User Guide">
@@ -20,30 +20,21 @@
   <link rel="stylesheet" href="styles.css">
   <script>document.documentElement.classList.add("js");</script>
   <script>
-    // The guide was one page before. Released installers and release notes link to its sections.
+    // Released installers and release notes link to anchors of the guide's first version.
     {
       const moved = {
-        "check": "requirements.html",
-        "install": "install.html",
-        "open-anyway": "install.html#open-anyway",
-        "terminal": "install-terminal.html",
-        "first-launch": "first-launch.html",
-        "accessibility": "accessibility.html",
-        "sign-in": "sign-in.html",
-        "play": "controls.html",
-        "trouble": "troubleshooting.html",
-        "remove": "uninstall.html"
+        "check": "#need",
+        "install": "#installer",
+        "terminal": "#command",
+        "play": "guide/play.html",
+        "trouble": "guide/help.html#problems",
+        "remove": "guide/help.html#remove",
       };
-      const follow = () => {
-        const page = moved[location.hash.slice(1)];
-        if (page) location.replace(`guide/${page}`);
-      };
-      follow();
-      window.addEventListener("hashchange", follow);
+      const page = moved[location.hash.slice(1)];
+      if (page) location.replace(page);
     }
   </script>
   <script src="script.js" defer></script>
-  <script src="guide.js" defer></script>
 </head>
 <body id="top">
   <a class="skip" href="#main">Skip to content</a>
@@ -61,115 +52,91 @@
     </div>
   </header>
 
-  <main class="article guide welcome" id="main">
-    <div class="guide-bar"></div>
-
-    <h1>VRChat for Mac User Guide</h1>
-    <p class="subheader">Everything you need to know to play VRChat on your Mac.</p>
-    <p><a class="contents-link" href="#contents">Table of Contents</a></p>
-
-    <div class="features">
-      <section class="feature">
-        <a class="feature-image" href="guide/install.html" tabindex="-1" aria-hidden="true"><img class="window-shot" src="guide/installer.webp" width="620" height="448" alt=""></a>
-        <div>
-          <h2>Get VRChat on your Mac</h2>
-          <p>Download the installer, allow it in System Settings, and open VRChat. The app sets up Steam and downloads VRChat for you.</p>
-          <p><a class="more" href="guide/install.html">Learn how to install VRChat</a></p>
-        </div>
-      </section>
-      <section class="feature">
-        <a class="feature-image" href="guide/settings.html" tabindex="-1" aria-hidden="true"><img class="window-shot app-window" src="guide/game-settings.webp" width="720" height="590" alt=""></a>
-        <div>
-          <h2>Make it fit your Mac</h2>
-          <p>Change how much storage space, memory, and processor VRChat can use, without leaving the game.</p>
-          <p><a class="more" href="guide/settings.html">Learn how to change settings</a></p>
-        </div>
-      </section>
-      <section class="feature">
-        <a class="feature-image" href="guide/voice-chat.html" tabindex="-1" aria-hidden="true"><img class="window-shot game-window" src="guide/game-sound.webp" width="640" height="240" alt=""></a>
-        <div>
-          <h2>Be heard clearly</h2>
-          <p>Keep echoes, fans, and keyboards out of your voice, and see your microphone’s sound while you set it up.</p>
-          <p><a class="more" href="guide/voice-chat.html">Learn how to talk with others</a></p>
-        </div>
-      </section>
-      <section class="feature">
-        <a class="feature-image" href="guide/pictures.html" tabindex="-1" aria-hidden="true"><img class="" src="guide/widget-calendar.webp" width="364" height="170" alt=""></a>
-        <div>
-          <h2>Keep your memories close</h2>
-          <p>Find your VRChat photos in the Finder, and put them and your play time on your desktop.</p>
-          <p><a class="more" href="guide/pictures.html">Learn about pictures and widgets</a></p>
-        </div>
-      </section>
-    </div>
-
-    <nav class="contents" id="contents" aria-labelledby="contents-title">
-      <h2 id="contents-title">Table of Contents</h2>
-      <section>
-        <h3>Get started</h3>
-        <ul>
-          <li id="check"><a href="guide/requirements.html">Check that your Mac can run VRChat</a></li>
-          <li id="install"><a id="open-anyway" href="guide/install.html">Install VRChat on your Mac</a></li>
-          <li id="terminal"><a href="guide/install-terminal.html">Install with Homebrew or Terminal</a></li>
-          <li id="first-launch"><a href="guide/first-launch.html">Start VRChat for the first time</a></li>
-          <li id="accessibility"><a href="guide/accessibility.html">Allow Accessibility access</a></li>
-          <li id="sign-in"><a href="guide/sign-in.html">Sign in to Steam</a></li>
-        </ul>
-      </section>
-      <section>
-        <h3>Play</h3>
-        <ul>
-          <li id="play"><a href="guide/controls.html">Use the mouse, keyboard, and menus</a></li>
-          <li><a href="guide/display.html">Adjust the window and graphics</a></li>
-          <li><a href="guide/voice-chat.html">Talk with others</a></li>
-          <li><a href="guide/camera.html">Use your Mac camera</a></li>
-          <li><a href="guide/discord.html">Show VRChat in your Discord status</a></li>
-          <li><a href="guide/pictures.html">See your pictures and play time</a></li>
-        </ul>
-      </section>
-      <section>
-        <h3>Settings and storage</h3>
-        <ul>
-          <li><a href="guide/settings.html">Change settings</a></li>
-          <li><a href="guide/storage.html">Manage storage and guest disks</a></li>
-          <li><a href="guide/update.html">Keep VRChat for Mac up to date</a></li>
-        </ul>
-      </section>
-      <section>
-        <h3>Help</h3>
-        <ul>
-          <li id="trouble"><a href="guide/troubleshooting.html">If VRChat doesn’t start or work as expected</a></li>
-          <li id="remove"><a href="guide/uninstall.html">Remove VRChat for Mac</a></li>
-        </ul>
-      </section>
-      <section>
-        <h3>About VRChat for Mac</h3>
-        <ul>
-          <li><a href="guide/how-it-works.html">How VRChat for Mac works</a></li>
-          <li><a href="guide/status.html">What works and what’s next</a></li>
-          <li><a href="guide/build-from-source.html">Build VRChat for Mac from source</a></li>
-          <li><a href="guide/licenses.html">Licenses and credits</a></li>
-        </ul>
-      </section>
+  <main class="article guide" id="main">
+    <nav class="guide-tabs" aria-label="Guide">
+      <a href="guide.html" aria-current="page">Getting started</a>
+      <a href="guide/play.html">Play VRChat</a>
+      <a href="guide/help.html">Help and more</a>
     </nav>
+    <h1>Getting started</h1>
 
-    <div class="sosumi">
-      <p>VRChat for Mac is an independent project. It isn’t made, supported, or endorsed by VRChat Inc., Valve, Epic Games, or Apple. VRChat, Steam, and Easy Anti-Cheat are installed from their official sources and are subject to their own terms. Information about products not made by this project, or independent websites not controlled by it, is provided without recommendation or endorsement.</p>
-      <p>The Pictures widget and VRChat Pictures show photos by VRChat players. See <a href="guide/licenses.html#photos">Licenses and credits</a>.</p>
-    </div>
+    <h2 id="need">What you need</h2>
+    <ul>
+      <li>A Mac with Apple silicon and macOS 26 or later</li>
+      <li>16&nbsp;GB of available storage space. 60&nbsp;GB or more is best</li>
+      <li>A Steam account</li>
+    </ul>
+    <p>So far, only a Mac with an M1&nbsp;Max chip has been tested. VR headsets aren’t supported.</p>
 
+    <h2 id="installer">Use the installer</h2>
+    <ol>
+      <li><a href="https://github.com/yuitof/vrchat-for-mac/releases/latest/download/VRChat-for-Mac.pkg">Download the installer</a>, then open it. It’s about 300&nbsp;MB.</li>
+      <li>macOS blocks it the first time. <a href="#open-anyway">Allow it to open</a>.</li>
+      <li>Click Continue, then click Install. This takes about a minute.</li>
+    </ol>
+    <p>If the installer says that VRChat for Mac wasn’t installed, fix what it lists, then open it again.</p>
+
+    <h2 id="open-anyway">Allow the installer to open</h2>
+    <p>The installer isn’t notarized by Apple, so you have to allow it. Only do this if you downloaded it from this website or the project’s GitHub releases.</p>
+    <ol>
+      <li>When macOS says “Not Opened,” click Done.</li>
+      <li>
+        <p>Choose Apple menu &gt; System Settings, click Privacy &amp; Security, then scroll down and click Open Anyway.</p>
+        <img class="window-shot" src="guide/open-anyway.webp" width="723" height="665" alt="Privacy &amp; Security in System Settings, with the Open Anyway button next to the message that VRChat-for-Mac.pkg was blocked.">
+      </li>
+      <li>Confirm, then enter your Mac password or use Touch&nbsp;ID.</li>
+    </ol>
+
+    <h2 id="command">Or use a command</h2>
+    <p>macOS doesn’t block these. With <a href="https://brew.sh">Homebrew</a>:</p>
+    <pre><code>brew install --cask yuitof/tap/vrchat-for-mac</code></pre>
+    <p>Without Homebrew:</p>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh</code></pre>
+
+    <h2 id="first-launch">Start VRChat</h2>
+    <ol>
+      <li>Open VRChat from the Applications folder.</li>
+      <li>
+        <p>Click Launch VRChat. The settings are chosen for your Mac, and you can change them later.</p>
+        <img class="window-shot app-window" src="guide/settings-first-run.webp" width="530" height="540" alt="The settings before the first launch, with the Launch VRChat button.">
+      </li>
+      <li><a href="#accessibility">Allow Accessibility access</a> when macOS asks.</li>
+      <li><a href="#sign-in">Sign in to Steam</a> when its window opens.</li>
+      <li>If VRChat Terms and Policies opens, read it, then click Agree.</li>
+      <li>Wait while Steam downloads VRChat, which is several gigabytes. Then sign in to VRChat in the game.</li>
+    </ol>
+    <p>The next time, just open VRChat. It starts without downloading again.</p>
+
+    <h2 id="accessibility">Allow Accessibility access</h2>
+    <p>This lets VRChat give the pointer back when you open Mission Control or Spotlight, or switch apps.</p>
+    <ol>
+      <li>
+        <p>When macOS asks, click Open System Settings.</p>
+        <img class="window-shot" src="guide/accessibility-prompt.webp" width="461" height="181" alt="macOS asks whether VRChat may control this computer using accessibility features.">
+      </li>
+      <li>Click Accessibility, then turn on VRChat in the list.</li>
+    </ol>
+    <p>macOS asks again after each update of the app. Without this access, press Shift-Command-Escape to get the pointer back.</p>
+
+    <h2 id="sign-in">Sign in to Steam</h2>
+    <p>Enter your Steam account name and password, or scan the QR code with the Steam Mobile app.</p>
+    <img class="window-shot app-window" src="guide/sign-in.webp" width="410" height="536" alt="The Steam Sign-In window with a password form and a sample QR code.">
+    <p>Keep Remember me selected to stay signed in. If Steam asks for a Steam Guard code, enter it, then click Verify.</p>
+    <p>To use another account later, choose VRChat &gt; Sign Out of Steam in the menu bar.</p>
+    <nav class="pager" aria-label="Previous and next page">
+      <a class="next" rel="next" href="guide/play.html"><span>Next</span> Play VRChat</a>
+    </nav>
     <div class="published">Published Date: December 28, 2026</div>
   </main>
-
   <footer class="footer">
     <div class="container">
-      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. The images show VRChat for Mac’s own windows with sample data and without VRChat artwork, its installer, and macOS windows.</p>
+      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. The images show VRChat for Mac’s own windows with sample data and without VRChat artwork, and macOS windows.</p>
       <div class="footer-row">
-        <p>Original code is available under the <a href="guide/licenses.html#mit">MIT License</a>. Third-party components keep their own licenses. <a href="index.html#social-preview-credits">Social preview photo credits</a>.</p>
+        <p>Original code is available under the <a href="guide/help.html#license">MIT License</a>. Third-party components keep their own licenses. <a href="index.html#social-preview-credits">Social preview photo credits</a>.</p>
         <ul class="footer-links">
           <li><a href="https://github.com/yuitof/vrchat-for-mac">Source</a></li>
           <li><a href="guide.html">Guide</a></li>
-          <li><a href="guide/how-it-works.html">How it works</a></li>
+          <li><a href="guide/help.html#how">How it works</a></li>
           <li><a href="https://github.com/yuitof/vrchat-for-mac/issues">Issues</a></li>
         </ul>
       </div>

@@ -2043,29 +2043,24 @@ guest's own pages are 4 KiB either way, as FEX needs.
 
 **[U]** Not tried: busy instances and other chips. Measure again if something needs 4 KiB alignment.
 
-## ADR-0065 — A user guide of several pages on the website (requested by the project owner, 2026-12-28)
+## ADR-0065 — A guide of three pages on the website (requested by the project owner, 2026-12-28)
 
-**Context.** The guide was one page (ADR-0037) about installing and signing in. For the camera, Discord, other ways to
-install and how the app works it linked to Markdown files on GitHub, which are written for developers. The owner asked
-for several pages in the manner of Apple's guides, with everything the guide links to on the website itself.
+**Context.** The guide was one page (ADR-0037) about installing and signing in. For the camera, other ways to install and
+how the app works it linked to Markdown files on GitHub, which are written for developers. The owner asked for several
+pages in the manner of Apple's guides, with everything the guide links to on the website itself. A first version with 21
+pages, a search field and a table of contents over the page was too much. The owner chose this one from smaller plans.
 
 **Decision.**
-- `site/guide.html` is the guide's first page: what it helps with, and the table of contents. Each topic has a page in
-  `site/guide/`. As in Apple's Mac User Guide (support.apple.com, studied 2026-12-28), a page has the guide's name, a link that
-  opens the table of contents over the page, a search field, short sections with steps, *See also* links, and the previous
-  and next page. It uses no Apple code, fonts or images.
-- **Still no build step** (ADR-0027). The table of contents is only in `guide.html`. `site/guide.js` reads it from there,
-  and searches the pages it lists in the browser. Without script, the link goes to the list. The header, footer and previous and next links are
-  in each page. `scripts/check-site.py` finds a page that is missing in the list or out of order, broken links and anchors.
-  The Pages workflow runs it before it publishes.
-- **Links to GitHub are only for what GitHub does:** the source code, releases and issues. The check rejects links to its documents. The
-  files in `docs/` stay the reference for developers, and the pages say the same for users in plain words.
+- **Getting started** (`site/guide.html`) opens from the Guide link and begins with the installation. **Play VRChat** and **Help and
+  more** are in `site/guide/`. The three links are at the top of each page, and the previous and next page at the end.
+- **Short text.** Play VRChat explains the game window's controls in words, without pictures. Getting started shows the
+  four windows that people click through.
+- **Links to GitHub are only for what GitHub does:** the source code, releases and issues. The files in `docs/` stay the
+  reference for developers.
 - **Old links go on working.** Released installers and release notes link to `guide.html#open-anyway`, `#accessibility` and
-  `#first-launch`. `guide.html` sends the old page's anchors to the new pages. Do not remove them.
-- **The game window's controls are shown over a plain gradient,** with sample settings and no game image. ADR-0037 had left
-  the game window out. `tools/guide-screenshots/GameDriver.swift` runs `app/GameSidebar.swift` without a virtual machine.
-  VRChat Pictures and the widget show their CC BY-SA photos, with credit (`docs/licensing.md` §8).
+  `#first-launch`, which are on the page. It sends the other anchors of the first version on. Do not remove them.
+- **Still no build step** (ADR-0027). `scripts/check-site.py` finds broken links and anchors, links to documents on GitHub, and pages
+  that are not in the order at the top. The Pages workflow runs it before it publishes.
 
-**Consequences.** What changes in the app also has to change in the guide. `site/guide/status.html` repeats the state of the
-[roadmap](roadmap.md). **[V]** The camera is not in the releases
-([milestones](measurements/2026-12-28-milestones.md)), and the guide says so.
+**Consequences.** What changes in the app also has to change in the guide. **[V]** The camera is not in the releases up to v0.1.5
+([milestones](measurements/2026-12-28-milestones.md)), and Help and more says so. Change that with the release that has it.

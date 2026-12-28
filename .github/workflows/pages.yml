@@ -38,7 +38,7 @@ jobs:
             echo "::notice::$GITHUB_REF_NAME moved after this run started; publishing $head"
           fi
 
-      # Links, anchors, the guide's list of pages and the release files, such as the installer (ADR-0047).
+      # Links, anchors, the order of the guide's pages and the release files, such as the installer (ADR-0047).
       - name: Check the site
         run: python3 src/scripts/check-site.py --online
 

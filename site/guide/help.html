@@ -1,0 +1,123 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Help and more - VRChat for Mac</title>
+  <meta name="description" content="Install VRChat for Mac, sign in to Steam, play VRChat on an Apple silicon Mac, and change its settings.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="VRChat for Mac User Guide">
+  <meta property="og:description" content="Install VRChat for Mac, sign in to Steam, play VRChat on an Apple silicon Mac, and change its settings.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://yuitof.github.io/vrchat-for-mac/guide.html">
+  <meta property="og:image" content="https://yuitof.github.io/vrchat-for-mac/vrchat-for-mac-og-guide.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Setup guide. Learn how to start playing on your Mac. A pink-haired avatar, a violet festival atrium and a blue-lit stage in tilted windows.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../styles.css">
+  <script>document.documentElement.classList.add("js");</script>
+  <script src="../script.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" id="nav">
+    <div class="nav-inner">
+      <a class="nav-title" href="../index.html">VRChat for Mac</a>
+      <nav aria-label="Sections">
+        <ul class="nav-links">
+          <li><a href="../guide.html" aria-current="page">Guide</a></li>
+          <li><a href="https://github.com/yuitof/vrchat-for-mac">GitHub</a></li>
+        </ul>
+      </nav>
+      <a class="pill pill-small" href="../index.html#install">Install</a>
+    </div>
+  </header>
+
+  <main class="article guide" id="main">
+    <nav class="guide-tabs" aria-label="Guide">
+      <a href="../guide.html">Getting started</a>
+      <a href="play.html">Play VRChat</a>
+      <a href="help.html" aria-current="page">Help and more</a>
+    </nav>
+    <h1>Help and more</h1>
+
+    <h2 id="problems">If something goes wrong</h2>
+    <ul>
+      <li><em>VRChat doesn’t start:</em> Check your internet connection, then click Try Again in the alert.</li>
+      <li><em>The disk is almost full:</em> <a href="play.html#cache">Clear the cache</a>, or raise the maximum data capacity in <a href="play.html#settings">Settings</a>.</li>
+      <li><em>The pointer is stuck:</em> Press Shift-Command-Escape, then <a href="../guide.html#accessibility">allow Accessibility access</a>.</li>
+      <li><em>Others can’t hear you:</em> Check the microphone in VRChat’s settings, then <a href="play.html#voice">move the noise gate down</a>.</li>
+      <li><em>The game is slow:</em> Make the window smaller. A new world is slowest on the first visit.</li>
+    </ul>
+
+    <h2 id="report">Report a problem</h2>
+    <p>Choose Help &gt; VM Log or Launch Log in the menu bar to see what happened. Then <a href="https://github.com/yuitof/vrchat-for-mac/issues">report it on GitHub</a>. Issues are public, so remove personal information from logs first.</p>
+
+    <h2 id="updates">Update the app</h2>
+    <p>VRChat for Mac updates itself when you open it, and Steam updates VRChat. If an update fails, click Start VRChat to play with the version you have.</p>
+    <p>To update by hand, quit VRChat, then <a href="../guide.html#installer">install it again</a>. Your Steam sign-in and VRChat stay.</p>
+
+    <h2 id="remove">Remove VRChat for Mac</h2>
+    <p>Choose VRChat &gt; Uninstall VRChat for Mac in the menu bar, then empty the Trash. Don’t just move the app to the Trash. That leaves the guest disk behind, which can take up many gigabytes.</p>
+    <p>If you used Homebrew:</p>
+    <pre><code>brew uninstall --zap --cask vrchat-for-mac</code></pre>
+    <p>If the app doesn’t open:</p>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh</code></pre>
+    <p>Your pictures stay on your Mac.</p>
+
+    <h2 id="how">How it works</h2>
+    <p>VRChat for Mac runs a small Linux system in a virtual machine. In it, Steam installs the official Windows version of VRChat. Proton runs Windows software on Linux, and FEX translates code for Intel and AMD processors to ARM.</p>
+    <p>Graphics don’t stay in the virtual machine. DXMT turns VRChat’s drawing commands into commands for Metal, and a separate process on your Mac checks them and gives them to the GPU.</p>
+    <p>VRChat and Easy Anti-Cheat aren’t changed, and nothing is hidden from them.</p>
+
+    <h2 id="options">Options for the Terminal command</h2>
+    <p>Add an option after <code>sh -s --</code>, for example:</p>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh -s -- --check</code></pre>
+    <ul>
+      <li><code>--check</code> only checks your Mac.</li>
+      <li><code>--app PATH</code> installs the app somewhere else. With version 0.1.5 or earlier, choose a place outside your home folder.</li>
+      <li><code>--version TAG</code> installs that release.</li>
+      <li><code>--from-source</code> <a href="#source">builds everything on your Mac</a>.</li>
+    </ul>
+
+    <h2 id="source">Build from source</h2>
+    <p>You need Xcode&nbsp;26 or later with its Metal toolchain, Homebrew, Docker Desktop, and 60&nbsp;GB of available storage space.</p>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh -s -- --from-source</code></pre>
+
+    <h2 id="camera">Use your Mac camera</h2>
+    <p>VRChat’s Selfie Expression can use your Mac’s camera, but the installer doesn’t include the part for this yet. For now, only people who work on the source code can add it, with <code>scripts/guest-install-camera.sh</code>.</p>
+
+    <h2 id="license">License</h2>
+    <p>The project’s own code is under the MIT License. Other software in the app keeps its own licenses, which are listed in each <a href="https://github.com/yuitof/vrchat-for-mac/releases/latest">release</a>.</p>
+    <div class="license">
+    <p>MIT License</p>
+    <p>Copyright (c) 2026 Yuito Fujiwara</p>
+    <p>Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:</p>
+    <p>The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.</p>
+    <p>THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+    </div>
+    <nav class="pager" aria-label="Previous and next page">
+      <a class="previous" rel="prev" href="play.html"><span>Previous</span> Play VRChat</a>
+    </nav>
+    <div class="published">Published Date: December 28, 2026</div>
+  </main>
+  <footer class="footer">
+    <div class="container">
+      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. The images show VRChat for Mac’s own windows with sample data and without VRChat artwork, and macOS windows.</p>
+      <div class="footer-row">
+        <p>Original code is available under the <a href="help.html#license">MIT License</a>. Third-party components keep their own licenses. <a href="../index.html#social-preview-credits">Social preview photo credits</a>.</p>
+        <ul class="footer-links">
+          <li><a href="https://github.com/yuitof/vrchat-for-mac">Source</a></li>
+          <li><a href="../guide.html">Guide</a></li>
+          <li><a href="help.html#how">How it works</a></li>
+          <li><a href="https://github.com/yuitof/vrchat-for-mac/issues">Issues</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
