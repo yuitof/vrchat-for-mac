@@ -101,8 +101,6 @@ struct SoundField<Switches: View>: View {
     private static var inset: CGFloat { 7 }
     /// Around the slider and the sound, which have the same bottom. The sound goes up to the switches.
     private static var margins: CGSize { CGSize(width: 16, height: 15.5) }
-    /// Between the slider and the sound.
-    private static var sliderGap: CGFloat { 14 }
 
     @Binding var audio: AudioSettings
     /// Of the running virtual machine.
@@ -116,7 +114,7 @@ struct SoundField<Switches: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        HStack(spacing: Self.sliderGap) {
+        HStack(spacing: 14) {
             // Over the water beside the sound, so that it gets its clicks first.
             LevelSlider(audio: $audio, slider: slider).zIndex(1)
             sound
@@ -138,8 +136,7 @@ struct SoundField<Switches: View>: View {
             // Over the sound and beside it there is only thrown water, up to the field's edges.
             .overlay(alignment: .bottom) {
                 ZStack {
-                    MicrophoneDots(levels: levels, threshold: DotMotion.reach(slider.level(in: audio)), cover: (switchesSize, corner, Self.inset),
-                                   slider: left - Self.sliderGap - LevelMark.longWidth, isRunning: isOpen, motion: motion)
+                    MicrophoneDots(levels: levels, threshold: DotMotion.reach(slider.level(in: audio)), cover: (switchesSize, corner, Self.inset), isRunning: isOpen, motion: motion)
                     pointerArea
                 }
                 .frame(height: MicrophoneDots.fullHeight + CGFloat(MicrophoneDots.below) * MicrophoneDots.step)
@@ -382,8 +379,6 @@ private struct MicrophoneDots: View {
     let threshold: Double
     /// The switches' size, how far their top right corner is right of and under that of the dots, and the gap between two.
     let cover: (size: CGSize, corner: CGSize, gap: CGFloat)
-    /// Where the slider beside the sound begins, from the left.
-    let slider: CGFloat
     let isRunning: Bool
     let motion: DotMotion
 
@@ -436,11 +431,8 @@ private struct MicrophoneDots: View {
                         context.fill(dimmed, with: .color(.white.opacity(0.3)))
                         for dot in beside { context.fill(dot.path, with: .color(.white.opacity(dot.opacity))) }
                     }
-                    // Only right behind the slider and each of the round switches. The slider's part ends between two columns, so that
-                    // no dot is cut.
-                    let from = start - Self.step / 2, first = ((slider - from) / Self.step).rounded()
-                    let last = ((slider + LevelMark.longWidth - from) / Self.step).rounded(.up)
-                    var behind = Path(CGRect(x: from + first * Self.step, y: 0, width: (last - first) * Self.step, height: size.height))
+                    // Only right behind each of the round switches.
+                    var behind = Path()
                     let left = size.width + cover.corner.width - cover.size.width, width = cover.size.height
                     for x in stride(from: left, to: left + cover.size.width - width / 2, by: width + cover.gap) where width > 0 {
                         behind.addEllipse(in: CGRect(x: x, y: cover.corner.height, width: width, height: width))
