@@ -236,6 +236,13 @@ support to both processes without linking the VMM provider to Metal or AppKit.
   away the user's files (nothing in the home folder but preferences, fonts, its own binaries and
   DXMT, and the shader cache), writes elsewhere than its caches, starting programs, and the network
   except the input port on loopback. It does not restrict Mach services or IOKit.
+  Since 2026-12-28 it can read its whole app bundle, not only the programs in it: in an app in the home
+  folder, Metal's lookup of the main bundle crashed every executor when it started. **[V]** On macOS 26.6 the
+  same app then ran `gpu/tests/guest-v1` 20 times out of 20 from the home folder (0 before), and VRChat reached
+  the home world in two of three starts there. In the first, the game paused for 105 s while signing in and then
+  could not connect to its network region; the cause is not known. `sandbox_check` on the running executors: the
+  bundle is readable and not writable, and Documents, `.ssh`, the keychains, the guest disk, its SSH key and a file
+  next to the app are not readable.
 - The executor owns the context's windows (AppKit on its main thread); `vfm-vmm` no longer runs an
   AppKit loop.
 - If the executor dies, the provider marks the context LOST in the error record and completes every
@@ -1342,8 +1349,8 @@ place in fullscreen, which hides the title bar and the toolbar.
 moving Metal picture and a scripted guest in place of VRChat. VRChat itself went to fullscreen and
 back, and the window kept its size and corners. The first version of the panel also ran over VRChat
 itself, where its glass blurred the live world. **[I]** The frame pacing over VRChat is unmeasured.
-A test build must be outside the home folder: the executor's sandbox cannot read the app there, and
-Metal then fails to start.
+Until 2026-12-28 a build had to be outside the home folder, where the executor's sandbox could not read
+the app (ADR-0015).
 
 ## ADR-0049 — Create guest disks from Settings (requested by the project owner, 2026-12-24)
 
