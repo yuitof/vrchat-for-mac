@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Opens the launcher's own windows with sample data and captures them for the website's install
-// guide (site/guide.html). capture.sh compiles this with copies of app/*.swift. Nothing here
+// Opens the launcher's own windows with sample data and captures them for the website's guide
+// (site/guide/). capture.sh compiles this with copies of app/*.swift. Nothing here
 // starts a virtual machine, talks to Steam or writes the launcher's preferences: the harness
 // runs under its own bundle identifier.
 import AppKit
@@ -29,42 +29,6 @@ final class Driver: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Captures one window without its shadow, at the display's pixel density. Titled windows
-    /// are captured as the key window, so their buttons show in colour.
-    private func capture(_ window: NSWindow, _ name: String) async {
-        // Also over an app in full screen: a window on another desktop has no image.
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.orderFrontRegardless()
-        if window.styleMask.contains(.titled) {
-            for _ in 0..<20 where !(NSApp.isActive && window.isKeyWindow) {
-                NSApp.activate(ignoringOtherApps: true)
-                window.makeKeyAndOrderFront(nil)
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-            if !window.isKeyWindow {
-                FileHandle.standardError.write(Data("\(name): the window is not key. Leave the Mac alone while capturing.\n".utf8))
-            }
-        }
-        try? await Task.sleep(for: .seconds(1.5))
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l", String(window.windowNumber),
-                             output.appending(path: "\(name).png").path]
-        do {
-            try process.run()
-            process.waitUntilExit()
-        } catch {
-            FileHandle.standardError.write(Data("Could not run screencapture: \(error)\n".utf8))
-        }
-    }
-
-    private func center(_ window: NSWindow) {
-        guard let screen = NSScreen.screens.first else { return }
-        let visible = screen.visibleFrame
-        let size = window.frame.size
-        window.setFrameOrigin(CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
-    }
-
     /// What the sign-in helper in the guest would answer, one JSON line per request.
     private func reply(_ json: String) {
         try? Data((json + "\n").utf8).write(to: replyFile, options: .atomic)
@@ -91,7 +55,7 @@ final class Driver: NSObject, NSApplicationDelegate {
         runtime.firstRunSetup = true
         runtime.showSettings()
         if let window = NSApp.windows.first(where: { $0.title == "VRChat Settings" }) {
-            await capture(window, "settings-first-run")
+            await capture(window, in: output, "settings-first-run")
             // Ordered out, not closed: closing first-run Settings quits the launcher.
             window.orderOut(nil)
         }
@@ -109,10 +73,10 @@ final class Driver: NSObject, NSApplicationDelegate {
         }, cancelled: {})
         signIn = window
         guard let signInWindow = window.window else { return }
-        center(signInWindow)
+        centerOnScreen(signInWindow)
         window.showWindow(nil)
         try? await Task.sleep(for: .seconds(2))
-        await capture(signInWindow, "sign-in")
+        await capture(signInWindow, in: output, "sign-in")
         signInWindow.orderOut(nil)
     }
 }
