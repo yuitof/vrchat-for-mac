@@ -128,10 +128,13 @@ for file in x86_64-windows/mmdevapi.dll x86_64-unix/winepulse.so; do
   fi
   update_module "$from" "$dst/files/lib/wine/$file"
 done
+# The camera filter only depends on its own Unix side, qcap.so, which rarely changes. It is used
+# with every build of the Proton series that it was made for, such as experimental-11.0 (docs/camera.md).
 camera=/usr/share/vfm/wine-camera
 file=x86_64-windows/qcap.dll
-if grep -Fqw vfm.camera /proc/cmdline &&
-   [ "$(cat "$camera/proton-version" 2>/dev/null || true)" = "$ver" ] && [ -f "$camera/qcap.dll" ]; then
+series() { sed -n '1s/^[0-9]* \([a-z]*-[0-9.]*\)-.*/\1/p' "$1" 2>/dev/null || true; }
+if grep -Fqw vfm.camera /proc/cmdline && [ -f "$camera/qcap.dll" ] &&
+   [ -n "$(series "$src/version")" ] && [ "$(series "$camera/proton-version")" = "$(series "$src/version")" ]; then
   from="$camera/qcap.dll"
 else
   from="$src/files/lib/wine/$file"
