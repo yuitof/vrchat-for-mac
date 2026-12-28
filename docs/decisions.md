@@ -795,6 +795,8 @@ ordering, the hidden replies and the clearing on another connection.
 
 ## ADR-0037: Show the launcher's own windows in an install guide on the website (requested by the project owner, 2026-12-19)
 
+The single page became a guide of several pages in ADR-0065.
+
 **Context.** The owner asked for a detailed guide on the website, from installing the app to
 starting the game, with screenshots and a sample QR code on the Steam sign-in window, laid out
 like Apple's own support articles. ADR-0027 allows only original images on the site, without
@@ -1899,7 +1901,7 @@ only reads it (`app/widgets/`).
 - The artworks are 20 photos by seven VRChat players. The owner asked for more than the first eight, and more
   photographers. The launcher also saves them in `Widgets/Artworks` (requested by the owner), where the widget reads
   them. The extension uses its own before the first launch. Their license, CC BY-SA 4.0, asks for credit: the
-  photographer's name is on the photo (`docs/licensing.md` §8). They stay out of the MIT license.
+  photographer's name is on the photo (`docs/licensing.md` §9). They stay out of the MIT license.
 - *Pictures* has the small, medium and large sizes, and the calendar the small and medium ones. The owner found the next
   larger size of each unnecessary.
 - Where macOS tints widgets, the calendar's four steps are steps of opacity.
@@ -2036,3 +2038,30 @@ guest's own pages are 4 KiB either way, as FEX needs.
 - Nothing became meaningfully faster.
 
 **[U]** Not tried: busy instances and other chips. Measure again if something needs 4 KiB alignment.
+
+## ADR-0065 — A user guide of several pages on the website (requested by the project owner, 2026-12-28)
+
+**Context.** The guide was one page (ADR-0037) about installing and signing in. For the camera, Discord, other ways to
+install and how the app works it linked to Markdown files on GitHub, which are written for developers. The owner asked
+for several pages in the manner of Apple's guides, with everything the guide links to on the website itself.
+
+**Decision.**
+- `site/guide.html` is the guide's first page: what it helps with, and the table of contents. Each topic has a page in
+  `site/guide/`. As in Apple's Mac User Guide (support.apple.com, studied 2026-12-28), a page has the guide's name, a link that
+  opens the table of contents over the page, a search field, short sections with steps, *See also* links, and the previous
+  and next page. It uses no Apple code, fonts or images.
+- **Still no build step** (ADR-0027). The table of contents is only in `guide.html`. `site/guide.js` reads it from there,
+  and searches the pages it lists in the browser. Without script, the link goes to the list. The header, footer and previous and next links are
+  in each page. `scripts/check-site.py` finds a page that is missing in the list or out of order, broken links and anchors.
+  The Pages workflow runs it before it publishes.
+- **Links to GitHub are only for what GitHub does:** the source code, releases and issues. The check rejects links to its documents. The
+  files in `docs/` stay the reference for developers, and the pages say the same for users in plain words.
+- **Old links go on working.** Released installers and release notes link to `guide.html#open-anyway`, `#accessibility` and
+  `#first-launch`. `guide.html` sends the old page's anchors to the new pages. Do not remove them.
+- **The game window's controls are shown over a plain gradient,** with sample settings and no game image. ADR-0037 had left
+  the game window out. `tools/guide-screenshots/GameDriver.swift` runs `app/GameSidebar.swift` without a virtual machine.
+  VRChat Pictures and the widget show their CC BY-SA photos, with credit (`docs/licensing.md` §8).
+
+**Consequences.** What changes in the app also has to change in the guide. `site/guide/status.html` repeats the state of the
+[roadmap](roadmap.md). **[V]** The camera is not in the releases
+([milestones](measurements/2026-12-28-milestones.md)), and the guide says so.

@@ -15,7 +15,7 @@ vrchat-for-mac/
 ├── deps/sources.lock            pinned upstreams (ADR-0001)                        [exists]
 ├── scripts/                     fetch-deps.sh, build, release and install scripts     [exists]
 ├── tools/hwprobe/               host capability probe (Swift)                      [exists]
-├── tools/guide-screenshots/     captures the launcher windows for site/guide.html (ADR-0037) [exists]
+├── tools/guide-screenshots/     captures the app's windows for site/guide/ (ADR-0037, ADR-0065) [exists]
 ├── docs/                        architecture, decisions, roadmap, risks, specs     [exists]
 │   ├── research/                upstream studies (DXMT, libkrun, ARM64EC/EAC, SteamAC)
 │   └── measurements/            dated benchmark and test results (from M5)
@@ -41,7 +41,7 @@ vrchat-for-mac/
 │                                shows, and both use WidgetData.swift (ADR-0060)
 │                                viewer/ is VRChat Pictures; ArtworkStore.swift gets new artworks (ADR-0062)
 │                                SoundControls.swift has the names, symbols and limits of the microphone's settings
-├── site/                        project website and install guide, static HTML/CSS/JS (ADR-0027) [exists]
+├── site/                        project website and user guide, static HTML/CSS/JS (ADR-0027, ADR-0065) [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]
 ├── external/                    fetched upstream sources (ignored)

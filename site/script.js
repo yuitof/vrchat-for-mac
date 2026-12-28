@@ -333,6 +333,17 @@
 
   // ---------- Copy a command ----------
 
+  // The guide's commands get their button here.
+  document.querySelectorAll(".article pre").forEach((pre) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", "Copy the command");
+    button.dataset.copy = pre.textContent;
+    pre.append(button);
+  });
+
   document.querySelectorAll("button.copy[data-copy]").forEach((button) => {
     button.addEventListener("click", async () => {
       const text = button.getAttribute("data-copy");
@@ -341,7 +352,7 @@
         button.textContent = "Copied";
       } catch {
         const range = document.createRange();
-        range.selectNodeContents(button.closest(".command-row").querySelector("code"));
+        range.selectNodeContents(button.closest(".command-row, pre").querySelector("code"));
         const selection = window.getSelection();
         selection.removeAllRanges();
         selection.addRange(range);

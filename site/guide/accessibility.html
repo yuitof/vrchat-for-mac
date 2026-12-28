@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Allow Accessibility access - VRChat for Mac User Guide</title>
+  <meta name="description" content="Let VRChat for Mac notice Mission Control, Spotlight and app switching, so that it gives the pointer back.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="Allow Accessibility access - VRChat for Mac User Guide">
+  <meta property="og:description" content="Let VRChat for Mac notice Mission Control, Spotlight and app switching, so that it gives the pointer back.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://yuitof.github.io/vrchat-for-mac/guide/accessibility.html">
+  <meta property="og:image" content="https://yuitof.github.io/vrchat-for-mac/vrchat-for-mac-og-guide.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Setup guide. Learn how to start playing on your Mac. A pink-haired avatar, a violet festival atrium and a blue-lit stage in tilted windows.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../styles.css">
+  <script>document.documentElement.classList.add("js");</script>
+  <script src="../script.js" defer></script>
+  <script src="../guide.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" id="nav">
+    <div class="nav-inner">
+      <a class="nav-title" href="../index.html">VRChat for Mac</a>
+      <nav aria-label="Sections">
+        <ul class="nav-links">
+          <li><a href="../guide.html" aria-current="true">Guide</a></li>
+          <li><a href="https://github.com/yuitof/vrchat-for-mac">GitHub</a></li>
+        </ul>
+      </nav>
+      <a class="pill pill-small" href="../index.html#install">Install</a>
+    </div>
+  </header>
+
+  <main class="article guide" id="main">
+    <div class="guide-bar">
+      <a class="guide-title" href="../guide.html">VRChat for Mac User Guide</a>
+      <a class="contents-link" href="../guide.html#contents">Table of Contents</a>
+    </div>
+
+    <h1>Allow Accessibility access</h1>
+    <p>While you play, VRChat holds the pointer so that the mouse can turn your view. With Accessibility access, the app notices when you open Mission Control, Notification Center, Control Center, or Spotlight, or switch apps with Command-Tab. It then gives the pointer back and releases the keys you were holding.</p>
+    <ol>
+      <li>
+        <p>When macOS asks, click Open System Settings.</p>
+        <img class="window-shot" src="accessibility-prompt.webp" width="461" height="181" alt="macOS message: “VRChat.app” would like to control this computer using accessibility features, with the buttons Open System Settings and Deny.">
+        <p class="note">If you clicked Deny or closed the message, choose Apple menu &gt; System Settings instead.</p>
+      </li>
+      <li>
+        <p>If the list of apps isn’t already open, click Privacy &amp; Security in the sidebar, then click Accessibility on the right.</p>
+        <img class="window-shot" src="privacy-security.webp" width="723" height="610" alt="Privacy &amp; Security in System Settings, with Accessibility at the top of the list on the right.">
+      </li>
+      <li>Turn on VRChat in the list. If macOS asks, enter your Mac password or use Touch&nbsp;ID.</li>
+      <li>Go back to VRChat. You don’t need to restart it.</li>
+    </ol>
+    <p>The app uses this access only to notice when those parts of macOS open and close. You can turn it off at any time in the same place.</p>
+    <h2 id="after-update">After an update</h2>
+    <p>macOS links this access to one version of the app, so it asks again after VRChat for Mac is updated. Turn on VRChat in the list again, even if it looks as if it’s already on.</p>
+    <h2 id="without">If you don’t allow access</h2>
+    <p>You can still play. Press Shift-Command-Escape to get the pointer back before you use another part of macOS.</p>
+
+    <aside class="see-also">
+      <h2>See also</h2>
+      <ul>
+        <li><a href="controls.html">Use the mouse, keyboard, and menus</a></li>
+      </ul>
+    </aside>
+
+    <nav class="pager" aria-label="Previous and next page">
+      <a class="previous" rel="prev" href="first-launch.html"><span>Previous</span> Start VRChat for the first time</a>
+      <a class="next" rel="next" href="sign-in.html"><span>Next</span> Sign in to Steam</a>
+    </nav>
+
+    <div class="published">Published Date: December 28, 2026</div>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p class="footer-disclaimer">VRChat for Mac is an unofficial project and is not affiliated with, endorsed by or sponsored by VRChat Inc., Valve Corporation, Epic Games or Apple Inc. VRChat, Steam, Easy Anti-Cheat, Apple, Mac, macOS and Metal are trademarks of their respective owners. The images show VRChat for Mac’s own windows with sample data and without VRChat artwork, its installer, and macOS windows.</p>
+      <div class="footer-row">
+        <p>Original code is available under the <a href="licenses.html#mit">MIT License</a>. Third-party components keep their own licenses. <a href="../index.html#social-preview-credits">Social preview photo credits</a>.</p>
+        <ul class="footer-links">
+          <li><a href="https://github.com/yuitof/vrchat-for-mac">Source</a></li>
+          <li><a href="../guide.html">Guide</a></li>
+          <li><a href="how-it-works.html">How it works</a></li>
+          <li><a href="https://github.com/yuitof/vrchat-for-mac/issues">Issues</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

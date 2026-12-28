@@ -369,11 +369,11 @@ html:not(.js) .install-commands { display: none; }
 .faq details[open] summary::after { transform: translateY(-50%) rotate(45deg); }
 .faq details p { padding: 0 40px 24px 0; color: var(--text-2); }
 
-/* ---------- Install guide ---------- */
-/* An article in the manner of Apple Support's how-to pages: one text column, plain numbered
+/* ---------- Guide ---------- */
+/* Articles in the manner of Apple Support's how-to pages: one text column, plain numbered
    steps, screenshots at their window's size inside the steps, notes in small grey type. */
 
-.nav-links a[aria-current="page"] { opacity: 1; }
+.nav-links a[aria-current] { opacity: 1; }
 
 .article {
   --article-link: #0066cc;
@@ -403,24 +403,155 @@ html:not(.js) .install-commands { display: none; }
 .article .note { font-size: 14px; line-height: 1.42859; letter-spacing: -0.016em; color: #6e6e73; }
 .article li > .note { margin-top: 0; }
 
-/* The jump links under the subheader, each with a circled chevron as on Apple Support. */
-.article .jump-links { list-style: none; padding: 0; }
-.article .jump-links a { text-decoration: none; }
-.article .jump-links a:hover { text-decoration: underline; }
-.article .jump-links a::after {
+/* A page has a bar with the guide's name, its table of contents and, with script, a search field. */
+.guide-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px;
+  margin-bottom: 40px; padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  font-size: 14px; line-height: 1.42859; letter-spacing: -0.016em;
+}
+.guide-bar .guide-title { color: var(--text); font-weight: 600; }
+.guide-bar:empty { display: none; }
+.article .contents-link { text-decoration: none; }
+.article .contents-link:hover { text-decoration: underline; }
+/* A circled plus, as on Apple Support. */
+.contents-link::after {
   content: ""; display: inline-block; vertical-align: -0.12em;
-  width: 0.82em; height: 0.82em; margin-left: 0.3em;
+  width: 0.88em; height: 0.88em; margin-left: 0.3em;
   background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.25' fill='none' stroke='black' stroke-width='1.3'/%3E%3Cpath d='M4.9 6.6 8 9.6l3.1-3' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.25' fill='none' stroke='black' stroke-width='1.3'/%3E%3Cpath d='M4.9 6.6 8 9.6l3.1-3' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 .8a7.2 7.2 0 1 0 0 14.4A7.2 7.2 0 0 0 8 .8ZM8 4.4v7.2M4.4 8h7.2' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 .8a7.2 7.2 0 1 0 0 14.4A7.2 7.2 0 0 0 8 .8ZM8 4.4v7.2M4.4 8h7.2' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-/* Commands, in the bordered code box Apple Support uses. It drops below the text before it. */
-.article code {
-  display: inline-block; position: relative; top: 9px; box-sizing: border-box;
-  max-width: 100%; margin-top: -5px; padding: 2px 4px; overflow-x: auto; white-space: pre;
-  font-family: var(--font-mono); font-size: 16px; letter-spacing: 0; color: #666;
-  background: #fafbfc; border: 1px solid #dedede; border-radius: 0;
+.guide-search { position: relative; margin-left: auto; width: 260px; }
+.guide-search input {
+  width: 100%; padding: 7px 12px;
+  font: inherit; font-size: 14px; color: var(--text);
+  background: var(--bg-alt); border: 1px solid transparent; border-radius: 10px;
+}
+.guide-search input::placeholder { color: #6e6e73; }
+.guide-search input:focus { background: var(--bg); border-color: var(--blue); outline: 3px solid rgba(0, 113, 227, 0.25); }
+.search-results {
+  position: absolute; z-index: 5; top: calc(100% + 8px); right: 0;
+  width: 420px; max-width: calc(100vw - 44px); max-height: 60vh; overflow-y: auto;
+  padding: 6px; background: var(--bg); border-radius: 14px;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 12px 40px rgba(0, 0, 0, 0.18);
+}
+.article .search-results p { margin: 0; padding: 10px 12px; }
+.article .search-results p:empty { display: none; }
+.article .search-results ul { list-style: none; margin: 0; padding: 0; }
+.article .search-results li { margin: 0; }
+.article .search-results a { display: block; padding: 9px 12px; border-radius: 9px; color: var(--text); text-decoration: none; }
+.article .search-results a:hover, .article .search-results a:focus-visible { background: var(--bg-alt); }
+.search-results strong, .search-results span, .search-results small { display: block; }
+.search-results strong { font-weight: 600; }
+.search-results span, .search-results small { font-size: 12px; line-height: 1.4; color: #6e6e73; }
+
+/* The list of pages, on the guide's first page and in the window that opens over a page. */
+.contents h3 {
+  margin-top: 0; font-size: 19px; line-height: 1.42110; font-weight: 600; letter-spacing: 0.012em;
+}
+.contents section { padding: 20px 0; border-top: 1px solid var(--line); }
+.contents h2 + section { margin-top: 24px; }
+.contents section:last-child { border-bottom: 1px solid var(--line); }
+.contents ul, .article .contents ul { list-style: none; margin: 8px 0 0; padding: 0; columns: 2; column-gap: 40px; }
+.contents li, .article .contents li { margin: 0; padding: 5px 0; break-inside: avoid; }
+.contents a { color: #0066cc; }
+.contents li a { text-decoration: none; }
+.contents li a:hover { text-decoration: underline; }
+.contents a[aria-current="page"] { color: var(--text); font-weight: 600; }
+
+.contents-dialog {
+  width: 760px; max-width: calc(100vw - 32px); max-height: calc(100vh - 80px);
+  margin: auto; padding: 44px 48px 48px; overflow-y: auto; overscroll-behavior: contain;
+  border: 0; border-radius: 20px; background: var(--bg); color: var(--text);
+  font-size: 17px; line-height: 1.47059; letter-spacing: -0.022em;
+}
+.contents-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.contents-dialog h2 { font-size: 28px; line-height: 1.14286; font-weight: 600; letter-spacing: 0.007em; }
+.contents-dialog section:last-child { border-bottom: 0; padding-bottom: 0; }
+.contents-close {
+  position: absolute; top: 20px; right: 20px; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: 50%; cursor: pointer;
+  background: var(--bg-alt) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 4 8 8m0-8-8 8' stroke='%236e6e73' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+.contents-close:hover { background-color: #e8e8ed; }
+
+/* The first page: pictures beside what the guide helps with. */
+.welcome .guide-bar { justify-content: flex-end; }
+.features { margin-top: 48px; }
+.feature { display: grid; grid-template-columns: 1.15fr 1fr; gap: 48px; align-items: center; padding: 40px 0; }
+.feature:nth-child(even) { grid-template-columns: 1fr 1.15fr; }
+.feature:nth-child(even) .feature-image { order: 1; }
+.article .feature h2 { margin-top: 0; font-size: 28px; line-height: 1.14286; letter-spacing: 0.007em; }
+.article .feature img { margin: 0 auto; }
+.article .more { text-decoration: none; }
+.article .more:hover { text-decoration: underline; }
+.article .more::after { content: "\00a0›"; }
+
+/* Topic pages, which are shorter than the page the guide was before. */
+.guide:not(.welcome) h1 { font-size: 40px; line-height: 1.1; }
+.guide:not(.welcome) h2 {
+  margin-top: 40px; padding-top: 36px; border-top: 1px solid var(--line);
+  font-size: 24px; line-height: 1.16667; letter-spacing: 0.009em;
+}
+.guide:not(.welcome) h1 + h2 { margin-top: 28px; }
+.article .callout { padding: 16px 20px; border-radius: 12px; background: var(--bg-alt); }
+
+.guide .see-also { margin-top: 52px; padding: 24px 28px; border-radius: 18px; background: var(--bg-alt); }
+.guide:not(.welcome) .see-also h2 { margin: 0; padding: 0; border: 0; font-size: 19px; line-height: 1.42110; }
+.article .see-also ul { list-style: none; margin-top: 6px; padding: 0; }
+.article .see-also a { text-decoration: none; }
+.article .see-also a:hover { text-decoration: underline; }
+
+.pager { display: flex; justify-content: space-between; gap: 24px; margin-top: 32px; }
+.pager .next { margin-left: auto; text-align: right; }
+.pager span { display: block; font-size: 12px; line-height: 1.33337; color: #6e6e73; }
+.article .pager + .published { margin-top: 40px; }
+
+.article .table { margin-top: 20px; overflow-x: auto; }
+.article table { width: 100%; border-collapse: collapse; text-align: left; }
+.article th { padding: 8px 20px 8px 0; font-weight: 600; border-bottom: 1px solid #86868b; }
+.article td { padding: 12px 20px 12px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+.article th:last-child, .article td:last-child { padding-right: 0; }
+.article td:first-child { min-width: 9.5em; }
+
+.article .checks { list-style: none; padding: 0; }
+.article .checks li { position: relative; margin-top: 0.7em; padding-left: 1.9em; }
+.article .checks li::before {
+  content: ""; position: absolute; left: 0; top: 0.18em; width: 1.12em; height: 1.12em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='10' fill='%2328a745'/%3E%3Cpath d='m5.6 10.4 3 3 5.8-6.4' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* What the game goes through, from the top. */
+.layers { display: grid; gap: 14px; margin-top: 24px; }
+.layer-group { padding: 18px 20px 20px; border-radius: 18px; background: var(--bg-alt); }
+.layer-group h3 { font-size: 14px; line-height: 1.42859; font-weight: 600; color: #6e6e73; }
+.article .layer-group ul { list-style: none; display: grid; gap: 8px; margin-top: 10px; padding: 0; }
+.article .layer-group li {
+  display: grid; grid-template-columns: 13em 1fr; gap: 2px 20px; margin: 0; padding: 12px 16px;
+  border-radius: 10px; background: var(--bg);
+}
+.layer-group strong { font-weight: 600; }
+
+.widget-pair { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px; margin-top: 24px; }
+.widget-pair figure { margin: 0; }
+.article .widget-pair img { margin: 0; }
+.widget-pair figcaption { margin-top: 12px; font-size: 14px; line-height: 1.42859; letter-spacing: -0.016em; }
+.widget-pair a { text-decoration: underline; }
+.license { margin-top: 14px; padding: 6px 20px 20px; border-radius: 12px; background: var(--bg-alt); font-size: 14px; line-height: 1.42859; }
+
+/* Commands. One in a sentence, and those to copy on lines of their own. */
+.article code { font-family: var(--font-mono); font-size: 0.88em; letter-spacing: 0; }
+.article :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--bg-alt); }
+.article pre {
+  position: relative; margin: 14px 0 0; padding: 12px 74px 12px 16px;
+  border-radius: 10px; background: var(--bg-alt);
+}
+.article pre code { display: block; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: none; font-size: 14px; line-height: 1.6; }
+.article li > pre { margin-bottom: 14px; }
+.article pre button {
+  position: absolute; top: 9px; right: 9px; padding: 4px 11px; cursor: pointer;
+  font: 12px/1.5 var(--font); color: #0066cc; background: var(--bg); border: 0; border-radius: 980px;
 }
 
 /* Screenshots: left-aligned at the window's size in points, as on Apple Support. */
@@ -436,6 +567,9 @@ html:not(.js) .install-commands { display: none; }
 }
 /* The app's own windows, with the corners that a toolbar gives. */
 .article .app-window { border-radius: 26px; }
+
+/* The game window's pictures have its corners in them. */
+.article .game-window, .article .window-shot[src="pictures.webp"] { border-radius: 22px; }
 
 /* macOS alerts have rounder corners than windows. */
 .article .alert-shot { border-radius: 30px; }
@@ -459,6 +593,16 @@ html:not(.js) .install-commands { display: none; }
   .article h1 { font-size: 32px; line-height: 1.125; letter-spacing: 0.004em; }
   .article h2 { margin-top: 40px; font-size: 28px; line-height: 1.14286; letter-spacing: 0.007em; }
   .article .subheader { font-size: 19px; line-height: 1.42110; letter-spacing: 0.012em; }
+  .guide:not(.welcome) h1 { font-size: 32px; line-height: 1.125; }
+  .guide-bar { justify-content: space-between; }
+  .guide-search { width: 100%; }
+  .search-results { left: 0; width: auto; max-width: none; }
+  .feature, .feature:nth-child(even) { grid-template-columns: 1fr; gap: 24px; padding: 28px 0; }
+  .feature:nth-child(even) .feature-image { order: 0; }
+  .contents ul, .article .contents ul { columns: 1; }
+  .contents-dialog { padding: 40px 24px 32px; }
+  .widget-pair { grid-template-columns: 1fr; }
+  .article .layer-group li { grid-template-columns: 1fr; }
 }
 
 .install-guide-link { margin-top: 20px; font-size: 14px; color: var(--text-2); letter-spacing: -0.01em; }
