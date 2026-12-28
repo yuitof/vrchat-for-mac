@@ -74,14 +74,15 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
   `scripts/build-pkg.sh` packs a release's app and system image into `VRChat-for-Mac.pkg`, which the
   website links to (ADR-0047). `install.sh` installs the latest release, `install.sh --from-source`
   builds locally, `uninstall.sh` removes everything (ADR-0031). No LLVM is compiled (ADR-0030).
+- `scripts/check-site.py`: check the website's links and anchors and the guide's list of pages (ADR-0065).
 - Prebuilt image locally: `scripts/build-rootfs.sh --image FILE`. Test it as a separate instance
   (`VFM_INSTANCE=name`); never overwrite the default instance's disk.
 
 ## Current state
 See `docs/roadmap.md`, `docs/measurements/2026-12-12-m10-m13.md` and `2026-12-13-f2-airconv.md`.
-M4-M10 done; VRChat runs on the GPU path at 60 fps in the home world, with sound (virtio-snd +
-CoreAudio); shaders are translated in the guest (`vfm-airconv`, ADR-0014). Next: microphone
-permission and the macOS app (M15), heavier worlds and long sessions (M13/M18).
+M4-M10 and M12-M15 done; VRChat runs on the GPU path at 60 fps in the home world, with sound (virtio-snd +
+CoreAudio); shaders are translated in the guest (`vfm-airconv`, ADR-0014). Next: heavier worlds and long sessions
+(M18), other Macs (M17), ARM64EC and a Unity sample (M11), the minimal guest (M16).
 - The VM disk holds the user's Steam login and VRChat. Preserve the live `system.img` and SSH
   key pair in `~/Library/Application Support/VRChat for Mac/Instances/default/`;
   use `scripts/guest-install-dev.sh` and `scripts/vm-restart.sh` (stops Steam cleanly first).
