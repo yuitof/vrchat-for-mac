@@ -1533,6 +1533,9 @@ of deleted files goes back to the Mac.
   (https://docs.vrchat.com/docs/configuration-file), so with a limit below about 44 GiB the cache can
   fill the disk. When less than 3 GiB is free at launch, the launcher says so before Steam starts, and
   offers to clear the cache.
+- The website and README recommend 55 GB free (2026-12-28; 64 GB before). The files take 10 GiB, a full
+  cache 30 GiB and updates 4 GiB, so 44 GiB together. The default limit has steps of 16 GiB, so a Mac needs
+  48 GiB (51.5 GB) free to get one that holds them. With 40 GB free it is 32 GiB, which the cache can fill.
 - A version of the app without this script keeps the last limit, and can only raise the disk's size.
 
 **[V]** (2026-12-25, a picture in place of VRChat) A saved shared limit of 128 GiB moved to the chosen disk.
