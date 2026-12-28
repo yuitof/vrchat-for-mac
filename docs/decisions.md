@@ -1773,6 +1773,12 @@ middle, with an exponential height, full at −31 dBFS, and the high pitches sho
   than the transform can tell apart, so neighbours there look alike.
 - The window shows all pitches on the same scale.
 - The file still has no samples. It is in a private folder, and the guest cannot read it.
+- **The sound is a fountain** (requested by the owner, 2026-12-28), and no longer columns with a tip of three smaller dots. The
+  dots stay round and in their places, and only their size changes, to that of the water at each. A sound that gets louder by 2.5 dots
+  or more shoots one big drop up from the loudest pitch. It breaks near the top into small ones, which spread and fall. A sound that
+  lasts makes each column a jet, which gets as high as the pitch is loud. Gravity is 170 dots/s². The air's
+  resistance grows with the square of the speed, and slows small drops down more. So that the water can fall by itself,
+  the analysis no longer limits how fast a band gets quieter (it was 60 dB in a second).
 
 **[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
 through the whole chain, the shape followed the words and was flat in silence.

@@ -14,9 +14,8 @@ const LOWEST: f32 = 80.0;
 const HIGHEST: f32 = 10_000.0;
 /// Samples that are looked at together, 43 ms.
 const LENGTH: usize = 2048;
-/// In a period of 10 ms a band comes up by half of the way, and down by at most this, in dB.
-const RISE: f32 = 0.5;
-const FALL: f32 = 0.6;
+/// In a period of 10 ms a band goes this part of the way. The window makes it fall like water.
+const CHANGE: f32 = 0.5;
 
 const FORWARD: i32 = 1;
 
@@ -118,7 +117,7 @@ impl Spectrum {
                 .map(power)
                 .fold(between, f32::max);
             let level = (10.0 * loudest.log10()).max(SILENCE);
-            *band += ((level - *band) * RISE).max(-FALL);
+            *band += (level - *band) * CHANGE;
         }
     }
 }
@@ -173,18 +172,8 @@ mod tests {
     fn it_falls_to_silence_and_changes_with_the_sound() {
         let mut spectrum = Spectrum::default();
         hear(&mut spectrum, 440.0);
-        let before = spectrum.bands;
-        for _ in 0..20 {
-            spectrum.follow(&[0.0; PERIOD_FRAMES]);
-        }
-        assert!(
-            spectrum
-                .bands
-                .iter()
-                .zip(before)
-                .all(|(now, old)| *now > old - 12.1)
-        );
-        for _ in 0..200 {
+        // The last samples are gone after 5 periods.
+        for _ in 0..15 {
             spectrum.follow(&[0.0; PERIOD_FRAMES]);
         }
         assert!(spectrum.bands.iter().all(|&level| level < -100.0));

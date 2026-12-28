@@ -321,8 +321,7 @@ private struct LevelLine: View {
 }
 
 /// The microphone's sound as the noise gate gets it, after all else that changes it, in round dots. Each column is a pitch, from low at
-/// the left to high at the right, and grows up from the bottom as that pitch gets louder. Its top three dots get smaller
-/// toward the tip. Silence is a row of small dots. Dots under the noise gate's line are dimmed, and those around the switches
+/// the left to high at the right, and the sound moves through them as water (DotMotion). Silence is a row of small dots. Dots under the noise gate's line are dimmed, and those around the switches
 /// are blurred and dimmed.
 @available(macOS 26.0, *)
 private struct MicrophoneDots: View {
@@ -405,8 +404,10 @@ private struct MicrophoneDots: View {
     }
 }
 
-/// The columns' heights and their dots. The heights follow the sound at once when it gets louder, and sink a little slower.
-/// A dot grows from nothing when it appears, and shrinks to nothing when it goes.
+/// The sound as a fountain (ADR-0056). When it gets louder, one big drop shoots up from the bottom at the loudest pitch, and
+/// breaks into small ones that spread and fall. While a sound lasts, each column is a jet that gets as high as its pitch is
+/// loud. Gravity and the air's resistance slow all water down. The dots stay in their places, and each is as large as the
+/// water at its place.
 @available(macOS 26.0, *)
 @MainActor
 private final class DotMotion {
@@ -414,50 +415,160 @@ private final class DotMotion {
     nonisolated static let scale = AudioSettings.levelRange
     /// At each end the columns get lower over this part of the width.
     private static let end = 0.2
-    /// Of a column's top dots, from the highest down. All under them are as large as they can be.
-    private static let tip = [0.4, 0.6, 0.8]
+    /// Lengths are in dots and times in seconds.
+    private static let gravity = 170.0
+    private static let tick = 1.0 / 120
+    /// The jets follow the sound this slowly, so that a short one is mostly a drop.
+    private static let jetRise = 0.15, jetFall = 0.03
+    /// How often a jet swells in a second, and its size between two swells.
+    private static let swells = 11.0, thin = 0.3
+    /// How much louder the sound has to get for a big drop, in dots.
+    private static let burst = 2.5
+    /// The drop leaves when the sound has not got louder for this long.
+    private static let wait = 0.02
+    /// A big drop breaks when it is this much slower than at its start.
+    private static let breaking = 0.4
     /// In seconds, in which a dot gets through 63% of the way to its size.
-    private static let growth = 0.06
+    private static let growth = 0.018
+    /// Of the dots at the bottom, which are always there.
+    private static let still = 0.4
 
-    /// Of each band, from 0 to 1.
-    private var reach = [Double](repeating: 0, count: AudioLevels.bandCount)
+    private struct Water {
+        /// From the left and from the bottom.
+        var column: Double, row: Double
+        var aside: Double, up: Double
+        /// Of a dot in its middle. What is over 1 reaches the dots around it.
+        let size: Double
+        /// A big drop breaks at this speed.
+        var breaksAt: Double?
+
+        /// At this speed the air's resistance is as strong as gravity. Small drops are slowed down more.
+        var fallSpeed: Double { Self.fallSpeed(size) }
+        static func fallSpeed(_ size: Double) -> Double { 46 * max(size, 0.6).squareRoot() }
+
+        /// With which water of SIZE has to start to turn back at HEIGHT.
+        static func start(to height: Double, size: Double) -> Double {
+            let fall = fallSpeed(size)
+            return fall * (exp(2 * gravity * height / (fall * fall)) - 1).squareRoot()
+        }
+    }
+
+    private var water: [Water] = []
+    /// Of each column: how high its jet gets, and where it is between two swells, from 0 to 1.
+    private var jets: [Double] = [], swell: [Double] = []
+    /// The loudest column while the sound gets louder, and the time since it last did.
+    private var rising: (column: Int, height: Double, time: Double)?
+    /// The height that a sound has to be over for a new drop.
+    private var known = 0.0
     /// Of each dot, from 0 to 1: column by column from the left, and each from the bottom.
     private(set) var scales: [Double] = []
     private var rows = 0
     private var time: TimeInterval?
+    /// Time that has passed but was too short for a tick.
+    private var rest = 0.0
 
     func advance(to now: TimeInterval, levels: AudioLevels?, columns: Int, rows: Int) {
         // After a pause it goes on from where it was.
         let step = min(max(now - (time ?? now), 0), 0.1)
         time = now
-        if step > 0 {
-            let spectrum = levels?.spectrum
-            let rise = 1 - exp(-step / 0.02), fall = 1 - exp(-step / 0.06)
-            for band in reach.indices {
-                let target = spectrum.map { Self.reach($0[band]) } ?? 0, now = reach[band]
-                reach[band] += (target - now) * (target > now ? rise : fall)
-            }
+        if rows != self.rows || scales.count != columns * rows {
+            (scales, self.rows, water) = ([Double](repeating: 0, count: columns * rows), rows, [])
+            (jets, swell) = ([Double](repeating: 0, count: columns), (0..<columns).map { _ in .random(in: 0..<1) })
+            for column in 0..<columns { scales[column * rows] = Self.still }
         }
-        // In a space of another size all dots are other ones, which are there at once.
-        let isNew = rows != self.rows || scales.count != columns * rows
-        if isNew { (scales, self.rows) = ([Double](repeating: 0, count: columns * rows), rows) }
-        let part = isNew ? 1 : 1 - exp(-step / Self.growth)
-        for column in 0..<columns {
-            // The one at the bottom is always there.
-            let highest = Int((height(at: Double(column) / Double(columns - 1)) * Double(rows - 1)).rounded())
-            for row in 0..<rows {
-                let below = highest - row
-                let target = below < 0 ? 0 : below < Self.tip.count ? Self.tip[below] : 1
-                scales[column * rows + row] += (target - scales[column * rows + row]) * part
-            }
+        let reach = levels?.spectrum.map { $0.map(Self.reach) }
+        let heights = (0..<columns).map { column in
+            reach.map { Self.height(at: Double(column) / Double(columns - 1), of: $0) * Double(rows - 1) } ?? 0
+        }
+        rest += step
+        while rest >= Self.tick {
+            rest -= Self.tick
+            move()
+            shootDrop(heights)
+            shootJets(heights)
+        }
+        let sizes = sizes(columns), part = 1 - exp(-step / Self.growth)
+        for index in scales.indices { scales[index] += (sizes[index] - scales[index]) * part }
+    }
+
+    private func move() {
+        var pieces: [Water] = []
+        for index in water.indices {
+            var drop = water[index]
+            let resistance = Self.gravity * hypot(drop.aside, drop.up) / (drop.fallSpeed * drop.fallSpeed)
+            let up = drop.up
+            drop.up -= (Self.gravity + resistance * up) * Self.tick
+            drop.aside -= resistance * drop.aside * Self.tick
+            drop.row += (up + drop.up) / 2 * Self.tick
+            drop.column += drop.aside * Self.tick
+            water[index] = drop
+            if let speed = drop.breaksAt, drop.up < speed { pieces += Self.pieces(of: drop) }
+        }
+        water.removeAll { $0.breaksAt.map { [up = $0.up] in up < $0 } ?? false || $0.row < -$0.size && $0.up < 0 }
+        water += pieces
+    }
+
+    /// Small drops all around the middle of a big one, which fly apart.
+    private static func pieces(of drop: Water) -> [Water] {
+        let count = Int((drop.size * 4).rounded())
+        return (0..<count).map { piece in
+            let angle = 2 * .pi * (Double(piece) + .random(in: -0.3...0.3)) / Double(count), away = Double.random(in: 0.3...1)
+            return Water(column: drop.column + cos(angle) * away * drop.size * 0.6, row: drop.row + sin(angle) * away * drop.size * 0.6,
+                         aside: drop.aside + cos(angle) * away * 26, up: drop.up * 0.8 + sin(angle) * away * 13, size: .random(in: 0.7...1.3))
         }
     }
 
+    private func shootDrop(_ heights: [Double]) {
+        guard let column = heights.indices.max(by: { heights[$0] < heights[$1] }) else { return }
+        let height = heights[column]
+        known += (min(height, known) - known) * (1 - exp(-Self.tick / 0.06))
+        if height > max(rising?.height ?? 0, known + Self.burst) {
+            rising = (column, height, 0)
+        } else if let now = rising {
+            rising?.time += Self.tick
+            guard now.time >= Self.wait else { return }
+            let size = 1.4 + 1.8 * min((now.height - known) / Double(rows - 1), 1)
+            let up = Water.start(to: now.height, size: size)
+            water.append(Water(column: Double(now.column), row: -size / 2, aside: .random(in: -3...3), up: up, size: size, breaksAt: up * Self.breaking))
+            (rising, known) = (nil, now.height)
+        }
+    }
+
+    private func shootJets(_ heights: [Double]) {
+        for column in jets.indices {
+            jets[column] += (heights[column] - jets[column]) * (1 - exp(-Self.tick / (heights[column] > jets[column] ? Self.jetRise : Self.jetFall)))
+            swell[column] = (swell[column] + Self.swells * Self.tick * .random(in: 0.6...1.4)).truncatingRemainder(dividingBy: 1)
+            guard jets[column] > 0.5 else { continue }
+            let size = Self.thin + (1 - Self.thin) * (0.5 - 0.5 * cos(2 * .pi * swell[column]))
+            water.append(Water(column: Double(column), row: 0, aside: .random(in: -2.5...2.5), up: Water.start(to: jets[column], size: size), size: size))
+        }
+    }
+
+    /// Of all dots, from the most water at each.
+    private func sizes(_ columns: Int) -> [Double] {
+        var sizes = [Double](repeating: 0, count: scales.count)
+        for column in 0..<columns { sizes[column * rows] = Self.still }
+        for drop in water {
+            // Between two dots, a small drop is a little of both.
+            let around = max(drop.size, 1)
+            let across = max(Int((drop.column - around).rounded(.up)), 0)...max(Int(drop.column + around), 0)
+            let high = max(Int((drop.row - around).rounded(.up)), 0)...max(Int(drop.row + around), 0)
+            for column in across where column < columns {
+                for row in high where row < rows {
+                    let distance = hypot(drop.column - Double(column), drop.row - Double(row))
+                    let size = drop.size > 1 ? drop.size - distance : drop.size * (1 - distance * distance)
+                    sizes[column * rows + row] = max(sizes[column * rows + row], min(size, 1))
+                }
+            }
+        }
+        return sizes
+    }
+
     /// Of the column at PLACE, from 0 at the left to 1 at the right. The height is from 0 to 1.
-    private func height(at place: Double) -> Double {
+    private static func height(at place: Double, of reach: [Double]) -> Double {
         let band = place * Double(reach.count - 1), low = Int(band)
         let level = reach[low] + (band - Double(low)) * (reach[min(low + 1, reach.count - 1)] - reach[low])
-        let inside = min(min(place, 1 - place) / Self.end, 1)
+        let inside = min(min(place, 1 - place) / end, 1)
         return level * inside * inside * (3 - 2 * inside)
     }
 
