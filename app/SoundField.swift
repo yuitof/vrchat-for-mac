@@ -110,6 +110,7 @@ struct SoundField<Switches: View>: View {
     @ViewBuilder let switches: Switches
     @State private var switchesSize = CGSize.zero
     @State private var motion = DotMotion()
+    @State private var isPressed = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
@@ -129,9 +130,21 @@ struct SoundField<Switches: View>: View {
         // From the sound's top right corner to that of the switches.
         let corner = CGSize(width: Self.margins.width - Self.inset, height: Self.inset + Self.margins.height + MicrophoneDots.height - Self.size.height)
         return MicrophoneDots(levels: levels, threshold: DotMotion.reach(slider.level(in: audio)), cover: (switchesSize, corner),
-                              isRunning: isOpen && levels != nil, motion: motion)
+                              isRunning: isOpen, motion: motion)
             .overlay { LevelLine(audio: $audio, slider: slider) }
             .frame(height: MicrophoneDots.height)
+            .contentShape(Rectangle())
+            // The line and the switches get their clicks first.
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    if !isPressed { motion.click(at: drag.location) }
+                    isPressed = true
+                    motion.point(at: drag.location)
+                }
+                .onEnded { _ in isPressed = false })
+            .onContinuousHover { phase in
+                if case .active(let place) = phase { motion.point(at: place) } else { motion.point(at: nil) }
+            }
             .frame(maxHeight: .infinity, alignment: .bottom)
             .overlay(alignment: .topTrailing) {
                 HStack(spacing: Self.inset) { switches }
@@ -326,9 +339,9 @@ private struct LevelLine: View {
 @available(macOS 26.0, *)
 private struct MicrophoneDots: View {
     /// From one dot to the next, in both directions.
-    nonisolated private static let step: CGFloat = 5.2
+    nonisolated static let step: CGFloat = 5.2
     /// Of the largest dots. A little is left between them.
-    nonisolated private static let size: CGFloat = 4.7
+    nonisolated static let size: CGFloat = 4.7
     /// How far around the switches the dots are blurred and dimmed.
     private static let halo: CGFloat = 10
     /// Of 12 dots, which end 7 points under the switches.
@@ -361,7 +374,7 @@ private struct MicrophoneDots: View {
         GeometryReader { space in
             let columns = max(Int((space.size.width - Self.size) / Self.step) + 1, 2), rows = Self.rows(in: space.size.height) + 1
             TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { timeline in
-                let _ = motion.advance(to: timeline.date.timeIntervalSinceReferenceDate, levels: levels, columns: columns, rows: rows)
+                let _ = motion.advance(to: timeline.date.timeIntervalSinceReferenceDate, levels: levels, columns: columns, rows: rows, space: space.size, line: threshold)
                 // A new value for each frame: SwiftUI does not see that the motion has changed.
                 let scales = motion.scales
                 Canvas { context, size in
@@ -406,7 +419,8 @@ private struct MicrophoneDots: View {
 
 /// The sound as a fountain (ADR-0056). Each column shoots water straight up from the bottom, just fast enough to get as high as
 /// its pitch is loud. Gravity and the air's resistance slow the water down, and then it falls back. The dots stay in their
-/// places, and each is as large as the drop that passes it.
+/// places, and each is as large as the water at its place. The pointer and the noise gate's line push the water
+/// while they move, and a click shoots a big drop up, which breaks into small ones.
 @available(macOS 26.0, *)
 @MainActor
 private final class DotMotion {
@@ -414,7 +428,7 @@ private final class DotMotion {
     nonisolated static let scale = AudioSettings.levelRange
     /// At each end the columns get lower over this part of the width.
     private static let end = 0.2
-    /// Heights are in dots and times in seconds.
+    /// Lengths are in dots and times in seconds.
     nonisolated private static let gravity = 170.0
     nonisolated private static let tick = 1.0 / 120
     /// How often a column's water swells in a second, which makes drops of it, and the size between two of them.
@@ -423,29 +437,59 @@ private final class DotMotion {
     private static let growth = 0.018
     /// Of the dots at the bottom, which are always there.
     private static let still = 0.4
+    /// Of the disc that the pointer is for the water. It is gone this long after the pointer's last move, so that a
+    /// pointer at rest hides no sound.
+    nonisolated private static let pointerRadius = 2.0
+    private static let pointerRest = 0.5
+    /// The most that the pointer and the line push.
+    private static let push = 70.0
+    /// A clicked drop's size, the lowest that it gets, and the part of its first speed at which it breaks.
+    private static let bigDrop = 2.8, lowest = 5.0, breaking = 0.4
 
     private struct Water {
-        let column: Int
-        /// From the bottom.
-        var height = 0.0
-        var speed: Double
-        /// Of the dot that it passes, from 0 to 1.
+        /// From the left and from the bottom.
+        var column: Double, height = 0.0
+        var aside = 0.0, speed: Double
+        /// Of a dot in its middle. What is over 1 reaches the dots around it.
         let size: Double
+        /// A big drop breaks at this speed.
+        var breaksAt: Double?
 
         /// At this speed the air's resistance is as strong as gravity. Small drops are slowed down more.
-        private var fallSpeed: Double { 46 * max(size, 0.6).squareRoot() }
+        private static func fallSpeed(_ size: Double) -> Double { 46 * max(size, 0.6).squareRoot() }
 
-        /// Starts just fast enough to turn back at TOP.
-        init(column: Int, top: Double, size: Double) {
-            (self.column, self.size, speed) = (column, size, 0)
-            speed = fallSpeed * (exp(2 * gravity * top / (fallSpeed * fallSpeed)) - 1).squareRoot()
+        /// With which water has to start to turn back at TOP.
+        static func start(to top: Double, size: Double) -> Double {
+            let fall = fallSpeed(size)
+            return fall * (exp(2 * gravity * top / (fall * fall)) - 1).squareRoot()
         }
 
         mutating func move() {
-            let old = speed
-            speed -= gravity * (1 + old * abs(old) / (fallSpeed * fallSpeed)) * tick
+            let old = speed, fall = Self.fallSpeed(size), resistance = gravity * hypot(aside, speed) / (fall * fall)
+            speed -= (gravity + resistance * speed) * tick
+            aside -= resistance * aside * tick
             height += (old + speed) / 2 * tick
+            column += aside * tick
         }
+
+        /// Bounces off a disc that moves.
+        mutating func meet(_ disc: Disc) {
+            var away = (column - disc.column, height - disc.height)
+            var distance = hypot(away.0, away.1)
+            guard distance < DotMotion.pointerRadius else { return }
+            if distance < 0.01 { (away, distance) = ((.random(in: -1...1), 1), 1) }
+            // A little to the side, so that water that hits the middle parts.
+            let angle = atan2(away.1, away.0) + .random(in: -0.35...0.35), out = (cos(angle), sin(angle))
+            (column, height) = (disc.column + out.0 * DotMotion.pointerRadius, disc.height + out.1 * DotMotion.pointerRadius)
+            let hit = (aside - disc.aside) * out.0 + (speed - disc.speed) * out.1
+            if hit < 0 { (aside, speed) = (aside - 1.3 * hit * out.0, speed - 1.3 * hit * out.1) }
+        }
+    }
+
+    /// The pointer.
+    private struct Disc {
+        var column: Double, height: Double
+        var aside = 0.0, speed = 0.0
     }
 
     private var water: [Water] = []
@@ -457,8 +501,22 @@ private final class DotMotion {
     private var time: TimeInterval?
     /// Time that has passed but was too short for a tick.
     private var rest = 0.0
+    /// Where the pointer is now, in points from the top left, and the time since it last moved.
+    private var pointer: CGPoint?, pointerAge = 0.0
+    private var clicks: [CGPoint] = []
+    private var disc: Disc?
+    /// The noise gate's line, from the bottom.
+    private var line: Double?
 
-    func advance(to now: TimeInterval, levels: AudioLevels?, columns: Int, rows: Int) {
+    func point(at place: CGPoint?) {
+        if place != pointer { pointerAge = 0 }
+        pointer = place
+    }
+
+    func click(at place: CGPoint) { clicks.append(place) }
+
+    /// LINE is from 0 to 1.
+    func advance(to now: TimeInterval, levels: AudioLevels?, columns: Int, rows: Int, space: CGSize, line: Double) {
         // After a pause it goes on from where it was.
         let step = min(max(now - (time ?? now), 0), 0.1)
         time = now
@@ -468,13 +526,35 @@ private final class DotMotion {
             for column in 0..<columns { scales[column * rows] = Self.still }
         }
         let reach = levels?.spectrum.map { $0.map(Self.reach) }
-        rest += step
-        while rest >= Self.tick {
-            rest -= Self.tick
-            for index in water.indices { water[index].move() }
-            water.removeAll { $0.height < 0 && $0.speed < 0 }
-            if let reach { shoot(reach, columns) }
+        /// In dots, from the one at the bottom left.
+        func dots(_ place: CGPoint) -> Disc {
+            let start = (space.width - CGFloat(columns - 1) * MicrophoneDots.step) / 2
+            return Disc(column: (place.x - start) / MicrophoneDots.step, height: (space.height - MicrophoneDots.size / 2 - place.y) / MicrophoneDots.step)
         }
+        for click in clicks {
+            let place = dots(click), part = min(max(place.column / Double(columns - 1), 0), 1)
+            // Always over the water around it, where it can be seen.
+            let around = (reach.map { Self.height(at: part, of: $0) } ?? 0) * Double(rows - 1) + 3
+            let speed = Water.start(to: min(max(place.height, around, Self.lowest), Double(rows - 1)), size: Self.bigDrop)
+            water.append(Water(column: place.column, height: -Self.bigDrop / 2, speed: speed, size: Self.bigDrop, breaksAt: speed * Self.breaking))
+        }
+        clicks = []
+        pointerAge += step
+        let goal = pointerAge < Self.pointerRest ? pointer.map(dots) : nil
+        if goal == nil { disc = nil }
+        rest += step
+        let ticks = Int(rest / Self.tick)
+        rest -= Double(ticks) * Self.tick
+        let newLine = line * Double(rows - 1), lineStep = ticks > 0 ? (newLine - (self.line ?? newLine)) / Double(ticks) : 0
+        for left in stride(from: ticks, to: 0, by: -1) {
+            for index in water.indices { water[index].move() }
+            breakDrops()
+            if let reach { shoot(reach, columns) }
+            if let goal { move(to: goal, in: Double(left)) }
+            moveLine(by: lineStep)
+            water.removeAll { $0.height < -$0.size && $0.speed < 0 }
+        }
+        if ticks > 0 || self.line == nil { self.line = newLine }
         let sizes = sizes(columns), part = 1 - exp(-step / Self.growth)
         for index in scales.indices { scales[index] += (sizes[index] - scales[index]) * part }
     }
@@ -484,20 +564,74 @@ private final class DotMotion {
             swell[column] = (swell[column] + Self.swells * Self.tick * .random(in: 0.6...1.4)).truncatingRemainder(dividingBy: 1)
             let top = Self.height(at: Double(column) / Double(columns - 1), of: reach) * Double(rows - 1)
             guard top > 0.5 else { continue }
-            water.append(Water(column: column, top: top, size: Self.thin + (1 - Self.thin) * (0.5 - 0.5 * cos(2 * .pi * swell[column]))))
+            let size = Self.thin + (1 - Self.thin) * (0.5 - 0.5 * cos(2 * .pi * swell[column]))
+            water.append(Water(column: Double(column), speed: Water.start(to: top, size: size), size: size))
         }
     }
 
-    /// Of all dots, from the largest drop at each.
+    /// Big drops into small ones all around their middle, which fly apart.
+    private func breakDrops() {
+        for index in water.indices.reversed() {
+            let drop = water[index]
+            guard let speed = drop.breaksAt, drop.speed < speed else { continue }
+            water.remove(at: index)
+            let count = Int((drop.size * 4).rounded())
+            for piece in 0..<count {
+                let angle = 2 * .pi * (Double(piece) + .random(in: -0.3...0.3)) / Double(count), away = Double.random(in: 0.3...1)
+                water.append(Water(column: drop.column + cos(angle) * away * drop.size * 0.6, height: drop.height + sin(angle) * away * drop.size * 0.6,
+                                   aside: drop.aside + cos(angle) * away * 26, speed: drop.speed * 0.8 + sin(angle) * away * 13,
+                                   size: .random(in: 0.7...1.3)))
+            }
+        }
+    }
+
+    /// The pointer goes to its new place in that many ticks, and pushes the water on its way.
+    private func move(to goal: Disc, in ticks: Double) {
+        guard var disc else { return self.disc = goal }
+        let way = (goal.column - disc.column, goal.height - disc.height)
+        disc.column += way.0 / ticks
+        disc.height += way.1 / ticks
+        // Smooth, because the pointer moves only in some frames.
+        disc.aside += (min(max(way.0 / ticks / Self.tick, -Self.push), Self.push) - disc.aside) * 0.3
+        disc.speed += (min(max(way.1 / ticks / Self.tick, -Self.push), Self.push) - disc.speed) * 0.3
+        self.disc = disc
+        for index in water.indices where water[index].breaksAt == nil { water[index].meet(disc) }
+        // At the bottom it splashes, also in silence.
+        let speed = hypot(disc.aside, disc.speed)
+        if disc.height < Self.pointerRadius, speed > 12, Double.random(in: 0..<1) < speed / 60 {
+            water.append(Water(column: disc.column + .random(in: -1...1), aside: disc.aside * 0.4 + .random(in: -6...6),
+                               speed: 14 + min(speed, 60) * .random(in: 0.2...0.6), size: .random(in: 0.6...1.1)))
+        }
+    }
+
+    /// The noise gate's line takes the water that it meets along. At rest the water goes through it.
+    private func moveLine(by step: Double) {
+        guard let old = line else { return }
+        let new = old + step, speed = min(max(step / Self.tick, -Self.push), Self.push)
+        line = new
+        guard abs(speed) > 2 else { return }
+        for index in water.indices where min(old, new) - 0.5...max(old, new) + 0.5 ~= water[index].height && water[index].breaksAt == nil {
+            water[index].height = new
+            let push = speed * .random(in: 0.9...1.5)
+            water[index].speed = speed > 0 ? max(water[index].speed, push) : min(water[index].speed, push)
+        }
+    }
+
+    /// Of all dots, from the most water at each.
     private func sizes(_ columns: Int) -> [Double] {
         var sizes = [Double](repeating: 0, count: scales.count)
         for column in 0..<columns { sizes[column * rows] = Self.still }
         for drop in water {
-            // Between two dots, it is a little of both.
-            let low = Int(drop.height.rounded(.down))
-            for row in low...low + 1 where 0..<rows ~= row {
-                let distance = drop.height - Double(row), dot = drop.column * rows + row
-                sizes[dot] = max(sizes[dot], drop.size * (1 - distance * distance))
+            let around = max(drop.size, 1)
+            let across = Int((drop.column - around).rounded(.up))...Int((drop.column + around).rounded(.down))
+            let high = Int((drop.height - around).rounded(.up))...Int((drop.height + around).rounded(.down))
+            for column in across where 0..<columns ~= column {
+                for row in high where 0..<rows ~= row {
+                    // Between two dots, a small drop is a little of both.
+                    let distance = hypot(drop.column - Double(column), drop.height - Double(row))
+                    let size = drop.size > 1 ? drop.size - distance : drop.size * (1 - distance * distance)
+                    sizes[column * rows + row] = max(sizes[column * rows + row], min(size, 1))
+                }
             }
         }
         return sizes

@@ -1779,6 +1779,11 @@ middle, with an exponential height, full at −31 dBFS, and the high pitches sho
   grows with the square of the speed, and slows small drops down more. So that the water can fall by itself, the analysis
   no longer limits how fast a band gets quieter (it was 60 dB in a second). Tried before: a short loud sound as one big
   drop that broke near the top into small ones, which spread to the sides. The owner found that too much.
+- **The water can be played with** (requested by the owner, 2026-12-28). The pointer is a disc for the water, 4 dots wide, that it bounces off, and at
+  the bottom it splashes, also in silence. Half a second after its last move it is gone, so that it hides no sound. The noise gate's
+  line takes the water along that it meets while it moves, whether by a drag, its slider or two fingers. At rest the water goes
+  through it. A click shoots the big drop that broke apart, which the sound no longer does, up to the place of the click, but at least
+  3 dots over the sound there. Only the pointer and a click move water to the sides.
 
 **[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
 through the whole chain, the shape followed the words and was flat in silence.
