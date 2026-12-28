@@ -2058,5 +2058,5 @@ capture filter was used with exactly one build of Proton Experimental, which Ste
 with every Proton update. The audio modules keep the exact rule, because their source did change, so
 the current Proton runs with its own audio modules.
 
-**[V]** Results are in [2026-12-28](measurements/2026-12-28-camera.md). **[U]** Not tried yet: VRChat itself with this
-version, the permission prompt of an installed app, an iPhone as the camera, and unplugging a camera during use.
+**[V]** Results are in [2026-12-28](measurements/2026-12-28-camera.md). In VRChat, Selfie Expression followed
+the owner's face. **[U]** Not tried yet: unplugging a camera during use, and a build from GitHub Actions.
