@@ -368,13 +368,13 @@ private struct MicrophoneDots: View {
     /// How many columns there are beside the sound, up to 6 points from the field's sides. Only thrown water gets there.
     /// Those at the left go on behind the slider.
     nonisolated static let sides = (left: 8, right: 2)
-    /// The last of the columns behind the slider's marks. All up to it are as dim as at the field's edge.
-    nonisolated private static let behindSlider = 5
+    /// The first and the last of the columns behind the slider's marks, and how bright they are.
+    nonisolated private static let behindSlider = (first: 2, last: 5, part: 0.44)
     /// How many rows there are under the bottom one, up to 5 points from the field's bottom. Only water that falls beside the
     /// sound gets there.
     nonisolated static let below = 2
-    /// Toward the field's edges the dots get dimmer over up to this many of them, down to this part.
-    nonisolated private static let fade = 6.0, dimmest = 0.44
+    /// Toward the field's top the dots get dimmer over this many rows.
+    nonisolated private static let fade = 6
 
     let levels: AudioLevels?
     /// How high the noise gate's line is, from 0 to 1.
@@ -390,6 +390,19 @@ private struct MicrophoneDots: View {
     /// Where a column of that height, from 0 to 1, ends.
     nonisolated static func top(of reach: Double, in height: CGFloat) -> CGFloat {
         height - size / 2 - reach * CGFloat(rows(in: height)) * step
+    }
+
+    /// How bright the dot at PLACE from an edge is, when COUNT of them get dimmer. The last one is nearly gone.
+    nonisolated private static func part(_ place: Int, of count: Int) -> Double {
+        let way = min((Double(place) + 0.5) / (Double(count) + 0.5), 1)
+        return way * way * (3 - 2 * way)
+    }
+
+    /// Of a column from the left: gone at the edge, dim behind the slider's marks, and bright where the sound begins.
+    nonisolated private static func leftPart(_ column: Int) -> Double {
+        let marks = behindSlider
+        return column <= marks.last ? marks.part * part(column, of: marks.first)
+            : marks.part + (1 - marks.part) * min(Double(column - marks.last) / Double(sides.left - marks.last), 1)
     }
 
     var body: some View {
@@ -418,18 +431,15 @@ private struct MicrophoneDots: View {
                         let x = start + CGFloat(column) * Self.step, y = size.height - Self.size / 2 - CGFloat(row) * Self.step
                         let dot = CGRect(x: x - width / 2, y: y - width / 2, width: width, height: width)
                         if column < Self.sides.left || column >= columns - Self.sides.right || row < Self.below {
-                            /// From an edge, over the dots that are there or up to 6 of them.
-                            func part(_ place: Int, of count: Int) -> Double {
-                                Self.dimmest + (1 - Self.dimmest) * min(Double(place) / min(Self.fade, Double(count)), 1)
-                            }
-                            beside.append((Path(ellipseIn: dot), 0.8 * part(max(column - Self.behindSlider, 0), of: Self.sides.left - Self.behindSlider) * part(columns - 1 - column, of: Self.sides.right)
-                                * part(row, of: Self.below) * part(rows - 1 - row, of: rows)))
+                            beside.append((Path(ellipseIn: dot), 0.8 * Self.leftPart(column) * Self.part(columns - 1 - column, of: Self.sides.right)
+                                * Self.part(row, of: Self.below) * Self.part(rows - 1 - row, of: Self.fade)))
                         } else if y > line { dimmed.addEllipse(in: dot) } else { bright.addEllipse(in: dot) }
                     }
                     func fill(_ context: GraphicsContext) {
                         // Dimmer toward the field's top, where only thrown water gets.
-                        context.fill(bright, with: .linearGradient(Gradient(colors: [.white.opacity(0.8 * Self.dimmest), .white.opacity(0.8)]),
-                                                                   startPoint: CGPoint(x: 0, y: Self.size / 2), endPoint: CGPoint(x: 0, y: Self.size / 2 + Self.fade * Self.step)))
+                        let stops = (0...Self.fade).map { Gradient.Stop(color: .white.opacity(0.8 * Self.part($0, of: Self.fade)), location: Double($0) / Double(Self.fade)) }
+                        context.fill(bright, with: .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: 0, y: Self.size / 2),
+                                                                   endPoint: CGPoint(x: 0, y: Self.size / 2 + CGFloat(Self.fade) * Self.step)))
                         context.fill(dimmed, with: .color(.white.opacity(0.3)))
                         for dot in beside { context.fill(dot.path, with: .color(.white.opacity(dot.opacity))) }
                     }
