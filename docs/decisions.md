@@ -335,7 +335,7 @@ files, treatments and distribution channels before adding a branding exception.
 and binary releases can use original artwork. The local build can continue to use supplied artwork
 for previewing the chosen design.
 
-## ADR-0020: Forward the webcam through virtio-vsock and v4l2loopback (accepted)
+## ADR-0020: Forward the webcam through virtio-vsock and v4l2loopback (accepted; capture replaced by ADR-0066)
 
 **Context.** Windows camera consumers in the guest need a Linux capture device that the
 Proton build can expose through Windows APIs. The audio bridge provides a host-to-guest
@@ -2036,3 +2036,27 @@ guest's own pages are 4 KiB either way, as FEX needs.
 - Nothing became meaningfully faster.
 
 **[U]** Not tried: busy instances and other chips. Measure again if something needs 4 KiB alignment.
+
+## ADR-0066 — The camera in releases, captured with AVFoundation (approved by the project owner, 2026-12-28)
+
+**Context.** The game window has a camera button since v0.1.4, but no release up to v0.1.5 could show a camera to
+VRChat. The guest's receiver, the v4l2loopback driver and the patched capture filter were only installed by a development
+script. The Mac also needed FFmpeg 9.1 from Homebrew, and without it the camera failed with a line in the log. And the
+capture filter was used with exactly one build of Proton Experimental, which Steam had replaced by 2026-12-21.
+
+**Decision.**
+
+- `build-rootfs.sh` puts the three parts in the system image and stops when the driver is missing. The files are in the
+  list that `update-system` copies, so existing disks get them with an update.
+- The VMM captures with AVFoundation, scales with VideoToolbox, and chooses pictures by their time to keep the rate. FFmpeg
+  only wrapped AVFoundation. The development test pattern is drawn by the VMM.
+- `install-proton-dxmt` uses the capture filter with the whole Proton series `experimental-11.0`. `dlls/qcap` and
+  `include/wine/unixlib.h` are the same in the builds of 2026-12-09 and 2026-12-21 **[V]**.
+
+**Consequences.** Users install nothing for the camera. A quality change no longer reopens it. If Valve changes the calls between
+`qcap.dll` and `qcap.so` within a series, the camera breaks until the filter is built again; with the earlier rule it broke
+with every Proton update. The audio modules keep the exact rule, because their source did change, so
+the current Proton runs with its own audio modules.
+
+**[V]** Results are in [2026-12-28](measurements/2026-12-28-camera.md). **[U]** Not tried yet: VRChat itself with this
+version, the permission prompt of an installed app, an iPhone as the camera, and unplugging a camera during use.

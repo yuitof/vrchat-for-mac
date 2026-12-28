@@ -1,23 +1,18 @@
 # Webcam forwarding
 
-The development launcher publishes the Mac camera devices available when the VM starts.
+The launcher publishes the Mac camera devices available when the VM starts.
 Choose among them in VRChat's webcam picker. The first time VRChat starts reading a camera,
 the launcher asks macOS for camera permission. Physical capture starts after approval and
-stops when VRChat closes the stream.
+stops when VRChat closes the stream. The Mac needs no other software (ADR-0066).
 
-## Install into an existing development guest
+## The parts in the guest
 
-Install FFmpeg on the Mac, build the VMM and kernel, and boot the existing guest with dev SSH.
-Install the receiver and the matching kernel module to make the camera available. The installer
-updates files over SSH in the existing guest.
+The system image carries the receiver (`vfm-camera`), the v4l2loopback driver for the app's kernel and
+Wine's patched capture filter (`qcap.dll`). `scripts/build-rootfs.sh` stops without the driver. Disks
+from v0.1.5 and earlier lack them and get them with an update of the app. In development,
+`scripts/guest-install-camera.sh` installs them in a running guest over SSH.
 
-```sh
-brew install ffmpeg
-scripts/build-kernel.sh
-scripts/build-vmm.sh
-scripts/vm-restart.sh
-scripts/guest-install-camera.sh
-```
+## Use
 
 In VRChat, go to **Settings → Tracking & IK → Change Webcam Device**, select a camera by its
 **Mac:** name, and enable **Selfie Expression**. Grant the launcher camera access when macOS
@@ -26,7 +21,7 @@ prompts. To revisit a denial, use **System Settings → Privacy & Security → C
 Choose the capture quality in **VRChat → Settings → Webcam** on the Mac and click **Apply**.
 If you also edited the guest disk, virtual machine or screenshot folder, click **Permit** to save the
 changes together. The new quality takes effect during the current session. The game keeps
-the selected webcam open while the Mac restarts capture, which can briefly pause the picture.
+the selected webcam open, and the Mac's camera keeps running.
 
 | Quality | Resolution | Frames per second |
 |---|---|---:|
@@ -34,12 +29,8 @@ the selected webcam open while the Mac restarts capture, which can briefly pause
 | Balanced | 320 × 240 | 15 |
 | High | 400 × 300 | 15 |
 
-Opening a Mac camera by its stable ID requires FFmpeg 9.1. The standalone development command
-`scripts/vm-restart.sh --camera default` still publishes a single **VFM Webcam**.
-
-```sh
-ffmpeg -hide_banner -f avfoundation -list_devices true -i ""
-```
+The standalone development command `scripts/vm-restart.sh --camera default` still publishes a single
+**VFM Webcam**.
 
 See [Selfie Expression](https://wiki.vrchat.com/wiki/Selfie_Expression) and
 [macOS Camera authorization](https://developer.apple.com/documentation/bundleresources/requesting-authorization-for-media-capture-on-macos).
@@ -56,7 +47,11 @@ The launcher also passes a separate private host socket to the VMM. When the gue
 video stream, the VMM asks the launcher for the camera permission decision over that socket.
 The guest receives black frames while the macOS prompt is pending and physical capture begins
 after approval. A denial closes the stream.
-FFmpeg captures through AVFoundation and streams BGR frames at the selected size and rate.
+The VMM captures with AVFoundation (`vmm/src/camera_capture.m`). It sets the camera to its smallest format
+that covers 400×300, such as 640×480, unless another app is using the camera, because the format counts
+for all of them. The capture queue keeps only the newest picture. The bridge sends the pictures whose
+time is due for the chosen rate, whatever rate the camera delivers. VideoToolbox scales them, with black bars when
+the shape differs, and the bridge packs them as BGR. Until the first picture comes, the guest receives black frames.
 The launcher publishes quality changes through a private host file. For live changes the VMM
 sends only complete frames and prefixes each with its width and height. The guest validates
 those dimensions, reads three bytes per pixel, and scales to a fixed 400×300 V4L2 surface.
@@ -65,7 +60,7 @@ camera path still use fixed-size raw frames.
 The receiver uses a pinned v4l2loopback module and subscribes to its capture-usage event. It
 connects only while a client is streaming and discards a partial frame on disconnect. On an idle
 transition, the receiver closes the connection and clears the last image from the virtual
-camera. The host stops the FFmpeg process when the guest disconnects. Camera frames stay on
+camera. The host stops the camera when the guest disconnects. Camera frames stay on
 the host-to-guest connection and are never recorded by the forwarding service.
 
 The pinned driver publishes the event when the capture stream starts or stops
@@ -76,20 +71,23 @@ function returns zero camera sources (`dlls/mf/main.c:946` at the same pin) **[V
 The camera installer builds zhineng cao's
 [DirectShow Smart Tee preview fix](https://github.com/SpookySkeletons/wine/commit/5f187cd7e5e5b9de82376e501a31661c567a409b)
 as a replacement for `qcap.dll`. The derived `proton-dxmt` tool uses it on camera-enabled boots
-with the matching Valve Proton version. The patch negotiates RGB32 for the preview pin
+with every build of the Proton series that it was made for (`experimental-11.0`), because Steam updates
+Proton often and the filter depends only on its own Unix side, `qcap.so`. Compare `dlls/qcap` and
+`include/wine/unixlib.h` when the series changes. The patch negotiates RGB32 for the preview pin
 and gives it a separate allocator **[V]**.
 
 ## Test without a physical camera
 
 Boot with `scripts/vm-restart.sh --camera test-pattern` and run the following in the guest
-with `ffmpeg-free` installed. The frame hashes should vary. After the reader exits, the
-test-pattern FFmpeg process on the Mac should exit.
+with `ffmpeg-free` installed. The frame hashes should vary.
 
 ```sh
 ffmpeg -f v4l2 -video_size 320x240 -framerate 15 -i /dev/video0 -frames:v 45 -f framehash -
 ```
 
 ## Development checks, 2026-12-14
+
+With FFmpeg as the capture program, before ADR-0066. Later checks: [2026-12-28](measurements/2026-12-28-camera.md).
 
 - The Linux guest received 45 frames from the Mac's physical camera at 320×240. The last 20 frames
   arrived at consecutive 1/15-second timestamps. The Mac capture process exited after the guest

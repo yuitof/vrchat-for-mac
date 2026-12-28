@@ -337,7 +337,7 @@ plain text between the focused VRChat window and Mac apps.
 Use `scripts/guest-install-dev.sh --steam-launcher` to update
 only the Steam launcher files.
 
-See [webcam forwarding](docs/camera.md) for the optional Mac camera setup and compatibility checks.
+See [webcam forwarding](docs/camera.md) for how the Mac's cameras reach VRChat, and the compatibility checks.
 
 When the Discord app is running on the Mac, your Discord status shows that you are playing
 VRChat. If your VRChat account is linked to Discord, VRChat's own Rich Presence with its
