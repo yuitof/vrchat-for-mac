@@ -403,7 +403,9 @@ private struct MicrophoneDots: View {
                         if y > line { dimmed.addEllipse(in: dot) } else { bright.addEllipse(in: dot) }
                     }
                     func fill(_ context: GraphicsContext) {
-                        context.fill(bright, with: .color(.white.opacity(0.8)))
+                        // Slightly dimmer toward the field's top, where only thrown water gets.
+                        context.fill(bright, with: .linearGradient(Gradient(colors: [.white.opacity(0.35), .white.opacity(0.8)]),
+                                                                   startPoint: CGPoint(x: 0, y: Self.size / 2), endPoint: CGPoint(x: 0, y: Self.size / 2 + 6 * Self.step)))
                         context.fill(dimmed, with: .color(.white.opacity(0.3)))
                     }
                     // Only right behind each of the round switches.
