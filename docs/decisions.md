@@ -1785,8 +1785,9 @@ middle, with an exponential height, full at −31 dBFS, and the high pitches sho
   that it meets, and the water trickles down through it. Where and how much changes at random, because holes at fixed places looked like a comb. What it throws up falls back on it and drains.
   All other water goes through the line at rest. A click shoots the big drop that broke apart, which the sound no longer does, up to the place of the click, but at least
   3 dots over the sound there. Only the pointer and a click move water to the sides.
-- **Over the sound there are 8 more rows of dots, and beside it 8 columns at the left and 2 at the right**, up to the field's edges, so that thrown water does not vanish (requested by the owner,
+- **Over the sound there are 8 more rows of dots, beside it 8 columns at the left and 2 at the right, and under it 2 rows**, up to the field's edges, so that thrown water does not vanish (requested by the owner,
   2026-12-28). The sound still ends at the 12th dot. Water bounces softly off the top and the sides.
+  The bottom row of the sound stops the water, but beside it the water falls on to the field's bottom, runs along under the sound and drains.
   The dots get dimmer toward these edges. Right behind the slider and each round switch the dots are blurred and dimmed, and not around them (requested by the owner).
 
 **[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
