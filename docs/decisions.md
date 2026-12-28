@@ -240,7 +240,8 @@ support to both processes without linking the VMM provider to Metal or AppKit.
   folder, Metal's lookup of the main bundle crashed every executor when it started. **[V]** On macOS 26.6 the
   same app then ran `gpu/tests/guest-v1` 20 times out of 20 from the home folder (0 before), and VRChat reached
   the home world in two of three starts there. In the first, the game paused for 105 s while signing in and then
-  could not connect to its network region; the cause is not known. `sandbox_check` on the running executors: the
+  could not connect to its network region. The cause is not known; **[R]** the project owner believes that this
+  happens with VRChat on Windows too. **[V]** `sandbox_check` on the running executors: the
   bundle is readable and not writable, and Documents, `.ssh`, the keychains, the guest disk, its SSH key and a file
   next to the app are not readable.
 - The executor owns the context's windows (AppKit on its main thread); `vfm-vmm` no longer runs an
