@@ -134,7 +134,7 @@ struct SoundField<Switches: View>: View {
             // Over the sound there is only thrown water, up to the field's top.
             .overlay(alignment: .bottom) {
                 ZStack {
-                    MicrophoneDots(levels: levels, threshold: DotMotion.reach(slider.level(in: audio)), cover: (switchesSize, corner), isRunning: isOpen, motion: motion)
+                    MicrophoneDots(levels: levels, threshold: DotMotion.reach(slider.level(in: audio)), cover: (switchesSize, corner, Self.inset), isRunning: isOpen, motion: motion)
                     pointerArea
                 }
                 .frame(height: MicrophoneDots.fullHeight)
@@ -346,16 +346,14 @@ private struct LevelLine: View {
 }
 
 /// The microphone's sound as the noise gate gets it, after all else that changes it, in round dots. Each column is a pitch, from low at
-/// the left to high at the right, and the sound moves through them as water (DotMotion). Silence is a row of small dots. Dots under the noise gate's line are dimmed, and those around the switches
-/// are blurred and dimmed.
+/// the left to high at the right, and the sound moves through them as water (DotMotion). Silence is a row of small dots.
+/// Dots under the noise gate's line are dimmed, and those right behind the switches are blurred and dimmed.
 @available(macOS 26.0, *)
 private struct MicrophoneDots: View {
     /// From one dot to the next, in both directions.
     nonisolated static let step: CGFloat = 5.2
     /// Of the largest dots. A little is left between them.
     nonisolated static let size: CGFloat = 4.7
-    /// How far around the switches the dots are blurred and dimmed.
-    private static let halo: CGFloat = 10
     /// Of 12 dots, which end 7 points under the switches.
     nonisolated static let height = CGFloat(ceiling) * step + size
     /// How many dots the loudest sound gets over the one at the bottom.
@@ -366,8 +364,8 @@ private struct MicrophoneDots: View {
     let levels: AudioLevels?
     /// How high the noise gate's line is, from 0 to 1.
     let threshold: Double
-    /// The switches' size, and how far their top right corner is right of and under that of the sound.
-    let cover: (size: CGSize, corner: CGSize)
+    /// The switches' size, how far their top right corner is right of and under that of the dots, and the gap between two.
+    let cover: (size: CGSize, corner: CGSize, gap: CGFloat)
     let isRunning: Bool
     let motion: DotMotion
 
@@ -408,19 +406,18 @@ private struct MicrophoneDots: View {
                         context.fill(bright, with: .color(.white.opacity(0.8)))
                         context.fill(dimmed, with: .color(.white.opacity(0.3)))
                     }
-                    // One picture becomes the other over a soft edge.
-                    let covered = CGRect(origin: CGPoint(x: size.width + cover.corner.width - cover.size.width, y: cover.corner.height), size: cover.size)
-                        .insetBy(dx: -Self.halo, dy: -Self.halo)
-                    func mask(_ layer: inout GraphicsContext) {
-                        layer.addFilter(.blur(radius: Self.halo / 2))
-                        layer.fill(Capsule().path(in: covered), with: .color(.white))
+                    // Only right behind each of the round switches.
+                    var behind = Path()
+                    let left = size.width + cover.corner.width - cover.size.width, width = cover.size.height
+                    for x in stride(from: left, to: left + cover.size.width - width / 2, by: width + cover.gap) where width > 0 {
+                        behind.addEllipse(in: CGRect(x: x, y: cover.corner.height, width: width, height: width))
                     }
                     context.drawLayer { layer in
-                        layer.clipToLayer(options: .inverse) { mask(&$0) }
+                        layer.clip(to: behind, options: .inverse)
                         fill(layer)
                     }
                     context.drawLayer { layer in
-                        layer.clipToLayer { mask(&$0) }
+                        layer.clip(to: behind)
                         layer.opacity = 0.35
                         layer.drawLayer { blurred in
                             blurred.addFilter(.blur(radius: 2.5))
