@@ -1782,7 +1782,7 @@ middle, with an exponential height, full at −31 dBFS, and the high pitches sho
 - **The water can be played with** (requested by the owner, 2026-12-28). The pointer is a disc for the water, 4 dots wide, that it bounces off, and at
   the bottom it splashes, also in silence. Half a second after its last move it is gone, so that it hides no sound. The noise gate's
   line is like a sieve (requested by the owner): while it moves, whether by a drag, its slider or two fingers, it takes the water along
-  that it meets, and the water flows to the holes and trickles down through them. What it throws up falls back on it and drains.
+  that it meets, and the water trickles down through it. Where and how much changes at random, because holes at fixed places looked like a comb. What it throws up falls back on it and drains.
   All other water goes through the line at rest. A click shoots the big drop that broke apart, which the sound no longer does, up to the place of the click, but at least
   3 dots over the sound there. Only the pointer and a click move water to the sides.
 - **Over the sound there are 8 more rows of dots**, up to the field's top, so that thrown water does not vanish (requested by the owner,
