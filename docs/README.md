@@ -31,6 +31,7 @@
 | [measurements/2026-12-21-heavy-world-render-stalls.md](measurements/2026-12-21-heavy-world-render-stalls.md) | Heavy-world presentation gaps and Mac executor stalls during Metal pipeline compilation |
 | [measurements/2026-12-24-voice-isolation.md](measurements/2026-12-24-voice-isolation.md) | Voice isolation, noise gate and gain on synthetic scenes, compared with RNNoise (ADR-0050) |
 | [measurements/2026-12-27-microphone-quality.md](measurements/2026-12-27-microphone-quality.md) | Gaps in the microphone's sound, distortion by the automatic gain, and what echo suppression costs (ADR-0061) |
+| [measurements/2026-12-27-ipa-granule.md](measurements/2026-12-27-ipa-granule.md) | 4 KiB IPA granule against the default 16 KiB: guest memory speed, FEX workloads, VRChat's frame rate (ADR-0064) |
 
 Conventions: **[V]** verified against pinned source, SDK headers or our own measurement;
 **[R]** reported by a third party, not reproduced; **[I]** inference. Source citations use

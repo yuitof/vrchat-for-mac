@@ -30,7 +30,7 @@ inference.
 | HVF configurable IPA size | 13 | `hv_vm_config.h:23-65` **[V]** |
 | HVF EL2, PMU config, GIC APIs | 15 | `hv_vm_config.h:72-107`, `hv_gic_*.h` **[V]** |
 | **HVF `ACTLR_EL1` EnTSO** (TSO for FEX without a kernel patch) | **15** | `hv_vcpu_types.h:340-346` **[V]** |
-| HVF 4 KiB IPA granule | 26 | `hv_vm_config.h:113-143` **[V]** |
+| HVF 4 KiB IPA granule (not used, ADR-0064) | 26 | `hv_vm_config.h:113-143` **[V]** |
 | DXMT Metal 3.2 behaviour | 15 (3.1 on 14) | `external/dxmt/src/dxmt/dxmt_device.cpp:39-43` **[V]** |
 | DXMT residency sets | 15 (`@available(macOS 15)`) | `winemetal_unix.c:2938-2971` **[V]** |
 | Metal 4 GPU family | 26 | `MTLDevice.h:255` **[V]** |

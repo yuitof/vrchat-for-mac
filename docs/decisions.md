@@ -2008,3 +2008,23 @@ identifier and a separate home folder:
   was still there, and the use from Terminal as before.
 
 **[U]** Not tried yet: a click on the command in the game's own menu, also in fullscreen, and the Homebrew message.
+
+## ADR-0064 — Keep the 16 KiB IPA granule (2026-12-28)
+
+**Context.** Hypervisor.framework maps guest memory in units (the IPA granule) of 16 KiB by default. macOS 26 can use
+4 KiB instead, which ADR-0009 meant to use when present. It would let the memory shared with the guest's GPU driver start
+at any 4 KiB boundary. Today it is aligned to 16 KiB, which costs little and which the guest kernel already checks. The
+guest's own pages are 4 KiB either way, as FEX needs.
+
+**Decision.** Keep the default, 16 KiB. The app does not set the granule.
+
+**Consequences.** **[V]** On the M1 Max with macOS 26.6
+([2026-12-27](measurements/2026-12-27-ipa-granule.md)), 4 KiB worked, but:
+
+- VRChat in the home world without a frame limit ran at 83.3 fps against 85.8 fps with 16 KiB, 2.9% slower. Each of the
+  three runs with 16 KiB was faster than each of the three with 4 KiB.
+- x86-64 programs under FEX took 1-10% longer. The first use of new guest memory took twice as long, and random access
+  over 4 GiB 28% longer.
+- Nothing became meaningfully faster.
+
+**[U]** Not tried: busy instances and other chips. Measure again if something needs 4 KiB alignment.

@@ -124,7 +124,7 @@ public API, so libkrun's generated bindings are unchanged. Our provider is `gpu/
 | Audio device | VRChat needs speakers and microphone. No virtio-snd in upstream libkrun **[V]** | separate work item |
 | Display backend | Steam's UI and the guest desktop scanout. `krun_display` backend API in `src/display/`, `include/libkrun_display.h` **[V]** | app implements it in M15 |
 | Input | `include/libkrun_input.h` (virtio-input) **[V]** | app implements it in M15 |
-| 4 KiB IPA granule (optional) | Removes the 16 KiB blob-alignment constraint on macOS 26+. `hv_vm_config_set_ipa_granule`, `API_AVAILABLE(macos(26.0))` (`hv_vm_config.h:113-143`) **[V]** | evaluate after M8 |
+| 4 KiB IPA granule (optional) | Removes the 16 KiB blob-alignment constraint on macOS 26+. `hv_vm_config_set_ipa_granule`, `API_AVAILABLE(macos(26.0))` (`hv_vm_config.h:113-143`) **[V]** | measured, not used: slower (ADR-0064) |
 
 ## 6. Guest kernel side
 
