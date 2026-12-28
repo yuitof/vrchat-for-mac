@@ -67,12 +67,29 @@ if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] 
    [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ]; then
   "$root/scripts/build-wine-audio.sh"
 fi
+# The Mac's cameras (docs/camera.md): the driver for the kernel that the app carries, and Wine's capture filter.
+camera_modules="$out/camera-modules"
+if [ ! -s "$camera_modules/v4l2loopback.ko" ] || [ ! -s "$out/kernel.release" ]; then
+  echo "The webcam driver is missing. Run scripts/build-kernel.sh first." >&2
+  exit 1
+fi
+kernel_release=$(cat "$out/kernel.release")
+case "$kernel_release" in
+  *[!a-zA-Z0-9._+-]*) echo "Invalid kernel release: $kernel_release" >&2; exit 1 ;;
+esac
+wine_camera="$root/build/wine-camera"
+if [ ! -f "$wine_camera/proton-version" ] || [ ! -f "$wine_camera/qcap.dll" ] ||
+   [ "$root/patches/wine/0002-qcap-smart-tee-preview.patch" -nt "$wine_camera/proton-version" ]; then
+  "$root/scripts/build-wine-audio.sh" --camera
+fi
+"$root/scripts/fetch-deps.sh" v4l2loopback >/dev/null
 # Keep the builder release aligned with --releasever below.
 image=${ROOTFS_BUILDER_IMAGE:-fedora:45}
 
 docker run --rm --platform linux/arm64 \
   -v "$root/guest:/in:ro" \
   -v "$out:/out:ro" -v "$stage/disk:/disk" -v "$wine_audio:/wine-audio:ro" \
+  -v "$wine_camera:/wine-camera:ro" -v "$root/external/v4l2loopback:/v4l2loopback:ro" -e KERNEL_RELEASE="$kernel_release" \
   -e SIZE="$size" \
   -e DEV_KEY="$dev_key" -e OWNER="$(id -u):$(id -g)" \
   "$image" sh -euc '
@@ -108,6 +125,17 @@ docker run --rm --platform linux/arm64 \
     install -d $R/usr/share/vfm/discord
     x86_64-w64-mingw32ucrt-gcc -std=gnu11 -O2 -Wall -Wextra -mwindows -s /in/discord/vfm-discord-bridge.c \
       -o $R/usr/share/vfm/discord/vfm-discord-bridge.exe -lws2_32
+    # The cameras of the Mac (docs/camera.md): the receiver, its driver and the capture filter that
+    # install-proton-dxmt puts in the compatibility tool
+    gcc -std=gnu11 -O2 -Wall -Wextra -Werror -I/v4l2loopback /in/camera/vfm-camera.c -o $R/usr/libexec/vfm/vfm-camera
+    modules=$R/usr/lib/modules/$KERNEL_RELEASE
+    install -Dm 644 /out/camera-modules/v4l2loopback.ko $modules/extra/v4l2loopback.ko
+    install -m 644 /out/camera-modules/modules.builtin /out/camera-modules/modules.builtin.modinfo \
+      /out/camera-modules/modules.order $modules/
+    chroot $R depmod -a $KERNEL_RELEASE
+    chroot $R modinfo -k $KERNEL_RELEASE v4l2loopback >/dev/null
+    install -d $R/usr/share/vfm/wine-camera
+    install -m 644 /wine-camera/qcap.dll /wine-camera/proton-version $R/usr/share/vfm/wine-camera/
     # Steam FEX tool support (docs/research/steam-arm64.md): the x86-64 sysroot at the
     # SteamOS path, and the Linux-fidelity FEX build (ADR-0013), when built
     if [ -f /out/fex-mesa.tar ]; then
@@ -140,7 +168,7 @@ docker run --rm --platform linux/arm64 \
       echo "$DEV_KEY" > $R/home/vfm/.ssh/authorized_keys
       chown 1000:1000 $R/home/vfm/.ssh/authorized_keys; chmod 600 $R/home/vfm/.ssh/authorized_keys
     fi
-    units="systemd-networkd.service sshd.service vfm-ssh-key.service vfm-dns.service vfm-selftest.service vfm-desktop.service vfm-zram.service vfm-cache-trim.service"
+    units="systemd-networkd.service sshd.service vfm-ssh-key.service vfm-dns.service vfm-selftest.service vfm-desktop.service vfm-zram.service vfm-cache-trim.service vfm-camera.service"
     chroot $R systemctl enable $units >/dev/null 2>&1
     # A prebuilt image boots first with an uninitialized machine ID, and systemd then applies the
     # preset policy to every unit. The Fedora presets would disable these, the network included.
@@ -163,7 +191,7 @@ docker run --rm --platform linux/arm64 \
     install -d $R/usr/share/vfm
     rpm --root $R -qa --qf "%{NAME}\n" | grep -v "^gpg-pubkey$" | sort -u > $R/usr/share/vfm/packages
     { (cd /in/rootfs/overlay && find . \( -type f -o -type l \) | sed "s|^\./||")
-      (cd $R && find usr/share/vfm usr/libexec/vfm usr/share/guestos \( -type f -o -type l \) 2>/dev/null)
+      (cd $R && find usr/share/vfm usr/libexec/vfm usr/share/guestos usr/lib/modules/$KERNEL_RELEASE \( -type f -o -type l \) 2>/dev/null)
       echo usr/share/vfm/system-files; echo usr/share/vfm/enabled-units
     } | sort -u > $R/usr/share/vfm/system-files
     echo $units > $R/usr/share/vfm/enabled-units
