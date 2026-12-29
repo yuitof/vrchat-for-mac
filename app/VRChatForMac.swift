@@ -742,17 +742,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         guard isDisk(disk) else {
             if name != Self.defaultInstance {
                 failStartup("Could not find system.img in Instances/\(name). Choose another guest disk in Settings.")
-            } else if files.fileExists(atPath: applicationSupport.appending(path: "system.img").path) {
-                failStartup("Move the existing VM files with scripts/guest-disk.sh --migrate.")
             } else {
                 failStartup("Could not find the VRChat for Mac disk in Application Support. Run the installer again.")
             }
             return
         }
         guard isDisk(sshKey) else {
-            failStartup(name == Self.defaultInstance
-                ? "The default VM is missing its SSH key. Run scripts/guest-disk.sh --migrate from the original checkout."
-                : "Instances/\(name) is missing its SSH key in ssh/id_ed25519.")
+            failStartup("Instances/\(name) is missing its SSH key in ssh/id_ed25519.")
             return
         }
         if !diskSystemCheckDone {

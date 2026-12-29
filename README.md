@@ -161,8 +161,6 @@ with and the only disk can't be deleted.
 An app built from a checkout gives new disks the Linux system of the last release before its commit. If
 you changed the guest's files, build the disk with `VFM_INSTANCE=name scripts/build-rootfs.sh`
 instead. Scripts select an instance with `VFM_INSTANCE`.
-To move an existing disk and key pair, quit VRChat, stop the VM, then run
-`scripts/guest-disk.sh --migrate` from the original checkout on the same volume.
 The shared `Window State/` folder stays at the top level of Application Support.
 
 Open **VRChat** from `/Applications` in Finder. A borderless splash shows a short progress bar with

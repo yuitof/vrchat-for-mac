@@ -450,6 +450,8 @@ The current launcher and loopback endpoints serve one running instance.
 instance the launcher boots, from the next launch. The launcher passes the name to its helper scripts
 in `VFM_INSTANCE`. One instance still runs at a time.
 
+**Amendment (2026-12-29).** The migration is gone. Every release since v0.1.0 uses this layout.
+
 ## ADR-0025: Register proton-dxmt before Steam starts (requested by the project owner, 2026-12-15)
 
 **Context.** `proton-dxmt` is derived from Steam's Proton Experimental by hard links, with DXMT and
