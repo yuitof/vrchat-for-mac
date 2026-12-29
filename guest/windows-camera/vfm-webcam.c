@@ -5,7 +5,7 @@
 // Each camera is an instance in the registry's category of video inputs, with its name and the value VfmPort. While a
 // program streams, the filter is connected to that port on 127.0.0.1 and reads pictures: width and height as
 // little-endian 16-bit numbers, then rows of BGR from the top.
-//   x86_64-w64-mingw32-gcc -std=gnu11 -O2 -Wall -Wextra -shared -s vfm-webcam.c vfm-webcam.def -o vfm-webcam.dll \\
+//   x86_64-w64-mingw32-gcc -std=gnu11 -O2 -Wall -Wextra -shared -s vfm-webcam.c vfm-webcam.def -o vfm-webcam.dll
 //     -lstrmiids -luuid -lole32 -loleaut32 -ladvapi32 -lws2_32
 #define COBJMACROS
 #define INITGUID
