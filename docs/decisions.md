@@ -2062,8 +2062,8 @@ pages, a search field and a table of contents over the page was too much. The ow
 - **Still no build step** (ADR-0027). `scripts/check-site.py` finds broken links and anchors, links to documents on GitHub, and pages
   that are not in the order at the top. The Pages workflow runs it before it publishes.
 
-**Consequences.** What changes in the app also has to change in the guide. **[V]** The camera is not in the releases up to v0.1.5
-([milestones](measurements/2026-12-28-milestones.md)), and Help and more says so. Change that with the release that has it.
+**Consequences.** What changes in the app also has to change in the guide. Play VRChat explains the
+camera since the first release that has it (ADR-0066). Do not publish that text before the release.
 
 ## ADR-0066 — The camera in releases, captured with AVFoundation (approved by the project owner, 2026-12-28)
 
