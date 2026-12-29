@@ -1191,17 +1191,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             environment["VFM_WINDOW_READY_EVENT"] = windowReadyEvent
             // The game window yields activation to this process when it opens Settings.
             environment["VFM_LAUNCHER_PID"] = String(getpid())
-            // Without this socket the game window has no sidebar and opens the Settings window.
-            do {
-                let server = try SettingsServer { [weak self] request in
-                    guard let self else { throw CancellationError() }
-                    return await self.answer(request)
-                }
-                environment["VFM_SETTINGS_SOCKET"] = server.socketPath
-                settingsServer = server
-            } catch {
-                NSLog("Could not listen for the game window's settings. %@", error.localizedDescription)
-            }
+            // Without VFM_SETTINGS_SOCKET, the game window has no sidebar and opens the Settings window (ADR-0069).
             process.environment = environment
             process.terminationHandler = { [weak self] process in
                 let result = process.terminationStatus
@@ -2384,7 +2374,7 @@ struct StartupSplash: View {
     }
 }
 
-/// The launcher's Settings window. The game window shows the same form in its sidebar.
+/// The Settings window, also over the running game (ADR-0069).
 struct RuntimeSettings: View {
     static let width: CGFloat = 530
     /// With room for an error above the button.
@@ -2403,7 +2393,8 @@ struct RuntimeSettings: View {
     @ObservedObject var guestDisks: GuestDisks
 
     var body: some View {
-        SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime, close: runtime.closeSettings, launch: launch)
+        SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime, close: runtime.closeSettings,
+                     openPictures: { PictureViewer.open() }, launch: launch)
             .frame(width: Self.width)
             .frame(minHeight: 400)
     }

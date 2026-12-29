@@ -33,7 +33,7 @@ vrchat-for-mac/
 │   ├── discord/                 Discord Rich Presence relay and Wine pipe bridge (C)  [exists]
 │   └── buildroot/               configuration and boot probe for the minimal guest [M16]
 ├── app/                         SwiftUI launcher; Updater.swift checks for releases (ADR-0033) [M15]
-│                                GameSidebar.swift is the game window's Settings panel (ADR-0048)
+│                                GameSidebar.swift was the game window's Settings panel (ADR-0048), unused since ADR-0069
 │                                SoundField.swift is its field for the microphone, Counter.swift the
 │                                numbers that roll, GlassDrops.swift the shape of the bar's glass, and
 │                                GlassLens.* the clear glass that bends what is under it (ADR-0054)

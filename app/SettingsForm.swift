@@ -242,10 +242,8 @@ final class SettingsDraft: ObservableObject {
         if configuration.diskCapacityGiB != saved { configuration.diskCapacityGiB = saved }
     }
 
-    var hasChanges: Bool {
-        configuration != snapshot.saved || capacityEdited || cameraQuality != snapshot.cameraQuality
-            || audio != snapshot.audio
-    }
+    /// What Apply saves. The sound and the camera are saved at once (saveLive).
+    var hasChanges: Bool { configuration != snapshot.saved || capacityEdited }
 
     /// The disk that is being created, while it is the one to use. It cannot be changed before it is ready.
     var comingDisk: SettingsSnapshot.DiskAddition? {
@@ -268,8 +266,10 @@ final class SettingsDraft: ObservableObject {
     enum Scope {
         /// The sidebar has the sound's settings beside its own button.
         case withoutSound
-        /// The Settings window's, which VRChat may need before it starts: no sound, camera or vCPU QoS.
+        /// What VRChat may need before it starts: no sound, camera or vCPU QoS.
         case essential
+        /// The Settings window's after the first launch.
+        case all
     }
 
     private func defaults(for scope: Scope) -> VMConfiguration {
@@ -282,6 +282,7 @@ final class SettingsDraft: ObservableObject {
         configuration == defaults(for: scope)
             && (comingDisk != nil || capacityText == snapshot.recommendedCapacityText(of: configuration.instance))
             && (scope == .essential || cameraQuality == snapshot.defaultCameraQuality)
+            && (scope != .all || audio == defaultAudio)
     }
 
     /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them. The disk stays,
@@ -291,6 +292,17 @@ final class SettingsDraft: ObservableObject {
         // The form does not show the other disk's capacity then.
         if comingDisk == nil { capacityText = snapshot.recommendedCapacityText(of: configuration.instance) }
         if scope != .essential { cameraQuality = snapshot.defaultCameraQuality }
+        if scope == .all { audio = defaultAudio }
+    }
+
+    /// The volume and the fixed gain are not shown, so they stay.
+    private var defaultAudio: AudioSettings {
+        let standard = AudioSettings()
+        var audio = audio
+        audio.echoSuppression = standard.echoSuppression
+        audio.isolation = standard.isolation
+        audio.automaticGain = standard.automaticGain
+        return audio
     }
 
     func discardChanges() {
@@ -489,6 +501,16 @@ final class SettingsDraft: ObservableObject {
         takeSavedCapacity()
         if savesCapacity, capacityText == typed { capacityText = savedCapacityText }
         return true
+    }
+
+    /// Saves the sound and the camera, which change while VRChat runs, and leaves the other changes for Apply.
+    func saveLive() async {
+        guard cameraQuality != snapshot.cameraQuality || audio != snapshot.audio else { return }
+        if let message = await actions.apply(snapshot.saved, cameraQuality: cameraQuality, audio: audio) {
+            cameraQuality = snapshot.cameraQuality
+            audio = snapshot.audio
+            error = message
+        }
     }
 
     /// Nothing is running before the first launch, so the settings apply without confirmation.
@@ -1174,7 +1196,7 @@ extension EnvironmentValues {
 
 // MARK: - The Settings window
 
-/// The Settings window has only what VRChat may need before it starts. The panel in the game window has the rest (ADR-0058).
+/// All settings (ADR-0069). Before the first launch, only what VRChat may need to start (ADR-0058).
 struct SettingsForm: View {
     /// Saves the settings and starts VRChat. Returns why it could not.
     typealias Launch = (VMConfiguration, _ cameraQuality: String, _ audio: AudioSettings) -> String?
@@ -1183,11 +1205,14 @@ struct SettingsForm: View {
     let close: () -> Void
     /// Set only before the first launch.
     let launch: Launch?
+    let openPictures: () -> Void
     @StateObject private var draft: SettingsDraft
 
-    init(snapshot: SettingsSnapshot, actions: any SettingsActions, close: @escaping () -> Void, launch: Launch?) {
+    init(snapshot: SettingsSnapshot, actions: any SettingsActions, close: @escaping () -> Void,
+         openPictures: @escaping () -> Void, launch: Launch?) {
         self.snapshot = snapshot
         self.close = close
+        self.openPictures = openPictures
         self.launch = launch
         _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions))
     }
@@ -1217,7 +1242,7 @@ struct SettingsForm: View {
             .textSelection(.enabled)
             if launch != nil {
                 // Under the title and not in a row, like the text in Apple's Setup Assistant (ADR-0058).
-                Text("You can change these settings later in the game window.")
+                Text("You can change these settings later in VRChat > Settings.")
                     .foregroundStyle(.secondary)
                     .padding(.top, 12)
             }
@@ -1230,6 +1255,7 @@ struct SettingsForm: View {
 
     private var form: some View {
         Form {
+            if launch == nil { liveSections }
             Section {
                 // The first launch uses the default disk.
                 GuestDiskRows(draft: draft, showsChoice: launch == nil)
@@ -1239,7 +1265,7 @@ struct SettingsForm: View {
                 nextLaunchNote(visible: draft.guestDiskChangePending)
             }
             Section {
-                VirtualMachineRows(draft: draft, showsQoS: false)
+                VirtualMachineRows(draft: draft, showsQoS: launch == nil)
             } header: {
                 Text("Virtual machine")
             } footer: {
@@ -1247,6 +1273,9 @@ struct SettingsForm: View {
             }
             Section {
                 ScreenshotRows(draft: draft)
+                if launch == nil {
+                    LabeledContent("Pictures from VRChat") { Button("Open VRChat Pictures", action: openPictures) }
+                }
             } header: {
                 Text("Screenshots")
             } footer: {
@@ -1258,6 +1287,27 @@ struct SettingsForm: View {
         .scrollDisabled(launch != nil)
     }
 
+    /// They change VRChat while it runs, at once.
+    @ViewBuilder
+    private var liveSections: some View {
+        Section("Microphone") {
+            ForEach(MicrophoneEffect.allCases) { effect in
+                Toggle(isOn: $draft.audio[dynamicMember: effect.setting]) {
+                    Text(effect.title)
+                    Text(effect.caption)
+                }
+                .help(effect.help)
+            }
+        }
+        .onChange(of: draft.audio) { Task { await draft.saveLive() } }
+        Section("Camera") {
+            LabeledContent("Quality") {
+                ChoicePicker(title: "Camera quality", choices: CameraQuality.choices, selection: $draft.cameraQuality)
+            }
+        }
+        .onChange(of: draft.cameraQuality) { Task { await draft.saveLive() } }
+    }
+
     @ViewBuilder
     private var footer: some View {
         if let launch {
@@ -1266,12 +1316,13 @@ struct SettingsForm: View {
             VStack(alignment: .leading, spacing: 8) {
                 errorText
                 HStack {
-                    Button("Reset") { draft.restoreDefaults(.essential) }
+                    Button("Reset") { draft.restoreDefaults(.all) }
                         .modifier(GlassButton())
-                        .disabled(draft.showsDefaults(.essential))
-                        .help("Use this Mac’s recommended settings. Apply saves them.")
+                        .disabled(draft.showsDefaults(.all))
+                        .help("Use this Mac’s recommended settings. Apply saves those for the guest disk, virtual machine and screenshots.")
                     Spacer()
-                    Button("Cancel", action: close).modifier(GlassButton())
+                    // The sound and the camera are saved already, so there may be nothing to cancel.
+                    Button(draft.hasChanges ? "Cancel" : "Close", action: close).modifier(GlassButton())
                     Button { Task { _ = await draft.apply() } } label: { DefaultLabel("Apply") }
                         .modifier(GlassButton(isDefault: true))
                         .disabled(!draft.hasChanges || draft.applying || draft.newDisk != nil)

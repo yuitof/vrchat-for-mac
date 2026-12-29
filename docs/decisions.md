@@ -2077,3 +2077,23 @@ later in the same chain. With both, a player who is cut off cannot tell which on
 - The last commit with the gate is 6ef32ad.
 
 (0066 and 0067 are on branches that are not merged yet.)
+
+## ADR-0069 — Settings in a window of its own, also during the game (requested by the project owner, 2026-12-29)
+
+**Context.** The game window had a bar of Liquid Glass at its top right, with fields for the settings and the microphone and a list for the camera (ADR-0048, ADR-0053,
+ADR-0054). After many designs of the microphone's field, the owner wanted none of that, but one ordinary window like the one before the first launch.
+
+**Decision.** The Settings window has all settings and opens over the running game with Settings… (Command-comma). Nothing is drawn over the game any more. This replaces the parts of
+ADR-0048, 0053, 0054, 0056 and 0058 about the game window's panel.
+
+- **Microphone and Camera come first.** Echo suppression, voice isolation and the automatic gain are the Mac's switches, with a line about what each does and no icons.
+- **The microphone and the camera are saved at once,** because the running game follows them and a player wants to hear the difference. Everything else needs Apply, as before,
+  because it may need another launch. The button beside Apply is Close while there is nothing to cancel.
+- **Before the first launch** the window has only what it had (ADR-0058).
+- **Pictures** has a button at the screenshots folder. The button for the website is gone.
+- **The way to it is only the menu or Command-comma.** During mouse-look the menu bar cannot be reached with the pointer, but the shortcut works.
+
+**State.** The launcher no longer gives the game window the settings' socket, so the executor does not load the panel's library. The panel's code is still built, until the owner has
+tried this in the game. The last commit with the panel in use is 358ab28.
+
+**[V]** In a preview with sample data, each switch was saved at once, and the first launch's window was as before. The window over the running game is still to be tested.
