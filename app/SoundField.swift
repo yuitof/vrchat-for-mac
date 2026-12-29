@@ -9,7 +9,7 @@ import SwiftUI
 @available(macOS 26.0, *)
 struct SoundField<Controls: View>: View {
     /// Its size, with the height of the bar beside it.
-    static var size: CGSize { CGSize(width: 326, height: 124) }
+    static var size: CGSize { CGSize(width: 280, height: 124) }
     /// From the controls to the field's edges and between them, as in the bar (SidebarLayout.buttonMargin).
     private static var inset: CGFloat { 7 }
 

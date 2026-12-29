@@ -1683,8 +1683,8 @@ guest's pointer is free. They are gone during mouse-look.
   camera's choices, in a test window of 1100 × 640 points with a still picture in place of the game.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
-- **The microphone's field** has no title. It is 326 points wide (400 and 350 points were too wide for the owner and 304 too narrow,
-  2026-12-27 and 2026-12-29), so its left edge is no longer level with that of the settings' field. The switches for echo suppression, voice isolation
+- **The microphone's field** has no title. It is 280 points wide. With the noise gate's number or slider in it, 400 and 350 points were too wide for the owner and 304 too narrow;
+  without them 326 was too wide (2026-12-29). Its left edge is no longer level with that of the settings' field. The switches for echo suppression, voice isolation
   and the automatic gain are side by side at the top right (requested by the owner, 2026-12-27). The sound is under them, as bars (ADR-0056).
 - **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
   macOS 26. The gain is automatic by default (ADR-0055). Without it, the gain is the one that was set there.
