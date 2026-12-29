@@ -32,6 +32,7 @@
 | [measurements/2026-12-24-voice-isolation.md](measurements/2026-12-24-voice-isolation.md) | Voice isolation, the former noise gate and gain on synthetic scenes, compared with RNNoise (ADR-0050) |
 | [measurements/2026-12-27-microphone-quality.md](measurements/2026-12-27-microphone-quality.md) | Gaps in the microphone's sound, distortion by the automatic gain, and what echo suppression costs (ADR-0061) |
 | [measurements/2026-12-27-ipa-granule.md](measurements/2026-12-27-ipa-granule.md) | 4 KiB IPA granule against the default 16 KiB: guest memory speed, FEX workloads, VRChat's frame rate (ADR-0064) |
+| [measurements/2026-12-29-audio-without-wine-modules.md](measurements/2026-12-29-audio-without-wine-modules.md) | Wine's ALSA driver and a filter for the list of microphones, instead of our Wine audio modules |
 | [measurements/2026-12-29-audio-modules.md](measurements/2026-12-29-audio-modules.md) | Our Wine audio modules and Valve's with Proton experimental-11.0-20261221 |
 | [measurements/2026-12-28-milestones.md](measurements/2026-12-28-milestones.md) | M12 to M15 against their success criteria, with the evidence for each |
 
