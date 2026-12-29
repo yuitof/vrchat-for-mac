@@ -41,7 +41,27 @@ rounds for each, in turns. Silence is what the recording lacked in the 29 s of a
 - **[I]** With four, the filter and ALSA may lose a little more. Three rounds are too few to be sure.
 - **[V]** With ALSA, recorded sound comes in larger lumps: about 1,770 wake-ups in 30 s instead of 2,950. None of it was lost by that.
 
+## In VRChat, with the filter
+
+The filter was installed on the owner's disk (this branch), with Valve's modules, and VRChat stood in its home world for about 15 minutes a session.
+In the control, the game was connected to the sound server directly.
+
+| | Filter, disturbed | Control, disturbed at its start | Filter, quiet Mac |
+|---|---|---|---|
+| Microphones in VRChat's log | 5 | 8, of which 3 monitors | not read |
+| The Mac's playback ran dry | 7 times | 2 times | 0 |
+| Late cycles of VRChat's playback / recording (`pw-top`) | 4 / 8 | 0 / 0 | 0 / 0 |
+
+- **[V]** Builds and a GPU test ran on the Mac at 14:35-14:50 UTC, which was the second part of the first session and the first five minutes of
+  the control. In the first session the microphone's node, which is before the filter, had late cycles as well. **[I]** So the builds caused
+  most of them.
+- **[V]** `tools/audio-probe/same-sound.py` recorded the game's sound directly and through the filter at once. In 630 s of each filter session
+  every sample was the same.
+- **[V]** The same with the Mac's microphone while the Mac spoke: seven recordings of 25 s were the same. The first one, of 40 s,
+  differed once, by about 20 ms of silence. The recorder may have caused it.
+- **[V]** The filter took 0.8 % of a CPU.
+
 ## Not tried
 
-**[U]** VRChat with either way, unplugging a device in use, and hours of use. The filter also hides monitors from a program that records what
+**[U]** VRChat with ALSA, a busy world, how others hear the voice, unplugging a device in use, and hours of use. The filter also hides monitors from a program that records what
 an output plays (WASAPI loopback).
