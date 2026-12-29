@@ -111,11 +111,10 @@ struct SettingsSnapshot: Equatable {
     var saved: VMConfiguration
     var cameraQuality: String
     var audio: AudioSettings
-    /// The settings a new installation has on this Mac, for the saved disk.
-    var defaults: VMConfiguration
-    var defaultCameraQuality: String
     /// The settings the running virtual machine started with.
     var active: VMConfiguration?
+    /// VRChat runs, so it can quit and open again with the saved settings.
+    var canReopen: Bool
     var diskExpansionFailed: Bool
     var screenshotsUnavailable: Bool
 
@@ -136,21 +135,9 @@ struct SettingsSnapshot: Equatable {
     /// The capacity the form shows for the disk NAME. Without one, it is this Mac's default, so that the field is never
     /// empty at first.
     func capacityText(of name: String) -> String {
-        guard let capacity = disk(name)?.capacityGiB, capacity > 0 else { return recommendedCapacityText(of: name) }
-        return String(capacity)
-    }
-
-    /// The capacity Reset fills in for the disk NAME.
-    func recommendedCapacityText(of name: String) -> String { Self.text(disk(name)?.recommendedCapacityGiB) }
-
-    private static func text(_ capacity: Int?) -> String { capacity.map { $0 > 0 ? String($0) : "" } ?? "" }
-
-    /// The defaults for the same disk, without its capacity, which the form edits as text.
-    func restoringDefaults(in configuration: VMConfiguration) -> VMConfiguration {
-        var restored = defaults
-        restored.instance = configuration.instance
-        restored.diskCapacityGiB = configuration.diskCapacityGiB
-        return restored
+        guard let disk = disk(name) else { return "" }
+        let capacity = disk.capacityGiB > 0 ? disk.capacityGiB : disk.recommendedCapacityGiB
+        return capacity > 0 ? String(capacity) : ""
     }
 }
 
@@ -158,7 +145,6 @@ struct SettingsSnapshot: Equatable {
 @MainActor
 protocol SettingsActions: AnyObject {
     func settingsError(_ configuration: VMConfiguration) async -> String?
-    func confirmSettingsApply() async -> Bool
     func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) async -> String?
     /// The folder the user chose, or nil to keep the current one.
     func chooseScreenshotsFolder(from current: String) async -> String?
@@ -168,20 +154,13 @@ protocol SettingsActions: AnyObject {
     /// Whether the disk that is being created becomes the disk to use.
     func chooseComingDisk(_ isChosen: Bool) async
     func showGuestDiskLog() async
+    func quitAndReopen() async
     /// Moves a disk to the Trash if the user confirms it.
     func deleteGuestDisk(_ name: String) async -> String?
 }
 
-/// Asked before saving settings that the running session does not use yet.
-enum SettingsConfirmation {
-    static let message = """
-        Changes to the guest disk, virtual machine or screenshot folder take effect the next time you open VRChat.
-        """
-    static let permit = "Permit"
-    static let keepEditing = "Keep Editing"
-}
-
-/// The settings being edited, before they are saved.
+/// The settings in the form. In the Settings window each change is saved at once (ADR-0072), and before the first launch
+/// with Launch VRChat.
 @MainActor
 final class SettingsDraft: ObservableObject {
     @Published private(set) var snapshot: SettingsSnapshot
@@ -196,6 +175,7 @@ final class SettingsDraft: ObservableObject {
     }
     /// Of the disk to use.
     @Published var capacityText: String { didSet { if capacityText != oldValue { error = nil } } }
+    @Published var memoryText: String { didSet { if memoryText != oldValue { error = nil } } }
     /// Set while the sheet for a new disk is open.
     @Published var newDisk: NewDisk?
     @Published var cameraQuality: String { didSet { error = nil } }
@@ -203,6 +183,7 @@ final class SettingsDraft: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var applying = false
     private let actions: any SettingsActions
+    private let savesAtOnce: Bool
 
     struct NewDisk: Equatable {
         static let maximumNameLength = 32
@@ -213,11 +194,13 @@ final class SettingsDraft: ObservableObject {
         var error: String?
     }
 
-    init(snapshot: SettingsSnapshot, actions: any SettingsActions) {
+    init(snapshot: SettingsSnapshot, actions: any SettingsActions, savesAtOnce: Bool) {
         self.snapshot = snapshot
         self.actions = actions
+        self.savesAtOnce = savesAtOnce
         configuration = snapshot.saved
         capacityText = snapshot.capacityText(of: snapshot.saved.instance)
+        memoryText = String(snapshot.saved.memoryGiB)
         cameraQuality = snapshot.cameraQuality
         audio = snapshot.audio
     }
@@ -233,8 +216,7 @@ final class SettingsDraft: ObservableObject {
         if configuration.diskCapacityGiB != saved { configuration.diskCapacityGiB = saved }
     }
 
-    /// What Apply saves. The sound and the camera are saved at once (saveLive).
-    var hasChanges: Bool { configuration != snapshot.saved || capacityEdited }
+    private var memoryEdited: Bool { memoryText != String(configuration.memoryGiB) }
 
     /// The disk that is being created, while it is the one to use. It cannot be changed before it is ready.
     var comingDisk: SettingsSnapshot.DiskAddition? {
@@ -253,36 +235,13 @@ final class SettingsDraft: ObservableObject {
         }
     }
 
-    var showsDefaults: Bool {
-        configuration == snapshot.restoringDefaults(in: configuration)
-            && (comingDisk != nil || capacityText == snapshot.recommendedCapacityText(of: configuration.instance))
-            && cameraQuality == snapshot.defaultCameraQuality && audio == defaultAudio
-    }
-
-    /// Fill the form with this Mac's defaults, which Apply saves. The disk stays, because another one has another
-    /// Steam sign-in.
-    func restoreDefaults() {
-        configuration = snapshot.restoringDefaults(in: configuration)
-        // The form does not show the other disk's capacity then.
-        if comingDisk == nil { capacityText = snapshot.recommendedCapacityText(of: configuration.instance) }
-        cameraQuality = snapshot.defaultCameraQuality
-        audio = defaultAudio
-    }
-
-    /// The volume and the fixed gain are not shown, so they stay.
-    private var defaultAudio: AudioSettings {
-        let standard = AudioSettings()
-        var audio = audio
-        audio.echoSuppression = standard.echoSuppression
-        audio.isolation = standard.isolation
-        audio.automaticGain = standard.automaticGain
-        return audio
-    }
-
     /// Shows settings saved elsewhere and keeps what the user has edited here.
     func follow(_ new: SettingsSnapshot) {
-        let old = snapshot, keepsCapacity = capacityEdited
+        let old = snapshot, keepsCapacity = capacityEdited, keepsMemory = memoryEdited
         guard new != old else { return }
+        // Only an edit makes a message out of date, and it would be gone as soon as the corrected number is saved.
+        let message = error
+        defer { error = message }
         snapshot = new
         var last = old.saved
         // The edited one is only in capacityText.
@@ -296,11 +255,14 @@ final class SettingsDraft: ObservableObject {
         if new.disk(configuration.instance) == nil { configuration.instance = new.saved.instance }
         takeSavedCapacity()
         if !keepsCapacity { capacityText = savedCapacityText }
+        if !keepsMemory { memoryText = String(configuration.memoryGiB) }
         if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
         if audio == old.audio { audio = new.audio }
     }
 
-    private var capacity: Int? { Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    private static func number(_ text: String) -> Int? { Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+    private var capacity: Int? { Self.number(capacityText) }
 
     /// The capacity that is possible in place of the edited one, and why.
     private var correctedCapacity: (capacity: Int, warning: String)? {
@@ -337,9 +299,11 @@ final class SettingsDraft: ObservableObject {
 
     func deleteDisk(_ name: String) async { error = await actions.deleteGuestDisk(name) }
 
-    /// The configuration with the edited capacity, if the launcher accepts it.
+    /// The configuration with the typed numbers, if the launcher accepts it.
     private func checkedConfiguration() async -> VMConfiguration? {
         var checked = configuration
+        // The launcher says what is possible.
+        checked.memoryGiB = Self.number(memoryText) ?? 0
         if capacityEdited {
             if let corrected = correctedCapacity {
                 capacityText = String(corrected.capacity)
@@ -356,34 +320,50 @@ final class SettingsDraft: ObservableObject {
         return error == nil ? checked : nil
     }
 
-    /// Saves the changes after asking. Returns whether they were saved.
-    func apply() async -> Bool {
-        guard !applying else { return false }
-        applying = true
-        defer { applying = false }
-        let quality = cameraQuality, sound = audio
-        guard let checked = await checkedConfiguration() else { return false }
-        if checked != snapshot.saved, await !actions.confirmSettingsApply() { return false }
-        if let message = await actions.apply(checked, cameraQuality: quality, audio: sound) {
-            error = message
-            return false
-        }
-        configuration = checked
-        if capacityEdited { capacityText = String(checked.diskCapacityGiB) }
-        return true
-    }
-
-    /// Saves the sound and the camera, which change while VRChat runs, and leaves the other changes for Apply.
-    func saveLive() async {
-        guard cameraQuality != snapshot.cameraQuality || audio != snapshot.audio else { return }
-        if let message = await actions.apply(snapshot.saved, cameraQuality: cameraQuality, audio: audio) {
+    /// Saves what differs from the saved settings, except for a number that is still being typed.
+    func save() async {
+        guard savesAtOnce, configuration != snapshot.saved || cameraQuality != snapshot.cameraQuality
+            || audio != snapshot.audio else { return }
+        if let message = await actions.apply(configuration, cameraQuality: cameraQuality, audio: audio) {
+            configuration = snapshot.saved
+            capacityText = savedCapacityText
+            memoryText = String(configuration.memoryGiB)
             cameraQuality = snapshot.cameraQuality
             audio = snapshot.audio
             error = message
         }
     }
 
-    /// Nothing is running before the first launch, so the settings apply without confirmation.
+    /// Takes the typed numbers into the configuration, which is then saved: with Return, when the user leaves the field and when the window closes. One that is not
+    /// possible becomes the nearest that is, or the saved one, and the form says why.
+    func takeNumbers() {
+        guard savesAtOnce else { return }
+        var message: String?
+        if memoryEdited {
+            let range = snapshot.host.memoryRange
+            if let typed = Self.number(memoryText) {
+                let memory = range.clamp(typed)
+                if memory != typed { message = "Guest memory can be from \(range.lowerBound) to \(range.upperBound) GB." }
+                configuration.memoryGiB = memory
+            } else {
+                message = "Enter the guest memory as a whole number in GB."
+            }
+            memoryText = String(configuration.memoryGiB)
+        }
+        if capacityEdited {
+            if let corrected = correctedCapacity {
+                capacityText = String(corrected.capacity)
+                message = "\(corrected.warning). The maximum data capacity is now \(capacityText) GiB."
+            } else if capacity == nil {
+                capacityText = savedCapacityText
+                message = "Enter the maximum data capacity as a whole number in GiB."
+            }
+            if capacityEdited, let capacity { configuration.diskCapacityGiB = capacity }
+        }
+        if let message { error = message }
+    }
+
+    /// Before the first launch, the button saves the settings.
     func launch(_ launch: SettingsForm.Launch) async {
         guard let checked = await checkedConfiguration() else { return }
         error = launch(checked, cameraQuality, audio)
@@ -397,23 +377,32 @@ final class SettingsDraft: ObservableObject {
 
     func showGuestDiskLog() { Task { await actions.showGuestDiskLog() } }
 
-    /// The virtual machine runs with another disk than the saved one, or with another capacity.
-    var guestDiskChangePending: Bool {
-        if comingDisk != nil { return snapshot.active != nil }
-        return pending(\.instance) || (!capacityEdited && pending(\.diskCapacityGiB))
+    func quitAndReopen() {
+        takeNumbers()
+        // A number that was not possible needs a look first.
+        guard error == nil else { return }
+        Task {
+            await save()
+            if error == nil { await actions.quitAndReopen() }
+        }
     }
 
-    /// The virtual machine runs with other settings than the saved ones.
-    var virtualMachineChangesPending: Bool {
-        pending(\.cpus) || pending(\.vcpuQoSEnabled) || pending(\.memoryGiB)
-    }
-
-    var screenshotChangesPending: Bool { pending(\.screenshotsFolder) }
-
-    private func pending<Value: Equatable>(_ keyPath: KeyPath<VMConfiguration, Value>) -> Bool {
-        guard let active = snapshot.active else { return false }
-        let saved = snapshot.saved[keyPath: keyPath]
-        return active[keyPath: keyPath] != saved && configuration[keyPath: keyPath] == saved
+    /// The settings, as the form names them, that VRChat runs with older ones of. The microphone and the camera change at once.
+    var waitingForReopening: [String] {
+        guard let active = snapshot.active else { return [] }
+        let saved = snapshot.saved
+        var names: [String] = []
+        if active.instance != saved.instance {
+            // Each disk has its own capacity.
+            names.append("Disk to use")
+        } else if active.diskCapacityGiB != saved.diskCapacityGiB {
+            names.append("Maximum data capacity")
+        }
+        if active.cpus != saved.cpus { names.append("CPU cores") }
+        if active.vcpuQoSEnabled != saved.vcpuQoSEnabled { names.append("vCPU QoS") }
+        if active.memoryGiB != saved.memoryGiB { names.append("Guest memory") }
+        if active.screenshotsFolder != saved.screenshotsFolder { names.append("Screenshots") }
+        return names
     }
 }
 
@@ -460,7 +449,7 @@ private struct GuestDiskRows: View {
             }
         }
         LabeledContent {
-            NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: capacityText)
+            NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: capacityText, commit: draft.takeNumbers)
                 .disabled(draft.comingDisk != nil)
         } label: {
             Text("Maximum data capacity").help(capacityHelp)
@@ -638,9 +627,11 @@ private struct VirtualMachineRows: View {
                 .help("Prefer performance cores for the virtual machine’s CPU threads.")
         }
         LabeledContent {
-            MemoryField(memoryGiB: $draft.configuration.memoryGiB)
+            NumberField(title: "Guest memory in GB", unit: "GB", text: $draft.memoryText, commit: draft.takeNumbers)
         } label: {
             Text("Guest memory").help(memoryHelp)
+            // The menu above names its recommended choice, and a field cannot.
+            if draft.memoryText != String(host.defaultMemoryGiB) { Text("Recommended: \(host.defaultMemoryGiB) GB") }
         }
     }
 }
@@ -650,30 +641,21 @@ private struct NumberField: View {
     let title: LocalizedStringKey
     let unit: String
     @Binding var text: String
+    /// With Return, and when the user leaves the field.
+    let commit: () -> Void
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         HStack {
             TextField(title, text: $text)
                 .labelsHidden()
+                .focused($isFocused)
+                .onSubmit(commit)
+                .onChange(of: isFocused) { if !isFocused { commit() } }
                 .multilineTextAlignment(.trailing)
                 .frame(width: 72)
             Text(unit)
         }
-    }
-}
-
-/// The guest's memory, to type like the disk's capacity. The launcher checks it.
-private struct MemoryField: View {
-    /// 0 while the field has no number.
-    @Binding var memoryGiB: Int
-    @State private var text = ""
-
-    private var typed: Int { Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 }
-
-    var body: some View {
-        NumberField(title: "Guest memory in GB", unit: "GB", text: $text)
-            .onChange(of: text) { memoryGiB = typed }
-            .onChange(of: memoryGiB, initial: true) { if typed != memoryGiB { text = String(memoryGiB) } }
     }
 }
 
@@ -779,7 +761,7 @@ struct SettingsForm: View {
         self.snapshot = snapshot
         self.uninstall = uninstall
         self.launch = launch
-        _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions))
+        _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions, savesAtOnce: launch == nil))
     }
 
     /// The form scrolls under the header and the Liquid Glass buttons, and is blurred there (ADR-0057).
@@ -787,6 +769,14 @@ struct SettingsForm: View {
         form
             .safeAreaBar(edge: .top) { header.padding(.top, 4).padding(.bottom, 18) }
             .safeAreaBar(edge: .bottom) { footer }
+            .onChange(of: draft.configuration) { save() }
+            .onChange(of: draft.audio) { save() }
+            .onChange(of: draft.cameraQuality) { save() }
+            // What was typed last. The field keeps the focus as the window closes.
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+                draft.takeNumbers()
+                save()
+            }
             // The header is beside the window's buttons.
             .ignoresSafeArea(.container, edges: .top)
             .onChange(of: snapshot) { _, new in draft.follow(new) }
@@ -794,6 +784,8 @@ struct SettingsForm: View {
                 NewDiskSheet(draft: draft)
             }
     }
+
+    private func save() { Task { await draft.save() } }
 
     private var header: some View {
         VStack(spacing: 2) {
@@ -829,22 +821,16 @@ struct SettingsForm: View {
                 GuestDiskRows(draft: draft, showsChoice: launch == nil)
             } header: {
                 Text("Guest disk")
-            } footer: {
-                nextLaunchNote(visible: draft.guestDiskChangePending)
             }
             Section {
                 VirtualMachineRows(draft: draft, showsQoS: launch == nil)
             } header: {
                 Text("Virtual machine")
-            } footer: {
-                nextLaunchNote(visible: draft.virtualMachineChangesPending)
             }
             Section {
                 ScreenshotRows(draft: draft)
             } header: {
                 Text("Screenshots")
-            } footer: {
-                nextLaunchNote(visible: draft.screenshotChangesPending)
             }
             if launch == nil {
                 Section { LabeledContent("VRChat for Mac") { Button("Uninstall…", action: uninstall) } }
@@ -863,35 +849,38 @@ struct SettingsForm: View {
                 Toggle(effect.title, isOn: $draft.audio[dynamicMember: effect.setting]).help(effect.help)
             }
         }
-        .onChange(of: draft.audio) { Task { await draft.saveLive() } }
         Section("Camera") {
             LabeledContent("Quality") {
                 MenuPicker(title: "Camera quality", choices: CameraQuality.choices, selection: $draft.cameraQuality)
             }
         }
-        .onChange(of: draft.cameraQuality) { Task { await draft.saveLive() } }
     }
 
     @ViewBuilder
     private var footer: some View {
         if let launch {
             launchFooter(launch)
-        } else {
+        } else if draft.error != nil || !draft.waitingForReopening.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 errorText
-                HStack {
-                    Button("Reset") { draft.restoreDefaults() }
-                        .modifier(GlassButton())
-                        .disabled(draft.showsDefaults)
-                        .help("Use this Mac’s recommended settings. Apply saves those for the guest disk, virtual machine and screenshots.")
-                    Spacer()
-                    Button { Task { _ = await draft.apply() } } label: { DefaultLabel("Apply") }
-                        .modifier(GlassButton(isDefault: true))
-                        .disabled(!draft.hasChanges || draft.applying)
-                }
+                if !draft.waitingForReopening.isEmpty { reopening }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
+        }
+    }
+
+    /// Like macOS when an app has to open again to use a new permission. Later is to do nothing (ADR-0072).
+    private var reopening: some View {
+        HStack {
+            Text("When VRChat reopens: \(draft.waitingForReopening.formatted(.list(type: .and)))")
+                .foregroundStyle(.secondary)
+            Spacer()
+            if snapshot.canReopen {
+                Button("Quit & Reopen") { draft.quitAndReopen() }
+                .modifier(GlassButton())
+            }
         }
     }
 
@@ -920,18 +909,6 @@ struct SettingsForm: View {
                 .font(.footnote)
                 .foregroundStyle(.red)
                 .accessibilityAddTraits(.updatesFrequently)
-        }
-    }
-
-    @ViewBuilder
-    private func nextLaunchNote(visible: Bool) -> some View {
-        if launch == nil {
-            Text("Applies next launch")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .opacity(visible ? 1 : 0)
-                .accessibilityHidden(!visible)
         }
     }
 }

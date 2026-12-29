@@ -233,12 +233,12 @@ Click the game in the Dock to bring its window forward.
 The first game window opens at 16:9, about 80% of the display, centered on the splash's display.
 After that, the game window remembers its size, position, and fullscreen mode between launches.
 To open Settings during the game, choose **Settings…** in the game's app menu (Command-comma). It is a window of its
-own, in front of the game, which gets no keyboard or mouse input meanwhile. The microphone's switches and the
-camera's quality change the running game at once. The other changes are saved with **Apply**, and
-**Applies next launch** under a section marks what the running session does not use yet. **New Disk…** and
+own, in front of the game, which gets no keyboard or mouse input meanwhile. Each change is saved at once, and a typed
+number with Return or when you leave its field. The microphone's switches and the camera's quality change the running
+game too. The other settings are used when VRChat reopens, and **Quit & Reopen** appears while the running session
+has older ones. **New Disk…** and
 **Delete…** are at the end of the list of disks. Guest memory is a limit: the VM takes only what VRChat uses, and macOS
 gets back what it frees. If the Mac does not have the space for a disk's capacity, a message says how much fits.
-**Reset** fills in this Mac's recommended settings and keeps the chosen disk.
 Before the first launch, Settings has only the disk's capacity, CPU cores, memory and screenshots folder. The
 first launch uses the `default` disk.
 That window, Steam sign-in and the agreements have no title bar, Liquid Glass buttons and
@@ -272,11 +272,8 @@ copy of the app if the guest disk is free. If the disk is open, the alert asks y
 the previous VM. Choose **Open Settings** to review your configuration. Closing Settings brings
 the alert back. **Quit** closes the app.
 
-You can edit **Guest disk** and **Virtual machine** settings during a session. **Applies next
-launch** appears below each section with changes for the next launch. A camera quality applies to the
-current session. In the Settings window, click **Apply**, then **Permit** to save. **Keep Editing** returns to the
-draft, and **Cancel** closes Settings and discards unapplied edits. For a camera quality change
-alone, **Apply** is enough.
+You can change all settings during a session. The microphone's and the camera's apply to it at once, and the others
+when VRChat reopens.
 **Maximum data capacity** is how much Steam, VRChat and its cache can take on the chosen disk. Each guest
 disk has its own, and the list of disks shows it. It applies at startup. The disk only takes space on
 the Mac as data is written. The capacity is at least 16 GiB, or what the files on the disk need, and at

@@ -405,9 +405,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             saved: saved,
             cameraQuality: savedCameraQuality,
             audio: savedAudio,
-            defaults: defaultConfiguration,
-            defaultCameraQuality: Self.defaultCameraQuality,
             active: activeConfiguration,
+            canReopen: canReopen,
             diskExpansionFailed: diskExpansionFailed,
             screenshotsUnavailable: screenshotsUnavailable
         )
@@ -424,18 +423,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             return "\(warning). Choose another maximum data capacity."
         }
         return nil
-    }
-
-    /// The settings a new installation has on this Mac, for the saved disk.
-    private var defaultConfiguration: VMConfiguration {
-        VMConfiguration(
-            instance: savedConfiguration.instance,
-            cpus: host.defaultCPUs,
-            vcpuQoSEnabled: Self.defaultVcpuQoSEnabled,
-            memoryGiB: host.defaultMemoryGiB,
-            screenshotsFolder: Self.defaultScreenshotsFolder,
-            diskCapacityGiB: savedConfiguration.diskCapacityGiB
-        )
     }
 
     func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) -> String? {
@@ -553,15 +540,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 
     func closeSettings() {
         settingsWindow?.close()
-    }
-
-    func confirmSettingsApply() async -> Bool {
-        guard let settingsWindow else { return false }
-        let alert = NSAlert()
-        alert.messageText = SettingsConfirmation.message
-        alert.addButton(withTitle: SettingsConfirmation.permit)
-        alert.addButton(withTitle: SettingsConfirmation.keepEditing).keyEquivalent = "\u{1b}"
-        return await alert.beginSheetModal(for: settingsWindow) == .alertFirstButtonReturn
     }
 
     func chooseScreenshotsFolder(from current: String) async -> String? {
@@ -1578,6 +1556,18 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             return .terminateLater
         }
         return .terminateNow
+    }
+
+    private var canReopen: Bool { startup == .ready && running && !stopping && !signingOutOfSteam && !uninstalling }
+
+    /// Settings asked for it, because the running session does not use the saved settings.
+    func quitAndReopen() {
+        guard canReopen else { return }
+        if let screen = settingsWindow?.screen { centerSplash(on: screen) }
+        closeSettings()
+        closeSession()
+        // As if the user had opened the app again while it shuts down.
+        _ = showSplashForReopen()
     }
 
     /// Keep a single reopen request while the previous VM finishes powering off.

@@ -2146,3 +2146,24 @@ and the launcher knows which folder it is.
 
 **Consequences.** A push to `main` publishes the page at once, but it describes the Settings window of ADR-0069, which releases up to v0.1.5 do not have.
 Publish both together. The camera is not in those releases either, which the page says.
+
+## ADR-0072 — Settings are saved at once, without Apply and Reset (requested by the project owner, 2026-12-29)
+
+**Context.** The Settings window had Apply, a question after it, and Reset. The owner asked how Apple would do it. System Settings saves
+each change as it is made. It has no button that resets everything, and macOS offers to quit and reopen an app that has to start again
+to use a new permission.
+
+**Decision.**
+- **Each change is saved at once.** The launcher checks it as before. If it refuses, the form shows the saved settings again and why.
+- **A typed number is saved with Return, when the user leaves the field and when the window closes,** not with each digit. One that is not
+  possible becomes the nearest that is, with a message.
+- **Quit & Reopen appears at the bottom** while the running session has other settings than the saved ones, and the text beside it names
+  them. The microphone and the camera change at once, so they never bring it up. It replaces the note "Applies next
+  launch" under each section and the question after Apply. It ends the session like Quit, and starts again as if the user had opened the
+  app while it shuts down. Nobody has to use it: the next launch has the settings too. While VRChat starts, there is only the text.
+- **No Reset.** The menu of CPU cores names the recommended number, as does the field for memory while it has another one.
+- **The first launch keeps Launch VRChat,** which saves what the window shows.
+
+**Consequences.** Cancel is only where something is started that can be stopped: in the sheet for a new disk, and while a disk is created.
+**[V]** In a preview with sample data (2026-12-29): a number being typed was not saved, and was with Return, on leaving the field and on closing
+the window; 2 GB of memory became 8, and a capacity that does not fit became one that does. **[U]** Quit & Reopen with a real session.
