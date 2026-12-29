@@ -827,8 +827,8 @@ struct SettingsForm: View {
             } footer: {
                 // The place of Quit & Reopen, always there: the form does not move when the button appears, and at its end the
                 // button covers nothing (ADR-0075). As an inset of the scroll view, the space took the clicks on the rows in it.
-                // The form adds 10 points above a footer.
-                if launch == nil { Color.clear.frame(height: Self.footerHeight - 10).accessibilityHidden(true) }
+                // With what the form adds around a footer, the button is as far from the row above it as from the window's edge.
+                if launch == nil { Color.clear.frame(height: 33).accessibilityHidden(true) }
             }
         }
         .formStyle(.grouped)
@@ -861,7 +861,8 @@ struct SettingsForm: View {
         if let launch {
             launchFooter(launch)
         } else if showsFooter {
-            VStack(alignment: .leading, spacing: 8) {
+            // Close together, so that a message above the button is still under the last row.
+            VStack(alignment: .leading, spacing: 2) {
                 errorText
                 if !snapshot.waitingForReopening.isEmpty { reopening }
             }

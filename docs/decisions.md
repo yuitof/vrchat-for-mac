@@ -2265,8 +2265,8 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
   ones, like Choose… in a row, squarer. Blue was tried. The owner chose gray: the changes are saved already, and nobody has to click it. Beside it is
   "Quit VRChat for this change to take effect.", close to macOS's own words, and the settings' names in small gray text under it. While VRChat starts there is
   no button, and the text says that the change takes effect next time.
-- **The form never moves when the bar appears** (requested by the owner). An empty space under Screenshots is always there, as high as the bar, so at the
-  form's end the button covers nothing. Elsewhere the bar lies over the rows, which are blurred behind it. Before, the form scrolled on when its
+- **The form never moves when the bar appears** (requested by the owner). An empty space under Screenshots is always there, so at the
+  form's end the button covers nothing, with the same gap above it as below it. With 16 points more, the space was too large for the owner. Elsewhere the bar lies over the rows, which are blurred behind it. Before, the form scrolled on when its
   last row was in view, and the owner did not want the whole form to move. The space is a part of the form and not an inset of the scroll view, because
   the rows in an inset get no clicks **[V]**.
 - **One control shows how far a new disk is and stops it:** a ring with a stop square in it, like downloads had in the App Store. It fills while
