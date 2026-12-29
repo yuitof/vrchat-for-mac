@@ -29,5 +29,5 @@ COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$out" vfm-camera vfm-webcam.dll \
     sudo -n systemctl start vfm-camera.service
     if /usr/libexec/vfm/steam-startup proton-installed; then /usr/libexec/vfm/install-proton-dxmt; fi
     # The kernel cannot unload the driver of earlier versions, and Wine lists its cameras as well.
-    ! grep -q ^v4l2loopback /proc/modules || echo \"Restart the virtual machine to remove the earlier cameras.\"
+    ! grep -qs ^v4l2loopback /proc/modules || echo \"Restart the virtual machine to remove the earlier cameras.\"
 '"
