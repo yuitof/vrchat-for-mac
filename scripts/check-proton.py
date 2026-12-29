@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tell when Valve changed the Wine source that our modules replace or call.
 
-install-proton-dxmt uses our mmdevapi.dll, winepulse.so and qcap.dll with every build of one Proton series.
+install-proton-dxmt uses our mmdevapi.dll and winepulse.so with every build of one Proton series.
 This compares that source in the current Proton Experimental with the state that the modules match.
 A difference is a warning, not an error: look at it, then update the patches and the IDs below.
 SPDX-License-Identifier: MIT
@@ -17,7 +17,6 @@ SERIES = "11.0"
 KNOWN = {
     "dlls/mmdevapi": "cd5c2c3f3d3cdc57b58b7049c62352b9ecdaac3b",
     "dlls/winepulse.drv": "aa972653eb44283c1ffccf6059b1c3d19b2efc3a",
-    "dlls/qcap": "bf684f7b871037ea2ac4803157da340b50b3c980",
     "include/wine/unixlib.h": "77f9c7cb374239f9f7e1d7e5d5757833de9493e3",
 }
 

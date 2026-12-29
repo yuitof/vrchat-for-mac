@@ -24,10 +24,10 @@ cp "$artifacts/system-image/guest-packages.tsv" "$artifacts/system-image/fex-mes
 git -C "$root" archive --format=tar.gz --prefix="vrchat-for-mac-$version/" HEAD > "$dist/vrchat-for-mac-$version-source.tar.gz"
 
 # Upstream sources at the pinned versions of the shipped binaries.
-"$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx libkrun libkrunfw v4l2loopback linux wine wine-release webrtc-apm
+"$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx libkrun libkrunfw linux wine wine-release webrtc-apm
 up="$work/upstream-sources"
 mkdir -p "$up"
-for name in dxmt libkrun libkrunfw v4l2loopback webrtc-apm; do
+for name in dxmt libkrun libkrunfw webrtc-apm; do
   git -C "$root/external/$name" archive --format=tar.gz --prefix="$name/" HEAD > "$up/$name.tar.gz"
 done
 git -C "$root/external/dxmt/include/native/directx" archive --format=tar.gz --prefix=mingw-directx-headers/ HEAD \
@@ -121,9 +121,8 @@ contains \`VRChat.app\` and \`system.img\`, so everything below applies to it as
 | \`vfm-airconv\` and \`winemetal.so\` (our code with DXMT's) | \`system.img\` | LGPL-2.1-or-later as a combined work | project source; relinkable objects in \`vfm-airconv-objects.tar.gz\` |
 | LLVM 15.0.7 (Ubuntu \`llvm-15-dev\`) | \`vfm-airconv\` | Apache-2.0 WITH LLVM-exception | see \`vfm-airconv-objects.tar.gz\` (\`licenses/\`, \`ubuntu-packages.tsv\`) |
 | GNU C Library (Ubuntu) | \`vfm-airconv\` (static) | LGPL-2.1-or-later | \`ubuntu-sources.tar\`; objects in \`vfm-airconv-objects.tar.gz\` |
-| Wine (\`libwinecrt0\`, \`libntdll\`, \`libdbghelp\`; audio modules; \`qcap\` camera filter) | \`system.img\` | LGPL-2.1-or-later | \`upstream-sources.tar\` (WineHQ 11.0 and Valve Wine archives), project source (\`patches/wine\`) |
+| Wine (\`libwinecrt0\`, \`libntdll\`, \`libdbghelp\`; audio modules) | \`system.img\` | LGPL-2.1-or-later | \`upstream-sources.tar\` (WineHQ 11.0 and Valve Wine archives), project source (\`patches/wine\`) |
 | Linux kernel (libkrun's tree) | \`VRChat.app\` (\`Contents/Resources/Runtime/build/guest/Image\`) | GPL-2.0-only WITH Linux-syscall-note | \`upstream-sources.tar\` (linux archive, libkrunfw base config), project source (\`guest/kernel\`) |
-| v4l2loopback | \`system.img\` (kernel module for the Mac's cameras) | GPL-2.0-or-later | \`upstream-sources.tar\` |
 | libkrun | \`VRChat.app\` | Apache-2.0 | \`upstream-sources.tar\`, project source (\`patches/libkrun\`) |
 | WebRTC audio processing (freedesktop.org fork) with Abseil | \`VRChat.app\` (\`vfm-vmm\`, static: echo cancellation) | BSD-3-Clause with WebRTC's patent grant; Abseil Apache-2.0 | \`upstream-sources.tar\` (webrtc-apm, abseil-cpp archive) |
 | FEX | \`system.img\` | MIT | \`upstream-sources.tar\` |
@@ -136,7 +135,7 @@ replaced; re-sign the app ad hoc afterwards (\`codesign --force --sign - VRChat.
 
 EOF
   for file in "$root/LICENSE:VRChat for Mac" "$root/external/libkrun/LICENSE:libkrun" \
-      "$root/external/dxmt/LICENSE:DXMT" "$root/external/v4l2loopback/COPYING:v4l2loopback" \
+      "$root/external/dxmt/LICENSE:DXMT" \
       "$root/external/webrtc-apm/COPYING:WebRTC audio processing" \
       "$root/external/webrtc-apm/webrtc/PATENTS:WebRTC patent grant" "$work/abseil-LICENSE:Abseil"; do
     path=${file%%:*}
