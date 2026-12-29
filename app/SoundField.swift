@@ -86,7 +86,7 @@ private struct SoundBars: View {
 
     /// From 0 to 1.
     nonisolated private static func height(of index: Int, in bars: [Double]) -> Double {
-        let around = bars[max(index - 3, 0)...min(index + 3, bars.count - 1)], mean = around.reduce(0, +) / Double(around.count)
+        let around = bars[max(index - 2, 0)...min(index + 2, bars.count - 1)], mean = around.reduce(0, +) / Double(around.count)
         return pow(Flow.part(bars[index] + (bars[index] - mean) * detail, scale.lowerBound, scale.upperBound), contrast)
     }
 }
