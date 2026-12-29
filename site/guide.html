@@ -141,7 +141,9 @@
     </dl>
     <p>Changes are saved as you make them. Microphone and camera settings work right away. For the others, click Quit &amp; Reopen when it appears, or just wait until the next time you open VRChat.</p>
 
-    <h2 id="problems">If something goes wrong</h2>
+    <h2 id="help">Help and more</h2>
+
+    <h3 id="problems">If something goes wrong</h3>
     <ul>
       <li><em>VRChat doesn’t start:</em> Check your internet connection, then click Try Again in the alert.</li>
       <li><em>The pointer is stuck:</em> Press Shift-Command-Escape, then <a href="#accessibility">allow Accessibility access</a>.</li>
@@ -149,7 +151,19 @@
     </ul>
     <p>For anything else, <a href="https://github.com/yuitof/vrchat-for-mac/issues">report it on GitHub</a>. The logs in the Help menu show what happened. Issues are public, so remove personal information from logs first.</p>
 
-    <h2 id="remove">Remove VRChat for Mac</h2>
+    <h3 id="camera">Use your camera</h3>
+    <p>With Selfie Expression, your avatar follows your face. You can use your Mac’s camera, a camera you connect, or your iPhone.</p>
+    <ol>
+      <li>In VRChat, go to Settings &gt; Tracking &amp; IK &gt; Change Webcam Device, then choose a camera whose name starts with “Mac:”.</li>
+      <li>Turn on Selfie Expression.</li>
+      <li>When macOS asks, allow VRChat to use the camera.</li>
+    </ol>
+    <p>If your camera isn’t in the list, connect it, then quit VRChat and open it again.</p>
+
+    <h3 id="updates">Update the app</h3>
+    <p>The app updates itself when you open it. If an update fails, click Start VRChat to play with the version you have. To update by hand, quit VRChat, then <a href="#installer">install the app again</a>. Your Steam sign-in and VRChat stay.</p>
+
+    <h3 id="remove">Remove VRChat for Mac</h3>
     <ol>
       <li>Quit VRChat, then drag it from the Applications folder to the Trash.</li>
       <li>In the Finder, choose Go &gt; Go to Folder, enter <code>~/Library/Application Support</code>, then drag the VRChat for Mac folder to the Trash. It has Steam and VRChat, and can take up many gigabytes.</li>
@@ -160,6 +174,23 @@
     <pre><code>brew uninstall --zap --cask vrchat-for-mac</code></pre>
     <p>If you used the command without Homebrew, enter this instead. It deletes the app for good, without the Trash, and asks before it also deletes Steam and VRChat:</p>
     <pre><code>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh</code></pre>
+
+    <h3 id="how">How it works</h3>
+    <p>VRChat for Mac runs a small Linux system in a virtual machine. In it, Steam installs the official Windows version of VRChat. Proton runs Windows software on Linux, and FEX translates code for Intel and AMD processors to ARM. VRChat’s drawing commands become commands for Metal, and your Mac’s GPU draws them.</p>
+    <p>VRChat and Easy Anti-Cheat aren’t changed, and nothing is hidden from them.</p>
+
+    <h3 id="options">Options for the Terminal command</h3>
+    <p>Add an option after <code>sh -s --</code>, for example:</p>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh -s -- --check</code></pre>
+    <ul>
+      <li><code>--check</code> only checks your Mac.</li>
+      <li><code>--app PATH</code> installs the app somewhere else.</li>
+      <li><code>--version TAG</code> installs that release.</li>
+      <li><code>--from-source</code> builds everything on your Mac. You need Xcode&nbsp;26 or later with its Metal toolchain, Homebrew, Docker Desktop, and 60&nbsp;GB of available storage space.</li>
+    </ul>
+
+    <h3 id="license">License</h3>
+    <p>The project’s own code is under the MIT License. Other software in the app keeps its own licenses, which are listed in each <a href="https://github.com/yuitof/vrchat-for-mac/releases/latest">release</a>.</p>
     <div class="published">Published Date: December 29, 2026</div>
   </main>
   <footer class="footer">

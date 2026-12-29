@@ -2187,8 +2187,9 @@ and the launcher knows which folder it is.
 - **It follows the installation in five numbered steps,** from the installer to the first sign-in in VRChat.
 - **Each setting is explained where it appears:** the four of the first launch under the picture of their window, and the others in one section after
   the steps. A setting that is added, renamed or removed in the app has to change there too.
-- **Only what most people need comes after that:** a few problems, and how to remove the app. How the app works, the installer's options and building from
-  source are for developers, and are in the README and `docs/`. The home page answers the common questions.
+- **Everything else is in one last section, Help and more** (requested by the project owner, 2026-12-29): a few problems, the camera, updating and
+  removing the app, how it works, the installer's options and the license, in a few lines each. At first, the page left most of these to the README and
+  `docs/`. Details for developers are still only there. The home page answers the common questions.
 - **Old links go on working,** as in ADR-0065. The anchors `open-anyway`, `accessibility` and `first-launch` are on the page. Do not remove them.
   The other two pages were online for less than a day, so nothing leads on from them.
 - **There is still no build step.** `scripts/check-site.py` finds broken links and anchors, and links to documents on GitHub.
