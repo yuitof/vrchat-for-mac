@@ -2275,9 +2275,10 @@ that the download and the capacity do not belong together.
 **Decision.** The sheet closes with Create. While the disk is made, the row **Disk to use** has the percentage, a bar and a button that stops it. That
 is where New Disk… was chosen. Between the bar and the button, the percentage left a gap that the owner did not like. Before and after the download itself, the bar moves back and forth without a percentage.
 The title says what the installer does: "Preparing to download…", "Downloading disk image…", "Unpacking disk image…", then "Creating “disk-2”…". Only the last names the disk: what is downloaded is the
-image, not the disk (the owner). The titles follow the first word of the installer's steps, so `install.sh` has a step for the unpacking. The row and its title stay where they are. The menu returns when the download ends. Settings can close meanwhile. If the download fails, the launcher's alert says why and has **Show Log**,
+image, not the disk (the owner). The titles follow the first word of the installer's steps, so `install.sh` has a step for the unpacking. The row and its title stay where they are. The capacity below is then the new disk's, and is locked. The menu and
+the capacity of the disk in use return when the download ends. Settings can close meanwhile. If the download fails, the launcher's alert says why and has **Show Log**,
 also with Settings closed.
 
-**Consequences.** Another disk cannot be chosen, deleted or added for that time, about a minute. The capacity below is that of the disk in use, and is locked meanwhile (requested by the owner). **[V]** In a preview with the real code that
-follows the installer and an installer that only pretends (2026-12-29): the bar in both forms, light and dark, a long name, the button that stops it, the new disk as the disk to use, and a
-failure. The form had the same height throughout. The real `install.sh --disk-only` with a small image from `--release-files` prints the steps in this order. **[U]** A real download, and the alert of the launcher.
+**Consequences.** Another disk cannot be chosen, deleted or added for that time, about a minute. Nor can the capacity of the disk in use be seen or changed (both requested by the owner). **[V]** In a preview with the real code that
+follows the installer and an installer that only pretends (2026-12-29): the bar in both forms, light and dark, a long name, the button that stops it, the new disk as the disk to use, the capacity
+before, meanwhile and after, and a failure. The form had the same height throughout. The real `install.sh --disk-only` with a small image from `--release-files` prints the steps in this order. **[U]** A real download, and the alert of the launcher.

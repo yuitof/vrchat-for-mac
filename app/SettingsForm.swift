@@ -84,6 +84,7 @@ struct SettingsSnapshot: Equatable {
         enum Stage: String { case preparing, downloading = "Downloading", unpacking = "Unpacking", creating = "Creating" }
 
         let name: String
+        let capacityGiB: Int
         var stage = Stage.preparing
         /// What is downloaded is the image that every new disk starts from. The disk itself is made of it at the end.
         var title: String {
@@ -393,8 +394,14 @@ private struct GuestDiskRows: View {
         draft.snapshot.disks.map { .init(id: $0.name, name: $0.name) }
     }
 
+    /// That of the new disk while it is downloaded, as the row above is about that disk too.
+    private var capacity: Binding<String> {
+        draft.snapshot.download.map { .constant(String($0.capacityGiB)) } ?? $draft.capacityText
+    }
+
     private var capacityHelp: String {
-        let disk = draft.snapshot.disk(draft.configuration.instance)
+        // The limits are those of the disk in use, and not of a new one that is on its way.
+        let disk = draft.snapshot.download == nil ? draft.snapshot.disk(draft.configuration.instance) : nil
         let limits = disk.map { " It can be from \($0.neededCapacityGiB) GiB to what fits on this Mac, now \($0.availableCapacityGiB) GiB." } ?? ""
         return "How much the files on this disk can take. Each disk has its own capacity. They use space on this Mac only as they are written.\(limits)"
     }
@@ -417,11 +424,11 @@ private struct GuestDiskRows: View {
         }
         LabeledContent {
             HStack(alignment: .firstTextBaseline) {
-                if draft.snapshot.diskExpansionFailed {
+                if draft.snapshot.diskExpansionFailed, draft.snapshot.download == nil {
                     RowNote("Not applied yet")
                         .help("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
                 }
-                NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: $draft.capacityText, commit: draft.takeNumbers)
+                NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: capacity, commit: draft.takeNumbers)
                     .disabled(draft.snapshot.download != nil)
             }
         } label: {

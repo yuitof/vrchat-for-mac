@@ -35,7 +35,7 @@ final class GuestDisks: ObservableObject {
         try? writer.close()
         stopped = false
         installer = process
-        download = .init(name: disk.name)
+        download = .init(name: disk.name, capacityGiB: disk.capacityGiB)
         Task { await follow(process, reader, adding: disk.name) }
     }
 
