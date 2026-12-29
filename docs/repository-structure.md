@@ -35,7 +35,7 @@ vrchat-for-mac/
 ├── app/                         SwiftUI launcher; Updater.swift checks for releases (ADR-0033) [M15]
 │                                SettingsForm.swift is the Settings window (ADR-0069)
 │                                SoundControls.swift has the names of the microphone's settings
-├── site/                        project website and guide, static HTML/CSS/JS (ADR-0027, ADR-0065) [exists]
+├── site/                        project website and guide, static HTML/CSS/JS (ADR-0027, ADR-0071) [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]
 ├── external/                    fetched upstream sources (ignored)

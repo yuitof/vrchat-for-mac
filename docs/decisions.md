@@ -2047,6 +2047,8 @@ guest's own pages are 4 KiB either way, as FEX needs.
 
 ## ADR-0065 — A guide of three pages on the website (requested by the project owner, 2026-12-28)
 
+Replaced by ADR-0071.
+
 **Context.** The guide was one page (ADR-0037) about installing and signing in. For the camera, other ways to install and
 how the app works it linked to Markdown files on GitHub, which are written for developers. The owner asked for several
 pages in the manner of Apple's guides, with everything the guide links to on the website itself. A first version with 21
@@ -2126,3 +2128,21 @@ and the launcher knows which folder it is.
 - **Version 0.1.5 was released with them.** An update removes the widgets with the old app. The folder `Application Support/VRChat for Mac/Widgets` stays, with the
   play time and copies of up to 30 screenshots, until the app is uninstalled. `uninstall.sh` and the cask still remove what those versions left.
 - **The photos stay in the repository's history** and in the releases up to 0.1.5, under CC BY-SA 4.0 with their credits.
+
+## ADR-0071 — One page for the guide (requested by the project owner, 2026-12-29)
+
+**Context.** The guide had three pages (ADR-0065). The owner found "Getting started" confusing: people come to learn how to install the app.
+
+**Decision.** `site/guide.html` is the whole guide and is called **Install VRChat for Mac**.
+
+- **It follows the installation in five numbered steps,** from the installer to the first sign-in in VRChat.
+- **Each setting is explained where it appears:** the four of the first launch under the picture of their window, and the others in one section after
+  the steps. A setting that is added, renamed or removed in the app has to change there too.
+- **Only what most people need comes after that:** a few problems, and how to remove the app. How the app works, the installer's options and building from
+  source are for developers, and are in the README and `docs/`. The home page answers the common questions.
+- **Old links go on working,** as in ADR-0065. The anchors `open-anyway`, `accessibility` and `first-launch` are on the page. Do not remove them.
+  The other two pages were online for less than a day, so nothing leads on from them.
+- **There is still no build step.** `scripts/check-site.py` finds broken links and anchors, and links to documents on GitHub.
+
+**Consequences.** A push to `main` publishes the page at once, but it describes the Settings window of ADR-0069, which releases up to v0.1.5 do not have.
+Publish both together. The camera is not in those releases either, which the page says.
