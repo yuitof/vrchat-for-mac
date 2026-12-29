@@ -80,7 +80,20 @@ struct SettingsSnapshot: Equatable {
 
     /// A new disk that the launcher is downloading.
     struct Download: Equatable {
+        /// As the installer's steps begin.
+        enum Stage: String { case preparing, downloading = "Downloading", unpacking = "Unpacking", creating = "Creating" }
+
         let name: String
+        var stage = Stage.preparing
+        /// What is downloaded is the image that every new disk starts from. The disk itself is made of it at the end.
+        var title: String {
+            switch stage {
+            case .preparing: "Preparing to download…"
+            case .downloading: "Downloading disk image…"
+            case .unpacking: "Unpacking disk image…"
+            case .creating: "Creating “\(name)”…"
+            }
+        }
         /// How much is downloaded. Nil before and after the download itself.
         var fraction: Double?
     }
@@ -409,6 +422,7 @@ private struct GuestDiskRows: View {
                         .help("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
                 }
                 NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: $draft.capacityText, commit: draft.takeNumbers)
+                    .disabled(draft.snapshot.download != nil)
             }
         } label: {
             Text("Maximum data capacity").help(capacityHelp)
@@ -424,7 +438,7 @@ private struct DownloadRow: View {
     var body: some View {
         // Not LabeledContent, which aligns the text's baselines: with the bar, the row was a little higher than the others.
         HStack {
-            Text("Downloading “\(download.name)”").lineLimit(1).truncationMode(.middle)
+            Text(download.title).lineLimit(1).truncationMode(.middle)
             Spacer()
             // Before the bar: after it, there was a gap while the percentage is unknown or short.
             if let fraction = download.fraction {
@@ -440,7 +454,7 @@ private struct DownloadRow: View {
             Button(action: stop) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                 .buttonStyle(.plain)
                 .help("Stop")
-                .accessibilityLabel("Stop downloading “\(download.name)”")
+                .accessibilityLabel("Stop creating “\(download.name)”")
         }
         // As the row with the menu, which has its text a little above the middle: neither the row nor the title moves.
         .frame(height: 16)

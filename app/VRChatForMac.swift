@@ -604,7 +604,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             break
         case .failed(let reason):
             let alert = NSAlert()
-            alert.messageText = "“\(name)” couldn’t be downloaded"
+            alert.messageText = "“\(name)” couldn’t be created"
             alert.informativeText = reason
             alert.addButton(withTitle: "OK")
             alert.addButton(withTitle: "Show Log")

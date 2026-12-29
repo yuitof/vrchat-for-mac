@@ -336,12 +336,10 @@ prepare_key() {
 }
 
 fetch_system() {
-    if [ -n "$release_files" ]; then
-        step "Unpacking the Linux system for the virtual machine"
-    else
-        step "Downloading the Linux system for the virtual machine"
-    fi
+    [ -n "$release_files" ] || step "Downloading the Linux system for the virtual machine"
     fetch system.img.tar.xz progress
+    # Settings shows the first word of these steps while it adds a disk (GuestDisks.swift).
+    step "Unpacking the Linux system for the virtual machine"
     mkdir "$work/system"
     tar -xf "$work/system.img.tar.xz" -C "$work/system" system.img || die "Could not unpack the system image."
     rm -f "$work/system.img.tar.xz"
