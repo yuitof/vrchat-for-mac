@@ -640,7 +640,7 @@ static NSRect window_rect(VfmView *view, CGRect place) {
 static void place_blur(VfmView *view) {
     static const CGFloat radius = 6, reach = 100; // behind the glass and around it, in points
     CGFloat height = MAX(NSHeight(view.gameLayer.frame), 1);
-    VfmGlassShape glass[kVfmBlurShapes] = { view.sidebar.soundGlass, view.sidebar.cameraGlass };
+    VfmGlassShape glass[kVfmBlurShapes] = { view.sidebar.soundGlass, view.sidebar.cameraGlass, view.sidebar.gateGlass };
     VfmBlurShape shapes[kVfmBlurShapes];
     for (int i = 0; i < kVfmBlurShapes; ++i) {
         shapes[i] = (VfmBlurShape){ place_in_frame(view, glass[i].frame), glass[i].cornerRadius / height, radius * glass[i].blur / height };

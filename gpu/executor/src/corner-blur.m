@@ -12,7 +12,7 @@ typedef struct {
     float corner, radius;
 } Shape;
 typedef struct {
-    Shape shapes[kVfmBlurShapes];
+    Shape shapes[kVfmBlurShapes]; // the shader has their number too
     simd_float2 origin, size; // of the part of the frame that the textures have
     float reach;
 } Corner;
@@ -22,7 +22,7 @@ static NSString *const kSource =
     @"#include <metal_stdlib>\n"
      "using namespace metal;\n"
      "struct Shape { float2 center, half_size; float corner, radius; };\n"
-     "struct Corner { Shape shapes[2]; float2 origin, size; float reach; };\n"
+     "struct Corner { Shape shapes[3]; float2 origin, size; float reach; };\n"
      "vertex float4 corner_all(uint i [[vertex_id]]) {\n"
      "    return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1);\n"
      "}\n"

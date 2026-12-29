@@ -36,7 +36,7 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
         case .voiceIsolation:
             "Removes background noise such as fans and typing, and makes distant voices quieter. Your voice reaches the game about 0.06 seconds later."
         case .noiseGate:
-            "Silences the microphone while it is quieter than the gate level, the line through the sound."
+            "Silences the microphone while it is quieter than the gate level."
         case .automaticGain:
             "Makes a quiet voice louder and a loud one quieter, so that others always hear you about as loud."
         }
@@ -92,10 +92,10 @@ extension AudioSettings {
     /// Below the lowest level is a place where the gate is off.
     static let offStep = 6.0, off = levelRange.lowerBound - offStep
 
-    /// Where the gate's line is, in dBFS.
+    /// Where the gate's slider is, in dBFS.
     var gatePlace: Double { gate ? gateLevel : Self.off }
 
-    /// Moves the line to PLACE. KEPT is the level for when it is off, halfway to the place under all levels.
+    /// Moves the slider to PLACE. KEPT is the level for when it is off, halfway to the place under all levels.
     mutating func moveGate(to place: Double, keeping kept: Double) {
         gate = place > Self.levelRange.lowerBound - Self.offStep / 2
         gateLevel = gate ? min(max(place, Self.levelRange.lowerBound), Self.levelRange.upperBound) : kept

@@ -9,12 +9,12 @@ use std::sync::OnceLock;
 
 /// Bands of the same musical width between the two frequencies, lowest first.
 /// Keep in step with app/AudioLevels.swift.
-pub(super) const BANDS: usize = 40;
+pub(super) const BANDS: usize = 60;
 const LOWEST: f32 = 80.0;
 const HIGHEST: f32 = 10_000.0;
 /// Samples that are looked at together, 43 ms.
 const LENGTH: usize = 2048;
-/// In a period of 10 ms a band goes this part of the way. The window makes it fall like water.
+/// In a period of 10 ms a band goes this part of the way. The window lets it fall more slowly.
 const CHANGE: f32 = 0.5;
 
 const FORWARD: i32 = 1;

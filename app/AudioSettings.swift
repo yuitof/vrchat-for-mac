@@ -7,10 +7,10 @@ import Foundation
 struct AudioSettings: Codable, Equatable {
     /// In whole dB. The VMM accepts the same ranges.
     static let gainRange = -20...20
-    /// Of the gate's level and the sound that the game window shows, in dBFS. Each of the 12 dots is 8 dB over the one under it.
+    /// Of the gate's level and the sound that the game window shows, in dBFS.
     static let levelRange = -88.0...0
-    /// From one mark of the gate's slider to the next, in dB. Its level is always on a mark.
-    static let mark = 0.5
+    /// The step of the gate's level, in dB.
+    static let mark = 1.0
     static func atMark(_ level: Double) -> Double { (level / mark).rounded() * mark }
 
     /// The game's output.
