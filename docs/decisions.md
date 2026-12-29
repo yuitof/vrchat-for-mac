@@ -52,6 +52,10 @@ No SteamAC code or headers are used.
 **Consequences.** Most creations are asynchronous, so fewer round trips. The host needs per-type
 tables and per-opcode validators, which is more code but auditable and fuzzable.
 
+**Amendment (2026-12-29).** The proof of concept's own object and render opcodes are removed. DXMT's
+calls (protocol v1) had replaced them, no released client sent them, and an untrusted guest could
+still reach them.
+
 ## ADR-0004: Executor in a separate, sandboxed host process (accepted; implemented by ADR-0015)
 
 **Context.** DXMT exposes GPU virtual addresses to its front end, and those are written into argument

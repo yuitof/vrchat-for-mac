@@ -5,10 +5,9 @@
 //!       vfm-vmm with the link socket as fd 3 (gpu/link/). Blobs arrive
 //!       as descriptors; DXMT's unix side is VFM_DXMT_LIB. Host windows for the
 //!       guest's swapchains are this process's (AppKit on the main thread).
-//!   vfm-gpu-executor CONTROL_SHM ARENA_SHM ARENA_BYTES
-//!   vfm-gpu-executor CONTROL_SHM BLOB_PREFIX --dxmt WINEMETAL_DYLIB
+//!   vfm-gpu-executor CONTROL_SHM BLOB_PREFIX [--dxmt WINEMETAL_DYLIB]
 //!       Transport T1 (host tests, F2): named shared memory and a doorbell pipe on
-//!       stdin. The second form serves protocol v1; blob n is BLOB_PREFIX<n>.
+//!       stdin; blob n is BLOB_PREFIX<n>. DXMT's calls are served only with --dxmt.
 //!
 //! Maps the named shared-memory objects created by the client, then serves the
 //! ring whenever a doorbell byte arrives on stdin. Exits when stdin closes
@@ -25,16 +24,8 @@ use std::time::{Duration, Instant};
 
 use vfm_gpu_executor::{Blobs, Context, Keep, Region, shm};
 use vfm_gpu_link as link;
-use vfm_gpu_proto as p;
 
-struct NamedBlobs(Vec<Region>);
-impl Blobs for NamedBlobs {
-    fn resolve(&self, blob: u32) -> Option<Region> {
-        self.0.get(blob as usize).copied()
-    }
-}
-
-/// Blobs mapped by name on first use (protocol v1 mode). An unregistered arena's
+/// Blobs mapped by name on first use. An unregistered arena's
 /// mapping goes when the last reference does (buffers built on it hold one), as
 /// the provider does with destroyed blobs: a use after that faults here, in tests.
 struct PrefixBlobs {
@@ -379,23 +370,20 @@ fn main() {
         unsafe { vfmx_app_run() };
         return;
     }
-    if args.len() == 5 && args[3] == "--dxmt" {
-        let ctrl = shm::map_existing(&args[1]).expect("map control blob");
-        let blobs = PrefixBlobs { prefix: args[2].clone(), ctrl, mapped: RefCell::new(HashMap::new()) };
-        let mut ctx = Context::new(ctrl, blobs).expect("Metal device");
-        let dxmt = vfm_gpu_executor::v1::Dxmt::load(&args[4]).expect("load DXMT's Unix-side Metal library");
-        ctx.enable_v1(dxmt, None);
-        serve(ctx);
-        return;
+    let dxmt = match args.len() {
+        3 => None,
+        5 if args[3] == "--dxmt" => Some(&args[4]),
+        _ => {
+            eprintln!("usage: vfm-gpu-executor CONTROL_SHM BLOB_PREFIX [--dxmt WINEMETAL_DYLIB]");
+            std::process::exit(2);
+        }
+    };
+    let ctrl = shm::map_existing(&args[1]).expect("map control blob");
+    let blobs = PrefixBlobs { prefix: args[2].clone(), ctrl, mapped: RefCell::new(HashMap::new()) };
+    let mut ctx = Context::new(ctrl, blobs).expect("Metal device");
+    if let Some(path) = dxmt {
+        ctx.enable_v1(vfm_gpu_executor::v1::Dxmt::load(path).expect("load DXMT's Unix-side Metal library"), None);
     }
-    if args.len() != 4 {
-        eprintln!("usage: vfm-gpu-executor CONTROL_SHM ARENA_SHM ARENA_BYTES");
-        std::process::exit(2);
-    }
-    let arena_len: usize = args[3].parse().expect("ARENA_BYTES");
-    let ctrl = shm::map(&args[1], p::CONTROL_BLOB_BYTES as usize, false).expect("map control blob");
-    let arena = shm::map(&args[2], arena_len, false).expect("map arena");
-    let ctx = Context::new(ctrl, NamedBlobs(vec![ctrl, arena])).expect("Metal device");
     serve(ctx);
 }
 

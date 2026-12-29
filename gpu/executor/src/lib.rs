@@ -2,9 +2,8 @@
 //!
 //! One [`Context`] serves one guest client: it reads messages from the shared
 //! submission ring, **copies each one into private memory before parsing it**,
-//! validates every field (checklist §9), resolves handles through per-type
-//! tables (type, index, generation, state), and executes the operation on Metal
-//! through the Objective-C shim in `metal_shim.m`. Guest values are never used
+//! validates every field (checklist §9) and executes it: the ring, the arenas and
+//! the handshake here, DXMT's Metal calls in [`v1`]. Guest values are never used
 //! as pointers, paths, ports or selectors.
 //!
 //! SPDX-License-Identifier: MIT
@@ -49,32 +48,8 @@ struct Arena {
     keep: Option<Keep>,
 }
 
-/// Per-type handle limits (quotas).
-pub const MAX_HANDLES_PER_TYPE: u32 = 1 << 16;
 /// Validation failures within one second that make the context LOST.
 const LOSS_THRESHOLD: u32 = 3;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum State {
-    Free,
-    Live,
-    Poisoned,
-}
-
-#[derive(Clone, Copy)]
-struct Slot {
-    generation: u32,
-    state: State,
-    obj: Obj,
-    gpu_id: u64,
-    mirror_slot: u32,
-}
-
-impl Default for Slot {
-    fn default() -> Self {
-        Slot { generation: 0, state: State::Free, obj: Obj::NULL, gpu_id: 0, mirror_slot: 0 }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Error(pub p::Status);
@@ -92,7 +67,6 @@ pub struct Context<B: Blobs> {
     _ctrl_keep: Option<Keep>,
     blobs: B,
     arenas: Vec<Option<Arena>>,
-    tables: Vec<Vec<Slot>>,
     device: Obj,
     last_seq: u64,
     lost: bool,
@@ -107,13 +81,6 @@ pub struct Context<B: Blobs> {
 
 impl<B: Blobs> Drop for Context<B> {
     fn drop(&mut self) {
-        for table in &self.tables {
-            for slot in table {
-                if slot.state == State::Live {
-                    metal::release(slot.obj);
-                }
-            }
-        }
         metal::release(self.device);
     }
 }
@@ -134,15 +101,12 @@ impl<B: Blobs> Context<B> {
             return None;
         }
         let device = metal::device()?;
-        let mut tables = Vec::with_capacity(p::TYPE_COUNT);
-        tables.resize_with(p::TYPE_COUNT, Vec::new);
         let _ctrl_keep = blobs.resolve_kept(0).filter(|(r, _)| r.ptr == ctrl.ptr).and_then(|(_, k)| k);
         let ctx = Context {
             ctrl,
             _ctrl_keep,
             blobs,
             arenas: (0..p::MAX_ARENAS).map(|_| None).collect(),
-            tables,
             device,
             last_seq: 0,
             lost: false,
@@ -403,77 +367,6 @@ impl<B: Blobs> Context<B> {
         }
     }
 
-    // ---- handles -------------------------------------------------------------
-
-    fn table(&mut self, ty: p::Type) -> &mut Vec<Slot> {
-        &mut self.tables[ty as usize]
-    }
-
-    /// Validate a new handle chosen by the client and reserve its slot.
-    fn claim(&mut self, h: p::Handle, ty: p::Type) -> Result<usize> {
-        let (t, g, i) = (p::handle_type(h), p::handle_gen(h), p::handle_index(h));
-        if t != ty as u8 || g == 0 || i >= MAX_HANDLES_PER_TYPE {
-            return bad(p::Status::BadHandle);
-        }
-        let table = self.table(ty);
-        if table.len() <= i as usize {
-            table.resize(i as usize + 1, Slot::default());
-        }
-        let slot = &mut table[i as usize];
-        if slot.state != State::Free || g <= slot.generation {
-            return bad(p::Status::BadHandle);
-        }
-        slot.generation = g;
-        slot.state = State::Poisoned; // until the creation succeeds
-        Ok(i as usize)
-    }
-
-    fn install(&mut self, ty: p::Type, index: usize, obj: Obj, gpu_id: u64) -> Result<()> {
-        if obj.is_null() {
-            return bad(p::Status::MetalError);
-        }
-        let slot = &mut self.table(ty)[index];
-        slot.obj = obj;
-        slot.gpu_id = gpu_id;
-        slot.state = State::Live;
-        Ok(())
-    }
-
-    fn lookup(&self, h: p::Handle, ty: p::Type) -> Result<Slot> {
-        let (t, g, i) = (p::handle_type(h), p::handle_gen(h), p::handle_index(h));
-        if t != ty as u8 {
-            return bad(p::Status::BadHandle);
-        }
-        match self.tables[ty as usize].get(i as usize) {
-            Some(s) if s.generation == g && s.state == State::Live => Ok(*s),
-            _ => bad(p::Status::BadHandle),
-        }
-    }
-
-    fn release(&mut self, h: p::Handle) -> Result<()> {
-        let ty = handle_type_of(h)?;
-        self.lookup(h, ty)?;
-        let slot = &mut self.tables[ty as usize][p::handle_index(h) as usize];
-        metal::release(slot.obj);
-        slot.obj = Obj::NULL;
-        slot.state = State::Free;
-        Ok(())
-    }
-
-    /// Validate a reference to arena memory and return its host address.
-    fn memory(&self, m: &p::MemRef, align: u64) -> Result<*mut u8> {
-        if m.reserved != 0 || m.arena >= p::MAX_ARENAS || m.length == 0 || m.offset % align != 0 {
-            return bad(p::Status::BadMemory);
-        }
-        let region = self.arenas[m.arena as usize].as_ref().ok_or(Error(p::Status::BadMemory))?.region;
-        let end = m.offset.checked_add(m.length).ok_or(Error(p::Status::BadMemory))?;
-        if end > region.len as u64 {
-            return bad(p::Status::BadMemory);
-        }
-        // SAFETY: offset + length within the registered region.
-        Ok(unsafe { region.ptr.add(m.offset as usize) })
-    }
-
     // ---- operations ------------------------------------------------------------
 
     fn execute(&mut self, opcode: u16, body: &[u8], out: &mut Vec<u8>) -> Result<()> {
@@ -525,224 +418,6 @@ impl<B: Blobs> Context<B> {
                 }
                 Ok(())
             }
-            RETAIN => bad(p::Status::Unsupported), // reference counting is client-side in the PoC
-            RELEASE => {
-                let h: p::HandleOp = exact(body)?;
-                self.release(h.handle)
-            }
-            NEW_COMMAND_QUEUE => {
-                let m: p::NewCommandQueue = exact(body)?;
-                if m.max_command_buffers > 1024 {
-                    return bad(p::Status::BadValue);
-                }
-                let i = self.claim(m.handle, p::Type::Queue)?;
-                let q = metal::queue(self.device, m.max_command_buffers);
-                self.install(p::Type::Queue, i, q, 0)
-            }
-            NEW_BUFFER => {
-                let m: p::NewBuffer = exact(body)?;
-                if m.reserved != 0 || m.length == 0 || m.length > metal::device_info(self.device).max_buffer {
-                    return bad(p::Status::BadValue);
-                }
-                let gpu = match m.storage {
-                    p::STORAGE_SHARED => {
-                        if m.memory.length != m.length || m.length % p::PAGE as u64 != 0 {
-                            return bad(p::Status::BadMemory);
-                        }
-                        let ptr = self.memory(&m.memory, p::PAGE as u64)?;
-                        let i = self.claim(m.handle, p::Type::Buffer)?;
-                        let (o, g) = metal::buffer_nocopy(self.device, ptr, m.length);
-                        if !o.is_null() {
-                            if let Some(k) = self.arenas[m.memory.arena as usize].as_ref().and_then(|a| a.keep.clone()) {
-                                metal::on_dealloc(o.addr(), drop_keep, Box::into_raw(Box::new(k)) as *mut std::ffi::c_void);
-                            }
-                        }
-                        self.install(p::Type::Buffer, i, o, g)?;
-                        g
-                    }
-                    p::STORAGE_PRIVATE => {
-                        if m.memory != p::MemRef::default() {
-                            return bad(p::Status::BadValue);
-                        }
-                        let i = self.claim(m.handle, p::Type::Buffer)?;
-                        let (o, g) = metal::buffer_private(self.device, m.length);
-                        self.install(p::Type::Buffer, i, o, g)?;
-                        g
-                    }
-                    _ => return bad(p::Status::BadValue),
-                };
-                out.extend_from_slice(&gpu.to_le_bytes());
-                Ok(())
-            }
-            NEW_TEXTURE => {
-                let m: p::NewTexture = exact(body)?;
-                let formats = [p::pixel::RGBA8_UNORM, p::pixel::BGRA8_UNORM, p::pixel::RGBA16_FLOAT, p::pixel::RGBA32_FLOAT, p::pixel::DEPTH32_FLOAT];
-                let usage_ok = m.usage != 0 && m.usage & !(p::USAGE_SHADER_READ | p::USAGE_SHADER_WRITE | p::USAGE_RENDER_TARGET) == 0;
-                if !formats.contains(&m.pixel_format)
-                    || !(1..=16384).contains(&m.width)
-                    || !(1..=16384).contains(&m.height)
-                    || !usage_ok
-                    || !(m.storage == p::STORAGE_SHARED || m.storage == p::STORAGE_PRIVATE)
-                    || m.reserved != 0
-                {
-                    return bad(p::Status::BadValue);
-                }
-                let i = self.claim(m.handle, p::Type::Texture)?;
-                let (o, rid) = metal::texture(self.device, m.pixel_format, m.width, m.height, m.usage, m.storage);
-                self.install(p::Type::Texture, i, o, rid)?;
-                out.extend_from_slice(&rid.to_le_bytes());
-                Ok(())
-            }
-            NEW_LIBRARY => {
-                let m: p::NewLibrary = exact(body)?;
-                if m.kind > 1 || m.reserved != 0 || m.code.length > 64 << 20 {
-                    return bad(p::Status::BadValue);
-                }
-                let src = self.memory(&m.code, 1)?;
-                // Copy the code out of shared memory before handing it to Metal.
-                // SAFETY: range validated by `memory`.
-                let code = unsafe { std::slice::from_raw_parts(src, m.code.length as usize) }.to_vec();
-                let i = self.claim(m.handle, p::Type::Library)?;
-                match metal::library(self.device, m.kind, &code) {
-                    Ok(o) => self.install(p::Type::Library, i, o, 0),
-                    Err(text) => {
-                        out.extend_from_slice(text.as_bytes());
-                        bad(p::Status::MetalError)
-                    }
-                }
-            }
-            NEW_FUNCTION => {
-                let m: p::NewFunction = read_pod(body, 0)?;
-                let fixed = size_of::<p::NewFunction>();
-                let name_len = m.name_len as usize;
-                if m.reserved != 0 || name_len == 0 || name_len > p::MAX_NAME as usize || !padding_ok(body, fixed + name_len) {
-                    return bad(p::Status::BadValue);
-                }
-                let name = &body[fixed..fixed + name_len];
-                if std::str::from_utf8(name).is_err() || name.contains(&0) {
-                    return bad(p::Status::BadValue);
-                }
-                let lib = self.lookup(m.library, p::Type::Library)?;
-                let i = self.claim(m.handle, p::Type::Function)?;
-                let f = metal::function(lib.obj, name);
-                self.install(p::Type::Function, i, f, 0)
-            }
-            NEW_RENDER_PIPELINE => {
-                let m: p::NewRenderPipeline = exact(body)?;
-                let color_ok = m.color_formats.iter().all(|f| *f == 0 || [p::pixel::RGBA8_UNORM, p::pixel::BGRA8_UNORM, p::pixel::RGBA16_FLOAT, p::pixel::RGBA32_FLOAT].contains(f));
-                if !color_ok || !(m.depth_format == 0 || m.depth_format == p::pixel::DEPTH32_FLOAT) || !(m.sample_count == 1 || m.sample_count == 4) {
-                    return bad(p::Status::BadValue);
-                }
-                let vfn = self.lookup(m.vertex_function, p::Type::Function)?;
-                let ffn = self.lookup(m.fragment_function, p::Type::Function)?;
-                let i = self.claim(m.handle, p::Type::RenderPipeline)?;
-                match metal::render_pipeline(self.device, vfn.obj, ffn.obj, &m.color_formats, m.depth_format, m.sample_count) {
-                    Ok(o) => self.install(p::Type::RenderPipeline, i, o, 0),
-                    Err(text) => {
-                        out.extend_from_slice(text.as_bytes());
-                        bad(p::Status::MetalError)
-                    }
-                }
-            }
-            NEW_SHARED_EVENT => {
-                let m: p::NewSharedEvent = exact(body)?;
-                if m.mirror_slot >= p::EVENT_SLOTS || m.reserved != 0 {
-                    return bad(p::Status::BadValue);
-                }
-                let i = self.claim(m.handle, p::Type::SharedEvent)?;
-                let e = metal::shared_event(self.device);
-                self.install(p::Type::SharedEvent, i, e, 0)?;
-                self.table(p::Type::SharedEvent)[i].mirror_slot = m.mirror_slot;
-                // SAFETY: mirror slot within the control blob's event table.
-                unsafe { (*self.at::<AtomicU64>(p::OFF_EVENTS + 8 * m.mirror_slot as usize)).store(0, Ordering::Release) };
-                Ok(())
-            }
-            COMMAND_BUFFER => {
-                let m: p::CommandBuffer = exact(body)?;
-                let q = self.lookup(m.queue, p::Type::Queue)?;
-                let i = self.claim(m.handle, p::Type::CommandBuffer)?;
-                let c = metal::command_buffer(q.obj);
-                self.install(p::Type::CommandBuffer, i, c, 0)
-            }
-            RENDER_ENCODER => {
-                let m: p::RenderEncoder = exact(body)?;
-                let cb = self.lookup(m.command_buffer, p::Type::CommandBuffer)?;
-                let mut colors = [metal::Color::default(); 8];
-                let mut any = false;
-                for (c, a) in colors.iter_mut().zip(m.color.iter()) {
-                    if a.texture == 0 {
-                        continue;
-                    }
-                    if a.load_action > p::LOAD_CLEAR || a.store_action > p::STORE_STORE || !a.clear.iter().all(|v| v.is_finite()) {
-                        return bad(p::Status::BadValue);
-                    }
-                    let t = self.lookup(a.texture, p::Type::Texture)?;
-                    *c = metal::Color { texture: t.obj, load: a.load_action, store: a.store_action, clear: a.clear };
-                    any = true;
-                }
-                if !any {
-                    return bad(p::Status::BadValue);
-                }
-                let i = self.claim(m.handle, p::Type::RenderEncoder)?;
-                let e = metal::render_encoder(cb.obj, &colors);
-                self.install(p::Type::RenderEncoder, i, e, 0)
-            }
-            RENDER_ENCODE => {
-                let m: p::RenderEncode = read_pod(body, 0)?;
-                let fixed = size_of::<p::RenderEncode>();
-                let used = fixed + m.record_bytes as usize;
-                if !padding_ok(body, used) {
-                    return bad(p::Status::BadMessage);
-                }
-                let enc = self.lookup(m.encoder, p::Type::RenderEncoder)?;
-                self.encode_records(enc.obj, &body[fixed..used], m.record_count)
-            }
-            END_ENCODING => {
-                let h: p::HandleOp = exact(body)?;
-                let e = self.lookup(h.handle, p::Type::RenderEncoder)?;
-                metal::enc_end(e.obj);
-                self.release(h.handle)
-            }
-            ENCODE_SIGNAL_EVENT => {
-                let m: p::EncodeSignalEvent = exact(body)?;
-                let cb = self.lookup(m.command_buffer, p::Type::CommandBuffer)?;
-                let ev = self.lookup(m.event, p::Type::SharedEvent)?;
-                let mirror = self.at::<AtomicU64>(p::OFF_EVENTS + 8 * ev.mirror_slot as usize);
-                metal::encode_signal(cb.obj, ev.obj, m.value);
-                metal::event_notify(ev.obj, m.value, mirror);
-                Ok(())
-            }
-            COMMIT => {
-                let h: p::HandleOp = exact(body)?;
-                let cb = self.lookup(h.handle, p::Type::CommandBuffer)?;
-                metal::commit(cb.obj);
-                self.release(h.handle) // Metal keeps the committed buffer alive
-            }
-            WAIT_EVENT => {
-                let m: p::WaitEvent = exact(body)?;
-                let ev = self.lookup(m.event, p::Type::SharedEvent)?;
-                let ms = (m.timeout_ns / 1_000_000).min(1000); // bounded: never stall the ring long
-                if metal::event_wait(ev.obj, m.value, ms) { Ok(()) } else { bad(p::Status::Timeout) }
-            }
-            TEXTURE_READ => {
-                let m: p::TextureRead = exact(body)?;
-                let t = self.lookup(m.texture, p::Type::Texture)?;
-                let rows = m.height as u64;
-                let row_bytes = m.width as u64 * 4;
-                if m.reserved != 0 || m.width == 0 || m.height == 0 || (m.bytes_per_row as u64) < row_bytes
-                    || m.x.checked_add(m.width).is_none_or(|v| v > 16384)
-                    || m.y.checked_add(m.height).is_none_or(|v| v > 16384)
-                {
-                    return bad(p::Status::BadValue);
-                }
-                let need = m.bytes_per_row as u64 * (rows - 1) + row_bytes;
-                if m.destination.length < need {
-                    return bad(p::Status::BadMemory);
-                }
-                let dst = self.memory(&m.destination, 1)?;
-                metal::texture_read(t.obj, m.x, m.y, m.width, m.height, dst, m.bytes_per_row);
-                Ok(())
-            }
             0x0007 => match self.v1.as_mut() {
                 // ARENA_RECLAIM (SYNC): arena ranges whose buffers Metal has freed
                 Some(v) if body.iter().all(|b| *b == 0) => v.arena_reclaim(out).map_err(Error),
@@ -764,64 +439,6 @@ impl<B: Blobs> Context<B> {
             _ => bad(p::Status::Unsupported),
         }
     }
-
-    fn encode_records(&mut self, enc: Obj, records: &[u8], count: u32) -> Result<()> {
-        let mut off = 0usize;
-        for _ in 0..count {
-            let r: p::Rec = read_pod(records, off)?;
-            let size = r.size as usize;
-            if size < size_of::<p::Rec>() || size % 8 != 0 || off + size > records.len() || r.reserved != 0 {
-                return bad(p::Status::BadMessage);
-            }
-            let rec = &records[off..off + size];
-            match r.ty {
-                p::rec::SET_PIPELINE => {
-                    let m: p::RecSetPipeline = exact_rec(rec)?;
-                    let pso = self.lookup(m.pipeline, p::Type::RenderPipeline)?;
-                    metal::enc_pipeline(enc, pso.obj);
-                }
-                p::rec::SET_VERTEX_BUFFER => {
-                    let m: p::RecSetVertexBuffer = exact_rec(rec)?;
-                    if m.index > 30 || m.reserved != 0 {
-                        return bad(p::Status::BadValue);
-                    }
-                    let b = self.lookup(m.buffer, p::Type::Buffer)?;
-                    metal::enc_vertex_buffer(enc, b.obj, m.offset, m.index);
-                }
-                p::rec::SET_VERTEX_BYTES => {
-                    let m: p::RecSetVertexBytes = read_pod(rec, 0)?;
-                    let fixed = size_of::<p::RecSetVertexBytes>();
-                    if m.index > 30 || m.length == 0 || m.length > p::MAX_INLINE_BYTES || size != fixed + pad8(m.length as usize) {
-                        return bad(p::Status::BadValue);
-                    }
-                    metal::enc_vertex_bytes(enc, &rec[fixed..fixed + m.length as usize], m.index);
-                }
-                p::rec::SET_VIEWPORT => {
-                    let m: p::RecSetViewport = exact_rec(rec)?;
-                    let v = [m.origin_x, m.origin_y, m.width, m.height, m.znear, m.zfar];
-                    if !v.iter().all(|x| x.is_finite()) {
-                        return bad(p::Status::BadValue);
-                    }
-                    metal::enc_viewport(enc, &v);
-                }
-                p::rec::DRAW => {
-                    let m: p::RecDraw = exact_rec(rec)?;
-                    if m.primitive > p::prim::TRIANGLE_STRIP || m.instance_count == 0 || m.reserved != 0
-                        || m.vertex_count > 1 << 28 || m.instance_count > 1 << 20
-                    {
-                        return bad(p::Status::BadValue);
-                    }
-                    metal::enc_draw(enc, m.primitive, m.vertex_start, m.vertex_count, m.instance_count, m.base_instance);
-                }
-                _ => return bad(p::Status::Unsupported),
-            }
-            off += size;
-        }
-        if off != records.len() {
-            return bad(p::Status::BadMessage);
-        }
-        Ok(())
-    }
 }
 
 struct ArenaView<'a>(&'a [Option<Arena>]);
@@ -832,28 +449,6 @@ impl v1::Arenas for ArenaView<'_> {
     fn keep(&self, id: u32) -> Option<Keep> {
         self.0.get(id as usize)?.as_ref()?.keep.clone()
     }
-}
-
-/// Dealloc hook of a Metal buffer built on arena memory: drops its reference.
-extern "C" fn drop_keep(ctx: *mut std::ffi::c_void, _: u64) {
-    // SAFETY: created by Box::into_raw where the hook was installed; fires once.
-    drop(unsafe { Box::from_raw(ctx as *mut Keep) });
-}
-
-fn handle_type_of(h: p::Handle) -> Result<p::Type> {
-    use p::Type::*;
-    Ok(match p::handle_type(h) {
-        1 => Queue,
-        2 => Buffer,
-        3 => Texture,
-        4 => Library,
-        5 => Function,
-        6 => RenderPipeline,
-        7 => SharedEvent,
-        8 => CommandBuffer,
-        9 => RenderEncoder,
-        _ => return bad(p::Status::BadHandle),
-    })
 }
 
 /// Messages are padded to `MSG_ALIGN`; a body may carry up to 15 trailing pad
@@ -868,18 +463,6 @@ fn exact<T: Copy>(body: &[u8]) -> Result<T> {
         return bad(p::Status::BadMessage);
     }
     read_pod(body, 0)
-}
-
-/// Read a record that must be exactly one `T` (records are 8-aligned, no slack).
-fn exact_rec<T: Copy>(rec: &[u8]) -> Result<T> {
-    if rec.len() != size_of::<T>() {
-        return bad(p::Status::BadMessage);
-    }
-    read_pod(rec, 0)
-}
-
-fn pad8(n: usize) -> usize {
-    (n + 7) & !7
 }
 
 fn as_bytes<T: Copy>(v: &T) -> &[u8] {

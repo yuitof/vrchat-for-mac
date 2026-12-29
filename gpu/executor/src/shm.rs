@@ -18,17 +18,16 @@ const O_EXCL: c_int = 0x0800;
 const PROT_RW: c_int = 0x01 | 0x02;
 const MAP_SHARED: c_int = 0x0001;
 
-/// Create (`create = true`) or open a named shared-memory object of `len`
-/// bytes and map it. Mappings are page aligned (16 KiB on Apple silicon).
-pub fn map(name: &str, len: usize, create: bool) -> Option<Region> {
+/// Create a named shared-memory object of `len` bytes and map it. Mappings are
+/// page aligned (16 KiB on Apple silicon).
+pub fn create(name: &str, len: usize) -> Option<Region> {
     let cname = CString::new(name).ok()?;
-    let flags = if create { O_RDWR | O_CREAT | O_EXCL } else { O_RDWR };
     unsafe {
-        let fd = shm_open(cname.as_ptr(), flags, 0o600 as c_int);
+        let fd = shm_open(cname.as_ptr(), O_RDWR | O_CREAT | O_EXCL, 0o600 as c_int);
         if fd < 0 {
             return None;
         }
-        if create && ftruncate(fd, len as i64) != 0 {
+        if ftruncate(fd, len as i64) != 0 {
             close(fd);
             return None;
         }
@@ -82,7 +81,7 @@ impl Drop for Mapping {
         unsafe extern "C" {
             fn munmap(addr: *mut c_void, len: usize) -> c_int;
         }
-        // SAFETY: mapped by map()/map_existing(); no reference to it is left.
+        // SAFETY: mapped by create()/map_existing(); no reference to it is left.
         unsafe { munmap(self.0.ptr as *mut c_void, self.0.len) };
     }
 }

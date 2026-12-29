@@ -397,9 +397,9 @@ enum Outcome {
 fn session(dylib: &str, iterations: u64, seed: u64, n: u64, last: &mut Vec<String>) -> Outcome {
     let prefix = format!("/vfmgfz-{}-{n}-", std::process::id());
     let ctrl_name = format!("{prefix}0");
-    let ctrl = shm::map(&ctrl_name, p::CONTROL_BLOB_BYTES as usize, true).expect("control blob");
+    let ctrl = shm::create(&ctrl_name, p::CONTROL_BLOB_BYTES as usize).expect("control blob");
     unsafe { ptr::write_bytes(ctrl.ptr, 0, ctrl.len) };
-    let _arena = shm::map(&format!("{prefix}1"), ARENA, true).expect("arena");
+    let _arena = shm::create(&format!("{prefix}1"), ARENA).expect("arena");
     let exe = std::env::current_exe().unwrap().with_file_name("vfm-gpu-executor");
     let log = std::env::temp_dir().join(format!("vfmgfz-{}-{n}.log", std::process::id()));
     let child = Command::new(&exe)
