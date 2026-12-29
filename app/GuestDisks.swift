@@ -48,9 +48,12 @@ final class GuestDisks: ObservableObject {
     private func follow(_ process: Process, _ reader: FileHandle, adding name: String) async {
         let output = InstallerOutput()
         while process.isRunning {
-            _ = output.append((try? reader.readToEnd()) ?? Data())
-            let fraction = output.fraction
-            if download?.fraction != fraction { download?.fraction = fraction }
+            var now = download
+            // The first and the last step have no task of their own, and take a moment.
+            if let step = output.append((try? reader.readToEnd()) ?? Data()), let word = step.split(separator: " ").first,
+               let task = SettingsSnapshot.Download.CurrentTask(rawValue: String(word)) { now?.task = task }
+            now?.fraction = output.fraction
+            if download != now { download = now }
             try? await Task.sleep(for: .milliseconds(300))
         }
         _ = output.append((try? reader.readToEnd()) ?? Data())

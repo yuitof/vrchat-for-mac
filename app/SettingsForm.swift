@@ -80,8 +80,12 @@ struct SettingsSnapshot: Equatable {
 
     /// A new disk that the launcher is downloading.
     struct Download: Equatable {
+        /// As the installer's steps begin.
+        enum CurrentTask: String { case preparing = "Preparing", downloading = "Downloading", unpacking = "Unpacking" }
+
         let name: String
         let capacityGiB: Int
+        var task = CurrentTask.preparing
         /// How much is downloaded. Nil before and after the download itself.
         var fraction: Double?
     }
@@ -429,16 +433,19 @@ private struct DownloadRow: View {
     let download: SettingsSnapshot.Download
     let stop: () -> Void
 
+    private var status: String {
+        let percentage = download.fraction.map { " " + $0.formatted(.percent.precision(.fractionLength(0))) } ?? ""
+        return download.task.rawValue + percentage
+    }
+
     var body: some View {
         // Not LabeledContent, which aligns the text's baselines: with the bar, the row was a little higher than the others.
         HStack {
-            // The image that every new disk starts from, and so without the name. One title for all of the installer's steps.
-            Text("Downloading disk image…")
+            // One title all the time. The text before the bar says what the installer does now.
+            Text("Creating “\(download.name)”…").lineLimit(1).truncationMode(.middle)
             Spacer()
             // Before the bar: after it, there was a gap while the percentage is unknown or short.
-            if let fraction = download.fraction {
-                Text(fraction.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().foregroundStyle(.secondary)
-            }
+            Text(status).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             // Without a value, it moves back and forth.
             ProgressView(value: download.fraction)
                 .progressViewStyle(.linear)

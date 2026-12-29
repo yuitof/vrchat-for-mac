@@ -2274,11 +2274,12 @@ that the download and the capacity do not belong together.
 
 **Decision.** The sheet closes with Create. While the disk is made, the row **Disk to use** has the percentage, a bar and a button that stops it. That
 is where New Disk… was chosen. Between the bar and the button, the percentage left a gap that the owner did not like. Before and after the download itself, the bar moves back and forth without a percentage.
-The title is "Downloading disk image…" all the time. It does not name the disk: what is
-downloaded is the image, not the disk (the owner). A title for each of the installer's steps was tried, and changed too often for the owner. The row and its title stay where they are. The capacity below is then the new disk's, and is locked. The menu and
+The title is "Creating “disk-2”…" all the time, like the button Create. "Downloading “disk-2”" was wrong, as what is
+downloaded is an image and not the disk. "Downloading disk image…" was tried too, and a title for each of the installer's steps, which changed too often (all by the owner). The gray text before the bar says the current task instead:
+"Preparing", "Downloading 42%", then "Unpacking". It follows the first word of the installer's steps, so `install.sh` has a step for the unpacking. The row and its title stay where they are. The capacity below is then the new disk's, and is locked. The menu and
 the capacity of the disk in use return when the download ends. Settings can close meanwhile. If the download fails, the launcher's alert says why and has **Show Log**,
 also with Settings closed.
 
 **Consequences.** Another disk cannot be chosen, deleted or added for that time, about a minute. Nor can the capacity of the disk in use be seen or changed (both requested by the owner). **[V]** In a preview with the real code that
 follows the installer and an installer that only pretends (2026-12-29): the bar in both forms, light and dark, a long name, the button that stops it, the new disk as the disk to use, the capacity
-before, meanwhile and after, and a failure. The form had the same height throughout. **[U]** A real download, and the alert of the launcher.
+before, meanwhile and after, and a failure. The real `install.sh --disk-only` with a small image from `--release-files` prints these steps. The form had the same height throughout. **[U]** A real download, and the alert of the launcher.
