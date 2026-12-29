@@ -80,21 +80,8 @@ struct SettingsSnapshot: Equatable {
 
     /// A new disk that the launcher is downloading.
     struct Download: Equatable {
-        /// As the installer's steps begin.
-        enum Stage: String { case preparing, downloading = "Downloading", unpacking = "Unpacking", creating = "Creating" }
-
         let name: String
         let capacityGiB: Int
-        var stage = Stage.preparing
-        /// What is downloaded is the image that every new disk starts from. The disk itself is made of it at the end.
-        var title: String {
-            switch stage {
-            case .preparing: "Preparing to download…"
-            case .downloading: "Downloading disk image…"
-            case .unpacking: "Unpacking disk image…"
-            case .creating: "Creating “\(name)”…"
-            }
-        }
         /// How much is downloaded. Nil before and after the download itself.
         var fraction: Double?
     }
@@ -445,7 +432,8 @@ private struct DownloadRow: View {
     var body: some View {
         // Not LabeledContent, which aligns the text's baselines: with the bar, the row was a little higher than the others.
         HStack {
-            Text(download.title).lineLimit(1).truncationMode(.middle)
+            // The image that every new disk starts from, and so without the name. One title for all of the installer's steps.
+            Text("Downloading disk image…")
             Spacer()
             // Before the bar: after it, there was a gap while the percentage is unknown or short.
             if let fraction = download.fraction {
