@@ -25,7 +25,7 @@
 #                     (ADR-0049). That starts no virtual machine, so VRChat can stay open. For an
 #                     app built from source, it is the release that the source is based on, or the
 #                     latest one if the build did not know it.
-#   --capacity GIB    how large a new virtual disk is, 64 without this. An existing one keeps its size.
+#   --capacity GB     how large a new virtual disk is, 64 without this. An existing one keeps its size.
 #   --release-files DIR  use the release's VRChat.app.zip, system.img.tar.xz and SHA256SUMS in DIR
 #                     instead of downloading them. The installer package carries them (ADR-0047).
 #   --launcher-pid PID  the running app that started this update (ADR-0033); it does not
@@ -81,11 +81,11 @@ if [ "$in_place" = yes ]; then
     [ -n "$home" ] || home=$HOME
 fi
 # Free space in MB, as macOS counts it. Linux, Steam and VRChat take about 11 GB, and the rest is for
-# updates, worlds and avatars. The app lowers the disk's capacity of 64 GiB on a Mac without space for
+# updates, worlds and avatars. The app lowers the disk's capacity of 64 GB on a Mac without space for
 # it. An update only needs room for the download and the unpacked system.
 min_free_mb=16000
 min_free_update_mb=5000
-disk_capacity=64G
+disk_capacity_gb=64
 support="$home/Library/Application Support/VRChat for Mac"
 logs="$home/Library/Logs/VRChat for Mac"
 instance=${VFM_INSTANCE:-default}
@@ -118,7 +118,7 @@ problem() {
 
 usage() {
     say "Usage: install.sh [--check] [--app PATH] [--press-kit DIR] [--version TAG] [--in-place]"
-    say "                  [--disk-only] [--capacity GIB] [--release-files DIR] [--launcher-pid PID]"
+    say "                  [--disk-only] [--capacity GB] [--release-files DIR] [--launcher-pid PID]"
     say "                  [--from-source]"
     say "       curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | sh -s -- [options]"
 }
@@ -138,8 +138,8 @@ parse_arguments() {
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
                 case $2 in ''|0*|*[!0-9]*|???????*) die "Invalid capacity: $2" ;; esac
                 # The files of Linux, Steam and VRChat need this much.
-                [ "$2" -ge 16 ] || die "The capacity is at least 16 GiB."
-                disk_capacity=${2}G
+                [ "$2" -ge 16 ] || die "The capacity is at least 16 GB."
+                disk_capacity_gb=$2
                 shift ;;
             --yes) ;;   # accepted for compatibility; nothing is installed with Homebrew
             --app)
@@ -361,7 +361,8 @@ create_disk() {
     # Publish the disk only when it is complete.
     mv "$work/system/system.img" "$instance_dir/.system.img.new"
     # Sparse: the file only takes the space the guest uses. The guest grows its file system.
-    truncate -s "$disk_capacity" "$instance_dir/.system.img.new"
+    # GB as macOS counts them, up to a whole MiB, so that the last block of the file system is complete.
+    truncate -s "$(((disk_capacity_gb * 1000000000 + 1048575) / 1048576))M" "$instance_dir/.system.img.new"
     record_system
     mv -n "$instance_dir/.system.img.new" "$disk"
     [ ! -e "$instance_dir/.system.img.new" ] || die "Another installer created $disk at the same time."

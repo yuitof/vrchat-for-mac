@@ -24,7 +24,7 @@ final class GuestDisks: ObservableObject {
         guard !isAdding else { return }
         cancelled = false
         let name = disk.name
-        let process = Installer.process(["--disk-only", "--capacity", String(disk.capacityGiB)], instance: name,
+        let process = Installer.process(["--disk-only", "--capacity", String(disk.capacityGB)], instance: name,
                                         repository: ReleaseCheck.repository)
         do {
             try Installer.createLog(log)
@@ -35,10 +35,10 @@ final class GuestDisks: ObservableObject {
             try process.run()
             try? writer.close()
             installer = process
-            addition = .init(name: name, capacityGiB: disk.capacityGiB, state: .running(step: "Preparing"))
+            addition = .init(name: name, capacityGB: disk.capacityGB, state: .running(step: "Preparing"))
             Task { await follow(process, reader, adding: name) }
         } catch {
-            addition = .init(name: name, capacityGiB: disk.capacityGiB, state: .failed(
+            addition = .init(name: name, capacityGB: disk.capacityGB, state: .failed(
                 reason: "The installer did not start. \(error.localizedDescription)"))
         }
     }

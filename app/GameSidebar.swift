@@ -1905,16 +1905,16 @@ private struct CapacityRow: View {
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
 
-    private var value: Int { Int(draft.shownCapacityText) ?? SettingsSnapshot.GuestDisk.minimumCapacityGiB }
+    private var value: Int { Int(draft.shownCapacityText) ?? SettingsSnapshot.GuestDisk.minimumCapacityGB }
 
     var body: some View {
         SliderRow(title: "Maximum data capacity", warning: draft.capacityWarning ?? draft.shownCapacityCorrection) {
-            TypedNumber(model: model, field: .capacity, title: "Maximum data capacity", value: value, unit: "GiB",
-                        name: value == draft.shownDisk?.maximumCapacityGiB ? "Max" : nil,
+            TypedNumber(model: model, field: .capacity, title: "Maximum data capacity", value: value, unit: "GB",
+                        name: value == draft.shownDisk?.maximumCapacityGB ? "Max" : nil,
                         isEditable: draft.shownDisk != nil && draft.comingDisk == nil)
         } slider: {
             if let disk = draft.shownDisk {
-                GlassSlider(title: "Maximum data capacity", unit: "GiB",
+                GlassSlider(title: "Maximum data capacity", unit: "GB",
                             value: Binding { value } set: { draft.shownCapacityText = String($0) },
                             scale: MarkedScale(marks: disk.marks)) {
                     model.chooseCapacity()
@@ -2099,7 +2099,7 @@ private struct MarkedScale {
         return (CGFloat(next - 1) + CGFloat(value - from) / CGFloat(to - from)) / CGFloat(marks.count - 1)
     }
 
-    /// 1 GiB up to 32 GiB, 4 GiB from 64 GiB, 16 GiB from 256 GiB.
+    /// 1 GB up to 32 GB, 4 GB from 64 GB, 16 GB from 256 GB.
     func step(at value: Int) -> Int { max(1, 1 << (Int(log2(Double(max(value, 1)))) - 4)) }
 
     func value(at part: CGFloat) -> Int {

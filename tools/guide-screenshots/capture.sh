@@ -44,7 +44,7 @@ codesign --force --sign - "$app" 2>/dev/null
 # Settings shows the guest disk of a new installation, not this Mac's own.
 instance="$work/home/Library/Application Support/VRChat for Mac/Instances/default"
 mkdir -p "$instance"
-truncate -s 64G "$instance/system.img"
+truncate -s 61036M "$instance/system.img"
 HOME="$work/home" CFFIXED_USER_HOME="$work/home" GUIDE_OUTPUT="$work/png" "$app/Contents/MacOS/GuideScreenshots"
 
 mkdir -p "$output"

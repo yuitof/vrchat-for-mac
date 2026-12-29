@@ -2,7 +2,7 @@
 # Build the baseline guest root file system (Fedora aarch64, ADR-0006) as a
 # sparse ext4 image.
 #
-#   scripts/build-rootfs.sh [size]     -> Application Support guest disk (default 64G, sparse)
+#   scripts/build-rootfs.sh [size]     -> Application Support guest disk (default 64 GB, sparse)
 #   scripts/build-rootfs.sh --image FILE [size]
 #                                      -> a prebuilt image for any Mac (default 4G): no SSH key
 #                                         (vfm-ssh-key.service reads it from the kernel command
@@ -23,7 +23,8 @@ if [ "${1:-}" = --image ]; then
   output=$2
   size=${3:-4G}
 else
-  size=${1:-64G}
+  # 64 GB as macOS counts them, like a disk from install.sh.
+  size=${1:-61036M}
 fi
 out="$root/build/guest"
 mkdir -p "$out"
