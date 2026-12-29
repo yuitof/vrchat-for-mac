@@ -1749,11 +1749,11 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 The microphone's field shows the pitches from low to high, and how loud each one is now. Since 2026-12-29 each is a thin bar that grows up and down from the
 middle, after a picture from the owner (`SoundBars`).
 
-- **32 bars**, 2 points wide (chosen by the owner after 40, 60 and 44). Silence is a row of gray dots.
+- **32 bars**, 4.5 points wide and as far apart (chosen by the owner after 40, 60 and 44 bars of 2 points). Silence is a row of gray dots.
 - **A bar is white while its pitch sounds,** which is over −70 dBFS, and gray while it does not (requested by the owner, 2026-12-29). There are no steps between.
 - **Behind each white bar is a green one** from a transform over 171 ms instead of 43 (requested by the owner, 2026-12-29; it was gray at first). It rises and falls later, so green shows over
   and under the white bars when a sound gets weaker, and stays for a moment after it. When a sound starts, the white covers it.
-- Tried on the same day, after which the owner came back to 2 points and green: 15 to 113 bars, from 14 points to one pixel wide; blue in place of green; white bars with a blue core;
+- Tried on the same day, after which the owner came back to white over green: 15 to 113 bars, from 14 points to one pixel wide; blue in place of green; white bars with a blue core;
   and green bars with a thin white one inside (commits a96b5f7 to 92797f0).
 - While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (commit 6ef32ad).
 - **The height is not a scale.** It goes from −80 to −15 dBFS with an exponent of 1.8, and a bar's difference from its neighbours counts 1.8 times. Without

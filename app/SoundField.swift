@@ -22,7 +22,9 @@ struct SoundField<Controls: View>: View {
         VStack(spacing: Self.inset) {
             HStack(spacing: Self.inset) { controls }
             SoundBars(levels: levels, isRunning: isOpen)
-                .padding(.horizontal, 16)
+                // 283.5 points are left. Of the 32 bars and 31 spaces, each then gets 4.5, which is 9 whole pixels.
+                .padding(.leading, 14)
+                .padding(.trailing, 14.5)
                 .padding(.top, 1)
                 .padding(.bottom, 10)
         }
@@ -38,7 +40,6 @@ struct SoundField<Controls: View>: View {
 /// later. Silence is a row of gray dots.
 @available(macOS 26.0, *)
 private struct SoundBars: View {
-    nonisolated private static let width: CGFloat = 2
     /// The bars in front, those behind, and the dots of silence.
     nonisolated private static let front = Color.white, behind = Color.green.opacity(0.9), silent = Color.white.opacity(0.45)
     /// From where a pitch sounds, in dBFS. Its bar is then just longer than a dot.
@@ -66,11 +67,12 @@ private struct SoundBars: View {
                 // SwiftUI keeps only the part that is drawn on. When its size changed, it showed one frame in about 100 at a wrong
                 // height, so all of it always has something.
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.002)))
-                let step = (size.width - Self.width) / CGFloat(front.count - 1)
+                // The spaces between the bars are as wide as the bars.
+                let width = size.width / CGFloat(2 * front.count - 1)
                 func bar(_ index: Int, _ part: Double) -> Path {
-                    let height = Self.width + (size.height - Self.width) * part
-                    return Path(roundedRect: CGRect(x: CGFloat(index) * step, y: (size.height - height) / 2, width: Self.width, height: height),
-                                cornerRadius: Self.width / 2)
+                    let height = width + (size.height - width) * part
+                    return Path(roundedRect: CGRect(x: CGFloat(2 * index) * width, y: (size.height - height) / 2, width: width, height: height),
+                                cornerRadius: width / 2)
                 }
                 for index in front.indices {
                     let part = Self.height(of: index, in: front)
