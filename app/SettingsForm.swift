@@ -1202,16 +1202,14 @@ struct SettingsForm: View {
     typealias Launch = (VMConfiguration, _ cameraQuality: String, _ audio: AudioSettings) -> String?
 
     let snapshot: SettingsSnapshot
-    let close: () -> Void
     /// Set only before the first launch.
     let launch: Launch?
     let openPictures: () -> Void
     @StateObject private var draft: SettingsDraft
 
-    init(snapshot: SettingsSnapshot, actions: any SettingsActions, close: @escaping () -> Void,
+    init(snapshot: SettingsSnapshot, actions: any SettingsActions,
          openPictures: @escaping () -> Void, launch: Launch?) {
         self.snapshot = snapshot
-        self.close = close
         self.openPictures = openPictures
         self.launch = launch
         _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions))
@@ -1317,8 +1315,6 @@ struct SettingsForm: View {
                         .disabled(draft.showsDefaults(.all))
                         .help("Use this Mac’s recommended settings. Apply saves those for the guest disk, virtual machine and screenshots.")
                     Spacer()
-                    // The sound and the camera are saved already, so there may be nothing to cancel.
-                    Button(draft.hasChanges ? "Cancel" : "Close", action: close).modifier(GlassButton())
                     Button { Task { _ = await draft.apply() } } label: { DefaultLabel("Apply") }
                         .modifier(GlassButton(isDefault: true))
                         .disabled(!draft.hasChanges || draft.applying || draft.newDisk != nil)

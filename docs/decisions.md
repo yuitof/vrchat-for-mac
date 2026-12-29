@@ -2089,7 +2089,8 @@ ADR-0048, 0053, 0054, 0056 and 0058 about the game window's panel.
 - **Microphone and Camera come first.** Echo suppression, voice isolation and the automatic gain are the Mac's switches, without icons. What each does is in its
   tooltip: a line under each title was too much for the owner.
 - **The microphone and the camera are saved at once,** because the running game follows them and a player wants to hear the difference. Everything else needs Apply, as before,
-  because it may need another launch. The button beside Apply is Close while there is nothing to cancel.
+  because it may need another launch. There is no Cancel or Close button: the window's own button and
+  Command-W close it, and drop what was not applied (requested by the owner).
 - **Before the first launch** the window has only what it had (ADR-0058).
 - **Pictures** has a button at the screenshots folder. The button for the website is gone.
 - **The way to it is only the menu or Command-comma.** During mouse-look the menu bar cannot be reached with the pointer, but the shortcut works.

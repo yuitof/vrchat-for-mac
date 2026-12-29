@@ -2098,6 +2098,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 @MainActor
 private final class LauncherSettingsWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // No menu has Close.
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "w" {
+            performClose(nil)
+            return true
+        }
         // When opened from the game, Settings belongs to an accessory app with no visible menu bar.
         if NSApp.activationPolicy() == .accessory,
            NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.performKeyEquivalent(with: event) == true {
@@ -2393,7 +2399,7 @@ struct RuntimeSettings: View {
     @ObservedObject var guestDisks: GuestDisks
 
     var body: some View {
-        SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime, close: runtime.closeSettings,
+        SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime,
                      openPictures: { PictureViewer.open() }, launch: launch)
             .frame(width: Self.width)
             .frame(minHeight: 400)
