@@ -207,7 +207,6 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
   recenters the Mac pointer in response to relative motion delivered to the focused game view.
   While the view is focused, the guest sends an initial cursor state and pushes changes on the
   input connection. The agent watches the Wine clip window and XFixes display-cursor events.
-  The pre-subscription query protocol remains available for older installations.
 - **Clipboard:** Explicit Copy, Cut and Paste shortcuts in the focused native game window share
   UTF-8 text over the existing input connection. The guest uses the X11 clipboard
   selection, and the Mac uses the general pasteboard. See ADR-0026.

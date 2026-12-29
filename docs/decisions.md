@@ -1027,6 +1027,10 @@ retains the legacy TCP listener when booted by an older VMM without the
 virtio-input kernel flag. [Pinned libkrun vsock listener setup, f6f5811a](../external/libkrun/src/devices/src/virtio/vsock/muxer_thread.rs#L229)
 [Measurements](measurements/2026-12-22-virtio-window-input.md)
 
+**2026-12-29:** the TCP listener is gone, with the single-display request and the cursor query that
+only VMMs before v0.1.3 used. The app updates a disk that has another version's system before it
+starts it, so an agent never meets such a VMM.
+
 ## ADR-0044 — Release game input when system UI takes it
 
 **Event-driven, no polling.** The macOS launcher uses its Accessibility
