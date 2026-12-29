@@ -2212,15 +2212,19 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
 **Decision.**
 - **Quit & Reopen stays at the bottom of Settings.** A question at each change, like macOS's, was built and tried. The owner preferred the button, but not
   its look.
-- **It looks like the main button of macOS's sheets and alerts:** a blue capsule, at the end of the bar. The guidelines give the accent color to the main
-  action of a view, and this is the only one. Beside it is "Quit VRChat for this change to take effect.", close to macOS's own words, and
-  the settings' names in small gray text under it. While VRChat starts there is no button, and the text says that the change takes effect next time.
+- **It has the shape and size of an alert's button, in gray:** a capsule, at the end of the bar. macOS 26 makes large buttons round, and small and medium
+  ones, like Choose… in a row, squarer. Blue was tried. The owner chose gray: the changes are saved already, and nobody has to click it. Beside it is
+  "Quit VRChat for this change to take effect.", close to macOS's own words, and the settings' names in small gray text under it. While VRChat starts there is
+  no button, and the text says that the change takes effect next time.
+- **The bar has a hard scroll edge.** With the soft one, the rows under the bar showed through its small text.
 - **One control shows how far a new disk is and stops it:** a ring with a stop square in it, like downloads had in the App Store. It fills while
   the size of the download is known, and turns otherwise. **[V]** The Mac's App Store still has the square's picture (`BuyButtonStop`). **[R]** Its downloads now
   have a pause button (App Store User Guide). Ours stays a stop square, because a stopped download starts again from the beginning. A ring, a separate x button and the menu side by side were tried first. No Apple example of such a row
   was found.
-- **The row keeps its height while a disk is created.** The ring is the only addition, and its tooltip names the disk and the step. The menu's choice has the
+- **The row keeps its height while a disk is created.** The ring is the only addition, and its tooltip names the disk and says how much is downloaded. The menu's choice has the
   disk's name and capacity like the others, without "Creating…". A line of text under the label was tried, and the owner did not want the row to grow.
+- **A new disk is "downloaded", not "created".** That is what takes the time and what people wait for, so the sheet has **Download**, and the tooltip and the
+  alert say the same.
 - **New Disk… and Delete… stay in the menu of disks,** although the guidelines prefer another control for actions. New Disk… is like Add Printer.
 
 **Consequences.** No Apple window with such a button at the bottom was found, so the place is ours and only the look is Apple's.

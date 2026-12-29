@@ -284,7 +284,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         guestDisks.useDisk = { [weak self] in self?.useDisk($0) }
     }
 
-    /// The disk that is being created, if it is to be used when it is ready.
+    /// The disk that is being downloaded, if it is to be used when it is ready.
     private static let comingDiskKey = "comingDisk"
 
     private func useDisk(_ name: String) {
@@ -572,9 +572,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if !NSWorkspace.shared.open(folder) { NSSound.beep() }
     }
 
-    /// VRChat keeps running while the disk is created. The installer would update a disk that exists.
+    /// VRChat keeps running while the disk is downloaded. The installer would update a disk that exists.
     func addGuestDisk(_ disk: NewGuestDisk) -> String? {
-        guard !guestDisks.isAdding else { return "Another guest disk is being created." }
+        guard !guestDisks.isAdding else { return "Another guest disk is being downloaded." }
         guard Self.validInstanceName(disk.name), disk.name.count <= SettingsDraft.NewDisk.maximumNameLength else {
             return "Guest disk names use lowercase letters, digits and hyphens."
         }

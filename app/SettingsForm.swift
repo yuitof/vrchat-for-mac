@@ -16,7 +16,7 @@ struct VMConfiguration: Codable, Equatable {
     var diskCapacityGiB: Int
 }
 
-/// A disk to create.
+/// A disk to download.
 struct NewGuestDisk: Equatable {
     var name: String
     var capacityGiB: Int
@@ -84,11 +84,11 @@ struct SettingsSnapshot: Equatable {
         }
     }
 
-    /// A new disk that the launcher is creating, or why it could not.
+    /// A new disk that the launcher is downloading, or why it could not.
     struct DiskAddition: Equatable {
         enum State: Equatable {
-            /// FRACTION is how much of the step is done, if it is known.
-            case running(step: String, fraction: Double? = nil)
+            /// FRACTION is how much is downloaded. It is nil before and after the download itself.
+            case running(fraction: Double?)
             case failed(reason: String)
         }
 
@@ -122,7 +122,7 @@ struct SettingsSnapshot: Equatable {
     /// The Mac's chip and memory.
     var mac: String { "\(hardware) · \(host.memoryGiB) GB" }
 
-    /// The disk that is being created.
+    /// The disk that is being downloaded.
     var comingDisk: DiskAddition? { diskAddition?.isRunning == true ? diskAddition : nil }
 
     /// The settings, as the form names them, that VRChat runs with older ones of. The microphone and the camera change at once.
@@ -166,12 +166,12 @@ protocol SettingsActions: AnyObject {
     func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) async -> String?
     /// The folder the user chose, or nil to keep the current one.
     func chooseScreenshotsFolder(from current: String) async -> String?
-    /// Starts to create a disk. The snapshot says how it is getting on.
+    /// Starts to download a disk. The snapshot says how it is getting on.
     func addGuestDisk(_ disk: NewGuestDisk) async -> String?
     func cancelGuestDisk() async
-    /// The user has read why the disk could not be created.
+    /// The user has read why the disk could not be downloaded.
     func dismissGuestDiskFailure() async
-    /// Whether the disk that is being created becomes the disk to use.
+    /// Whether the disk that is being downloaded becomes the disk to use.
     func chooseComingDisk(_ isChosen: Bool) async
     func showGuestDiskLog() async
     func quitAndReopen() async
@@ -210,7 +210,7 @@ final class SettingsDraft: ObservableObject {
 
         var name: String
         var capacityGiB: Int
-        /// Why the launcher could not start to create it.
+        /// Why the launcher could not start to download it.
         var error: String?
     }
 
@@ -238,7 +238,7 @@ final class SettingsDraft: ObservableObject {
 
     private var memoryEdited: Bool { memoryText != String(configuration.memoryGiB) }
 
-    /// The disk that is being created, while it is the one to use. It cannot be changed before it is ready.
+    /// The disk that is being downloaded, while it is the one to use. It cannot be changed before it is ready.
     var comingDisk: SettingsSnapshot.DiskAddition? {
         snapshot.comingDisk.flatMap { $0.isChosen ? $0 : nil }
     }
@@ -304,11 +304,11 @@ final class SettingsDraft: ObservableObject {
         return snapshot.disk(name) == nil ? nil : "There is already a disk with this name."
     }
 
-    var canCreateDisk: Bool { newDisk?.name.isEmpty == false && newDiskNameWarning == nil && !applying }
+    var canDownloadDisk: Bool { newDisk?.name.isEmpty == false && newDiskNameWarning == nil && !applying }
 
-    /// The sheet closes once the launcher has started to create the disk.
-    func createDisk() async {
-        guard canCreateDisk, let disk = newDisk else { return }
+    /// The sheet closes once the launcher has started to download the disk.
+    func downloadDisk() async {
+        guard canDownloadDisk, let disk = newDisk else { return }
         applying = true
         defer { applying = false }
         let message = await actions.addGuestDisk(.init(name: disk.name, capacityGiB: disk.capacityGiB))
@@ -317,7 +317,7 @@ final class SettingsDraft: ObservableObject {
 
     func cancelComingDisk() { Task { await actions.cancelGuestDisk() } }
 
-    /// Why the new disk could not be created, until the user has read it.
+    /// Why the new disk could not be downloaded, until the user has read it.
     var diskFailure: (name: String, reason: String)? {
         guard let addition = snapshot.diskAddition, case .failed(let reason) = addition.state else { return nil }
         return (addition.name, reason)
@@ -445,7 +445,7 @@ private struct GuestDiskRows: View {
         return "How much the files on this disk can take. Each disk has its own capacity. They use space on this Mac only as they are written.\(limits)"
     }
 
-    /// The disk that is being created has its capacity already.
+    /// The disk that is being downloaded has its capacity already.
     private var capacityText: Binding<String> {
         draft.comingDisk.map { .constant(String($0.capacityGiB)) } ?? $draft.capacityText
     }
@@ -457,7 +457,7 @@ private struct GuestDiskRows: View {
                     // The new disk's progress is in the row that has the disk, and adds none (ADR-0073, ADR-0075).
                     if let coming = draft.snapshot.comingDisk { StopButton(disk: coming, stop: draft.cancelComingDisk) }
                     MenuPicker(title: "Disk to use", choices: disks,
-                               // One disk is created at a time.
+                               // One disk is downloaded at a time.
                                add: .init(name: "New Disk…", isPossible: draft.snapshot.comingDisk == nil, perform: draft.nameNewDisk),
                                remove: .init(isPossible: draft.snapshot.canDelete(draft.chosenDisk)) { name in
                                    Task { await draft.deleteDisk(name) }
@@ -490,11 +490,11 @@ private struct StopButton: View {
     let stop: () -> Void
     @State private var isTurning = false
 
-    private var fraction: Double? { if case .running(_, let fraction) = disk.state { fraction } else { nil } }
+    private var fraction: Double? { if case .running(let fraction) = disk.state { fraction } else { nil } }
 
     private var status: String {
-        guard case .running(let step, let fraction) = disk.state else { return "" }
-        return fraction.map { "\(step): \($0.formatted(.percent.precision(.fractionLength(0))))" } ?? "\(step)…"
+        guard let fraction else { return "Preparing “\(disk.name)”…" }
+        return "Downloading “\(disk.name)”: \(fraction.formatted(.percent.precision(.fractionLength(0))))"
     }
 
     var body: some View {
@@ -523,8 +523,8 @@ private struct StopButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Creating “\(disk.name)”. \(status)\nClick to stop.")
-        .accessibilityLabel("Stop creating “\(disk.name)”")
+        .help("\(status)\nClick to stop.")
+        .accessibilityLabel("Stop downloading “\(disk.name)”")
         .accessibilityValue(status)
     }
 }
@@ -557,7 +557,7 @@ private struct NewDiskSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("New Guest Disk").font(.headline).accessibilityAddTraits(.isHeader)
-                Text("With its own Steam sign-in and VRChat. Downloads about 260 MB.")
+                Text("Downloads Linux, about 260 MB. The disk has its own Steam sign-in and VRChat.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -593,9 +593,9 @@ private struct NewDiskSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { draft.newDisk = nil }.keyboardShortcut(.cancelAction)
-                Button("Create") { Task { await draft.createDisk() } }
+                Button("Download") { Task { await draft.downloadDisk() } }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!draft.canCreateDisk)
+                    .disabled(!draft.canDownloadDisk)
             }
             .padding([.horizontal, .bottom], 20)
         }
@@ -804,6 +804,8 @@ struct SettingsForm: View {
         form
             .safeAreaBar(edge: .top) { header.padding(.top, 4).padding(.bottom, 18) }
             .safeAreaBar(edge: .bottom) { footer }
+            // The bar has small text, which the soft edge leaves over what is under it.
+            .scrollEdgeEffectStyle(.hard, for: .bottom)
             .onChange(of: draft.configuration) { save() }
             .onChange(of: draft.audio) { save() }
             .onChange(of: draft.cameraQuality) { save() }
@@ -815,7 +817,7 @@ struct SettingsForm: View {
             // The header is beside the window's buttons.
             .ignoresSafeArea(.container, edges: .top)
             .onChange(of: snapshot) { _, new in draft.follow(new) }
-            .alert("“\(draft.diskFailure?.name ?? "")” couldn’t be created",
+            .alert("“\(draft.diskFailure?.name ?? "")” couldn’t be downloaded",
                    isPresented: Binding { draft.diskFailure != nil && draft.newDisk == nil } set: { if !$0 { draft.dismissDiskFailure() } }) {
                 Button("OK") {}
                 Button("Show Log", action: draft.showGuestDiskLog)
@@ -913,8 +915,8 @@ struct SettingsForm: View {
         }
     }
 
-    /// The words are macOS's for a new permission, and those of Feedback Assistant. The button has the look that macOS gives
-    /// the main action of a sheet or an alert (ADR-0075).
+    /// The words are macOS's for a new permission, and those of Feedback Assistant. The button has the shape and size of an
+    /// alert's, in gray, because the changes are saved already (ADR-0075).
     private var reopening: some View {
         let settings = snapshot.waitingForReopening
         let changes = settings.count == 1 ? "this change" : "these changes"
@@ -929,8 +931,10 @@ struct SettingsForm: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if snapshot.canReopen {
-                Button(action: draft.quitAndReopen) { DefaultLabel("Quit & Reopen") }
-                    .modifier(GlassButton(isDefault: true))
+                Button("Quit & Reopen", action: draft.quitAndReopen)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
                     .fixedSize()
             }
         }

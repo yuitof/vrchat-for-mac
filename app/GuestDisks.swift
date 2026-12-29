@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// Creates guest disks from Settings (ADR-0049). The app's installer downloads the Linux system for
+// Adds guest disks from Settings (ADR-0049). The app's installer downloads the Linux system for
 // the disk while VRChat keeps running.
 
 import Foundation
@@ -14,7 +14,6 @@ final class GuestDisks: ObservableObject {
     let log: URL
     /// A new disk that is to be used is ready.
     var useDisk: (String) -> Void = { _ in }
-    private static let firstStep = "Preparing"
     private var installer: Process?
     private var cancelled = false
 
@@ -36,7 +35,7 @@ final class GuestDisks: ObservableObject {
             try process.run()
             try? writer.close()
             installer = process
-            addition = .init(name: name, capacityGiB: disk.capacityGiB, state: .running(step: Self.firstStep))
+            addition = .init(name: name, capacityGiB: disk.capacityGiB, state: .running(fraction: nil))
             Task { await follow(process, reader, adding: name) }
         } catch {
             addition = .init(name: name, capacityGiB: disk.capacityGiB, state: .failed(
@@ -60,10 +59,9 @@ final class GuestDisks: ObservableObject {
 
     private func follow(_ process: Process, _ reader: FileHandle, adding name: String) async {
         let output = InstallerOutput()
-        var step = Self.firstStep
         while process.isRunning {
-            if let new = output.append((try? reader.readToEnd()) ?? Data()) { step = new }
-            let state = SettingsSnapshot.DiskAddition.State.running(step: step, fraction: output.fraction)
+            _ = output.append((try? reader.readToEnd()) ?? Data())
+            let state = SettingsSnapshot.DiskAddition.State.running(fraction: output.fraction)
             if addition?.state != state { addition?.state = state }
             try? await Task.sleep(for: .milliseconds(300))
         }

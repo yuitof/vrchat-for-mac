@@ -151,8 +151,8 @@ The launcher and development scripts use the default instance in
 `~/Library/Application Support/VRChat for Mac/Instances/default/`. It holds `system.img`
 and the SSH key pair in `ssh/`. `build-rootfs.sh` generates the key pair on a fresh installation.
 Other folders in `Instances/` hold more disks, each with its own Steam sign-in and VRChat
-installation. To create one, choose **New Disk…** in the menu of **Disk to use** in
-Settings, then a name and a capacity. VRChat can keep running while the Linux system is downloaded. The new disk
+installation. To add one, choose **New Disk…** in the menu of **Disk to use** in
+Settings, then a name and a capacity, and click **Download**. VRChat can keep running while the Linux system is downloaded. The new disk
 becomes the **Disk to use** when it is ready, unless you choose another one before. A ring in its row shows the
 download. Click it to stop. A release updates a disk with another version's system before
 starting it. To delete a disk, choose it, then **Delete…** in the same menu. After you confirm, its folder
