@@ -9,7 +9,6 @@
 //!
 //! SPDX-License-Identifier: MIT
 
-use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
@@ -893,10 +892,4 @@ fn os_version() -> (u32, u32, u32) {
     let s = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     let mut it = s.split('.').map(|x| x.parse().unwrap_or(0));
     (it.next().unwrap_or(0), it.next().unwrap_or(0), it.next().unwrap_or(0))
-}
-
-/// Raw pointer helper so tests and transports can treat the control blob as
-/// shared memory.
-pub fn region_from(ptr: *mut c_void, len: usize) -> Region {
-    Region { ptr: ptr as *mut u8, len }
 }

@@ -40,7 +40,6 @@ docker run --rm --platform linux/arm64 -v vfm-wine-build-arm64:/work \
     install -D -m 644 $f /out/tree/$f
   done
   install -D -m 755 tools/winebuild/winebuild /out/tree/tools/winebuild/winebuild
-  rm -rf /out/winebuild-src
   chown -R "$OWNER" /out
   ls -la /out/tree/*/*/*/
 '

@@ -390,7 +390,6 @@ fn wr(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
     Ok(())
 }
 
-
 impl V1 {
     pub fn new(dxmt: Dxmt, events: std::sync::Arc<EventQueue>) -> V1 {
         V1 { dxmt, enc: Default::default(), objs: (0..256).map(|_| Table::default()).collect(), scratch: Vec::new(), events, stats: None, arena_use: None, current: None, deferred: false, pipelines: Default::default() }
@@ -432,14 +431,11 @@ impl V1 {
     fn install(&mut self, h: u64, host: u64, owned: bool) {
         // The executor's own reference keeps the object alive while it is in the table.
         self.dxmt.retain(host);
-        if owned {
-            // the guest owns the +1 the creation returned
-        }
         self.objs[p::handle_type(h) as usize].insert(p::handle_index(h), Obj {
             ty: p::handle_type(h) as u16,
             generation: p::handle_gen(h),
             host,
-            guest_refs: owned as i64,
+            guest_refs: owned as i64, // the +1 the creation returned
             pool_refs: !owned as i64,
             foreign: false,
             aux: [0; 2],
@@ -649,8 +645,6 @@ impl V1 {
         }
     }
 
-    /// Process the descriptors of one struct in place (`buf` is a private copy).
-    /// Pointer fields get host addresses; outputs are queued in `outs`.
     /// `NSString getCString` writes past `maxLength` in Foundation (UTF-8, length 1,
     /// non-ASCII: found by testing it, as this executor lets a guest choose both). Give
     /// it a private buffer with room for the whole string and copy `maxLength` bytes to
@@ -671,6 +665,8 @@ impl V1 {
         Ok(())
     }
 
+    /// Process the descriptors of one struct in place (`buf` is a private copy).
+    /// Pointer fields get host addresses; outputs are queued in `outs`.
     fn translate<A: Arenas>(
         &mut self,
         buf: &mut [u8],
@@ -1049,8 +1045,6 @@ fn restore(buf: &mut [u8], original: &[u8], descs: &[t::Desc]) {
     }
 }
 
-/// Metal aborts the process on an invalid enum ("failed assertion"), so every enum
-/// field is checked against DXMT's definitions before DXMT sees it (found by F2).
 /// Calls that write a range of a buffer's CPU contents, which DXMT does not bound:
 /// (buffer field, offset field, length field). Checked after handle translation.
 fn check_cpu_range(call: &str, params: &[u8]) -> Result<(), Status> {
@@ -1096,6 +1090,8 @@ fn descriptor_ok(name: &str, s: &[u8]) -> bool {
     }
 }
 
+/// Metal aborts the process on an invalid enum ("failed assertion"), so every enum
+/// field is checked against DXMT's definitions before DXMT sees it (found by F2).
 fn check_enum(v: u64, id: u16) -> Result<(), Status> {
     let e = t::ENUMS.get(id as usize).ok_or(Status::BadValue)?;
     let ok = match e.kind {

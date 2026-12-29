@@ -1585,7 +1585,7 @@ static dispatch_semaphore_t game_window_requested(void) {
 }
 
 // Create a window for a guest swapchain. Returns 0 and retained view/layer, or -1.
-int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer_out) {
+int vfmx_window_create(void *device, void **view_out, void **layer_out) {
     const char *loop = getenv("VFM_APP_LOOP");
     if (!loop || strcmp(loop, "1") != 0 || [NSThread isMainThread]) {
         fprintf(stderr, "vfm-window: no window: %s\n", [NSThread isMainThread] ? "called on the main thread" : "no AppKit loop");
@@ -1638,7 +1638,6 @@ int vfmx_window_create(void *device, uint64_t tag, void **view_out, void **layer
         [v layoutDrawable];
         w.delegate = delegate;
         w.title = readyEvent ? @"VRChat for Mac" : @"vfm (click to capture the mouse)";
-        (void)tag;   // Wine reuses HWND values: no per-HWND frame memory
         [w center];
         add_toolbar(w);
         v.remembersWindow = readyEvent && game_window_state_url() != nil;

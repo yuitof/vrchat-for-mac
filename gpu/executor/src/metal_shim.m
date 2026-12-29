@@ -120,7 +120,6 @@ void vfmx_event_notify(obj event, uint64_t value, vfmx_event_cb cb, void *ctx) {
                                                   block:^(id<MTLSharedEvent> ev, uint64_t v) { (void)ev; cb(ctx, v); }];
 }
 
-uint64_t vfmx_event_value(obj event) { return ((__bridge id<MTLSharedEvent>)event).signaledValue; }
 // Bytes of GPU memory this process has allocated on the device (statistics).
 uint64_t vfmx_device_allocated(void) {
     static id<MTLDevice> d;

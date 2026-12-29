@@ -62,7 +62,6 @@ if [ -f "$root/build/dxmt-pe/x86_64-windows/d3d11.dll" ] && [ -f "$root/build/gu
   [ -f "$root/build/airconv-helper/linux-aarch64/vfm-airconv" ] || "$root/guest/airconv-helper/build.sh"
   cp "$root/build/airconv-helper/linux-aarch64/vfm-airconv" "$out/dxmt/"
 fi
-mkdir -p "$out"
 wine_audio="$root/build/wine-audio"
 if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] || [ ! -f "$wine_audio/winepulse.so" ] ||
    [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ] ||

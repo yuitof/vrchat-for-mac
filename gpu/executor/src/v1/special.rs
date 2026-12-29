@@ -12,7 +12,6 @@
 use super::state::Pipeline;
 use super::*;
 
-
 /// Host file for a guest-named shader cache: $VFM_SHADER_CACHE_DIR (default
 /// ~/Library/Caches/vfm/dxmt-shader-cache)/<64-bit FNV-1a of the name>.sqlite.
 fn shader_cache_file(name: &[u8]) -> String {
@@ -24,11 +23,6 @@ fn shader_cache_file(name: &[u8]) -> String {
         h = (h ^ *b as u64).wrapping_mul(0x100000001b3);
     }
     format!("{dir}/{h:016x}.sqlite")
-}
-
-/// Write the guest-visible handle `h` (or 0) at `off` in a reply copy of params.
-fn put(buf: &mut [u8], off: usize, v: u64) -> Result<(), Status> {
-    wr(buf, off, v)
 }
 
 impl V1 {
@@ -98,30 +92,30 @@ impl V1 {
                     self.install(h, host, true);
                 }
                 let mut reply = params.to_vec();
-                put(&mut reply, 0, 0)?;
-                put(&mut reply, 16, if host != 0 { h } else { 0 })?;
+                wr(&mut reply, 0, 0)?;
+                wr(&mut reply, 16, if host != 0 { h } else { 0 })?;
                 out.extend_from_slice(&reply);
                 Ok(())
             }
             // Presentation: a host window with a CAMetalLayer per guest swapchain. The HWND is
-            // only an opaque tag (window placement memory); DXMT's layer functions do the rest.
+            // not used; DXMT's layer functions do the rest.
             "_CreateMetalViewFromHWND" => {
-                let (tag, dev, vh, lh) = (rd(params, 0, 8)?, rd(params, 8, 8)?, rd(params, 16, 8)?, rd(params, 24, 8)?);
+                let (dev, vh, lh) = (rd(params, 8, 8)?, rd(params, 16, 8)?, rd(params, 24, 8)?);
                 let device = self.lookup(dev, t::TY_DEVICE, false)?;
                 self.check_new(vh, t::TY_VIEW)?;
                 self.check_new(lh, t::TY_LAYER)?;
                 let mut reply = params.to_vec();
-                put(&mut reply, 16, 0)?;
-                put(&mut reply, 24, 0)?;
-                if let Some((view, layer)) = crate::metal::window_create(device, tag) {
+                wr(&mut reply, 16, 0)?;
+                wr(&mut reply, 24, 0)?;
+                if let Some((view, layer)) = crate::metal::window_create(device) {
                     self.install(vh, view, true);
                     self.install(lh, layer, true);
                     // the view remembers its layer's handle for ReleaseMetalView
                     if let Some(o) = self.objs[t::TY_VIEW as usize].get_mut(&p::handle_index(vh)) {
                         o.aux = [p::handle_index(lh), p::handle_gen(lh)];
                     }
-                    put(&mut reply, 16, vh)?;
-                    put(&mut reply, 24, lh)?;
+                    wr(&mut reply, 16, vh)?;
+                    wr(&mut reply, 24, lh)?;
                 } else {
                     eprintln!("executor: CreateMetalViewFromHWND: no window (the guest gets no layer)");
                 }
@@ -173,7 +167,7 @@ impl V1 {
                     self.install(h, host, true);
                 }
                 let mut reply = params.to_vec();
-                put(&mut reply, 16, if host != 0 { h } else { 0 })?;
+                wr(&mut reply, 16, if host != 0 { h } else { 0 })?;
                 out.extend_from_slice(&reply);
                 Ok(())
             }

@@ -53,7 +53,7 @@ unsafe extern "C" {
     fn vfmx_event_notify(e: Obj, value: u64, cb: EventCb, ctx: *mut c_void);
     fn vfmx_event_wait(e: Obj, value: u64, timeout_ms: u64) -> i32;
     fn vfmx_on_dealloc(obj: *mut c_void, f: EventCb, ctx: *mut c_void);
-    fn vfmx_window_create(device: *mut c_void, tag: u64, view: *mut *mut c_void, layer: *mut *mut c_void) -> i32;
+    fn vfmx_window_create(device: *mut c_void, view: *mut *mut c_void, layer: *mut *mut c_void) -> i32;
     fn vfmx_window_release(view: *mut c_void, layer: *mut c_void);
     fn vfmx_layer_refresh_rate(layer: *mut c_void) -> f64;
     fn vfmx_layer_window_pixels(layer: *mut c_void) -> u64;
@@ -161,9 +161,9 @@ pub fn on_dealloc(obj: u64, f: EventCb, ctx: *mut c_void) {
 }
 
 /// A host window with a CAMetalLayer for a guest swapchain: (view, layer), each +1.
-pub fn window_create(device: u64, tag: u64) -> Option<(u64, u64)> {
+pub fn window_create(device: u64) -> Option<(u64, u64)> {
     let (mut v, mut l) = (std::ptr::null_mut(), std::ptr::null_mut());
-    let r = unsafe { vfmx_window_create(device as *mut c_void, tag, &mut v, &mut l) };
+    let r = unsafe { vfmx_window_create(device as *mut c_void, &mut v, &mut l) };
     (r == 0 && !v.is_null() && !l.is_null()).then_some((v as u64, l as u64))
 }
 /// Refresh rate in Hz for a host window's Metal layer, or zero for layers without a window.
