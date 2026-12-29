@@ -90,6 +90,7 @@ jobs:
             build/guest/Image
             build/guest/kernel.config
             build/guest/kernel.release
+            build/guest/camera-modules
       - *report
 
   fex:
@@ -112,6 +113,8 @@ jobs:
         run: scripts/build-fex-rootfs.sh 2>&1 | tee -a "$LOG"
       - name: Build the Wine audio modules
         run: scripts/build-wine-audio.sh 2>&1 | tee -a "$LOG"
+      - name: Build Wine's camera filter
+        run: scripts/build-wine-audio.sh --camera 2>&1 | tee -a "$LOG"
       - run: sudo chown -R "$(id -u):$(id -g)" build
       - uses: actions/upload-artifact@v4
         with:
@@ -121,6 +124,7 @@ jobs:
             build/guest/fex-mesa.tar
             build/guest/fex-mesa-packages.tsv
             build/wine-audio
+            build/wine-camera
       - *report
 
   guest:
@@ -155,10 +159,12 @@ jobs:
       - *report
 
   rootfs:
-    needs: [fex, x86, guest]
+    needs: [kernel, fex, x86, guest]
     runs-on: ubuntu-24.04-arm
     steps:
       - *clone
+      - uses: actions/download-artifact@v4
+        with: { name: kernel, path: build/guest }
       - uses: actions/download-artifact@v4
         with: { name: fex-eac, path: build/guest }
       - uses: actions/download-artifact@v4
@@ -170,8 +176,8 @@ jobs:
           find build -maxdepth 3 | sort
           # Artifacts do not keep file modes.
           chmod +x build/guest/vfm-input-agent build/airconv-helper/linux-aarch64/vfm-airconv
-          # The audio build is redone when its patch is newer than its output.
-          touch build/wine-audio/*
+          # Wine's modules are built again when a patch is newer than they are.
+          touch build/wine-audio/* build/wine-camera/*
       - name: Build the system image
         run: |
           mkdir -p dist

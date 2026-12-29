@@ -39,12 +39,23 @@ fn main() {
         .status()
         .expect("clang");
     assert!(ok.success(), "compiling the desktop layout collector failed");
+    let camera_obj = out_dir.join("camera_capture.o");
+    println!("cargo:rerun-if-changed=src/camera_capture.m");
+    let ok = Command::new("clang")
+        .args(["-c", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Werror", "src/camera_capture.m", "-o"])
+        .arg(&camera_obj)
+        .status()
+        .expect("clang");
+    assert!(ok.success(), "compiling the camera capture failed");
     let _ = std::fs::remove_file(&lib);
-    assert!(Command::new("ar").arg("rcs").arg(&lib).arg(&obj).arg(&display_obj).status().unwrap().success());
+    assert!(Command::new("ar").arg("rcs").arg(&lib).arg(&obj).arg(&display_obj).arg(&camera_obj).status().unwrap().success());
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=vfmnet");
     println!("cargo:rustc-link-lib=framework=AppKit");
     println!("cargo:rustc-link-lib=framework=Foundation");
+    for framework in ["AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
     println!("cargo:rustc-link-search=native={prefix}/lib");
     println!("cargo:rustc-link-lib=dylib=slirp");
     println!("cargo:rustc-env=VFM_LIBSLIRP_LIB={prefix}/lib");
