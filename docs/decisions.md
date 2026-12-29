@@ -2265,8 +2265,10 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
   ones, like Choose… in a row, squarer. Blue was tried. The owner chose gray: the changes are saved already, and nobody has to click it. Beside it is
   "Quit VRChat for this change to take effect.", close to macOS's own words, and the settings' names in small gray text under it. While VRChat starts there is
   no button, and the text says that the change takes effect next time.
-- **The bar does not cover the last row when that was in view.** The form then scrolls on as the bar appears. Elsewhere it stays where it is. At first this needed the exact end of the form: 4 points before it,
-  the bar covered the row (found by the owner).
+- **The form never moves when the bar appears** (requested by the owner). An empty space under Screenshots is always there, so at the
+  form's end the button covers nothing, with the same gap above it as below it. With 16 points more, the space was too large for the owner. Elsewhere the bar lies over the rows, which are blurred behind it. Before, the form scrolled on when its
+  last row was in view, and the owner did not want the whole form to move. The space is a part of the form and not an inset of the scroll view, because
+  the rows in an inset get no clicks **[V]**.
 - **One control shows how far a new disk is and stops it:** a ring with a stop square in it, like downloads had in the App Store. It fills while
   the size of the download is known, and turns otherwise. **[V]** The Mac's App Store still has the square's picture (`BuyButtonStop`). **[R]** Its downloads now
   have a pause button (App Store User Guide). Ours stays a stop square, because a stopped download starts again from the beginning. A ring, a separate x button and the menu side by side were tried first. No Apple example of such a row
@@ -2280,7 +2282,7 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
 
 **Consequences.** No Apple window with such a button at the bottom was found, so the place is ours and only the look is Apple's.
 **[V]** In a preview with sample data (2026-12-29): the button for one and for several settings, light and dark, without it while VRChat starts, and a click on
-it; the ring, filling and turning, and a click on it; and the ring's numbers from curl's recorded output. The form had the same height in all of these states, and stayed at its end when the bar appeared. **[U]** A real session and a real
+it; the ring, filling and turning, and a click on it; and the ring's numbers from curl's recorded output. The form had the same height in all of these states, and moved by 0 points when the bar appeared and went, at its start, its end and between. **[U]** A real session and a real
 download.
 
 ## ADR-0076 — A new disk's download is in its sheet (requested by the project owner, 2026-12-29)
