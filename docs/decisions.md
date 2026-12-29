@@ -1442,6 +1442,8 @@ Signing in to Steam and starting VRChat on an added disk were not tested.
 The project owner wants the microphone to carry only the player's voice, without background noise
 or other people talking, and to set its gain. They asked for Apple's frameworks.
 
+**[V]** Since 2026-12-29 there is no noise gate any more (ADR-0068). The rest of this record is as it was.
+
 **[V]** Three effect units run on the host after the echo canceller: `AUSoundIsolation`,
 `AUDynamicsProcessor` as a noise gate and `AUPeakLimiter` for the gain. They are plain effects
 that own no audio device. Apple's voice-processing I/O unit, which made other apps 16 dB quieter
@@ -1681,34 +1683,18 @@ guest's pointer is free. They are gone during mouse-look.
   camera's choices, in a test window of 1100 × 640 points with a still picture in place of the game.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
-- **The microphone's field** has no title. It is 350 points wide, with a slider at the left and the sound in the rest (400 points
-  were too wide for the owner and 304 too narrow, 2026-12-27).
-  With the bar and the gap beside it, that is the width of the settings' field, so both have their left edge at one place. The sound now is in dots (ADR-0056). The switches for
-  echo suppression, voice isolation and the automatic gain are side by side at the top right (requested by the owner,
-  2026-12-27). The loudest sound ends just under them, and the dots
-  around them, up to 10 points away, are blurred and dimmed. The slider is higher than the sound.
-- **The slider** is on the scale of the sound and sets the noise gate's threshold. Its gray line through the sound moves with
-  the value and can be dragged too. Dots under it are dimmed. All the way down, the gate is off and the line is gone.
-- **The slider has marks,** one for each half dB, that get clear toward the top and bottom. The one that is closest to the line grows
-  and gets the line's color, in 0.1 seconds, when it has been the closest for 0.12 seconds. So none gets long while the slider
-  goes fast. The one before gets short at once, without that wait (requested by the owner, 2026-12-27). The trackpad ticks at each mark that gets
-  the closest, and the slider rests only where one is level with the line. The marks go 25 times as fast as the
-  line, and the fingers 31 times, because the owner wanted the line slower several times. Tried before: only short marks, and one
-  long mark that stayed with the line while the short ones passed it. With the gate off, a dim long one is at the bottom.
-- **It goes over the whole scale,** from −88 to 0 dBFS (requested by the owner, 2026-12-27). The gate went up to −20 before.
-- **The line is only a guide.** The gate compares the loudness of the whole sound, while the dots show single pitches, which
-  are quieter. Both are after the gain and before the gate.
-- **A second slider** at the right set the automatic gain's target for a day, with a gray line, while the threshold's was red. The
-  owner took it out for a fixed target (ADR-0055), and the switch of the automatic gain came back.
-- **There is no number.** One was beside the slider until the owner took it out (2026-12-27).
-- **Two fingers** that swipe up or down on the field move the threshold. Up is a
-  higher level also with natural scrolling. It has the inertia of macOS's scrolling, also down to off (requested by the owner,
-  2026-12-27; it was left out at first), and ends on a mark. A drag of a line is much faster, because the line stays under the pointer. There the
-  trackpad ticks at each 5 dB, as each dB was too much for the owner.
+- **The microphone's field** has three rows: echo suppression, voice isolation and the automatic gain, each with its icon and its name (requested by the owner, 2026-12-29,
+  after the microphone's menu in Control Center). A click on a row turns it on or off. A row that is on is a white capsule with a blue icon. The blurred game shows a little
+  through it, because a solid white was too plain for the owner. It is 86% white: 74% looked gray, and a gradient like an old glossy button. A row that is off is slightly dimmed and has nothing behind it, also under the pointer.
+  A pale capsule like the one of the camera's choices was tried first. Each row is level with an icon of the bar. The field is 176 points wide. There is no picture of the
+  sound (ADR-0056).
 - **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
   macOS 26. The gain is automatic by default (ADR-0055). Without it, the gain is the one that was set there.
 
-**Tried before:** a dial for the threshold, whose red line stayed in the middle while the marks turned under it, and before
+**Tried before:** three round switches without names over the microphone's sound, white with a blue icon while on, in a field 326 points wide (commit d13602c); a noise gate with a threshold in this field, until ADR-0068 removed it. On 2026-12-29 the threshold was a number at the top left that could be
+dragged, typed after a click and swiped (commit 6ef32ad). Before that there was a slider at the left with a mark for each half dB, whose gray line went through the sound; then a slider of the system's glass that came out of the
+number while that was held, with the thumb under the pointer and the level in a row over it, in the slider itself or in a drop of its own (commit f681ed6 has it without
+the level). There are only 17 points over the number, and a number that is dragged needs none of it. Before those: a dial for the threshold, whose red line stayed in the middle while the marks turned under it, and before
 that a white pin with the number in its head; a field of its own for the camera; dots one above the other; a threshold line that moved along a
 fixed scale and through the bars of the sound; bars that grew from the bottom, and bars for the last seconds; a higher field; a ripple around the
 whole bar; a bar that became the field; a drop in the accent color, and then icons in it.
@@ -1762,39 +1748,34 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 
 ## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
 
-The microphone's field shows the pitches from low to high, and how loud each one is now. At first each was a bar. The owner then
-gave a picture of a sound in round dots (2026-12-26), which it now is (`MicrophoneDots`): each column is a pitch, and its
-top three dots get smaller toward the tip (40, 60 and 80% from the top). The dots are 4.7 points wide, 55 columns of up to 12, each about 1.5 semitones;
-the owner found 2.9 points too fine and 5.5 a little too big. A dot grows from nothing when it appears and shrinks when it
-goes (requested by the owner, 2026-12-27). The columns stay in their places, grow up from the bottom, and get lower toward both ends. Their
-height is linear in dB, from −88 dBFS to 0 dBFS, which is 8 dB for each dot (requested by the owner, 2026-12-27; it was 6 dB before). Silence is a row of small dots. Tried before: a wave
-like Siri's in black and white, in layers, as one plain shape, moving and still; and dots that grew up and down from the
-middle, with an exponential height, full at −31 dBFS, and the high pitches shown louder.
+**No longer shown** since 2026-12-29: the owner found that it did not fit Apple's design, and asked for named switches instead (ADR-0054). The VMM still writes the
+spectrum and the levels, which nothing reads now. The rest of this record is about what there was (last in commit d13602c).
 
-**Decision.** The VMM works them out from the sound after the gain and before the noise gate (requested by the owner,
-2026-12-27; it was what the guest gets), with Accelerate's Fourier transform
+The microphone's field shows the pitches from low to high, and how loud each one is now. Since 2026-12-29 each is a thin bar that grows up and down from the
+middle, after a picture from the owner (`SoundBars`).
+
+- **60 bars**, 2 points wide (the owner wanted more than 40, and thinner ones). Silence is a row of gray dots.
+- **All sound is white.** While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (requested by the owner; commit 6ef32ad).
+- Tried on 2026-12-29, after which the owner came back to plain white bars: a second transform over 171 ms, as green, gray or blue bars behind the white ones or inside them; 15 to
+  113 bars, from 14 points to one pixel wide; and gray pills with lighter ones inside, with and without a glow (commits b58fdde to cd849e2).
+- **The height is not a scale.** It goes from −80 to −15 dBFS with an exponent of 1.8, and a bar's difference from its neighbours counts 1.8 times. Without
+  that, speech was one smooth hill and not like the picture. The colors use the real levels.
+- **A bar rises within about 0.03 s and sinks within about 0.13 s.**
+
+**Tried before:** plain bars from the bottom, and a wave like Siri's in black and white, in layers, as one plain shape, moving and still. From 2026-12-26 round dots from another
+picture of the owner's, 55 columns of up to 12, linear in dB; and from 2026-12-28 the same dots as a fountain with gravity and air resistance, which the pointer, clicks and the
+threshold's line could push (712c8ae).
+
+**Decision.** The VMM works them out from the sound after the gain, which is what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
 
-- 40 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
+- 60 bands (40 until 2026-12-29) of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
   than the transform can tell apart, so neighbours there look alike.
 - The window shows all pitches on the same scale.
 - The file still has no samples. It is in a private folder, and the guest cannot read it.
-- **The sound is a fountain** (requested by the owner, 2026-12-28), and no longer columns with a tip of three smaller dots. The
-  dots stay round and in their places, and only their size changes, to that of the water at each. Each column shoots water straight
-  up, just fast enough to get as high as the pitch is loud, and it falls back. Gravity is 170 dots/s². The air's resistance
-  grows with the square of the speed, and slows small drops down more. So that the water can fall by itself, the analysis
-  no longer limits how fast a band gets quieter (it was 60 dB in a second). Tried before: a short loud sound as one big
-  drop that broke near the top into small ones, which spread to the sides. The owner found that too much.
-- **The water can be played with** (requested by the owner, 2026-12-28). The pointer is a disc for the water, 4 dots wide, that it bounces off, and at
-  the bottom it splashes, also in silence. Half a second after its last move it is gone, so that it hides no sound. The noise gate's
-  line is like a sieve (requested by the owner): while it moves, whether by a drag, its slider or two fingers, it takes the water along
-  that it meets, and the water trickles down through it. Where and how much changes at random, because holes at fixed places looked like a comb. What it throws up falls back on it and drains.
-  All other water goes through the line at rest. A click shoots the big drop that broke apart, which the sound no longer does, up to the place of the click, but at least
-  3 dots over the sound there. Only the pointer and a click move water to the sides.
-- **Over the sound there are 8 more rows of dots, beside it 8 columns at the left and 2 at the right, and under it 2 rows**, up to the field's edges, so that thrown water does not vanish (requested by the owner,
-  2026-12-28). The sound still ends at the 12th dot. Water bounces softly off the top and the sides.
-  The bottom row of the sound stops the water, but beside it the water falls on to the field's bottom, runs along under the sound and drains.
-  Toward these edges the dots fade into the background (requested by the owner). Right behind each round switch the dots are blurred and dimmed, but not around it. Behind the slider's marks they are not blurred, but dim (requested by the owner).
+
+**[V]** SwiftUI's canvas showed the bars 16 points too high in 1 of 140 frames, because it keeps only the part that is drawn on and that changed its size. With something almost clear all over
+it, there was none in 700.
 
 **[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
 through the whole chain, the shape followed the words and was flat in silence.
@@ -1886,6 +1867,8 @@ people with older systems to have it.
 
 ## ADR-0060 — Widgets for pictures and play time (requested by the project owner, 2026-12-26)
 
+Withdrawn by ADR-0070.
+
 The owner wants widgets with the pictures of the screenshots folders, and a calendar of the days VRChat was played,
 colored by how long. The calendar counted launches at first, and the owner chose the time of all sessions of a day.
 The pictures are the user's own and photos from Knowbody Online, mixed at random. A setting shows only one kind.
@@ -1955,6 +1938,8 @@ Measurements are in `docs/measurements/2026-12-27-microphone-quality.md`.
 
 ## ADR-0062 — An app for the pictures, and artworks from the repository (requested by the project owner, 2026-12-27)
 
+Withdrawn by ADR-0070.
+
 The owner wants a small app that opens with a click on the *Pictures* widget: a viewer for screenshots and artworks,
 after the look of macOS's Clock, where the user also chooses what the widget shows. The owner also asked whether artworks
 could come from the repository, so that they can change without a release.
@@ -2005,10 +1990,13 @@ on a widget on the desktop.
 
 ## ADR-0063 — Uninstall from the app's menu (requested by the project owner, 2026-12-27)
 
+Withdrawn by ADR-0074. The launcher still puts its menu back after each event.
+
 **Context.** The package (ADR-0047) is for people who do not use Terminal, but removing the app needed a command.
 Moving the app to the Trash leaves the guest disks behind, which take many gigabytes, without a word about them.
 
-**Decision.** **VRChat → Uninstall VRChat for Mac…** is in the launcher's menu and in the game window's.
+**Decision.** **VRChat → Uninstall VRChat for Mac…** is in the launcher's menu and in the game window's. (Since ADR-0069 it is a
+button at the bottom of Settings instead, so the game window's process no longer asks for it.)
 
 - **The launcher asks and starts the work.** The game window's process handles guest data, so its command only posts
   an event, as for Settings. At worst, a guest that controls it can make the question appear.
@@ -2060,6 +2048,8 @@ guest's own pages are 4 KiB either way, as FEX needs.
 **[U]** Not tried: busy instances and other chips. Measure again if something needs 4 KiB alignment.
 
 ## ADR-0065 — A guide of three pages on the website (requested by the project owner, 2026-12-28)
+
+Replaced by ADR-0071.
 
 **Context.** The guide was one page (ADR-0037) about installing and signing in. For the camera, other ways to install and
 how the app works it linked to Markdown files on GitHub, which are written for developers. The owner asked for several
@@ -2126,3 +2116,216 @@ Wine that changed. With another series the app uses Valve's modules again. VRCha
 change while it runs, because VRChat reads it once ([audio](audio.md)).
 
 **[V]** Results are in [2026-12-29](measurements/2026-12-29-audio-modules.md). **[U]** Not tried yet: VRChat with these modules.
+
+## ADR-0068 — No noise gate of our own (requested by the project owner, 2026-12-29)
+
+**Context.** ADR-0050 added a noise gate, which silenced the microphone below a level. VRChat has an activation threshold in its microphone settings that does the same,
+later in the same chain. With both, a player who is cut off cannot tell which one does it, and has to set two levels.
+
+**Decision.** The gate, its settings and its number in the game window are gone. Echo suppression, voice isolation and the automatic gain stay.
+
+**Consequences.**
+- One of Apple's three units is no longer needed, and the microphone reaches the game 5 ms sooner.
+- What isolation leaves of noise, and people farther away, reach VRChat. Its threshold has to silence them.
+- The automatic gain comes before VRChat's threshold, as it did before the gate, so one setting there fits quiet and loud voices **[I]**.
+- Saved levels (`noiseGate`, `noiseGateLevel`) stay in the preferences and are not read.
+- The last commit with the gate is 6ef32ad.
+
+## ADR-0069 — Settings in a window of its own, also during the game (requested by the project owner, 2026-12-29)
+
+**Context.** The game window had a bar of Liquid Glass at its top right, with fields for the settings and the microphone and a list for the camera (ADR-0048, ADR-0053,
+ADR-0054). After many designs of the microphone's field, the owner wanted none of that, but one ordinary window like the one before the first launch.
+
+**Decision.** The Settings window has all settings and opens over the running game with Settings… (Command-comma). Nothing is drawn over the game any more. This replaces the parts of
+ADR-0048, 0053, 0054, 0056 and 0058 about the game window's panel.
+
+- **Microphone and Camera come first.** Echo suppression, voice isolation and the automatic gain are the Mac's switches, without icons. What each does is in its
+  tooltip: a line under each title was too much for the owner. *On 2026-12-29 short lines were tried again, under these switches, the camera's quality and
+  every other setting, and all removed again by the owner. Two names are Apple's way of saying it: "Voice Isolation", as in Control Center, and "Automatically adjust volume", like "Automatically adjust brightness" in Displays.*
+- **The microphone and the camera are saved at once,** because the running game follows them and a player wants to hear the difference. Everything else needs Apply, as before,
+  because it may need another launch. There is no Cancel or Close button: the window's own button and
+  Command-W close it, and drop what was not applied (requested by the owner).
+- **Uninstall…** is at the bottom of Settings, and no longer in the menus (requested by the owner).
+- **Before the first launch** the window has only what it had (ADR-0058), so there is no Uninstall yet.
+- **The buttons for the pictures and the website** are gone (ADR-0070).
+- **The way to it is only the menu or Command-comma.** During mouse-look the menu bar cannot be reached with the pointer, but the shortcut works.
+
+- **A new disk is made in a sheet** with a name, a size and Create, like Disk Utility's, because the owner found the row that turned into a
+  name field unlike Apple's. It suggests a free name and the recommended size, from a menu of the sizes that fit. A row under the disks shows its
+  progress and has Cancel.
+- **After a failed launch,** Open Settings in the alert opens this window too.
+
+**What went with the panel.** Its library, the settings' socket, the copies of the game's picture for its color, the ripple and the blur, and the levels and spectrum of the
+microphone that only it read. The sandboxed process of the game window can no longer ask for changes of the settings at all. It still may not write the file with the
+sound's settings (`VFM_AUDIO_SETTINGS`). The empty toolbar that gives the game window its corners is now in `window.m`. The last commit with the panel in use is
+358ab28, and with its code dc47cd1.
+
+**[V]** In a preview with sample data, each switch was saved at once, the first launch's window was as before, Return in the sheet started a new disk, and
+Escape did not. The window over the running game is still to be tested.
+
+## ADR-0070 — No widgets and no picture viewer (requested by the project owner, 2026-12-29)
+
+**Context.** The app had two widgets (ADR-0060) and *VRChat Pictures* with photos by VRChat players (ADR-0062). The owner wants the app to be plain VRChat,
+without extras.
+
+**Decision.** All of it is gone: the widgets, the viewer, the photos with their license, and the download of new ones. The app no longer counts
+the play time or copies screenshots. **Help → Screenshots Folder** opens the folder in Finder, beside the logs. The game window's process can only ask for that,
+and the launcher knows which folder it is.
+
+- **Version 0.1.5 was released with them.** An update removes the widgets with the old app. The folder `Application Support/VRChat for Mac/Widgets` stays, with the
+  play time and copies of up to 30 screenshots, until the app is uninstalled. `uninstall.sh` and the cask still remove what those versions left.
+- **The photos stay in the repository's history** and in the releases up to 0.1.5, under CC BY-SA 4.0 with their credits.
+
+## ADR-0071 — One page for the guide (requested by the project owner, 2026-12-29)
+
+**Context.** The guide had three pages (ADR-0065). The owner found "Getting started" confusing: people come to learn how to install the app.
+
+**Decision.** `site/guide.html` is the whole guide and is called **Install VRChat for Mac**.
+
+- **It follows the installation in five numbered steps,** from the installer to the first sign-in in VRChat.
+- **Each setting is explained where it appears:** the four of the first launch under the picture of their window, and the others in one section after
+  the steps. A setting that is added, renamed or removed in the app has to change there too.
+- **Only what most people need comes after that:** a few problems, and how to remove the app. How the app works, the installer's options and building from
+  source are for developers, and are in the README and `docs/`. The home page answers the common questions.
+- **Old links go on working,** as in ADR-0065. The anchors `open-anyway`, `accessibility` and `first-launch` are on the page. Do not remove them.
+  The other two pages were online for less than a day, so nothing leads on from them.
+- **There is still no build step.** `scripts/check-site.py` finds broken links and anchors, and links to documents on GitHub.
+
+**Consequences.** A push to `main` publishes the page at once, but it describes the Settings window of ADR-0069, which releases up to v0.1.5 do not have.
+Publish both together. The camera (ADR-0066) is not in those releases either.
+
+## ADR-0072 — Settings are saved at once, without Apply and Reset (requested by the project owner, 2026-12-29)
+
+*ADR-0075 changes the look and the words of Quit & Reopen.*
+
+**Context.** The Settings window had Apply, a question after it, and Reset. The owner asked how Apple would do it. System Settings saves
+each change as it is made. It has no button that resets everything, and macOS offers to quit and reopen an app that has to start again
+to use a new permission.
+
+**Decision.**
+- **Each change is saved at once.** The launcher checks it as before. If it refuses, the form shows the saved settings again and why.
+- **A typed number is saved with Return, when the user leaves the field and when the window closes,** not with each digit. One that is not
+  possible becomes the nearest that is, with a message.
+- **Quit & Reopen appears at the bottom** while the running session has other settings than the saved ones, and the text beside it names
+  them. The microphone and the camera change at once, so they never bring it up. It replaces the note "Applies next
+  launch" under each section and the question after Apply. It ends the session like Quit, and starts again as if the user had opened the
+  app while it shuts down. It looks like the form's other buttons, not blue or large, because the changes are saved already. Nobody has to use it: the next launch has the settings too. While VRChat starts, there is only the text.
+- **No Reset.** No setting names a recommended value (ADR-0077).
+- **The first launch keeps Launch VRChat,** which saves what the window shows.
+
+**Consequences.** Cancel is only where something is started that can be stopped: in the sheet for a new disk, and while a disk is created.
+**[V]** In a preview with sample data (2026-12-29): a number being typed was not saved, and was with Return, on leaving the field and on closing
+the window; 2 GB of memory became 8, and a capacity that does not fit became one that does. **[U]** Quit & Reopen with a real session.
+
+## ADR-0073 — A new disk's progress is in the row of the disk (requested by the project owner, 2026-12-29)
+
+*Replaced by ADR-0076: the progress is in the sheet.*
+
+**Context.** While a disk was created, Settings had one row more, with a step, a spinner and Cancel (ADR-0069). The owner did not like
+the extra row.
+
+**Decision.** The row **Disk to use** shows it: the new disk is "Creating…" there, with a small spinner beside it, whose tooltip is the step.
+In its menu, **Stop Creating** takes the place of **New Disk…**, because one disk is created at a time. If the disk cannot be created, an
+alert says why and has **Show Log**. It waits until Settings opens if the window is closed.
+
+## ADR-0074 — No uninstaller in the app (requested by the project owner, 2026-12-29)
+
+**Context.** Uninstall was in the app's menus (ADR-0063), then in Settings. Apple's guidelines describe Settings as general options that
+are rarely changed, and Uninstall is an action. Apple tells people to use an app's uninstaller if there is one, and to drag the app to the Trash
+otherwise. Parallels Desktop has none, and leaves its virtual machines on the Mac.
+
+**Decision.** The app has no Uninstall. People drag it to the Trash. `uninstall.sh` stays for Terminal, without `--from-app`, and the app no
+longer carries it. Homebrew's commands stay as they are.
+
+**Consequences.** Dragging the app to the Trash leaves the guest disks, which can take many gigabytes, and the app cannot say so at that moment. The guide
+shows the folder to remove with it.
+
+## ADR-0075 — The look of Quit & Reopen, and a stop button for a new disk (requested by the project owner, 2026-12-29)
+
+*ADR-0076 replaces the ring and its row, and the button Download.*
+
+**Context.** The owner doubted that Quit & Reopen at the bottom of Settings and the way a new disk is created are Apple's way, and asked to
+verify both. Compared with Apple's Human Interface Guidelines and the interface texts in macOS 26.6:
+
+- **[V]** Privacy & Security has the button "Quit & Reopen" with "Later" and "You can choose to quit “%@” now, or do it on your own later."
+  (`SecurityPrivacyExtension.appex`, `HomePrivacySettingsExtension.appex`). Language & Region asks the same way ("Relaunch Now", "Don’t
+  Relaunch"), as does the Settings window that macOS gives to iPad apps for the window size ("Relaunch App", "Not Now", `UIKitMacHelper`).
+  **[I]** From these texts, it is a question when the setting changes. No example of a button that stays in the window was found for an app.
+- **[V]** Feedback Assistant has only a text: "Changes take effect next time you open Feedback Assistant."
+- **[V]** The guidelines: a spinner suits a background operation or a place next to a control; show how much is done when it is known; let
+  people stop it with a button; use a sheet to ask for what an action needs. A pop-up button is for choices, and a pull-down button for
+  actions. Apple's print dialog still has Add Printer in its pop-up menu of printers.
+
+**Decision.**
+- **Quit & Reopen stays at the bottom of Settings.** A question at each change, like macOS's, was built and tried. The owner preferred the button, but not
+  its look.
+- **It has the shape and size of an alert's button, in gray:** a capsule, at the end of the bar. macOS 26 makes large buttons round, and small and medium
+  ones, like Choose… in a row, squarer. Blue was tried. The owner chose gray: the changes are saved already, and nobody has to click it. Beside it is
+  "Quit VRChat for this change to take effect.", close to macOS's own words, and the settings' names in small gray text under it. While VRChat starts there is
+  no button, and the text says that the change takes effect next time.
+- **The bar does not cover the last row when that was in view.** The form then scrolls on as the bar appears. Elsewhere it stays where it is. At first this needed the exact end of the form: 4 points before it,
+  the bar covered the row (found by the owner).
+- **One control shows how far a new disk is and stops it:** a ring with a stop square in it, like downloads had in the App Store. It fills while
+  the size of the download is known, and turns otherwise. **[V]** The Mac's App Store still has the square's picture (`BuyButtonStop`). **[R]** Its downloads now
+  have a pause button (App Store User Guide). Ours stays a stop square, because a stopped download starts again from the beginning. A ring, a separate x button and the menu side by side were tried first. No Apple example of such a row
+  was found.
+- **No row changes its height, and none is added.** While a disk is downloaded, the ring is the only addition, and its tooltip names the disk and says how much is
+  downloaded. The menu's choice has the disk's name and capacity like the others, without "Creating…". A capacity that Linux
+  could not apply and a screenshots folder that it could not open are short gray notes before the control, in the same line.
+- **A new disk is "downloaded", not "created".** That is what takes the time and what people wait for, so the sheet has **Download**, and the tooltip and the
+  alert say the same.
+- **New Disk… and Delete… stay in the menu of disks,** although the guidelines prefer another control for actions. New Disk… is like Add Printer.
+
+**Consequences.** No Apple window with such a button at the bottom was found, so the place is ours and only the look is Apple's.
+**[V]** In a preview with sample data (2026-12-29): the button for one and for several settings, light and dark, without it while VRChat starts, and a click on
+it; the ring, filling and turning, and a click on it; and the ring's numbers from curl's recorded output. The form had the same height in all of these states, and stayed at its end when the bar appeared. **[U]** A real session and a real
+download.
+
+## ADR-0076 — A new disk's download is in its sheet (requested by the project owner, 2026-12-29)
+
+*ADR-0078 moves the download to a row of Settings, and so removes Hide and the menu's Downloading… The typed capacity, Create and the menu's plain names stay.*
+
+**Context.** The owner knew the ring with the stop square from Apple's downloads, but doubted its place. In the App Store it takes the place of the button of the app that
+is downloaded. Here it was beside a menu of disks, which already had the new disk as its choice, and it appeared far from the button that started the download.
+
+**Decision.**
+- **The sheet that asks for the disk then shows its download:** a bar, the percentage and **Cancel**, as Disk Utility shows its work in the sheet that asked for it. The
+  bar moves back and forth while the size is unknown. The sheet closes when the disk is ready. If the download fails, it closes and an alert says why.
+- **Hide** closes the sheet and the download goes on, because macOS closes no window that has a sheet open. "Continue Download in Background", as macOS says for languages to
+  translate, was tried, and the owner did not like it. In the menu of disks, **Downloading “disk-2”…** then takes the place of **New Disk…** and opens the sheet again.
+- **The rows of Settings show nothing of it.** The disk to use stays the old one until the new one is ready. The launcher then chooses the new one, unless the user has
+  chosen another one since.
+- **The capacity is typed,** as in Settings. The owner did not want to select it from a menu. It starts with the recommended one, and Create says if it does not fit.
+- **The menu of disks has only names.** The owner did not want the capacity beside them, and the row below has it.
+- **The button is Create** (the owner's choice, after Download was tried). The text above it says that Linux is downloaded.
+
+**Consequences.** **[V]** In a preview with sample data (2026-12-29): a capacity that is too large, one that is no number, Return in both fields, the bar in both forms, light and dark,
+going on in the background and opening the sheet again, the new disk as the disk to use, a failure, and Escape before and during the download. No row changed its height.
+**[U]** A real download.
+
+## ADR-0077 — CPU cores with arrows (requested by the project owner, 2026-12-29)
+
+**Context.** The menu of CPU cores (ADR-0058) had "6 (recommended)" and "10 (all)". The owner doubted that it is Apple's way.
+
+**Decision.** The row has the number and the Mac's stepper, which stops at the least that VRChat needs and at all of the Mac's cores. An Automatic choice, as Logic Pro has for its
+threads, was proposed, and the owner did not want it. **Recommended values are gone** from Settings, its tooltips and the guide (the owner: not needed). A new Mac still starts with them.
+
+**Consequences.** **[V]** In a preview (2026-12-29): each click was saved, the arrows stopped at 6 and 10 on the M1 Max, and the row kept its height.
+
+## ADR-0078 — A new disk's download takes the place of the menu of disks (requested by the project owner, 2026-12-29)
+
+**Context.** Settings cannot close while a sheet is open, so the sheet with the download (ADR-0076) needed Hide, and then a way to open it again, which was hard to find. A small
+window like Finder's was built next. Before trying it, the owner proposed to turn the row **Maximum data capacity** into the progress bar. In the preview, the owner then found
+that the download and the capacity do not belong together.
+
+**Decision.** The sheet closes with Create. While the disk is made, the row **Disk to use** has the percentage, a bar and a button that stops it. That
+is where New Disk… was chosen. Between the bar and the button, the percentage left a gap that the owner did not like. Before and after the download itself, the bar moves back and forth without a percentage.
+The title is "Creating “disk-2”…" all the time, like the button Create. "Downloading “disk-2”" was wrong, as what is
+downloaded is an image and not the disk. "Downloading disk image…" was tried too, and a title for each of the installer's steps, which changed too often (all by the owner). The gray text before the bar says the current task instead:
+"Preparing", "Downloading 42%", then "Unpacking". It follows the first word of the installer's steps, so `install.sh` has a step for the unpacking. The row and its title stay where they are. The capacity below is then the new disk's, and is locked. The menu and
+the capacity of the disk in use return when the download ends. Settings can close meanwhile. If the download fails, the launcher's alert says why and has **Show Log**,
+also with Settings closed.
+
+**Consequences.** Another disk cannot be chosen, deleted or added for that time, about a minute. Nor can the capacity of the disk in use be seen or changed (both requested by the owner). **[V]** In a preview with the real code that
+follows the installer and an installer that only pretends (2026-12-29): the bar in both forms, light and dark, a long name, the button that stops it, the new disk as the disk to use, the capacity
+before, meanwhile and after, and a failure. The real `install.sh --disk-only` with a small image from `--release-files` prints these steps. The form had the same height throughout. **[U]** A real download, and the alert of the launcher.

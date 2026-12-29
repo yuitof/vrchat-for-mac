@@ -75,7 +75,7 @@ It is not an official port. VRChat, Steam and EAC are installed by the user thro
   website links to (ADR-0047). `install.sh` installs the latest release, `install.sh --from-source`
   builds locally, `uninstall.sh` removes everything (ADR-0031). No LLVM is compiled (ADR-0030).
 - `scripts/check-proton.py`: tell whether Valve changed the Wine source that our modules replace or call (ADR-0067).
-- `scripts/check-site.py`: check the website's links and anchors and the order of the guide's pages (ADR-0065).
+- `scripts/check-site.py`: check the website's links and anchors (ADR-0071).
 - Prebuilt image locally: `scripts/build-rootfs.sh --image FILE`. Test it as a separate instance
   (`VFM_INSTANCE=name`); never overwrite the default instance's disk.
 

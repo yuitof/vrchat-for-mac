@@ -361,7 +361,7 @@ mod tests {
             .id;
         let file = std::env::temp_dir().join(format!("vfm-audio-settings-{}", std::process::id()));
         let configure = |settings: &str| fs::write(&file, settings).unwrap();
-        configure("volume 0\necho off\nisolation off\ngate off\ngain 0\n");
+        configure("volume 0\necho off\nisolation off\ngain 0\n");
         let bridge = Bridge::start(Some(file.clone())).unwrap();
         thread::sleep(5 * TICK); // for the first inventory
         let open = |operation: u8| {
@@ -409,18 +409,16 @@ mod tests {
             eprintln!("{settings:?}: {db:.1} dBFS");
             db
         };
-        let off = level("volume 0\necho off\nisolation off\ngate off\ngain 0\n");
-        let isolated = level("volume 0\necho off\nisolation on\ngate off\ngain 0\n");
-        let gated = level("volume 0\necho off\nisolation off\ngate -20\ngain 0\n");
-        let boosted = level("volume 0\necho off\nisolation off\ngate off\ngain 6\n");
-        let quieter = level("volume -12\necho off\nisolation off\ngate off\ngain 0\n");
-        let malformed = level("volume 0\necho off\nisolation on\ngate");
+        let off = level("volume 0\necho off\nisolation off\ngain 0\n");
+        let isolated = level("volume 0\necho off\nisolation on\ngain 0\n");
+        let boosted = level("volume 0\necho off\nisolation off\ngain 6\n");
+        let quieter = level("volume -12\necho off\nisolation off\ngain 0\n");
+        let malformed = level("volume 0\necho off\nisolation on\ngain");
         done.store(true, Ordering::Relaxed);
         player.join().unwrap();
         fs::remove_file(&file).unwrap();
         assert!((off + 30.0).abs() < 2.0, "{off}");
         assert!(isolated < off - 20.0, "{isolated}");
-        assert!(gated < -90.0, "{gated}");
         assert!((boosted - off - 6.0).abs() < 1.0, "{boosted}");
         assert!((quieter - off + 12.0).abs() < 1.0, "{quieter}");
         assert!((malformed - quieter).abs() < 1.0, "{malformed}");

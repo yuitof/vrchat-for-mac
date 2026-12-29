@@ -58,6 +58,16 @@ final class InstallerOutput: @unchecked Sendable {
         }
     }
 
+    /// How much of the current download is done. curl writes its progress bar again and again after a carriage return, and
+    /// ends the line when it has the file.
+    var fraction: Double? {
+        lock.withLock {
+            guard let bar = String(decoding: partial, as: UTF8.self).split(separator: "\r").last(where: { $0.hasSuffix("%") }),
+                  let percent = bar.dropLast().split(separator: " ").last.flatMap({ Double($0) }) else { return nil }
+            return min(max(percent / 100, 0), 1)
+        }
+    }
+
     /// Closes the log and returns the installer's last error lines.
     func finish() -> String {
         lock.withLock {

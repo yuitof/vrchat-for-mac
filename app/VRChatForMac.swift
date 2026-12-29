@@ -125,7 +125,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     static let shared = Runtime()
-    static let defaultScreenshotsFolder = Screenshot.defaultFolder
+    static let defaultScreenshotsFolder = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Pictures/VRChat", directoryHint: .isDirectory).path
 
     /// Set when the user starts VRChat from the first-run Settings window.
     private static let completedFirstRunSetupKey = "completedFirstRunSetup"
@@ -152,10 +153,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         didSet { updateSplashVisibility() }
     }
     @Published private(set) var startup = Startup.inProgress {
-        didSet {
-            updateSplashVisibility()
-            updatePlaying()
-        }
+        didSet { updateSplashVisibility() }
     }
     @Published private(set) var milestone = Milestone.checkingLauncherFiles
     @Published private(set) var running = false
@@ -167,18 +165,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var vm: Process?
     private var cameraPermission: CameraPermission?
     private var audioFile: AudioSettingsFile?
-    /// Answers the game window's sidebar while the virtual machine runs.
-    private var settingsServer: SettingsServer?
-    private static let maximumScreenshotsFolders = 8
-    /// The default folder, the saved one and those the user chose in this launcher's panel, if they
-    /// still exist. The sidebar lists them and can save no others.
-    private var screenshotsFolders: [String] {
-        Screenshot.folders(.standard)
-    }
     private weak var folderPanel: NSOpenPanel?
-    private let widgets = WidgetExport()
-    /// The game is open from its first window until it closes or restarts, or the VM shuts down.
-    private func updatePlaying() { widgets.setPlaying(startup == .ready && !stopping) }
     private var missionControl: MissionControlObserver?
     private var readiness: Task<Void, Never>?
     private var gameLaunch: Process?
@@ -192,7 +179,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var settingsToken: Int32?
     private var clearCacheToken: Int32?
     private var steamSignOutToken: Int32?
-    private var uninstallToken: Int32?
     private var logTokens: [Int32] = []
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow? {
@@ -228,18 +214,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
     private var signInPresentation: Task<Void, Never>?
     private var stopping = false {
-        didSet {
-            updateSplashVisibility()
-            updatePlaying()
-        }
+        didSet { updateSplashVisibility() }
     }
     private var quitPending = false
     private var quitAfterShutdown = false
     private var reopenAfterShutdown = false
     private var forceStartupShutdown = false
     private var signingOutOfSteam = false
-    private var uninstalling = false
-    private var uninstallAlert: NSAlert?
 
     /// Set by scripts/build-app.sh: a release's version, or the last release and the commit.
     private static let buildVersion = Bundle.main.object(forInfoDictionaryKey: "VFMBuildVersion") as? String
@@ -300,10 +281,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let coming = preferences.string(forKey: Self.comingDiskKey), Self.validInstanceName(coming),
            isDisk(diskURL(coming)) { useDisk(coming) }
         launchConfiguration = savedConfiguration
-        guestDisks.useDisk = { [weak self] in self?.useDisk($0) }
+        guestDisks.ended = { [weak self] in self?.newDiskEnded($0, $1) }
     }
 
-    /// The disk that is being created, if it is to be used when it is ready.
+    /// The disk that is being downloaded. It becomes the disk to use when it is ready, unless the user chooses another one
+    /// before.
     private static let comingDiskKey = "comingDisk"
 
     private func useDisk(_ name: String) {
@@ -418,15 +400,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             disks: disks.map(guestDisk),
             // No disk has an empty name.
             newDisk: guestDisk(""),
-            diskAddition: guestDisks.addition,
+            download: guestDisks.download,
             saved: saved,
             cameraQuality: savedCameraQuality,
             audio: savedAudio,
-            defaults: defaultConfiguration,
-            defaultCameraQuality: Self.defaultCameraQuality,
             active: activeConfiguration,
+            canReopen: canReopen,
             diskExpansionFailed: diskExpansionFailed,
-            screenshotsFolders: screenshotsFolders,
             screenshotsUnavailable: screenshotsUnavailable
         )
     }
@@ -442,18 +422,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             return "\(warning). Choose another maximum data capacity."
         }
         return nil
-    }
-
-    /// The settings a new installation has on this Mac, for the saved disk.
-    private var defaultConfiguration: VMConfiguration {
-        VMConfiguration(
-            instance: savedConfiguration.instance,
-            cpus: host.defaultCPUs,
-            vcpuQoSEnabled: Self.defaultVcpuQoSEnabled,
-            memoryGiB: host.defaultMemoryGiB,
-            screenshotsFolder: Self.defaultScreenshotsFolder,
-            diskCapacityGiB: savedConfiguration.diskCapacityGiB
-        )
     }
 
     func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) -> String? {
@@ -573,15 +541,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         settingsWindow?.close()
     }
 
-    func confirmSettingsApply() async -> Bool {
-        guard let settingsWindow else { return false }
-        let alert = NSAlert()
-        alert.messageText = SettingsConfirmation.message
-        alert.addButton(withTitle: SettingsConfirmation.permit)
-        alert.addButton(withTitle: SettingsConfirmation.keepEditing).keyEquivalent = "\u{1b}"
-        return await alert.beginSheetModal(for: settingsWindow) == .alertFirstButtonReturn
-    }
-
     func chooseScreenshotsFolder(from current: String) async -> String? {
         if let folderPanel {
             folderPanel.makeKeyAndOrderFront(nil)
@@ -603,19 +562,20 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             NSApp.activate()
             response = await panel.begin()
         }
-        guard response == .OK, let folder = panel.url?.path else { return nil }
-        if !screenshotsFolders.contains(folder) {
-            // The default folder is always listed.
-            let others = screenshotsFolders.dropFirst() + [folder]
-            UserDefaults.standard.set(Array(others.suffix(Self.maximumScreenshotsFolders - 1)),
-                                      forKey: "screenshotsFolders")
-        }
-        return folder
+        return response == .OK ? panel.url?.path : nil
     }
 
-    /// VRChat keeps running while the disk is created. The installer would update a disk that exists.
+    /// The folder of the running session, or of the next one.
+    func openScreenshots() {
+        let folder = URL(filePath: (activeConfiguration ?? savedConfiguration).screenshotsFolder, directoryHint: .isDirectory)
+        // Before the first launch, the default folder is not there yet.
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if !NSWorkspace.shared.open(folder) { NSSound.beep() }
+    }
+
+    /// VRChat keeps running while the disk is downloaded. The installer would update a disk that exists.
     func addGuestDisk(_ disk: NewGuestDisk) -> String? {
-        guard !guestDisks.isAdding else { return "Another guest disk is being created." }
+        guard guestDisks.download == nil else { return "Another guest disk is being downloaded." }
         guard Self.validInstanceName(disk.name), disk.name.count <= SettingsDraft.NewDisk.maximumNameLength else {
             return "Guest disk names use lowercase letters, digits and hyphens."
         }
@@ -623,11 +583,35 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             return "A guest disk named “\(disk.name)” already exists."
         }
         if let warning = guestDisk("").fitting(disk.capacityGiB).warning {
-            return "\(warning). Choose another maximum data capacity."
+            return "\(warning)."
         }
-        guestDisks.add(disk)
-        chooseComingDisk(true)
+        do {
+            try guestDisks.add(disk)
+        } catch {
+            return "The installer did not start. \(error.localizedDescription)"
+        }
+        UserDefaults.standard.set(disk.name, forKey: Self.comingDiskKey)
         return nil
+    }
+
+    func stopDownload() async { guestDisks.stop() }
+
+    private func newDiskEnded(_ name: String, _ end: GuestDisks.End) {
+        switch end {
+        case .ready:
+            if UserDefaults.standard.string(forKey: Self.comingDiskKey) == name { useDisk(name) }
+        case .stopped:
+            break
+        case .failed(let reason):
+            let alert = NSAlert()
+            alert.messageText = "“\(name)” couldn’t be created"
+            alert.informativeText = reason
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Show Log")
+            Task {
+                if !(await firstButtonChosen(in: alert)) { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
+            }
+        }
     }
 
     func deleteGuestDisk(_ name: String) async -> String? {
@@ -701,154 +685,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         }
     }
 
-    /// Not while the installer replaces the app: it would finish after the uninstaller.
-    var canUninstall: Bool { updater == nil && !stopping && !signingOutOfSteam && !uninstalling }
-
-    /// Asks, then quits and leaves the rest to the uninstaller that the app carries (ADR-0063).
-    func uninstall() async {
-        if let uninstallAlert {
-            NSApp.activate()
-            uninstallAlert.window.makeKeyAndOrderFront(nil)
-            return
-        }
-        guard canUninstall else { return }
-        let alert = NSAlert()
-        uninstallAlert = alert
-        defer { uninstallAlert = nil }
-        if installedWithHomebrew {
-            let command = "brew uninstall --cask vrchat-for-mac"
-            alert.messageText = "Use Homebrew to uninstall VRChat for Mac"
-            alert.informativeText = "You installed it with Homebrew. Quit VRChat, then enter this command in Terminal:\n\n"
-                + "\(command)\n\nTo remove the guest disks too, add --zap to the command."
-            alert.addButton(withTitle: "Copy Command")
-            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-            guard await firstButtonChosen(in: alert) else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(command, forType: .string)
-            return
-        }
-
-        let disks = availableInstances
-        alert.messageText = "Uninstall VRChat for Mac?"
-        alert.informativeText = "VRChat quits, and the app moves to the Trash. Its settings and logs are deleted. "
-            + "Your screenshots stay where they are."
-        if !disks.isEmpty {
-            let size = ByteCountFormatter.string(fromByteCount: disks.reduce(0) { $0 + diskUsage($1) }, countStyle: .file)
-            let names = disks.count == 1 ? "guest disk" : "\(disks.count) guest disks"
-            alert.informativeText += "\n\nThe \(names) with your Steam sign-in and VRChat can stay for a later installation."
-            alert.showsSuppressionButton = true
-            alert.suppressionButton?.title = "Move the \(names) to the Trash too (\(size))"
-            alert.suppressionButton?.state = .on
-        }
-        alert.addButton(withTitle: "Uninstall").hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        // VRChat can quit or update in the meantime.
-        guard await firstButtonChosen(in: alert), canUninstall else { return }
-
-        let uninstaller = Process()
-        uninstaller.executableURL = URL(fileURLWithPath: "/bin/sh")
-        uninstaller.arguments = [Installer.workspace.appending(path: "uninstall.sh").path,
-                                 "--app", Bundle.main.bundleURL.path, "--from-app", String(getpid())]
-            + (alert.suppressionButton?.state == .off ? ["--keep-data"] : [])
-        uninstaller.standardInput = FileHandle.nullDevice
-        uninstaller.standardOutput = FileHandle.nullDevice
-        uninstaller.standardError = FileHandle.nullDevice
-        do {
-            // It waits until this process and the virtual machine are gone.
-            try uninstaller.run()
-        } catch {
-            let failure = NSAlert(error: error)
-            failure.messageText = "VRChat for Mac wasn’t uninstalled"
-            _ = await firstButtonChosen(in: failure)
-            return
-        }
-        uninstalling = true
-        guestDisks.cancel()
-        for viewer in NSRunningApplication.runningApplications(withBundleIdentifier: "org.vfm.launcher.pictures") {
-            viewer.terminate()
-        }
-        closeSession()
-    }
-
-    /// Homebrew would go on listing an app that something else removed.
-    private var installedWithHomebrew: Bool {
-        ReleaseCheck.repository != nil && ["/opt/homebrew", "/usr/local"].contains {
-            FileManager.default.fileExists(atPath: "\($0)/Caskroom/vrchat-for-mac")
-        }
-    }
-
-    func cancelGuestDisk() async {
-        chooseComingDisk(false)
-        guestDisks.cancel()
-    }
-
-    func chooseComingDisk(_ isChosen: Bool) {
-        guestDisks.choose(isChosen)
-        guard isChosen, let coming = guestDisks.addition, coming.isRunning else {
-            return UserDefaults.standard.removeObject(forKey: Self.comingDiskKey)
-        }
-        UserDefaults.standard.set(coming.name, forKey: Self.comingDiskKey)
-    }
-
-    func showGuestDiskLog() async { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
-
-    /// Answers the game window's sidebar. The executor that sends the request handles guest data,
-    /// so its configuration passes the same checks as the form's, and a screenshots folder counts
-    /// only if this launcher named it.
-    /// The only page that the game window can open.
-    private static let website = URL(string: "https://yuitof.github.io/vrchat-for-mac/")!
-
-    /// The disk to use in the last reply to the panel.
-    private var shownInstance: String?
-
-    private func answer(_ request: SettingsRequest) async -> SettingsReply {
-        var error: String?
-        var folder: String?
-        switch request.action {
-        case .load:
-            break
-        case .check, .apply:
-            guard var configuration = request.configuration else {
-                error = "The settings are incomplete."
-                break
-            }
-            // The panel does not know yet that a new disk has become the disk to use.
-            if savedConfiguration.instance != shownInstance, configuration.instance == shownInstance {
-                configuration.instance = savedConfiguration.instance
-                configuration.diskCapacityGiB = savedConfiguration.diskCapacityGiB
-            }
-            if !screenshotsFolders.contains(configuration.screenshotsFolder) {
-                error = "Choose the screenshots folder again."
-            } else if request.action == .check {
-                error = settingsError(configuration)
-            } else {
-                error = apply(configuration, cameraQuality: request.cameraQuality ?? savedCameraQuality,
-                              audio: request.audio ?? savedAudio)
-            }
-        case .chooseScreenshotsFolder:
-            folder = await chooseScreenshotsFolder(from: savedConfiguration.screenshotsFolder)
-            _ = focusGameWindow()
-        case .addGuestDisk:
-            error = request.newDisk.map(addGuestDisk) ?? "The new disk’s name and capacity are missing."
-        case .cancelGuestDisk:
-            await cancelGuestDisk()
-        case .chooseComingDisk:
-            chooseComingDisk(request.isChosen ?? false)
-        case .showGuestDiskLog:
-            await showGuestDiskLog()
-        case .deleteGuestDisk:
-            // The user confirms it in the launcher's own alert.
-            error = await deleteGuestDisk(request.disk ?? "")
-            if deletionAlert == nil { _ = focusGameWindow() }
-        case .openPictures:
-            PictureViewer.open()
-        case .openWebsite:
-            NSWorkspace.shared.open(Self.website)
-        }
-        shownInstance = savedConfiguration.instance
-        return SettingsReply(snapshot: settingsSnapshot, error: error, screenshotsFolder: folder)
-    }
-
     func windowWillClose(_ notification: Notification) {
         if firstRunSetup {
             // Closing first-run setup quits without starting VRChat. Setup opens again next time.
@@ -886,7 +722,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             updateCheckDone = true
             if let repository = ReleaseCheck.repository,
                UserDefaults.standard.object(forKey: Self.checkForUpdatesKey) as? Bool ?? true,
-               appFolderWritable, !guestDisks.isAdding {
+               appFolderWritable, guestDisks.download == nil {
                 busy = true
                 setMilestone(.checkingForUpdates)
                 Task {
@@ -1052,8 +888,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             screenshotsUnavailable = true
             NSLog("Could not prepare the VRChat screenshot folder. %@", error.localizedDescription)
         }
-        widgets.follow(screenshotsFolders)
-        Task { await ArtworkStore.fetch() }
         if launchConfiguration.diskCapacityGiB > 0 {
             arguments += ["--disk-capacity-gib", String(launchConfiguration.diskCapacityGiB)]
         }
@@ -1154,23 +988,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                 return
             }
             steamSignOutToken = token
-            let uninstallResult = notify_register_dispatch("\(windowReadyEvent).uninstall", &token, .main) { [weak self] token in
-                MainActor.assumeIsolated {
-                    guard let self, self.uninstallToken == token else { return }
-                    Task { await self.uninstall() }
-                }
-            }
-            if uninstallResult == NOTIFY_STATUS_OK {
-                uninstallToken = token
-            } else {
-                NSLog("Could not listen for uninstall requests (%u).", uninstallResult)
-            }
             // Finder requests stay in the launcher; the executor has no access to the log files.
-            for (event, url) in [("vm-log", log), ("launch-log", launchLog)] {
+            for (event, url) in [("vm-log", log), ("launch-log", launchLog), ("screenshots", nil)] {
                 let result = notify_register_dispatch("\(windowReadyEvent).\(event)", &token, .main) { [weak self] token in
                     MainActor.assumeIsolated {
                         guard let self, self.logTokens.contains(token) else { return }
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                        if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) } else { self.openScreenshots() }
                     }
                 }
                 guard result == NOTIFY_STATUS_OK else {
@@ -1185,23 +1008,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             })
             environment["VFM_VNC_PASSWORD"] = password
             environment["VFM_VCPU_QOS"] = launchConfiguration.vcpuQoSEnabled ? "1" : "0"
-            // The VMM writes the microphone's levels, and the game window's sidebar reads them.
-            environment["VFM_AUDIO_LEVELS"] = audioFile.levelsPath
+            // The executor's sandbox keeps it from writing this file (vfm-gpu-executor.rs).
+            environment["VFM_AUDIO_SETTINGS"] = audioFile.path
             environment["VFM_WINDOW_CLOSE_EVENT"] = closeEvent
             environment["VFM_WINDOW_READY_EVENT"] = windowReadyEvent
             // The game window yields activation to this process when it opens Settings.
             environment["VFM_LAUNCHER_PID"] = String(getpid())
-            // Without this socket the game window has no sidebar and opens the Settings window.
-            do {
-                let server = try SettingsServer { [weak self] request in
-                    guard let self else { throw CancellationError() }
-                    return await self.answer(request)
-                }
-                environment["VFM_SETTINGS_SOCKET"] = server.socketPath
-                settingsServer = server
-            } catch {
-                NSLog("Could not listen for the game window's settings. %@", error.localizedDescription)
-            }
             process.environment = environment
             process.terminationHandler = { [weak self] process in
                 let result = process.terminationStatus
@@ -1606,7 +1418,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         readiness = nil
         cancelGameLaunch()
         cancelWindowEvents()
-        widgets.stop()
         signingOutOfSteam = false
         vm = nil
         cameraPermission = nil
@@ -1682,9 +1493,21 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return .terminateNow
     }
 
+    private var canReopen: Bool { startup == .ready && running && !stopping && !signingOutOfSteam }
+
+    /// Settings asked for it, because the running session does not use the saved settings.
+    func quitAndReopen() {
+        guard canReopen else { return }
+        if let screen = settingsWindow?.screen { centerSplash(on: screen) }
+        closeSettings()
+        closeSession()
+        // As if the user had opened the app again while it shuts down.
+        _ = showSplashForReopen()
+    }
+
     /// Keep a single reopen request while the previous VM finishes powering off.
     func showSplashForReopen() -> Bool {
-        guard stopping, !uninstalling else { return false }
+        guard stopping else { return false }
         if !reopenAfterShutdown {
             reopenAfterShutdown = true
             setMilestone(.finishingPreviousSession)
@@ -1719,7 +1542,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     private func cancelWindowEvents() {
-        settingsServer = nil
         missionControl?.stop()
         missionControl = nil
         if let closeToken { notify_cancel(closeToken) }
@@ -1727,14 +1549,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let settingsToken { notify_cancel(settingsToken) }
         if let clearCacheToken { notify_cancel(clearCacheToken) }
         if let steamSignOutToken { notify_cancel(steamSignOutToken) }
-        if let uninstallToken { notify_cancel(uninstallToken) }
         for token in logTokens { notify_cancel(token) }
         closeToken = nil
         windowReadyToken = nil
         settingsToken = nil
         clearCacheToken = nil
         steamSignOutToken = nil
-        uninstallToken = nil
         logTokens.removeAll()
         gameActivationEvent = nil
     }
@@ -2108,12 +1928,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 @MainActor
 private final class LauncherSettingsWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        // When opened from the game, Settings belongs to an accessory app with no visible menu bar.
-        if NSApp.activationPolicy() == .accessory,
-           NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.performKeyEquivalent(with: event) == true {
+        // No menu has Close.
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "w" {
+            performClose(nil)
             return true
         }
-        return super.performKeyEquivalent(with: event)
+        return NSApp.performEditShortcut(with: event) || super.performKeyEquivalent(with: event)
     }
 }
 
@@ -2125,26 +1946,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         installMenu()
         launched = true
         Runtime.shared.launch()
-    }
-
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        // SwiftUI would take the link, close the window in front for it and not tell the delegate.
-        NSAppleEventManager.shared().setEventHandler(
-            self, andSelector: #selector(openPicture(_:reply:)),
-            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
-    }
-
-    /// A click on the picture widget opens the app with the link of the picture or artwork, for the viewer.
-    @objc private func openPicture(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-        if let link = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
-           link.hasPrefix(WidgetData.pictureScheme + ":") {
-            // At once, because this app may not have finished launching and is about to quit.
-            let opened = DispatchSemaphore(value: 0)
-            PictureViewer.open(link) { opened.signal() }
-            _ = opened.wait(timeout: .now() + 10)
-        }
-        // Looking at pictures does not start VRChat.
-        if !launched { NSApp.terminate(nil) }
     }
 
     private var menuItems: [NSMenuItem] = []
@@ -2165,8 +1966,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Cache clearing requires a running game and is handled by the game window.
         app.addItem(withTitle: "Clear Cache…", action: nil, keyEquivalent: "").isEnabled = false
         app.addItem(.separator())
-        app.addItem(withTitle: "Uninstall VRChat for Mac…", action: #selector(uninstall), keyEquivalent: "").target = self
-        app.addItem(.separator())
         app.addItem(withTitle: "Quit VRChat", action: #selector(quitVRChat), keyEquivalent: "q").target = self
 
         let edit = addMenu("Edit")
@@ -2181,6 +1980,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
         let help = addMenu("Help")
+        help.addItem(withTitle: "Screenshots Folder", action: #selector(openScreenshots), keyEquivalent: "").target = self
+        help.addItem(.separator())
         for (title, url) in [("VM Log", Runtime.shared.log), ("Launch Log", Runtime.shared.launchLog)] {
             let item = help.addItem(withTitle: title, action: #selector(revealLog(_:)), keyEquivalent: "")
             item.target = self
@@ -2195,8 +1996,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Runtime.shared.showSettings()
     }
 
-    @objc private func uninstall() {
-        Task { await Runtime.shared.uninstall() }
+
+    @objc private func openScreenshots() {
+        Runtime.shared.openScreenshots()
     }
 
     @objc private func quitVRChat() {
@@ -2209,7 +2011,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(uninstall) { return Runtime.shared.canUninstall }
         guard item.action == #selector(revealLog(_:)) else { return true }
         guard let url = item.representedObject as? URL else { return false }
         return FileManager.default.fileExists(atPath: url.path)
@@ -2384,7 +2185,7 @@ struct StartupSplash: View {
     }
 }
 
-/// The launcher's Settings window. The game window shows the same form in its sidebar.
+/// The Settings window, also over the running game (ADR-0069).
 struct RuntimeSettings: View {
     static let width: CGFloat = 530
     /// With room for an error above the button.
@@ -2399,11 +2200,12 @@ struct RuntimeSettings: View {
     }
 
     @ObservedObject var runtime: Runtime
-    /// Its progress is in the snapshot.
+    /// Its download is in the snapshot.
     @ObservedObject var guestDisks: GuestDisks
 
     var body: some View {
-        SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime, close: runtime.closeSettings, launch: launch)
+        SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime,
+                     launch: launch)
             .frame(width: Self.width)
             .frame(minHeight: 400)
     }
@@ -2422,7 +2224,7 @@ extension NSWindow {
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
         titlebarSeparatorStyle = .none
-        // An empty toolbar gives the window the game window's larger corners (GameSidebar.swift).
+        // An empty toolbar gives the window the game window's larger corners (gpu/executor/src/window.m).
         let toolbar = NSToolbar()
         toolbar.displayMode = .iconOnly
         toolbar.allowsDisplayModeCustomization = false
@@ -2438,42 +2240,7 @@ extension NSScreen {
     }
 }
 
-/// The app inside this one that shows the pictures.
-enum PictureViewer {
-    /// With the LINK of a picture or artwork, it shows where that is. DONE comes on another thread.
-    @MainActor static func open(_ link: String? = nil, done: @escaping @Sendable () -> Void = {}) {
-        let viewer = Bundle.main.bundleURL.appending(path: "Contents/Helpers/VRChat Pictures.app")
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        if let identifier = Bundle(url: viewer)?.bundleIdentifier {
-            NSApp.yieldActivation(toApplicationWithBundleIdentifier: identifier)
-        }
-        let finished: @Sendable (NSRunningApplication?, (any Error)?) -> Void = { _, error in
-            if let error { NSLog("Could not open the pictures. %@", error.localizedDescription) }
-            done()
-        }
-        if let url = link.flatMap(URL.init(string:)) {
-            NSWorkspace.shared.open([url], withApplicationAt: viewer, configuration: configuration, completionHandler: finished)
-        } else {
-            NSWorkspace.shared.openApplication(at: viewer, configuration: configuration, completionHandler: finished)
-        }
-    }
-}
-
 @main
-enum Main {
-    @MainActor static func main() {
-        // The viewer runs this for the widgets. It has no window or Dock icon.
-        guard CommandLine.arguments.contains("--update-widgets") else { return VRChatForMacApp.main() }
-        Task.detached {
-            await WidgetExport.update(Screenshot.folders(.standard),
-                                      fetchArtworks: CommandLine.arguments.contains("--fetch-artworks"))
-            exit(0)
-        }
-        dispatchMain()
-    }
-}
-
 struct VRChatForMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 

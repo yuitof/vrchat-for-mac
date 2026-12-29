@@ -103,12 +103,10 @@ if [ -z "$press_kit" ] && ! download 'the Steam logo' \
 fi
 
 # Makes an icon in the new folder DIR: AppIcon.icns and, with Xcode, Assets.car and the icon's name in
-# the file "name". OPTION is empty or --white.
+# the file "name".
 make_icon() {
     mkdir "$1"
-    # Without quotes, an empty option is no argument.
-    # shellcheck disable=SC2086
-    "$icon_tool" prepare $3 "$work/VRChat Logo Black.svg" "$1/$2.icon"
+    "$icon_tool" prepare "$work/VRChat Logo Black.svg" "$1/$2.icon"
     tried_xcode=no
     while IFS= read -r developer; do
         [ -x "$developer/usr/bin/actool" ] || continue
@@ -147,16 +145,13 @@ add_icon() {
     fi
 }
 
-# Make the icons before touching the app. The picture viewer inside it has a white one.
-viewer="$contents/Helpers/VRChat Pictures.app"
+# Make the icon before touching the app.
 icon_dir="$work/icon"
-viewer_icon_dir="$work/viewer-icon"
 if [ -f "$work/VRChat Logo Black.svg" ]; then
     # Any installed Xcode compiles the Liquid Glass icon (Xcode 26 or later reads .icon files),
     # tried in find-xcode.sh's order. The Command Line Tools have no actool.
     sh "$(dirname -- "$0")/find-xcode.sh" > "$work/xcodes" || true
-    make_icon "$icon_dir" 'Blue Gradient' ''
-    [ ! -d "$viewer" ] || make_icon "$viewer_icon_dir" 'White Gradient' --white
+    make_icon "$icon_dir" 'Blue Gradient'
 fi
 
 # Replace each piece of an earlier run's artwork that has a new version, then sign the app again.
@@ -174,10 +169,6 @@ elif [ -n "$press_kit" ]; then
     rm -f -- "$resources/SteamLogo.svg"
 fi
 [ ! -f "$icon_dir/AppIcon.icns" ] || add_icon "$icon_dir" "$contents"
-if [ -f "$viewer_icon_dir/AppIcon.icns" ]; then
-    add_icon "$viewer_icon_dir" "$viewer/Contents"
-    codesign --force --sign - "$viewer"
-fi
 # The other nested code keeps its signatures. Only the app's own seal covers the new resources.
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
