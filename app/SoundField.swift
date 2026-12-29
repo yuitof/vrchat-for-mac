@@ -34,13 +34,13 @@ struct SoundField<Controls: View>: View {
 }
 
 /// The microphone's sound as the game gets it. Each bar is a pitch, from low at the left to high at the right, and grows up and
-/// down from the middle. It is white while its pitch sounds. Behind it is a blue bar for a longer time, which comes and goes
-/// later. Silence is a row of gray dots.
+/// down from the middle. There are two lengths of time for each pitch: the louder one is white, and the other is blue inside it.
+/// So the white ends show a change of the sound. Silence is a row of gray dots.
 @available(macOS 26.0, *)
 private struct SoundBars: View {
     nonisolated private static let width: CGFloat = 1
-    /// The bars in front, those behind, and the dots of silence.
-    nonisolated private static let front = Color.white, behind = Color.blue, silent = Color.white.opacity(0.45)
+    /// The bars, those inside them, and the dots of silence.
+    nonisolated private static let outer = Color.white, inner = Color.blue, silent = Color.white.opacity(0.45)
     /// From where a pitch sounds, in dBFS. Its bar is then just longer than a dot.
     nonisolated private static let audible = -70.0
     /// In dBFS, from a dot to a bar of the full height. Single pitches are quieter than the whole sound.
@@ -62,12 +62,12 @@ private struct SoundBars: View {
             let _ = short.advance(to: time, spectrum: spectra?.short)
             let _ = long.advance(to: time, spectrum: spectra?.long)
             // New values for each frame: SwiftUI does not see that the motion has changed.
-            let front = short.bars, back = long.bars
+            let short = short.bars, long = long.bars
             Canvas { [displayScale] context, size in
                 // SwiftUI keeps only the part that is drawn on. When its size changed, it showed one frame in about 100 at a wrong
                 // height, so all of it always has something.
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.002)))
-                let step = (size.width - Self.width) / CGFloat(front.count - 1)
+                let step = (size.width - Self.width) / CGFloat(short.count - 1)
                 func bar(_ index: Int, _ part: Double) -> Path {
                     let height = Self.width + (size.height - Self.width) * part
                     // Between two pixels, a bar this thin would be blurred.
@@ -75,11 +75,11 @@ private struct SoundBars: View {
                     return Path(roundedRect: CGRect(x: x, y: (size.height - height) / 2, width: Self.width, height: height),
                                 cornerRadius: Self.width / 2)
                 }
-                for index in front.indices {
-                    let part = Self.height(of: index, in: front)
-                    let isBehind = back[index] > Self.audible
-                    context.fill(bar(index, isBehind ? Self.height(of: index, in: back) : 0), with: .color(isBehind ? Self.behind : Self.silent))
-                    if front[index] > Self.audible { context.fill(bar(index, part), with: .color(Self.front)) }
+                for index in short.indices {
+                    let parts = [Self.height(of: index, in: short), Self.height(of: index, in: long)]
+                    let sounds = max(short[index], long[index]) > Self.audible
+                    context.fill(bar(index, sounds ? parts.max()! : 0), with: .color(sounds ? Self.outer : Self.silent))
+                    if min(short[index], long[index]) > Self.audible { context.fill(bar(index, parts.min()!), with: .color(Self.inner)) }
                 }
             }
         }
