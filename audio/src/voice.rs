@@ -10,10 +10,8 @@
 //! SPDX-License-Identifier: MIT
 
 use crate::PERIOD_FRAMES;
-use crate::levels::{self, Levels, Source, level_db};
-use crate::loudness::Loudness;
+use crate::loudness::{Loudness, level_db};
 use crate::settings::{self, Settings};
-use crate::spectrum::{self, Spectrum};
 use crate::units::{PEAK_LIMITER, PRE_GAIN, Samples, Unit, from_pcm, to_pcm};
 use std::sync::{Mutex, PoisonError};
 
@@ -53,8 +51,6 @@ struct Chain {
     /// What the limiter's unit was last set to.
     gain: f32,
     loudness: Loudness,
-    levels: Levels,
-    spectrum: Spectrum,
     reported: bool,
 }
 
@@ -66,8 +62,6 @@ impl Voice {
     /// Creates the units that the current settings need. Loading the isolation model takes
     /// about 80 ms, so this must not run on the queue's thread.
     pub(super) fn prepare(&self) {
-        levels::prepare();
-        spectrum::prepare();
         let settings = settings::current();
         let chain = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let create = |name: &str, subtype, parameters: &[(u32, f32)]| {
@@ -137,10 +131,6 @@ impl Chain {
             }
             status = status.min(unit.run(samples, frames));
         }
-        let level = level_db(&samples[0][..frames]);
-        self.spectrum.follow(&samples[0][..frames]);
-        levels::show(&self.spectrum.bands);
-        self.levels.update(Source::Microphone, level, level);
         if status != 0 && !self.reported {
             self.reported = true;
             eprintln!("vfm-audio: microphone processing failed (OSStatus {status})");
@@ -292,10 +282,6 @@ mod tests {
         with(boost, |voice| {
             let (levels, _) = play(voice, 50, tone(-30.0));
             assert!((levels[40] + 18.0).abs() < 0.5, "{levels:?}");
-            // The spectrum has the gain.
-            let bands = voice.0.lock().unwrap().spectrum.bands;
-            let loudest = bands.into_iter().fold(f32::MIN, f32::max);
-            assert!((loudest + 18.0).abs() < 2.0, "{loudest}");
             let (loud, peak) = play(voice, 50, tone(-6.0));
             assert!(loud[40] > -6.0 && peak < i16::MAX, "{} {peak}", loud[40]);
             // Changes while the microphone is in use.
@@ -350,7 +336,6 @@ mod tests {
 
     /// Runs a recording (mono, signed 16-bit, 48 kHz, no header) through the chain, for
     /// tuning. `VFM_VOICE_SETTINGS` is a settings file; `VFM_VOICE_IN` and `_OUT` are PCM.
-    /// With `VFM_AUDIO_LEVELS` it takes as long as the recording, to watch the levels.
     #[test]
     #[ignore = "needs a recording"]
     fn process_a_recording() {
@@ -364,11 +349,6 @@ mod tests {
                 let t = std::time::Instant::now();
                 voice.process(period);
                 slowest = slowest.max(t.elapsed());
-                if std::env::var_os("VFM_AUDIO_LEVELS").is_some() {
-                    std::thread::sleep(
-                        std::time::Duration::from_millis(10).saturating_sub(t.elapsed()),
-                    );
-                }
             }
             let audio = pcm.len() as f64 / 2.0 / f64::from(RATE);
             eprintln!(

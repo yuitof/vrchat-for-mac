@@ -136,27 +136,10 @@ By default the gain follows the voice (`audio/src/loudness.rs`). It brings the l
 It cannot tell the player from someone equally loud, and raises all that isolation leaves alike. Without isolation, steady
 noise over −50 dBFS turns it up while nobody speaks.
 
-## Echo suppression's switch and live levels (ADR-0053)
+## Echo suppression's switch (ADR-0053)
 
 `echo off` leaves the microphone as it is and gives the canceller no reference. It keeps what it learned,
 and works again as soon as it is turned on. `VFM_ECHO_CANCELLATION=0` still removes it for a whole run.
-
-`audio/src/levels.rs` writes levels to a 272-byte file that the launcher creates and names in
-`VFM_AUDIO_LEVELS`. All its readers and its writer map it. It holds two meters, first the microphone's and
-then the game's, and after them the microphone's spectrum (ADR-0056), but no samples:
-
-| Offset | Type  | Microphone                                                     | Game (from offset 16)  |
-| ------ | ----- | -------------------------------------------------------------- | ---------------------- |
-| 0      | `f32` | dBFS after isolation and gain                                  | dBFS from the guest    |
-| 4      | `f32` | the same                                                       | dBFS after the volume  |
-| 8      | `u64` | when they were written, in ns of `CLOCK_UPTIME_RAW`            | the same               |
-
-From offset 32 there are 60 `f32`, the dBFS of bands with the same musical width from 80 Hz to 10 kHz in the
-microphone's sound after the gain. They are as old as its meter. Nothing reads the file now: the game window
-showed the spectrum until 2026-12-29 (ADR-0056).
-
-A level rises at once and falls by 30 dB a second. Readers ignore a meter that is older than 0.3 s, as it
-is while the guest does not record or play.
 
 VRChat has a noise suppressor and an activation threshold of its own. Both work after
 this processing. There is no noise gate here, because the threshold does the same (ADR-0068). Results are in the

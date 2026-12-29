@@ -17,11 +17,10 @@ trap 'rm -rf -- "$work"' EXIT
 app="$work/Guide Screenshots.app"
 mkdir -p "$work/src" "$app/Contents/MacOS" "$work/png"
 
-# The launcher's sources, as scripts/build-app.sh compiles them. IconTool.swift is a separate tool
-# and GameSidebar.swift belongs to the game window.
+# The launcher's sources, as scripts/build-app.sh compiles them. IconTool.swift is a separate tool.
 for source in "$root"/app/*.swift; do
     case "$(basename -- "$source")" in
-        IconTool.swift|GameSidebar.swift) ;;
+        IconTool.swift) ;;
         *) cp "$source" "$work/src/" ;;
     esac
 done

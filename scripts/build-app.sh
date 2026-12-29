@@ -120,8 +120,8 @@ swiftc -O -target arm64-apple-macos26.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \
     "$root/app/VRChatForMac.swift" "$root/app/Updater.swift" "$root/app/HostResources.swift" \
     "$root/app/Installer.swift" "$root/app/GuestDisks.swift" \
-    "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" "$root/app/SettingsServer.swift" \
-    "$root/app/CameraPermission.swift" "$root/app/AudioSettings.swift" "$root/app/AudioLevels.swift" \
+    "$root/app/SettingsForm.swift" \
+    "$root/app/CameraPermission.swift" "$root/app/AudioSettings.swift" \
     "$root/app/SoundControls.swift" "$root/app/MissionControlObserver.swift" \
     "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
@@ -129,14 +129,6 @@ swiftc -O -target arm64-apple-macos26.0 -parse-as-library \
     "$root/app/ArtworkStore.swift" "$root/app/Screenshots.swift" \
     -o "$macos/VRChatForMac"
 swiftc -O -target arm64-apple-macos26.0 "$root/app/IconTool.swift" -o "$macos/vfm-icon"
-# The game window's Settings sidebar (ADR-0048), which the executor loads.
-swiftc -O -target arm64-apple-macos26.0 -parse-as-library -emit-library -module-name VfmSidebar \
-    -import-objc-header "$root/app/GameSidebar.h" \
-    "$root/app/GameSidebar.swift" "$root/app/SettingsForm.swift" "$root/app/SettingsLink.swift" \
-    "$root/app/AudioSettings.swift" "$root/app/AudioLevels.swift" "$root/app/SoundControls.swift" \
-    "$root/app/SoundField.swift" "$root/app/Counter.swift" "$root/app/GlassDrops.swift" "$root/app/GlassLens.swift" "$root/app/HostResources.swift" \
-    -Xlinker -install_name -Xlinker @rpath/libvfm_sidebar.dylib \
-    -o "$frameworks/libvfm_sidebar.dylib"
 # The desktop and Notification Center widgets (ADR-0060), which macOS runs in their own sandbox.
 widgets="$app/Contents/PlugIns/VRChatWidgets.appex"
 mkdir -p "$widgets/Contents/MacOS"
@@ -203,19 +195,6 @@ for script in $runtime_scripts; do
 done
 cp "$root/install.sh" "$resources/Runtime/install.sh"
 cp "$root/uninstall.sh" "$resources/Runtime/uninstall.sh"
-# The lens of the sidebar's controls. Without Metal's compiler they work, but bend nothing.
-# The compiler records the path of its source, so it gets a copy in a neutral folder.
-if metal_developer=$("$root/scripts/find-xcode.sh" --metal); then
-    lens=$(mktemp -d /tmp/vfm-metal.XXXXXX)
-    cp "$root/app/GlassLens.metal" "$lens/"
-    (cd "$lens" && export DEVELOPER_DIR="$metal_developer" &&
-        xcrun -sdk macosx metal -mmacosx-version-min=26.0 -c GlassLens.metal -o GlassLens.air &&
-        xcrun -sdk macosx metallib GlassLens.air -o GlassLens.metallib)
-    cp "$lens/GlassLens.metallib" "$resources/"
-    rm -rf -- "$lens"
-else
-    printf 'No Metal compiler found: the sidebar is built without its lens.\n' >&2
-fi
 # Install Info.plist before signing so codesign identifies the main executable.
 # Sign before anything runs from the bundle. macOS held direct execution of the bundled scripts
 # in an unsigned .app, and kept holding it for that bundle after signing.

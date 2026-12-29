@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// The microphone's settings (ADR-0050, ADR-0053). The game window has a
-// field for them (SoundField.swift).
-
-import SwiftUI
+// The microphone's switches in Settings (ADR-0050, ADR-0069).
 
 /// What the VMM can do to the microphone's sound, in the order of Settings.
 enum MicrophoneEffect: CaseIterable, Identifiable {
@@ -36,26 +33,5 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
         case .automaticGain:
             "Makes a quiet voice louder and a loud one quieter, so that others always hear you about as loud."
         }
-    }
-}
-
-/// Its symbol, such as a sound with its fading echo or a voice, as large as the game window's other icons.
-struct MicrophoneEffectSymbol: View {
-    let effect: MicrophoneEffect
-
-    var body: some View {
-        switch effect {
-        case .echoSuppression:
-            HStack(spacing: 1.4) {
-                bars([5, 12, 7.5])
-                bars([3.5, 7.5, 4.5]).opacity(0.5)
-            }
-        case .voiceIsolation: Image(systemName: "person.wave.2.fill").font(.system(size: 12, weight: .semibold))
-        case .automaticGain: Image(systemName: "waveform")
-        }
-    }
-
-    private func bars(_ heights: [CGFloat]) -> some View {
-        ForEach(heights, id: \.self) { Capsule().frame(width: 1.7, height: $0) }
     }
 }

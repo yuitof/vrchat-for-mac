@@ -21,13 +21,6 @@ struct AudioSettings: Codable, Equatable {
         Self.gainRange ~= volume && Self.gainRange ~= gain
     }
 
-    /// A level or a change of one, such as "−50 dB" and "+6 dB".
-    static func text(_ decibels: Int, isChange: Bool) -> String { "\(number(decibels, isChange: isChange)) dB" }
-
-    static func number(_ decibels: Int, isChange: Bool) -> String {
-        decibels < 0 ? "−\(-decibels)" : isChange && decibels > 0 ? "+\(decibels)" : "\(decibels)"
-    }
-
     private static let keys = (volume: "gameVolume", echoSuppression: "echoSuppression", isolation: "voiceIsolation",
                                automaticGain: "automaticGain", gain: "microphoneGain")
 
@@ -70,13 +63,11 @@ struct AudioSettings: Codable, Equatable {
     }
 }
 
-/// The file through which a running VMM learns of new audio settings, and the one for the microphone's levels.
+/// The file through which a running VMM learns of new audio settings.
 final class AudioSettingsFile {
     private let directory: URL
     private var url: URL { directory.appending(path: "settings") }
     var path: String { url.path }
-    var levelsPath: String { directory.appending(path: "levels").path }
-    private(set) var levels: AudioLevels?
 
     init(_ settings: AudioSettings) throws {
         directory = FileManager.default.temporaryDirectory
@@ -85,8 +76,6 @@ final class AudioSettingsFile {
                                                 attributes: [.posixPermissions: 0o700])
         do {
             try write(settings)
-            try Data(count: AudioLevels.byteCount).write(to: URL(fileURLWithPath: levelsPath))
-            levels = AudioLevels(path: levelsPath)
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error

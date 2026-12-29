@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// What Settings shows and edits. The launcher's Settings window lays it out as a Mac form (here),
-// and the game window's sidebar as Liquid Glass (GameSidebar.swift). The sidebar runs in the
-// executor's process, so both work on a snapshot and ask the launcher to check and save changes.
+// What the Settings window shows and edits (ADR-0069). It works on a snapshot and asks the launcher
+// to check and save changes.
 
 import SwiftUI
 
@@ -18,14 +17,14 @@ struct VMConfiguration: Codable, Equatable {
 }
 
 /// A disk to create.
-struct NewGuestDisk: Codable, Equatable {
+struct NewGuestDisk: Equatable {
     var name: String
     var capacityGiB: Int
 }
 
 /// What Settings shows: the saved settings, those of the running session and what this Mac allows.
-struct SettingsSnapshot: Codable, Equatable {
-    struct GuestDisk: Codable, Equatable {
+struct SettingsSnapshot: Equatable {
+    struct GuestDisk: Equatable {
         static let minimumCapacityGiB = 16
         /// Of a new disk, if the Mac has the space.
         static let defaultCapacityGiB = 64
@@ -62,15 +61,20 @@ struct SettingsSnapshot: Codable, Equatable {
             Self.recommendedCapacityGiB(needed: neededCapacityGiB, available: availableCapacityGiB)
         }
 
-        /// The sizes that Settings marks: the last one is the whole volume.
-        var marks: [Int] { [16, 32, 48, 64, 128, 256].filter { $0 < maximumCapacityGiB } + [maximumCapacityGiB] }
+        private static let sizes = [16, 32, 48, 64, 128, 256, 512, 1024, 2048, 4096]
 
-        /// CAPACITY, or what to use instead of it and why: the largest mark that fits on the Mac, or
+        /// What a new disk can have: the common sizes that fit on the Mac, and the recommended one.
+        var choices: [Int] {
+            let fitting = Self.sizes.filter { $0 <= availableCapacityGiB }
+            return fitting.contains(recommendedCapacityGiB) ? fitting : (fitting + [recommendedCapacityGiB]).sorted()
+        }
+
+        /// CAPACITY, or what to use instead of it and why: the largest common size that fits on the Mac, or
         /// what the files need.
         func fitting(_ capacity: Int) -> (capacity: Int, warning: String?) {
             if capacity > max(availableCapacityGiB, neededCapacityGiB) {
-                let mark = marks.last { $0 <= availableCapacityGiB } ?? Self.minimumCapacityGiB
-                return (max(mark, neededCapacityGiB), "Only \(availableCapacityGiB) GiB fits on this Mac")
+                let size = Self.sizes.last { $0 <= availableCapacityGiB } ?? Self.minimumCapacityGiB
+                return (max(size, neededCapacityGiB), "Only \(availableCapacityGiB) GiB fits on this Mac")
             }
             if capacity < Self.minimumCapacityGiB, neededCapacityGiB == Self.minimumCapacityGiB {
                 return (neededCapacityGiB, "The minimum is \(neededCapacityGiB) GiB")
@@ -81,8 +85,8 @@ struct SettingsSnapshot: Codable, Equatable {
     }
 
     /// A new disk that the launcher is creating, or why it could not.
-    struct DiskAddition: Codable, Equatable {
-        enum State: Codable, Equatable {
+    struct DiskAddition: Equatable {
+        enum State: Equatable {
             case running(step: String)
             case failed(reason: String)
         }
@@ -113,8 +117,6 @@ struct SettingsSnapshot: Codable, Equatable {
     /// The settings the running virtual machine started with.
     var active: VMConfiguration?
     var diskExpansionFailed: Bool
-    /// The folders that the sidebar offers for screenshots.
-    var screenshotsFolders: [String]
     var screenshotsUnavailable: Bool
 
     /// The Mac's chip and memory.
@@ -186,26 +188,16 @@ final class SettingsDraft: ObservableObject {
     @Published var configuration: VMConfiguration {
         didSet {
             error = nil
-            if configuration.memoryGiB != oldValue.memoryGiB { memoryCorrection = nil }
             guard configuration.instance != oldValue.instance else { return }
             // Each disk has its own capacity.
             takeSavedCapacity()
             capacityText = savedCapacityText
         }
     }
-    /// Why the memory is not the one that was typed.
-    @Published var memoryCorrection: String?
-    @Published var capacityText: String {
-        didSet {
-            guard capacityText != oldValue else { return }
-            error = nil
-            capacityCorrection = nil
-        }
-    }
-    /// Why the capacity is not the one that was chosen.
-    @Published var capacityCorrection: String?
-    /// Set while the user names a new disk. The form then shows its capacity, not the chosen disk's.
-    @Published var newDisk: NewDisk? { didSet { error = nil } }
+    /// Of the disk to use.
+    @Published var capacityText: String { didSet { if capacityText != oldValue { error = nil } } }
+    /// Set while the sheet for a new disk is open.
+    @Published var newDisk: NewDisk?
     @Published var cameraQuality: String { didSet { error = nil } }
     @Published var audio: AudioSettings { didSet { error = nil } }
     @Published private(set) var error: String?
@@ -215,11 +207,10 @@ final class SettingsDraft: ObservableObject {
     struct NewDisk: Equatable {
         static let maximumNameLength = 32
 
-        var name = ""
-        var capacityText: String { didSet { if capacityText != oldValue { capacityCorrection = nil } } }
-        var capacityCorrection: String?
-        /// When the capacity was corrected.
-        var corrected: ContinuousClock.Instant?
+        var name: String
+        var capacityGiB: Int
+        /// Why the launcher could not start to create it.
+        var error: String?
     }
 
     init(snapshot: SettingsSnapshot, actions: any SettingsActions) {
@@ -247,7 +238,7 @@ final class SettingsDraft: ObservableObject {
 
     /// The disk that is being created, while it is the one to use. It cannot be changed before it is ready.
     var comingDisk: SettingsSnapshot.DiskAddition? {
-        snapshot.comingDisk.flatMap { newDisk == nil && $0.isChosen ? $0 : nil }
+        snapshot.comingDisk.flatMap { $0.isChosen ? $0 : nil }
     }
 
     /// The disk to use in the form. The configuration has only disks that are ready.
@@ -262,37 +253,20 @@ final class SettingsDraft: ObservableObject {
         }
     }
 
-    /// What a view shows of the settings. Reset leaves the others as they are.
-    enum Scope {
-        /// The sidebar has the sound's settings beside its own button.
-        case withoutSound
-        /// What VRChat may need before it starts: no sound, camera or vCPU QoS.
-        case essential
-        /// The Settings window's after the first launch.
-        case all
-    }
-
-    private func defaults(for scope: Scope) -> VMConfiguration {
-        var defaults = snapshot.restoringDefaults(in: configuration)
-        if scope == .essential { defaults.vcpuQoSEnabled = configuration.vcpuQoSEnabled }
-        return defaults
-    }
-
-    func showsDefaults(_ scope: Scope) -> Bool {
-        configuration == defaults(for: scope)
+    var showsDefaults: Bool {
+        configuration == snapshot.restoringDefaults(in: configuration)
             && (comingDisk != nil || capacityText == snapshot.recommendedCapacityText(of: configuration.instance))
-            && (scope == .essential || cameraQuality == snapshot.defaultCameraQuality)
-            && (scope != .all || audio == defaultAudio)
+            && cameraQuality == snapshot.defaultCameraQuality && audio == defaultAudio
     }
 
-    /// Fill the form with this Mac's defaults; Apply saves them and Cancel discards them. The disk stays,
-    /// because another one has another Steam sign-in.
-    func restoreDefaults(_ scope: Scope) {
-        configuration = defaults(for: scope)
+    /// Fill the form with this Mac's defaults, which Apply saves. The disk stays, because another one has another
+    /// Steam sign-in.
+    func restoreDefaults() {
+        configuration = snapshot.restoringDefaults(in: configuration)
         // The form does not show the other disk's capacity then.
         if comingDisk == nil { capacityText = snapshot.recommendedCapacityText(of: configuration.instance) }
-        if scope != .essential { cameraQuality = snapshot.defaultCameraQuality }
-        if scope == .all { audio = defaultAudio }
+        cameraQuality = snapshot.defaultCameraQuality
+        audio = defaultAudio
     }
 
     /// The volume and the fixed gain are not shown, so they stay.
@@ -305,31 +279,15 @@ final class SettingsDraft: ObservableObject {
         return audio
     }
 
-    func discardChanges() {
-        configuration = snapshot.saved
-        capacityText = savedCapacityText
-        cameraQuality = snapshot.cameraQuality
-        audio = snapshot.audio
-    }
-
-    typealias Settings = (configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings)
-
-    /// Whether the capacity was edited since SENT was saved, or since the last snapshot.
-    private func capacityEdited(since sent: VMConfiguration?) -> Bool {
-        guard let sent, sent.instance == configuration.instance, sent.diskCapacityGiB > 0 else { return capacityEdited }
-        return capacityText != String(sent.diskCapacityGiB)
-    }
-
-    /// Shows settings saved elsewhere and keeps what the user has edited here. SENT is what was saved from
-    /// here just now: what differs from that was edited since, also if it is again as it was before.
-    func follow(_ new: SettingsSnapshot, sent: Settings? = nil) {
-        let old = snapshot, keepsCapacity = capacityEdited(since: sent?.configuration)
+    /// Shows settings saved elsewhere and keeps what the user has edited here.
+    func follow(_ new: SettingsSnapshot) {
+        let old = snapshot, keepsCapacity = capacityEdited
         guard new != old else { return }
         snapshot = new
-        var last = sent ?? (old.saved, old.cameraQuality, old.audio)
+        var last = old.saved
         // The edited one is only in capacityText.
-        last.configuration.diskCapacityGiB = configuration.diskCapacityGiB
-        if configuration == last.configuration { configuration = new.saved }
+        last.diskCapacityGiB = configuration.diskCapacityGiB
+        if configuration == last { configuration = new.saved }
         // The new disk is ready, and the launcher has chosen it.
         if let coming = old.comingDisk, new.comingDisk == nil, new.saved.instance == coming.name {
             configuration.instance = coming.name
@@ -338,115 +296,58 @@ final class SettingsDraft: ObservableObject {
         if new.disk(configuration.instance) == nil { configuration.instance = new.saved.instance }
         takeSavedCapacity()
         if !keepsCapacity { capacityText = savedCapacityText }
-        if cameraQuality == last.cameraQuality { cameraQuality = new.cameraQuality }
-        if audio == last.audio { audio = new.audio }
+        if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
+        if audio == old.audio { audio = new.audio }
     }
 
-    /// Takes GIB of guest memory, or the closest size that is possible. Returns whether GIB was.
-    @discardableResult
-    func chooseMemory(_ gib: Int) -> Bool {
-        let range = snapshot.host.memoryRange
-        configuration.memoryGiB = range.clamp(gib)
-        memoryCorrection = range.contains(gib) ? nil
-            : gib < range.lowerBound ? "The minimum is \(range.lowerBound) GB" : "This Mac has \(range.upperBound) GB"
-        return memoryCorrection == nil
+    private var capacity: Int? { Int(capacityText.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+    /// The capacity that is possible in place of the edited one, and why.
+    private var correctedCapacity: (capacity: Int, warning: String)? {
+        guard capacityEdited, let capacity, let disk = snapshot.disk(configuration.instance), disk.sizeGiB > 0,
+              case let (possible, warning?) = disk.fitting(capacity) else { return nil }
+        return (possible, warning)
     }
 
-    private static let capacityError = "Enter the maximum data capacity as a whole number in GiB."
-
-    private static func number(_ text: String) -> Int? { Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
-
-    private var capacity: Int? { Self.number(capacityText) }
-
-    /// The disk, if its capacity can be changed.
-    var resizableDisk: SettingsSnapshot.GuestDisk? {
-        guard let disk = snapshot.disk(configuration.instance), disk.sizeGiB > 0,
-              disk.maximumCapacityGiB > SettingsSnapshot.GuestDisk.minimumCapacityGiB else { return nil }
-        return disk
-    }
-
-    // The capacity in the form is the new disk's while the user names it or it is being created, and the
-    // chosen disk's otherwise.
-
-    var shownDisk: SettingsSnapshot.GuestDisk? { newDisk == nil && comingDisk == nil ? resizableDisk : snapshot.newDisk }
-
-    var shownCapacityText: String {
-        get { newDisk?.capacityText ?? comingDisk.map { String($0.capacityGiB) } ?? capacityText }
-        set { if comingDisk != nil { return } else if newDisk == nil { capacityText = newValue } else { newDisk?.capacityText = newValue } }
-    }
-
-    var shownCapacityCorrection: String? {
-        get { newDisk == nil ? capacityCorrection : newDisk?.capacityCorrection }
-        set { if newDisk == nil { capacityCorrection = newValue } else { newDisk?.capacityCorrection = newValue } }
-    }
-
-    private var shownFitting: (capacity: Int, warning: String?)? {
-        guard comingDisk == nil, newDisk != nil || capacityEdited, let shown = Self.number(shownCapacityText) else { return nil }
-        return shownDisk?.fitting(shown)
-    }
-
-    /// What is wrong with the capacity while it is being chosen.
-    var capacityWarning: String? { shownFitting?.warning }
-
-    /// Replaces a capacity that is not possible with the closest one that is. Returns whether it did.
-    @discardableResult
-    func correctCapacity() -> Bool {
-        guard let (possible, warning) = shownFitting, let warning else { return false }
-        shownCapacityText = String(possible)
-        shownCapacityCorrection = warning
-        newDisk?.corrected = .now
-        return true
-    }
-
+    /// Opens the sheet for a new disk, with a name that is free.
     func nameNewDisk() {
-        newDisk = .init(capacityText: String(snapshot.newDisk.recommendedCapacityGiB))
+        let number = (2...).first { snapshot.disk("disk-\($0)") == nil } ?? 2
+        newDisk = .init(name: "disk-\(number)", capacityGiB: snapshot.newDisk.recommendedCapacityGiB)
     }
 
     /// What is wrong with the new disk's name.
     var newDiskNameWarning: String? {
         guard let name = newDisk?.name, !name.isEmpty else { return nil }
-        if !SettingsSnapshot.GuestDisk.isValidName(name) { return "Only a–z, 0–9 and “-”" }
-        return snapshot.disk(name) == nil ? nil : "This name is taken"
+        if !SettingsSnapshot.GuestDisk.isValidName(name) { return "Use only the letters a to z, digits and hyphens." }
+        return snapshot.disk(name) == nil ? nil : "There is already a disk with this name."
     }
 
-    var canCreateDisk: Bool {
-        guard let newDisk, !newDisk.name.isEmpty, !applying else { return false }
-        return newDiskNameWarning == nil && Self.number(newDisk.capacityText) != nil && capacityWarning == nil
-    }
+    var canCreateDisk: Bool { newDisk?.name.isEmpty == false && newDiskNameWarning == nil && !applying }
 
-    /// The form shows the disks again once the launcher has started to create this one.
+    /// The sheet closes once the launcher has started to create the disk.
     func createDisk() async {
-        guard canCreateDisk, let newDisk, let capacity = Self.number(newDisk.capacityText) else { return }
-        // The click on Create also ended the typing of another capacity. The user has not seen this one yet.
-        if let corrected = newDisk.corrected, corrected.duration(to: .now) < .milliseconds(500) { return }
+        guard canCreateDisk, let disk = newDisk else { return }
         applying = true
         defer { applying = false }
-        let message = await actions.addGuestDisk(.init(name: newDisk.name, capacityGiB: capacity))
-        if message == nil { self.newDisk = nil }
-        error = message
+        let message = await actions.addGuestDisk(.init(name: disk.name, capacityGiB: disk.capacityGiB))
+        if message == nil { newDisk = nil } else { newDisk?.error = message }
     }
 
-    /// There is nothing to ask about a disk that is still being created.
-    func deleteDisk(_ name: String) async {
-        if name == snapshot.comingDisk?.name {
-            await actions.cancelGuestDisk()
-        } else {
-            error = await actions.deleteGuestDisk(name)
-        }
-    }
+    func cancelComingDisk() { Task { await actions.cancelGuestDisk() } }
 
-    func canDelete(_ name: String) -> Bool { name == snapshot.comingDisk?.name || snapshot.canDelete(name) }
+    func deleteDisk(_ name: String) async { error = await actions.deleteGuestDisk(name) }
 
     /// The configuration with the edited capacity, if the launcher accepts it.
     private func checkedConfiguration() async -> VMConfiguration? {
         var checked = configuration
         if capacityEdited {
-            if correctCapacity(), let capacityCorrection {
-                error = "\(capacityCorrection). The maximum data capacity is now \(capacityText) GiB."
+            if let corrected = correctedCapacity {
+                capacityText = String(corrected.capacity)
+                error = "\(corrected.warning). The maximum data capacity is now \(capacityText) GiB."
                 return nil
             }
             guard let capacity else {
-                error = Self.capacityError
+                error = "Enter the maximum data capacity as a whole number in GiB."
                 return nil
             }
             checked.diskCapacityGiB = capacity
@@ -469,37 +370,6 @@ final class SettingsDraft: ObservableObject {
         }
         configuration = checked
         if capacityEdited { capacityText = String(checked.diskCapacityGiB) }
-        return true
-    }
-
-    /// Saves the changes without asking, as the sidebar does while they are made. The capacity is
-    /// saved only when it is chosen, not while the slider passes it. Returns whether all is saved.
-    func save(withCapacity: Bool) async -> Bool {
-        let savesCapacity = withCapacity && capacityEdited
-        let typed = capacityText, quality = cameraQuality, sound = audio
-        var edited = configuration
-        var message: String?
-        if savesCapacity {
-            if let capacity { edited.diskCapacityGiB = capacity } else { message = Self.capacityError }
-        }
-        if message == nil {
-            guard edited != snapshot.saved || quality != snapshot.cameraQuality || sound != snapshot.audio else {
-                return true
-            }
-            message = await actions.apply(edited, cameraQuality: quality, audio: sound)
-        }
-        if let message {
-            if savesCapacity {
-                // The rest can still be saved.
-                if capacityText == typed { capacityText = savedCapacityText }
-                _ = await save(withCapacity: false)
-            }
-            error = message
-            return false
-        }
-        // What was edited during the save stays, and is saved next.
-        takeSavedCapacity()
-        if savesCapacity, capacityText == typed { capacityText = savedCapacityText }
         return true
     }
 
@@ -547,151 +417,106 @@ final class SettingsDraft: ObservableObject {
     }
 }
 
-// MARK: - Rows shared by the window and the sidebar
+// MARK: - Rows
 
-/// Which disk to use and its capacity. For a new disk, the same rows ask for its name and capacity.
-struct GuestDiskRows: View {
+/// Which disk to use and its capacity.
+private struct GuestDiskRows: View {
     @ObservedObject var draft: SettingsDraft
-    var showsChoice = true
-    @Environment(\.usesGlassControls) private var usesGlassControls
-    @Environment(\.capacityControl) private var capacityControl
-    @FocusState private var isNaming: Bool
-    /// The water of the new disk's name is still.
-    @State private var isStill = false
+    let showsChoice: Bool
 
-    private var isAddingDisk: Bool { draft.snapshot.comingDisk != nil }
-
-    private var disks: [ChoicePicker.Choice] {
-        let disks: [ChoicePicker.Choice] = draft.snapshot.disks.map { disk in
-            .init(id: disk.name, name: disk.name, detail: disk.capacityGiB > 0 ? "\(disk.capacityGiB) GiB" : nil,
-                  isRemovable: draft.canDelete(disk.name))
+    private var disks: [MenuPicker.Choice] {
+        let disks: [MenuPicker.Choice] = draft.snapshot.disks.map { disk in
+            .init(id: disk.name, name: disk.name, detail: disk.capacityGiB > 0 ? "\(disk.capacityGiB) GiB" : nil)
         }
         // The installer may have put it in its place a moment before the launcher knows.
         guard let coming = draft.snapshot.comingDisk else { return disks }
         return disks.filter { $0.id != coming.name }
-            + [.init(id: coming.name, name: coming.name, detail: "\(coming.capacityGiB) GiB", isRemovable: true, isComing: true)]
-    }
-
-    private var chosenDiskHelp: String {
-        guard let coming = draft.comingDisk, case .running(let step) = coming.state else {
-            return "A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key."
-        }
-        return "Creating “\(coming.name)”. \(step)…"
-    }
-
-    private func delete(_ name: String) { Task { await draft.deleteDisk(name) } }
-
-    private func nameNewDisk() {
-        withAnimation(usesGlassControls ? .smooth(duration: 0.25) : nil) { draft.nameNewDisk() }
+            + [.init(id: coming.name, name: coming.name, detail: "\(coming.capacityGiB) GiB")]
     }
 
     private var capacityHelp: String {
-        let limits = draft.shownDisk.map { " It can be from \($0.neededCapacityGiB) GiB to what fits on this Mac, now \($0.availableCapacityGiB) GiB." } ?? ""
+        let disk = draft.snapshot.disk(draft.configuration.instance)
+        let limits = disk.map { " It can be from \($0.neededCapacityGiB) GiB to what fits on this Mac, now \($0.availableCapacityGiB) GiB." } ?? ""
         return "How much the files on this disk can take. Each disk has its own capacity. They use space on this Mac only as they are written.\(limits)"
     }
 
-    private var chosenDisk: some View {
-        HStack {
-            ChoicePicker(title: "Disk to use", choices: disks,
-                         symbol: "internaldrive",
-                         add: isAddingDisk ? nil : .init(name: "New Disk…", changesField: true, perform: nameNewDisk),
-                         remove: delete,
-                         selection: $draft.chosenDisk)
-            if !usesGlassControls, draft.comingDisk != nil {
-                Spinner().foregroundStyle(.secondary).help(chosenDiskHelp)
-            }
-        }
-    }
-
-    private var choice: some View {
-        // One row, so that it stays in its place while it changes.
-        LabeledContent {
-            ZStack(alignment: .trailing) {
-                if draft.newDisk == nil {
-                    chosenDisk.changesInWater(usesGlassControls)
-                } else {
-                    if usesGlassControls {
-                        NameFieldPicture(draft: draft, isFocused: isNaming, showsText: !isStill).changesInWater(true)
-                    }
-                    NewDiskNameField(draft: draft, isFocused: $isNaming)
-                        .opacity(usesGlassControls && !isStill ? 0 : 1)
-                        .transition(.identity)
-                        .task {
-                            guard (try? await Task.sleep(for: .seconds(WaterTransition.duration))) != nil else { return }
-                            isStill = true
-                        }
-                        .onDisappear { isStill = false }
-                }
-            }
-        } label: {
-            ZStack(alignment: .leading) {
-                if draft.newDisk == nil {
-                    Text("Disk to use")
-                        .help(chosenDiskHelp)
-                        .changesInWater(usesGlassControls)
-                } else {
-                    ZStack(alignment: .leading) {
-                        if let warning = draft.newDiskNameWarning {
-                            WarningLabel(warning).transition(.blurReplace)
-                        } else {
-                            // Not "Disk name": next to "Disk to use", the change was hard to notice.
-                            Text("New disk name").transition(.blurReplace)
-                        }
-                    }
-                    .animation(usesGlassControls ? .smooth(duration: 0.25) : nil, value: draft.newDiskNameWarning)
-                    .changesInWater(usesGlassControls)
-                }
-            }
-        }
+    /// The disk that is being created has its capacity already.
+    private var capacityText: Binding<String> {
+        draft.comingDisk.map { .constant(String($0.capacityGiB)) } ?? $draft.capacityText
     }
 
     var body: some View {
-        if showsChoice { choice }
-        if let capacityControl {
-            capacityControl(draft).help(capacityHelp)
-        } else {
+        if showsChoice {
             LabeledContent {
-                HStack {
-                    TextField("Maximum data capacity in GiB", text: $draft.shownCapacityText)
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 72)
-                        .disabled(draft.comingDisk != nil)
-                    Text("GiB")
-                }
+                MenuPicker(title: "Disk to use", choices: disks,
+                           add: draft.snapshot.comingDisk == nil ? .init(name: "New Disk…", perform: draft.nameNewDisk) : nil,
+                           remove: .init(isPossible: draft.snapshot.canDelete(draft.chosenDisk)) { name in
+                               Task { await draft.deleteDisk(name) }
+                           },
+                           selection: $draft.chosenDisk)
             } label: {
-                if draft.newDisk != nil, let warning = draft.capacityWarning {
-                    WarningLabel(warning)
-                } else {
-                    Text("Maximum data capacity").help(capacityHelp)
-                }
+                Text("Disk to use")
+                    .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
             }
         }
-        if draft.newDisk == nil {
-            if draft.snapshot.diskExpansionFailed {
-                Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+        LabeledContent {
+            NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: capacityText)
+                .disabled(draft.comingDisk != nil)
+        } label: {
+            Text("Maximum data capacity").help(capacityHelp)
+        }
+        if draft.snapshot.diskExpansionFailed {
+            Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        if let addition = draft.snapshot.diskAddition { DiskAdditionRow(draft: draft, addition: addition) }
+    }
+}
+
+/// How the new disk is getting on, or why there is none.
+private struct DiskAdditionRow: View {
+    @ObservedObject var draft: SettingsDraft
+    let addition: SettingsSnapshot.DiskAddition
+
+    var body: some View {
+        switch addition.state {
+        case .running(let step):
+            LabeledContent {
+                HStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel", action: draft.cancelComingDisk)
+                }
+            } label: {
+                Text("Creating “\(addition.name)”")
+                Text("\(step)…")
             }
-            if let addition = draft.snapshot.diskAddition, case .failed(let reason) = addition.state {
-                FailedDiskRow(draft: draft, name: addition.name, reason: reason)
+        case .failed(let reason):
+            LabeledContent {
+                Button("Show Log", action: draft.showGuestDiskLog)
+            } label: {
+                Text("Could not create “\(addition.name)”")
+                Text(reason)
             }
         }
     }
 }
 
-/// In the place of the disk to use. Return or its button creates the disk, and Escape goes back.
-private struct NewDiskNameField: View {
-    static let example = "second-account"
-    private static let help = "Create an empty disk with its own Steam sign-in and VRChat installation. This downloads about 260 MB, and VRChat can keep running."
-
+/// Asks for a new disk's name and capacity, like the sheets of Disk Utility (ADR-0069).
+private struct NewDiskSheet: View {
     @ObservedObject var draft: SettingsDraft
-    @FocusState.Binding var isFocused: Bool
-    @Environment(\.usesGlassControls) private var usesGlassControls
+    @FocusState private var isNaming: Bool
 
-    /// SwiftUI also sets the text while it takes the field away.
+    /// SwiftUI also reads and sets these while the sheet closes.
     private var name: Binding<String> {
-        Binding { draft.newDisk?.name ?? "" } set: { draft.newDisk?.name = $0 }
+        Binding { draft.newDisk?.name ?? "" } set: { typed in
+            draft.newDisk?.name = typed
+            draft.newDisk?.error = nil
+        }
+    }
+
+    private var capacity: Binding<Int> {
+        Binding { draft.newDisk?.capacityGiB ?? 0 } set: { draft.newDisk?.capacityGiB = $0 }
     }
 
     /// Folder names have no capital letters, spaces or underscores.
@@ -699,115 +524,87 @@ private struct NewDiskNameField: View {
         String(typed.lowercased().map { $0 == " " || $0 == "_" ? "-" : $0 }.prefix(SettingsDraft.NewDisk.maximumNameLength))
     }
 
+    private var problem: String? { draft.newDiskNameWarning ?? draft.newDisk?.error }
+
     var body: some View {
-        field
-            .focused($isFocused)
-            .onAppear { isFocused = true }
-            // Not in the binding: the field would go on showing what was typed.
-            .onChange(of: name.wrappedValue) { _, typed in
-                if draft.newDisk != nil, folderName(typed) != typed { draft.newDisk?.name = folderName(typed) }
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("New Guest Disk").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("With its own Steam sign-in and VRChat. Downloads about 260 MB.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-    }
-
-    private func create() { Task { await draft.createDisk() } }
-
-    @ViewBuilder
-    private var field: some View {
-        let field = TextField("New disk name", text: name, prompt: Text(Self.example))
-            .labelsHidden()
-            .onExitCommand { withAnimation(usesGlassControls ? .smooth(duration: 0.25) : nil) { draft.newDisk = nil } }
-        if usesGlassControls {
-            field
-                .textFieldStyle(.plain)
-                .modifier(NameFieldLayout())
-                .onSubmit(create)
-                .overlay(alignment: .trailing) {
-                    // The picture of the field shows its symbol.
-                    Button(action: create) { Color.clear.frame(width: 30, height: 28).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
-                        .disabled(!draft.canCreateDisk)
-                        .help(Self.help)
-                        .accessibilityLabel("Create disk")
+            .padding([.horizontal, .top], 20)
+            Form {
+                Section {
+                    TextField("Name", text: name)
+                        .focused($isNaming)
+                        // Not in the binding: the field would go on showing what was typed.
+                        .onChange(of: name.wrappedValue) { _, typed in
+                            if draft.newDisk != nil, folderName(typed) != typed { draft.newDisk?.name = folderName(typed) }
+                        }
+                    Picker("Maximum data capacity", selection: capacity) {
+                        ForEach(draft.snapshot.newDisk.choices, id: \.self) { size in
+                            Text(size == draft.snapshot.newDisk.recommendedCapacityGiB ? "\(size) GiB (recommended)" : "\(size) GiB")
+                                .tag(size)
+                        }
+                    }
+                } footer: {
+                    // Always there, so that the sheet keeps its size.
+                    Text(problem ?? " ")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityHidden(problem == nil)
                 }
-        } else {
+            }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
             HStack {
-                field.multilineTextAlignment(.trailing).frame(width: 220)
-                Button("Create", action: create)
+                Spacer()
+                Button("Cancel", role: .cancel) { draft.newDisk = nil }.keyboardShortcut(.cancelAction)
+                Button("Create") { Task { await draft.createDisk() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!draft.canCreateDisk)
-                    .help(Self.help)
             }
+            .padding([.horizontal, .bottom], 20)
+        }
+        .frame(width: 420)
+        .onAppear { isNaming = true }
+        .background(EditShortcuts())
+        // The launcher quits when the game closes, also with this open.
+        .presentationPreventsAppTermination(false)
+    }
+}
+
+extension NSApplication {
+    /// The Edit menu's shortcuts. When Settings is opened from the game, it belongs to an accessory app with no
+    /// visible menu bar.
+    func performEditShortcut(with event: NSEvent) -> Bool {
+        activationPolicy() == .accessory && mainMenu?.item(withTitle: "Edit")?.submenu?.performKeyEquivalent(with: event) == true
+    }
+}
+
+/// A sheet is a window of its own, which SwiftUI makes.
+private struct EditShortcuts: NSViewRepresentable {
+    private final class Shortcuts: NSView {
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            NSApp.performEditShortcut(with: event) || super.performKeyEquivalent(with: event)
         }
     }
+
+    func makeNSView(context: Context) -> NSView { Shortcuts() }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
-private struct NameFieldLayout: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .font(.system(size: 13))
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .padding(.leading, 11)
-            .padding(.trailing, 30)
-            .frame(width: 160, height: 28, alignment: .leading)
-    }
-}
-
-/// The sidebar's name field, without AppKit's text field, which a shader cannot draw. The water moves
-/// this, and the text field shows its text here once the water is still.
-private struct NameFieldPicture: View {
+private struct VirtualMachineRows: View {
     @ObservedObject var draft: SettingsDraft
-    let isFocused: Bool
-    let showsText: Bool
-    /// Also while the field goes.
-    @State private var name = ""
-
-    var body: some View {
-        Text(name.isEmpty ? NewDiskNameField.example : name)
-            .foregroundStyle(name.isEmpty ? Color(nsColor: .placeholderTextColor) : .white)
-            // At once, because the text field is gone at once.
-            .animation(nil) { $0.opacity(showsText || draft.newDisk == nil ? 1 : 0) }
-            .modifier(NameFieldLayout())
-            .background(.white.opacity(0.2), in: Capsule())
-            .overlay(alignment: .trailing) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white.opacity(draft.canCreateDisk ? 1 : 0.3))
-                    .padding(.trailing, 7)
-            }
-            .overlay {
-                Capsule().strokeBorder(Color(nsColor: .controlAccentColor), lineWidth: 1.5).opacity(isFocused ? 1 : 0)
-            }
-            .onChange(of: draft.newDisk?.name, initial: true) { _, new in if let new { name = new } }
-            .accessibilityHidden(true)
-    }
-}
-
-/// What is wrong with a row's value, in the place of its title.
-struct WarningLabel: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).accessibilityHidden(true)
-            Text(text)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .accessibilityAddTraits(.updatesFrequently)
-    }
-}
-
-struct VirtualMachineRows: View {
-    @ObservedObject var draft: SettingsDraft
-    var showsQoS = true
+    let showsQoS: Bool
 
     private var host: HostResources { draft.snapshot.host }
-
-    @Environment(\.memoryControl) private var memoryControl
-    @Environment(\.countControl) private var countControl
 
     private var memoryHelp: String {
         "The most that the virtual machine can take. macOS keeps what it does not use. Recommended: \(host.defaultMemoryGiB) GB, so that a busy world leaves enough for macOS and the game’s graphics."
@@ -827,42 +624,45 @@ struct VirtualMachineRows: View {
     }
 
     var body: some View {
-        if countControl != nil {
-            LabeledContent {
-                CountStepper(title: "CPU cores", value: $draft.configuration.cpus, range: host.cpuRange)
-            } label: {
-                Text("CPU cores: \(draft.configuration.cpus) of \(host.logicalCores)")
-                    .modifier(RollingNumber(value: draft.configuration.cpus))
-                    .help(cpuHelp)
+        // A short list, so there is no value that has to be shown beside a stepper (ADR-0058).
+        LabeledContent {
+            Picker("CPU cores", selection: $draft.configuration.cpus) {
+                ForEach(Array(host.cpuRange), id: \.self) { Text(name(ofCPUs: $0)).tag($0) }
             }
-        } else {
-            // A short list, so there is no value that has to be shown beside a stepper (ADR-0058).
-            LabeledContent {
-                Picker("CPU cores", selection: $draft.configuration.cpus) {
-                    ForEach(Array(host.cpuRange), id: \.self) { Text(name(ofCPUs: $0)).tag($0) }
-                }
-                .labelsHidden()
-            } label: {
-                Text("CPU cores").help(cpuHelp)
-            }
+            .labelsHidden()
+        } label: {
+            Text("CPU cores").help(cpuHelp)
         }
         if showsQoS {
-            SwitchRow(title: "vCPU QoS", help: "Prefer performance cores for the virtual machine’s CPU threads.",
-                      isOn: $draft.configuration.vcpuQoSEnabled)
+            Toggle("vCPU QoS", isOn: $draft.configuration.vcpuQoSEnabled)
+                .help("Prefer performance cores for the virtual machine’s CPU threads.")
         }
-        if let memoryControl {
-            memoryControl(draft).help(memoryHelp)
-        } else {
-            LabeledContent {
-                MemoryField(memoryGiB: $draft.configuration.memoryGiB)
-            } label: {
-                Text("Guest memory").help(memoryHelp)
-            }
+        LabeledContent {
+            MemoryField(memoryGiB: $draft.configuration.memoryGiB)
+        } label: {
+            Text("Guest memory").help(memoryHelp)
         }
     }
 }
 
-/// The guest's memory in the window, to type like the disk's capacity. The launcher checks it.
+/// A number to type, at the end of its row.
+private struct NumberField: View {
+    let title: LocalizedStringKey
+    let unit: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack {
+            TextField(title, text: $text)
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .frame(width: 72)
+            Text(unit)
+        }
+    }
+}
+
+/// The guest's memory, to type like the disk's capacity. The launcher checks it.
 private struct MemoryField: View {
     /// 0 while the field has no number.
     @Binding var memoryGiB: Int
@@ -871,84 +671,23 @@ private struct MemoryField: View {
     private var typed: Int { Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 }
 
     var body: some View {
-        HStack {
-            TextField("Guest memory in GB", text: $text)
-                .labelsHidden()
-                .multilineTextAlignment(.trailing)
-                .frame(width: 72)
-            Text("GB")
-        }
-        .onChange(of: text) { memoryGiB = typed }
-        .onChange(of: memoryGiB, initial: true) { if typed != memoryGiB { text = String(memoryGiB) } }
+        NumberField(title: "Guest memory in GB", unit: "GB", text: $text)
+            .onChange(of: text) { memoryGiB = typed }
+            .onChange(of: memoryGiB, initial: true) { if typed != memoryGiB { text = String(memoryGiB) } }
     }
 }
 
-/// Why there is no new disk.
-private struct FailedDiskRow: View {
+private struct ScreenshotRows: View {
     @ObservedObject var draft: SettingsDraft
-    let name: String
-    let reason: String
-    @Environment(\.usesGlassControls) private var usesGlassControls
-
-    var body: some View {
-        LabeledContent {
-            Button("Show Log", action: draft.showGuestDiskLog)
-        } label: {
-            Text("Could not create “\(name)”")
-            Text(reason)
-        }
-        // The sidebar's rows have no space around text of more than two lines.
-        .padding(.vertical, usesGlassControls ? 6 : 0)
-    }
-}
-
-/// Like the system's small progress indicator, which is AppKit's, so a shader could not draw it.
-struct Spinner: View {
-    private static let spokes = 8
-
-    var body: some View {
-        TimelineView(.periodic(from: .distantPast, by: 0.1)) { context in
-            let turn = Int((context.date.timeIntervalSinceReferenceDate * 10).rounded()) % Self.spokes
-            ZStack {
-                ForEach(0..<Self.spokes, id: \.self) { spoke in
-                    let age = (turn - spoke + Self.spokes) % Self.spokes
-                    Capsule()
-                        .frame(width: 1.6, height: 4)
-                        .offset(y: -5)
-                        .rotationEffect(.degrees(Double(spoke) * 360 / Double(Self.spokes)))
-                        .opacity(max(1 - Double(age) * 0.13, 0.2))
-                }
-            }
-            .frame(width: 14, height: 14)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-struct ScreenshotRows: View {
-    @ObservedObject var draft: SettingsDraft
-    @Environment(\.usesGlassControls) private var usesGlassControls
-
-    private var folders: [ChoicePicker.Choice] {
-        let listed = draft.snapshot.screenshotsFolders, current = draft.configuration.screenshotsFolder
-        return (listed.contains(current) ? listed : listed + [current])
-            .map { .init(id: $0, name: ($0 as NSString).abbreviatingWithTildeInPath) }
-    }
 
     var body: some View {
         LabeledContent("Save to") {
-            if usesGlassControls {
-                ChoicePicker(title: "Save to", choices: folders, symbol: "folder",
-                             add: .init(name: "Add Location…") { Task { await draft.chooseScreenshotsFolder() } },
-                             selection: $draft.configuration.screenshotsFolder)
-            } else {
-                HStack {
-                    Text((draft.configuration.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(draft.configuration.screenshotsFolder)
-                    Button("Choose…") { Task { await draft.chooseScreenshotsFolder() } }
-                }
+            HStack {
+                Text((draft.configuration.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(draft.configuration.screenshotsFolder)
+                Button("Choose…") { Task { await draft.chooseScreenshotsFolder() } }
             }
         }
         if draft.snapshot.screenshotsUnavailable {
@@ -959,59 +698,49 @@ struct ScreenshotRows: View {
     }
 }
 
-enum CameraQuality {
-    static let choices: [ChoicePicker.Choice] = [
+private enum CameraQuality {
+    static let choices: [MenuPicker.Choice] = [
         .init(id: "low", name: "Low", detail: "240 × 180, 10 fps"),
         .init(id: "balanced", name: "Balanced", detail: "320 × 240, 15 fps"),
         .init(id: "high", name: "High", detail: "400 × 300, 15 fps"),
     ]
 }
 
-/// One of a few named choices. The Settings window has a menu for it, and the sidebar draws it.
-struct ChoicePicker: View {
-    struct Choice: Identifiable, Equatable {
+/// A menu of a few named choices. Below them, it has what else can be done with them, like the Mac's menus of printers
+/// and print presets (ADR-0058).
+private struct MenuPicker: View {
+    struct Choice: Identifiable {
         let id: String
         let name: String
         var detail: String?
-        var isRemovable = false
-        /// A spinner takes the place of its symbol.
-        var isComing = false
     }
 
     struct Addition {
         let name: String
-        /// Something else takes the place of the field, so the sidebar's list has to be gone first.
-        var changesField = false
         let perform: () -> Void
     }
 
-    let title: String
-    let choices: [Choice]
-    /// With a symbol, the sidebar shows only the current choice, which opens the list of them.
-    var symbol: String?
-    /// Below the choices in that list.
-    var add: Addition?
-    /// For the choices in that list that are removable.
-    var remove: ((String) -> Void)?
-    @Binding var selection: String
-    @Environment(\.choiceControl) private var choiceControl
-
-    var body: some View {
-        if let choiceControl { choiceControl(self) } else { menu }
+    struct Removal {
+        /// Of the selected choice.
+        let isPossible: Bool
+        let perform: (String) -> Void
     }
 
-    /// Below the choices, the menu has what else can be done with them, like the Mac's menus of printers and print
-    /// presets (ADR-0058).
-    var menu: some View {
+    let title: LocalizedStringKey
+    let choices: [Choice]
+    var add: Addition?
+    var remove: Removal?
+    @Binding var selection: String
+
+    var body: some View {
         Picker(title, selection: menuItem) {
             ForEach(choices) { choice in
                 Text(choice.detail.map { "\(choice.name) (\($0))" } ?? choice.name).tag(choice.id)
             }
             if add != nil || remove != nil { Divider() }
             if let add { Text(add.name).tag(Self.addItem) }
-            if remove != nil {
-                Text("Delete “\(selection)”…").tag(Self.removeItem)
-                    .selectionDisabled(choices.first { $0.id == selection }?.isRemovable != true)
+            if let remove {
+                Text("Delete “\(selection)”…").tag(Self.removeItem).selectionDisabled(!remove.isPossible)
             }
         }
         .labelsHidden()
@@ -1024,173 +753,10 @@ struct ChoicePicker: View {
         Binding { selection } set: { item in
             switch item {
             case Self.addItem: add?.perform()
-            case Self.removeItem: remove?(selection)
+            case Self.removeItem: remove?.perform(selection)
             default: selection = item
             }
         }
-    }
-}
-
-/// A stepper for a number that its row's label shows. The sidebar draws it.
-struct CountStepper: View {
-    let title: LocalizedStringKey
-    @Binding var value: Int
-    let range: ClosedRange<Int>
-    @Environment(\.countControl) private var countControl
-
-    var body: some View {
-        if let countControl { countControl(self) } else { stepper }
-    }
-
-    var stepper: some View {
-        Stepper(title, value: $value, in: range).labelsHidden()
-    }
-}
-
-struct SwitchRow: View {
-    let title: LocalizedStringKey
-    let help: LocalizedStringKey
-    @Binding var isOn: Bool
-    @Environment(\.usesGlassControls) private var usesGlassControls
-
-    var body: some View {
-        LabeledContent {
-            Toggle(title, isOn: $isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(usesGlassControls ? .green : nil)
-        } label: {
-            Text(title).help(help)
-        }
-    }
-}
-
-/// A row of the sidebar changes as if something touched the water that it is on. Rings run over what was
-/// there, which blurs while the new text and field come out of the blur. The place is never empty.
-struct WaterTransition: Transition {
-    static let duration = 0.35
-
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content.modifier(WaterTouch(phase: phase.value))
-    }
-}
-
-private struct WaterTouch: ViewModifier, Animatable {
-    /// Nil in a build without Metal's compiler: the text then only blurs.
-    private static let function = Bundle.main.url(forResource: "GlassLens", withExtension: "metallib")
-        .map { ShaderFunction(library: ShaderLibrary(url: $0), name: "water_touch") }
-
-    /// -1 before the text comes, 0 while it is there and 1 when it is gone.
-    var phase: Double
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
-
-    var animatableData: Double {
-        get { phase }
-        set { phase = newValue }
-    }
-
-    private static func step(_ low: Double, _ high: Double, _ value: Double) -> Double {
-        let x = min(max((value - low) / (high - low), 0), 1)
-        return x * x * (3 - 2 * x)
-    }
-
-    func body(content: Content) -> some View {
-        let distance = abs(phase)
-        // Both texts are in the same water.
-        let time = phase < 0 ? 1 + phase : phase
-        let moves = !reducesMotion && distance > 0
-        // The phase moves these already. The transition's animation would make them lag behind it.
-        content.animation(nil) { content in
-            rings(content, time: time, isOn: moves)
-                // The old text blurs at once, before the rings are high.
-                .blur(radius: moves ? 3 * (phase > 0 ? Self.step(0, 0.35, distance) : Self.step(0.06, 0.6, distance)) : 0)
-                // The old text only goes while the new one is there already.
-                .opacity(1 - Self.step(0.35, 0.8, distance))
-        }
-    }
-
-    @ViewBuilder
-    private func rings(_ content: some View, time: Double, isOn: Bool) -> some View {
-        if let function = Self.function {
-            content.layerEffect(Shader(function: function, arguments: [.boundingRect, .float(time)]),
-                                maxSampleOffset: CGSize(width: 8, height: 8), isEnabled: isOn)
-        } else {
-            content
-        }
-    }
-}
-
-extension View {
-    /// Only the sidebar has water. A shader draws the view meanwhile, so nothing in it can be AppKit's.
-    func changesInWater(_ isWater: Bool) -> some View {
-        transition(isWater ? AnyTransition(WaterTransition()
-            .animation(.linear(duration: WaterTransition.duration))) : .identity)
-    }
-}
-
-/// The number in a label rolls to VALUE in the sidebar.
-struct RollingNumber: ViewModifier {
-    let value: Int
-    @Environment(\.usesGlassControls) private var usesGlassControls
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
-
-    func body(content: Content) -> some View {
-        content
-            .monospacedDigit()
-            .contentTransition(usesGlassControls && !reducesMotion ? .numericText(value: Double(value)) : .identity)
-            .animation(usesGlassControls ? .spring(response: 0.25, dampingFraction: 0.8) : nil, value: value)
-    }
-}
-
-private struct UsesGlassControlsKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-private struct CountControlKey: EnvironmentKey {
-    static let defaultValue: ((CountStepper) -> AnyView)? = nil
-}
-
-private struct CapacityControlKey: EnvironmentKey {
-    static let defaultValue: ((SettingsDraft) -> AnyView)? = nil
-}
-
-private struct MemoryControlKey: EnvironmentKey {
-    static let defaultValue: ((SettingsDraft) -> AnyView)? = nil
-}
-
-private struct ChoiceControlKey: EnvironmentKey {
-    static let defaultValue: ((ChoicePicker) -> AnyView)? = nil
-}
-
-extension EnvironmentValues {
-    /// Set in the game window's sidebar.
-    var usesGlassControls: Bool {
-        get { self[UsesGlassControlsKey.self] }
-        set { self[UsesGlassControlsKey.self] = newValue }
-    }
-
-    /// Draws a CountStepper in place of the Mac's.
-    var countControl: ((CountStepper) -> AnyView)? {
-        get { self[CountControlKey.self] }
-        set { self[CountControlKey.self] = newValue }
-    }
-
-    /// Draws the row of the disk's capacity in place of a text field.
-    var capacityControl: ((SettingsDraft) -> AnyView)? {
-        get { self[CapacityControlKey.self] }
-        set { self[CapacityControlKey.self] = newValue }
-    }
-
-    /// Draws the row of the guest's memory in place of a stepper.
-    var memoryControl: ((SettingsDraft) -> AnyView)? {
-        get { self[MemoryControlKey.self] }
-        set { self[MemoryControlKey.self] = newValue }
-    }
-
-    /// Draws a ChoicePicker in place of its menu.
-    var choiceControl: ((ChoicePicker) -> AnyView)? {
-        get { self[ChoiceControlKey.self] }
-        set { self[ChoiceControlKey.self] = newValue }
     }
 }
 
@@ -1205,12 +771,15 @@ struct SettingsForm: View {
     /// Set only before the first launch.
     let launch: Launch?
     let openPictures: () -> Void
+    /// Asks first.
+    let uninstall: () -> Void
     @StateObject private var draft: SettingsDraft
 
     init(snapshot: SettingsSnapshot, actions: any SettingsActions,
-         openPictures: @escaping () -> Void, launch: Launch?) {
+         openPictures: @escaping () -> Void, uninstall: @escaping () -> Void, launch: Launch?) {
         self.snapshot = snapshot
         self.openPictures = openPictures
+        self.uninstall = uninstall
         self.launch = launch
         _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions))
     }
@@ -1223,6 +792,9 @@ struct SettingsForm: View {
             // The header is beside the window's buttons.
             .ignoresSafeArea(.container, edges: .top)
             .onChange(of: snapshot) { _, new in draft.follow(new) }
+            .sheet(isPresented: Binding { draft.newDisk != nil } set: { if !$0 { draft.newDisk = nil } }) {
+                NewDiskSheet(draft: draft)
+            }
     }
 
     private var header: some View {
@@ -1279,6 +851,9 @@ struct SettingsForm: View {
             } footer: {
                 nextLaunchNote(visible: draft.screenshotChangesPending)
             }
+            if launch == nil {
+                Section { LabeledContent("VRChat for Mac") { Button("Uninstall…", action: uninstall) } }
+            }
         }
         .formStyle(.grouped)
         // The window of the first launch has the size of its settings.
@@ -1296,7 +871,7 @@ struct SettingsForm: View {
         .onChange(of: draft.audio) { Task { await draft.saveLive() } }
         Section("Camera") {
             LabeledContent("Quality") {
-                ChoicePicker(title: "Camera quality", choices: CameraQuality.choices, selection: $draft.cameraQuality)
+                MenuPicker(title: "Camera quality", choices: CameraQuality.choices, selection: $draft.cameraQuality)
             }
         }
         .onChange(of: draft.cameraQuality) { Task { await draft.saveLive() } }
@@ -1310,14 +885,14 @@ struct SettingsForm: View {
             VStack(alignment: .leading, spacing: 8) {
                 errorText
                 HStack {
-                    Button("Reset") { draft.restoreDefaults(.all) }
+                    Button("Reset") { draft.restoreDefaults() }
                         .modifier(GlassButton())
-                        .disabled(draft.showsDefaults(.all))
+                        .disabled(draft.showsDefaults)
                         .help("Use this Mac’s recommended settings. Apply saves those for the guest disk, virtual machine and screenshots.")
                     Spacer()
                     Button { Task { _ = await draft.apply() } } label: { DefaultLabel("Apply") }
                         .modifier(GlassButton(isDefault: true))
-                        .disabled(!draft.hasChanges || draft.applying || draft.newDisk != nil)
+                        .disabled(!draft.hasChanges || draft.applying)
                 }
             }
             .padding(.horizontal, 20)

@@ -285,7 +285,7 @@ fn app_bundle(exe_dir: &std::path::Path) -> Option<&std::path::Path> {
 ///   repository with the VM's disk image and Steam login) except preferences and
 ///   fonts AppKit reads, its own app bundle (or binaries) and DXMT, the shader cache and window state;
 /// - writes outside the shader cache, window state and the system's temporary/cache folders, and in the
-///   folder there that the launcher and the VMM share for the sound's settings and levels;
+///   folder there that the launcher and the VMM share for the sound's settings;
 /// - starting programs, and the network, except the input port on loopback.
 ///
 /// VFM_GPU_NO_SANDBOX=1 runs without it (debugging).
@@ -322,8 +322,8 @@ fn enter_sandbox() {
         .map(|p| canon(p.into()))
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| exe_dir.clone());
-    // The sidebar reads the levels. Truncating the file would crash the processes that map it.
-    let audio_rule = std::env::var_os("VFM_AUDIO_LEVELS")
+    // The VMM reads the sound's settings from a file that only the launcher changes.
+    let audio_rule = std::env::var_os("VFM_AUDIO_SETTINGS")
         .map(|p| canon(p.into()))
         .and_then(|p| p.parent().map(|d| format!("(deny file-write* (subpath {}))", q(d))))
         .unwrap_or_default();

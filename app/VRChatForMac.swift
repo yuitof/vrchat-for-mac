@@ -167,11 +167,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var vm: Process?
     private var cameraPermission: CameraPermission?
     private var audioFile: AudioSettingsFile?
-    /// Answers the game window's sidebar while the virtual machine runs.
-    private var settingsServer: SettingsServer?
     private static let maximumScreenshotsFolders = 8
     /// The default folder, the saved one and those the user chose in this launcher's panel, if they
-    /// still exist. The sidebar lists them and can save no others.
+    /// still exist. The widgets show the pictures in them.
     private var screenshotsFolders: [String] {
         Screenshot.folders(.standard)
     }
@@ -192,7 +190,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var settingsToken: Int32?
     private var clearCacheToken: Int32?
     private var steamSignOutToken: Int32?
-    private var uninstallToken: Int32?
     private var logTokens: [Int32] = []
     private var gameActivationEvent: String?
     weak var splashWindow: NSWindow? {
@@ -426,7 +423,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             defaultCameraQuality: Self.defaultCameraQuality,
             active: activeConfiguration,
             diskExpansionFailed: diskExpansionFailed,
-            screenshotsFolders: screenshotsFolders,
             screenshotsUnavailable: screenshotsUnavailable
         )
     }
@@ -702,7 +698,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     /// Not while the installer replaces the app: it would finish after the uninstaller.
-    var canUninstall: Bool { updater == nil && !stopping && !signingOutOfSteam && !uninstalling }
+    private var canUninstall: Bool { updater == nil && !stopping && !signingOutOfSteam && !uninstalling }
 
     /// Asks, then quits and leaves the rest to the uninstaller that the app carries (ADR-0063).
     func uninstall() async {
@@ -711,7 +707,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             uninstallAlert.window.makeKeyAndOrderFront(nil)
             return
         }
-        guard canUninstall else { return }
+        guard canUninstall else { return NSSound.beep() }
         let alert = NSAlert()
         uninstallAlert = alert
         defer { uninstallAlert = nil }
@@ -791,63 +787,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     func showGuestDiskLog() async { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
-
-    /// Answers the game window's sidebar. The executor that sends the request handles guest data,
-    /// so its configuration passes the same checks as the form's, and a screenshots folder counts
-    /// only if this launcher named it.
-    /// The only page that the game window can open.
-    private static let website = URL(string: "https://yuitof.github.io/vrchat-for-mac/")!
-
-    /// The disk to use in the last reply to the panel.
-    private var shownInstance: String?
-
-    private func answer(_ request: SettingsRequest) async -> SettingsReply {
-        var error: String?
-        var folder: String?
-        switch request.action {
-        case .load:
-            break
-        case .check, .apply:
-            guard var configuration = request.configuration else {
-                error = "The settings are incomplete."
-                break
-            }
-            // The panel does not know yet that a new disk has become the disk to use.
-            if savedConfiguration.instance != shownInstance, configuration.instance == shownInstance {
-                configuration.instance = savedConfiguration.instance
-                configuration.diskCapacityGiB = savedConfiguration.diskCapacityGiB
-            }
-            if !screenshotsFolders.contains(configuration.screenshotsFolder) {
-                error = "Choose the screenshots folder again."
-            } else if request.action == .check {
-                error = settingsError(configuration)
-            } else {
-                error = apply(configuration, cameraQuality: request.cameraQuality ?? savedCameraQuality,
-                              audio: request.audio ?? savedAudio)
-            }
-        case .chooseScreenshotsFolder:
-            folder = await chooseScreenshotsFolder(from: savedConfiguration.screenshotsFolder)
-            _ = focusGameWindow()
-        case .addGuestDisk:
-            error = request.newDisk.map(addGuestDisk) ?? "The new disk’s name and capacity are missing."
-        case .cancelGuestDisk:
-            await cancelGuestDisk()
-        case .chooseComingDisk:
-            chooseComingDisk(request.isChosen ?? false)
-        case .showGuestDiskLog:
-            await showGuestDiskLog()
-        case .deleteGuestDisk:
-            // The user confirms it in the launcher's own alert.
-            error = await deleteGuestDisk(request.disk ?? "")
-            if deletionAlert == nil { _ = focusGameWindow() }
-        case .openPictures:
-            PictureViewer.open()
-        case .openWebsite:
-            NSWorkspace.shared.open(Self.website)
-        }
-        shownInstance = savedConfiguration.instance
-        return SettingsReply(snapshot: settingsSnapshot, error: error, screenshotsFolder: folder)
-    }
 
     func windowWillClose(_ notification: Notification) {
         if firstRunSetup {
@@ -1154,17 +1093,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
                 return
             }
             steamSignOutToken = token
-            let uninstallResult = notify_register_dispatch("\(windowReadyEvent).uninstall", &token, .main) { [weak self] token in
-                MainActor.assumeIsolated {
-                    guard let self, self.uninstallToken == token else { return }
-                    Task { await self.uninstall() }
-                }
-            }
-            if uninstallResult == NOTIFY_STATUS_OK {
-                uninstallToken = token
-            } else {
-                NSLog("Could not listen for uninstall requests (%u).", uninstallResult)
-            }
             // Finder requests stay in the launcher; the executor has no access to the log files.
             for (event, url) in [("vm-log", log), ("launch-log", launchLog)] {
                 let result = notify_register_dispatch("\(windowReadyEvent).\(event)", &token, .main) { [weak self] token in
@@ -1185,13 +1113,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             })
             environment["VFM_VNC_PASSWORD"] = password
             environment["VFM_VCPU_QOS"] = launchConfiguration.vcpuQoSEnabled ? "1" : "0"
-            // The VMM writes the microphone's levels, and the game window's sidebar reads them.
-            environment["VFM_AUDIO_LEVELS"] = audioFile.levelsPath
+            // The executor's sandbox keeps it from writing this file (vfm-gpu-executor.rs).
+            environment["VFM_AUDIO_SETTINGS"] = audioFile.path
             environment["VFM_WINDOW_CLOSE_EVENT"] = closeEvent
             environment["VFM_WINDOW_READY_EVENT"] = windowReadyEvent
             // The game window yields activation to this process when it opens Settings.
             environment["VFM_LAUNCHER_PID"] = String(getpid())
-            // Without VFM_SETTINGS_SOCKET, the game window has no sidebar and opens the Settings window (ADR-0069).
             process.environment = environment
             process.terminationHandler = { [weak self] process in
                 let result = process.terminationStatus
@@ -1709,7 +1636,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     private func cancelWindowEvents() {
-        settingsServer = nil
         missionControl?.stop()
         missionControl = nil
         if let closeToken { notify_cancel(closeToken) }
@@ -1717,14 +1643,12 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let settingsToken { notify_cancel(settingsToken) }
         if let clearCacheToken { notify_cancel(clearCacheToken) }
         if let steamSignOutToken { notify_cancel(steamSignOutToken) }
-        if let uninstallToken { notify_cancel(uninstallToken) }
         for token in logTokens { notify_cancel(token) }
         closeToken = nil
         windowReadyToken = nil
         settingsToken = nil
         clearCacheToken = nil
         steamSignOutToken = nil
-        uninstallToken = nil
         logTokens.removeAll()
         gameActivationEvent = nil
     }
@@ -2104,12 +2028,7 @@ private final class LauncherSettingsWindow: NSWindow {
             performClose(nil)
             return true
         }
-        // When opened from the game, Settings belongs to an accessory app with no visible menu bar.
-        if NSApp.activationPolicy() == .accessory,
-           NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.performKeyEquivalent(with: event) == true {
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
+        return NSApp.performEditShortcut(with: event) || super.performKeyEquivalent(with: event)
     }
 }
 
@@ -2161,8 +2080,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Cache clearing requires a running game and is handled by the game window.
         app.addItem(withTitle: "Clear Cache…", action: nil, keyEquivalent: "").isEnabled = false
         app.addItem(.separator())
-        app.addItem(withTitle: "Uninstall VRChat for Mac…", action: #selector(uninstall), keyEquivalent: "").target = self
-        app.addItem(.separator())
         app.addItem(withTitle: "Quit VRChat", action: #selector(quitVRChat), keyEquivalent: "q").target = self
 
         let edit = addMenu("Edit")
@@ -2191,9 +2108,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Runtime.shared.showSettings()
     }
 
-    @objc private func uninstall() {
-        Task { await Runtime.shared.uninstall() }
-    }
 
     @objc private func quitVRChat() {
         Runtime.shared.closeSession()
@@ -2205,7 +2119,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(uninstall) { return Runtime.shared.canUninstall }
         guard item.action == #selector(revealLog(_:)) else { return true }
         guard let url = item.representedObject as? URL else { return false }
         return FileManager.default.fileExists(atPath: url.path)
@@ -2400,7 +2313,8 @@ struct RuntimeSettings: View {
 
     var body: some View {
         SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime,
-                     openPictures: { PictureViewer.open() }, launch: launch)
+                     openPictures: { PictureViewer.open() },
+                     uninstall: { Task { await runtime.uninstall() } }, launch: launch)
             .frame(width: Self.width)
             .frame(minHeight: 400)
     }
@@ -2419,7 +2333,7 @@ extension NSWindow {
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
         titlebarSeparatorStyle = .none
-        // An empty toolbar gives the window the game window's larger corners (GameSidebar.swift).
+        // An empty toolbar gives the window the game window's larger corners (gpu/executor/src/window.m).
         let toolbar = NSToolbar()
         toolbar.displayMode = .iconOnly
         toolbar.allowsDisplayModeCustomization = false

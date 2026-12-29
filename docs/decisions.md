@@ -1989,7 +1989,8 @@ on a widget on the desktop.
 **Context.** The package (ADR-0047) is for people who do not use Terminal, but removing the app needed a command.
 Moving the app to the Trash leaves the guest disks behind, which take many gigabytes, without a word about them.
 
-**Decision.** **VRChat → Uninstall VRChat for Mac…** is in the launcher's menu and in the game window's.
+**Decision.** **VRChat → Uninstall VRChat for Mac…** is in the launcher's menu and in the game window's. (Since ADR-0069 it is a
+button at the bottom of Settings instead, so the game window's process no longer asks for it.)
 
 - **The launcher asks and starts the work.** The game window's process handles guest data, so its command only posts
   an event, as for Settings. At worst, a guest that controls it can make the question appear.
@@ -2091,11 +2092,20 @@ ADR-0048, 0053, 0054, 0056 and 0058 about the game window's panel.
 - **The microphone and the camera are saved at once,** because the running game follows them and a player wants to hear the difference. Everything else needs Apply, as before,
   because it may need another launch. There is no Cancel or Close button: the window's own button and
   Command-W close it, and drop what was not applied (requested by the owner).
-- **Before the first launch** the window has only what it had (ADR-0058).
+- **Uninstall…** is at the bottom of Settings, and no longer in the menus (requested by the owner).
+- **Before the first launch** the window has only what it had (ADR-0058), so there is no Uninstall yet.
 - **Pictures** has a button at the screenshots folder. The button for the website is gone.
 - **The way to it is only the menu or Command-comma.** During mouse-look the menu bar cannot be reached with the pointer, but the shortcut works.
 
-**State.** The launcher no longer gives the game window the settings' socket, so the executor does not load the panel's library. The panel's code is still built, until the owner has
-tried this in the game. The last commit with the panel in use is 358ab28.
+- **A new disk is made in a sheet** with a name, a size and Create, like Disk Utility's, because the owner found the row that turned into a
+  name field unlike Apple's. It suggests a free name and the recommended size, from a menu of the sizes that fit. A row under the disks shows its
+  progress and has Cancel.
+- **After a failed launch,** Open Settings in the alert opens this window too.
 
-**[V]** In a preview with sample data, each switch was saved at once, and the first launch's window was as before. The window over the running game is still to be tested.
+**What went with the panel.** Its library, the settings' socket, the copies of the game's picture for its color, the ripple and the blur, and the levels and spectrum of the
+microphone that only it read. The sandboxed process of the game window can no longer ask for changes of the settings at all. It still may not write the file with the
+sound's settings (`VFM_AUDIO_SETTINGS`). The empty toolbar that gives the game window its corners is now in `window.m`. The last commit with the panel in use is
+358ab28, and with its code dc47cd1.
+
+**[V]** In a preview with sample data, each switch was saved at once, the first launch's window was as before, Return in the sheet started a new disk, and
+Escape did not. The window over the running game is still to be tested.

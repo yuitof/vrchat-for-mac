@@ -10,7 +10,7 @@ vrchat-for-mac/
 │                                --in-place for the Homebrew cask (ADR-0032), --disk-only for
 │                                guest disks added in Settings (ADR-0049)                   [exists]
 ├── uninstall.sh                 uninstaller (curl … | sh): remove the app and, after asking, its data;
-│                                --from-app for VRChat > Uninstall (ADR-0063)        [exists]
+│                                --from-app for Settings > Uninstall (ADR-0063)      [exists]
 ├── installer/                   what the installer package shows and runs (ADR-0047)   [exists]
 ├── deps/sources.lock            pinned upstreams (ADR-0001)                        [exists]
 ├── scripts/                     fetch-deps.sh, build, release and install scripts     [exists]
@@ -33,14 +33,11 @@ vrchat-for-mac/
 │   ├── discord/                 Discord Rich Presence relay and Wine pipe bridge (C)  [exists]
 │   └── buildroot/               configuration and boot probe for the minimal guest [M16]
 ├── app/                         SwiftUI launcher; Updater.swift checks for releases (ADR-0033) [M15]
-│                                GameSidebar.swift was the game window's Settings panel (ADR-0048), unused since ADR-0069
-│                                SoundField.swift is its field for the microphone, Counter.swift the
-│                                numbers that roll, GlassDrops.swift the shape of the bar's glass, and
-│                                GlassLens.* the clear glass that bends what is under it (ADR-0054)
+│                                SettingsForm.swift is the Settings window (ADR-0069)
 │                                widgets/ is the widget extension; WidgetExport.swift writes what it
 │                                shows, and both use WidgetData.swift (ADR-0060)
 │                                viewer/ is VRChat Pictures; ArtworkStore.swift gets new artworks (ADR-0062)
-│                                SoundControls.swift has the names, symbols and limits of the microphone's settings
+│                                SoundControls.swift has the names of the microphone's settings
 ├── site/                        project website and guide, static HTML/CSS/JS (ADR-0027, ADR-0065) [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]

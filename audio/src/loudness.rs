@@ -5,7 +5,7 @@
 
 /// What the louder parts of a voice are brought to, in dBFS. Its peaks are about 15 dB higher.
 const TARGET: f32 = -18.0;
-/// As far as the slider for a fixed gain goes. More would bring up what is not the voice.
+/// As far as a fixed gain goes. More would bring up what is not the voice.
 const MOST: f32 = 20.0;
 /// Quieter sound is not taken for a voice.
 const FLOOR: f32 = -50.0;
@@ -22,6 +22,15 @@ const MEMORY: f32 = 300.0;
 /// Changes in one period, slow enough not to be heard: 3 dB in a second up, 12 down.
 const RISE_STEP: f32 = 0.03;
 const FALL_STEP: f32 = 0.12;
+
+/// Below what 16-bit samples can hold, in dBFS.
+const SILENCE: f32 = -120.0;
+
+/// RMS level relative to full scale.
+pub(super) fn level_db(samples: &[f32]) -> f32 {
+    let power = samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32;
+    (10.0 * power.log10()).max(SILENCE)
+}
 
 /// Follows one microphone. Between words and while nobody speaks, the gain stays as it is.
 #[derive(Default)]

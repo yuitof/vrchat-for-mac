@@ -7,9 +7,8 @@
 //! SPDX-License-Identifier: MIT
 
 use crate::PERIOD_FRAMES;
-use crate::levels::{self, Levels, Source, level_db};
 use crate::settings;
-use crate::units::{PEAK_LIMITER, PRE_GAIN, Samples, Unit, from_pcm, to_pcm};
+use crate::units::{PEAK_LIMITER, PRE_GAIN, Unit, from_pcm, to_pcm};
 use std::sync::{Mutex, PoisonError};
 
 /// One output's volume. The limiter is created when the volume first differs from 0 dB, and
@@ -22,14 +21,12 @@ struct State {
     limiter: Option<Unit>,
     /// What the limiter was last set to, in dB.
     volume: f32,
-    levels: Levels,
     failed: bool,
 }
 
 impl Volume {
     /// Creates the limiter if the current volume needs it, off the queue's thread.
     pub(super) fn prepare(&self) {
-        levels::prepare();
         let volume = settings::current().volume;
         let state = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let needed = {
@@ -56,7 +53,6 @@ impl Volume {
         let State {
             limiter,
             volume,
-            levels,
             failed,
         } = &mut *state;
         let wanted = settings::current().volume;
@@ -66,29 +62,24 @@ impl Volume {
             limiter.set(PRE_GAIN, wanted);
             *volume = wanted;
         }
-        let level = |channels: &[Samples; 2], frames: usize| {
-            level_db(&channels[0][..frames]).max(level_db(&channels[1][..frames]))
-        };
         let mut channels = [[0.0; PERIOD_FRAMES]; 2];
+        // Without a limiter the samples stay as they are.
+        let Some(limiter) = limiter else { return };
         for period in playback.chunks_mut(PERIOD_FRAMES * 4) {
             let pcm = period.as_chunks_mut::<4>().0;
             for (n, [a, b, c, d]) in pcm.iter().enumerate() {
                 channels[0][n] = from_pcm([*a, *b]);
                 channels[1][n] = from_pcm([*c, *d]);
             }
-            let input = level(&channels, pcm.len());
-            if let Some(limiter) = limiter {
-                let status = limiter.run(&mut channels, pcm.len());
-                if status != 0 && !*failed {
-                    *failed = true;
-                    eprintln!("vfm-audio: the game volume failed (OSStatus {status})");
-                }
-                for (n, frame) in pcm.iter_mut().enumerate() {
-                    let ([a, b], [c, d]) = (to_pcm(channels[0][n]), to_pcm(channels[1][n]));
-                    *frame = [a, b, c, d];
-                }
+            let status = limiter.run(&mut channels, pcm.len());
+            if status != 0 && !*failed {
+                *failed = true;
+                eprintln!("vfm-audio: the game volume failed (OSStatus {status})");
             }
-            levels.update(Source::Game, input, level(&channels, pcm.len()));
+            for (n, frame) in pcm.iter_mut().enumerate() {
+                let ([a, b], [c, d]) = (to_pcm(channels[0][n]), to_pcm(channels[1][n]));
+                *frame = [a, b, c, d];
+            }
         }
     }
 }

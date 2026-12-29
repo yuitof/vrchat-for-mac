@@ -4,7 +4,7 @@ import Foundation
 
 /// This Mac's processors and memory, and the VM settings they allow.
 /// The VMM applies the same rules when it is started without settings (vmm/src/main.rs).
-struct HostResources: Codable, Equatable {
+struct HostResources: Equatable {
     /// All processors macOS schedules on, performance and efficiency.
     let logicalCores: Int
     /// Performance cores, or all processors on a Mac that reports no performance levels.
@@ -36,7 +36,7 @@ struct HostResources: Codable, Equatable {
     /// Sizes that memory usually comes in.
     private static let memoryMilestonesGiB = [12, 16, 24, 32, 48, 64, 96, 128, 256, 512, 1024]
 
-    /// Settings offers the milestones that are multiples of this: fewer small ones on a larger Mac.
+    /// Only the milestones that are multiples of this count: fewer small ones on a larger Mac.
     private var memoryStepGiB: Int {
         switch memoryGiB {
         case ...24: 4
@@ -50,7 +50,7 @@ struct HostResources: Codable, Equatable {
     /// what it frees (docs/measurements/2026-12-25-guest-memory-limit.md).
     var memoryRange: ClosedRange<Int> { Self.minimumMemoryGiB...max(Self.minimumMemoryGiB, memoryGiB) }
 
-    /// The guest memory that Settings marks, ascending: the minimum, this Mac's milestones and the maximum.
+    /// Common sizes of guest memory, ascending: the minimum, this Mac's milestones and the maximum.
     var memoryMarks: [Int] {
         let milestones = Self.memoryMilestonesGiB.filter { $0 % memoryStepGiB == 0 && $0 < memoryRange.upperBound }
         return [memoryRange.lowerBound] + milestones + (memoryRange.count > 1 ? [memoryRange.upperBound] : [])

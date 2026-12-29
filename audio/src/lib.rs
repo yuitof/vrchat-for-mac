@@ -5,11 +5,9 @@
 mod bridge;
 mod devices;
 mod echo;
-mod levels;
 mod loudness;
 mod reserve;
 mod settings;
-mod spectrum;
 mod units;
 mod voice;
 mod volume;
