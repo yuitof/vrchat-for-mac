@@ -139,7 +139,7 @@ impl Chain {
         }
         let level = level_db(&samples[0][..frames]);
         self.spectrum.follow(&samples[0][..frames]);
-        levels::show(self.spectrum.bands());
+        levels::show(&self.spectrum.bands);
         self.levels.update(Source::Microphone, level, level);
         if status != 0 && !self.reported {
             self.reported = true;
@@ -293,7 +293,7 @@ mod tests {
             let (levels, _) = play(voice, 50, tone(-30.0));
             assert!((levels[40] + 18.0).abs() < 0.5, "{levels:?}");
             // The spectrum has the gain.
-            let bands = *voice.0.lock().unwrap().spectrum.bands()[0];
+            let bands = voice.0.lock().unwrap().spectrum.bands;
             let loudest = bands.into_iter().fold(f32::MIN, f32::max);
             assert!((loudest + 18.0).abs() < 2.0, "{loudest}");
             let (loud, peak) = play(voice, 50, tone(-6.0));

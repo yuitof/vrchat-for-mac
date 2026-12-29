@@ -9,11 +9,11 @@ use std::sync::OnceLock;
 
 /// Bands of the same musical width between the two frequencies, lowest first.
 /// Keep in step with app/AudioLevels.swift.
-pub(super) const BANDS: usize = 22;
+pub(super) const BANDS: usize = 60;
 const LOWEST: f32 = 80.0;
 const HIGHEST: f32 = 10_000.0;
-/// Samples that a transform looks at together: 43 ms, and 171 ms for the bars behind.
-const LENGTHS: [usize; 2] = [2048, 8192];
+/// Samples that are looked at together, 43 ms.
+const LENGTH: usize = 2048;
 /// In a period of 10 ms a band goes this part of the way. The window lets it fall more slowly.
 const CHANGE: f32 = 0.5;
 
@@ -35,92 +35,66 @@ unsafe extern "C" {
     );
 }
 
-/// What all transforms of one length share.
+/// What all transforms share.
 struct Plan {
     setup: *mut c_void,
-    window: Vec<f32>,
+    window: [f32; LENGTH],
 }
 
 // SAFETY: the setup is never changed or freed, and Accelerate only reads it.
 unsafe impl Send for Plan {}
 unsafe impl Sync for Plan {}
 
-impl Plan {
-    fn new(length: usize) -> Self {
-        let turn = std::f32::consts::TAU / length as f32;
-        Self {
-            // SAFETY: it takes both lengths. A failure gives null.
-            setup: unsafe { vDSP_DFT_zop_CreateSetup(std::ptr::null(), length, FORWARD) },
-            window: (0..length)
-                .map(|n| 0.5 - 0.5 * (turn * n as f32).cos())
-                .collect(),
-        }
-    }
-}
-
-fn plans() -> &'static [Plan; 2] {
-    static PLANS: OnceLock<[Plan; 2]> = OnceLock::new();
-    PLANS.get_or_init(|| LENGTHS.map(Plan::new))
+fn plan() -> Option<&'static Plan> {
+    static PLAN: OnceLock<Plan> = OnceLock::new();
+    let plan = PLAN.get_or_init(|| Plan {
+        // SAFETY: 2048 is a length that it takes. A failure gives null.
+        setup: unsafe { vDSP_DFT_zop_CreateSetup(std::ptr::null(), LENGTH, FORWARD) },
+        window: std::array::from_fn(|n| {
+            0.5 - 0.5 * (std::f32::consts::TAU * n as f32 / LENGTH as f32).cos()
+        }),
+    });
+    (!plan.setup.is_null()).then_some(plan)
 }
 
 /// Makes what all transforms share, which must not wait until a queue's thread needs it.
 pub(super) fn prepare() {
-    plans();
+    plan();
 }
 
-/// Follows one microphone, with both lengths.
-pub(super) struct Spectrum([Transform; 2]);
+/// Where a band starts, in bins of the transform.
+fn edge(band: f32) -> f32 {
+    LOWEST * (HIGHEST / LOWEST).powf(band / BANDS as f32) * LENGTH as f32 / RATE as f32
+}
+
+/// Follows one microphone.
+pub(super) struct Spectrum {
+    /// The last samples, oldest first.
+    samples: [f32; LENGTH],
+    /// In dBFS.
+    pub(super) bands: [f32; BANDS],
+}
 
 impl Default for Spectrum {
     fn default() -> Self {
-        Self(LENGTHS.map(Transform::new))
+        Self {
+            samples: [0.0; LENGTH],
+            bands: [SILENCE; BANDS],
+        }
     }
 }
 
 impl Spectrum {
-    /// Takes one more period, which is shorter than both lengths.
+    /// Takes one more period, which is shorter than `LENGTH`.
     pub(super) fn follow(&mut self, period: &[f32]) {
-        for (transform, plan) in self.0.iter_mut().zip(plans()) {
-            transform.follow(period, plan);
-        }
-    }
-
-    /// In dBFS, of the short transform and of the long one.
-    pub(super) fn bands(&self) -> [&[f32; BANDS]; 2] {
-        self.0.each_ref().map(|transform| &transform.bands)
-    }
-}
-
-struct Transform {
-    /// The last samples, oldest first.
-    samples: Vec<f32>,
-    /// The input's real and imaginary part and the output's. The queue's thread allocates nothing.
-    parts: [Vec<f32>; 4],
-    bands: [f32; BANDS],
-}
-
-impl Transform {
-    fn new(length: usize) -> Self {
-        Self {
-            samples: vec![0.0; length],
-            parts: std::array::from_fn(|_| vec![0.0; length]),
-            bands: [SILENCE; BANDS],
-        }
-    }
-
-    fn follow(&mut self, period: &[f32], plan: &Plan) {
-        if plan.setup.is_null() {
-            return;
-        }
-        let length = self.samples.len();
+        let Some(plan) = plan() else { return };
         self.samples.copy_within(period.len().., 0);
-        self.samples[length - period.len()..].copy_from_slice(period);
+        self.samples[LENGTH - period.len()..].copy_from_slice(period);
 
-        let [real, imaginary, real_out, imaginary_out] = &mut self.parts;
-        for (n, value) in real.iter_mut().enumerate() {
-            *value = self.samples[n] * plan.window[n];
-        }
-        // SAFETY: the setup is for `length` values, which all four have.
+        let real: [f32; LENGTH] = std::array::from_fn(|n| self.samples[n] * plan.window[n]);
+        let imaginary = [0.0; LENGTH];
+        let (mut real_out, mut imaginary_out) = ([0.0; LENGTH], [0.0; LENGTH]);
+        // SAFETY: the setup is for LENGTH values, which all four have.
         unsafe {
             vDSP_DFT_Execute(
                 plan.setup,
@@ -131,12 +105,8 @@ impl Transform {
             );
         }
         // Scaled so that a sine has its RMS level.
-        let scale = 8.0 / (length * length) as f32;
+        let scale = 8.0 / (LENGTH * LENGTH) as f32;
         let power = |bin: usize| (real_out[bin].powi(2) + imaginary_out[bin].powi(2)) * scale;
-        // Where a band starts, in bins.
-        let edge = |band: f32| {
-            LOWEST * (HIGHEST / LOWEST).powf(band / BANDS as f32) * length as f32 / RATE as f32
-        };
         for (n, band) in self.bands.iter_mut().enumerate() {
             let (start, end) = (edge(n as f32), edge(n as f32 + 1.0));
             // The low bands are narrower than a bin.
@@ -178,23 +148,22 @@ mod tests {
         for frequency in [150.0, 440.0, 1000.0, 3000.0, 9000.0] {
             let mut spectrum = Spectrum::default();
             hear(&mut spectrum, frequency);
-            for bands in spectrum.bands() {
-                let loudest = (0..BANDS)
-                    .max_by(|&a, &b| bands[a].total_cmp(&bands[b]))
-                    .unwrap();
+            let bands = spectrum.bands;
+            let loudest = (0..BANDS)
+                .max_by(|&a, &b| bands[a].total_cmp(&bands[b]))
+                .unwrap();
+            assert!(
+                (loudest as f32 + 0.5 - place(frequency)).abs() <= 1.0,
+                "{frequency} Hz is in band {loudest}"
+            );
+            assert!((bands[loudest] + 20.0).abs() < 1.6, "{}", bands[loudest]);
+            // An octave away there is next to nothing.
+            for (n, level) in bands.iter().enumerate() {
+                let distance = (n as f32 + 0.5 - place(frequency)).abs();
                 assert!(
-                    (loudest as f32 + 0.5 - place(frequency)).abs() <= 1.0,
-                    "{frequency} Hz is in band {loudest}"
+                    distance < 8.0 || *level < -60.0,
+                    "{frequency} Hz, band {n}: {level}"
                 );
-                assert!((bands[loudest] + 20.0).abs() < 1.6, "{}", bands[loudest]);
-                // An octave away there is next to nothing.
-                for (n, level) in bands.iter().enumerate() {
-                    let distance = (n as f32 + 0.5 - place(frequency)).abs();
-                    assert!(
-                        distance < 8.0 || *level < -60.0,
-                        "{frequency} Hz, band {n}: {level}"
-                    );
-                }
             }
         }
     }
@@ -203,18 +172,10 @@ mod tests {
     fn it_falls_to_silence_and_changes_with_the_sound() {
         let mut spectrum = Spectrum::default();
         hear(&mut spectrum, 440.0);
-        let mut silence = |periods| {
-            for _ in 0..periods {
-                spectrum.follow(&[0.0; PERIOD_FRAMES]);
-            }
-            spectrum
-                .bands()
-                .map(|bands| bands.iter().copied().fold(SILENCE, f32::max))
-        };
-        // The last samples are gone after 5 periods, and after 18 from the long transform.
-        let [short, long] = silence(15);
-        assert!(short < -100.0 && long > -80.0, "{short} {long}");
-        let [_, long] = silence(15);
-        assert!(long < -100.0, "{long}");
+        // The last samples are gone after 5 periods.
+        for _ in 0..15 {
+            spectrum.follow(&[0.0; PERIOD_FRAMES]);
+        }
+        assert!(spectrum.bands.iter().all(|&level| level < -100.0));
     }
 }

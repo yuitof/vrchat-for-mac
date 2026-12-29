@@ -35,8 +35,7 @@ struct Page {
     microphone: Meter,
     game: Meter,
     /// Of the microphone's sound after its processing, as dBFS. Written with that meter.
-    /// First from the short transform, then from the long one.
-    spectra: [[AtomicU32; BANDS]; 2],
+    spectrum: [AtomicU32; BANDS],
 }
 
 #[derive(Clone, Copy)]
@@ -104,16 +103,15 @@ pub(super) fn prepare() {
     page();
 }
 
-/// Shares the microphone's two spectra, before its levels.
-pub(super) fn show(spectra: [&[f32; BANDS]; 2]) {
+/// Shares the microphone's spectrum, before its levels.
+pub(super) fn show(spectrum: &[f32; BANDS]) {
     if let Some(page) = page() {
-        write_spectra(spectra, page);
+        write_spectrum(spectrum, page);
     }
 }
 
-fn write_spectra(spectra: [&[f32; BANDS]; 2], page: &Page) {
-    let levels = spectra.into_iter().flatten();
-    for (shared, level) in page.spectra.iter().flatten().zip(levels) {
+fn write_spectrum(spectrum: &[f32; BANDS], page: &Page) {
+    for (shared, level) in page.spectrum.iter().zip(spectrum) {
         shared.store(level.to_bits(), Ordering::Relaxed);
     }
 }
@@ -183,16 +181,14 @@ mod tests {
         assert!((levels.input + 23.0).abs() < 0.01 && (levels.output + 13.0).abs() < 0.01);
         levels.update(Source::Game, -5.0, SILENCE);
         levels.write(Source::Game, page);
-        let short = std::array::from_fn(|n| -(n as f32));
-        write_spectra([&short, &short.map(|level| level - 60.0)], page);
+        write_spectrum(&std::array::from_fn(|n| -(n as f32)), page);
 
         let mut bytes = Vec::new();
         File::open(&path).unwrap().read_to_end(&mut bytes).unwrap();
         std::fs::remove_file(&path).unwrap();
         let level = |i: usize| f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
         assert_eq!(bytes[..16], [0; 16], "the microphone's");
-        assert_eq!((level(32), level(116)), (0.0, -21.0));
-        assert_eq!((bytes.len(), level(120), level(204)), (208, -60.0, -81.0));
+        assert_eq!((bytes.len(), level(32), level(268)), (272, 0.0, -59.0));
         assert_eq!(level(16), -5.0);
         assert!((level(20) + 13.3).abs() < 0.01);
         let time = u64::from_le_bytes(bytes[24..32].try_into().unwrap());

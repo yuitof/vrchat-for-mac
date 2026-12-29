@@ -1683,8 +1683,8 @@ guest's pointer is free. They are gone during mouse-look.
   camera's choices, in a test window of 1100 × 640 points with a still picture in place of the game.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
-- **The microphone's field** has no title. It is 326 points wide (400 and 350 points were too wide for the owner and 304 and 280 too narrow,
-  2026-12-27 and 2026-12-29). Its left edge is no longer level with that of the settings' field. The switches for echo suppression, voice isolation
+- **The microphone's field** has no title. It is 326 points wide (400 and 350 points were too wide for the owner and 304 too narrow,
+  2026-12-27 and 2026-12-29), so its left edge is no longer level with that of the settings' field. The switches for echo suppression, voice isolation
   and the automatic gain are side by side at the top right (requested by the owner, 2026-12-27). The sound is under them, as bars (ADR-0056).
 - **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
   macOS 26. The gain is automatic by default (ADR-0055). Without it, the gain is the one that was set there.
@@ -1746,17 +1746,13 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 
 ## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
 
-The microphone's field shows the pitches from low to high, and how loud each one is now. Since 2026-12-29 each is a bar that grows up and down from the
+The microphone's field shows the pitches from low to high, and how loud each one is now. Since 2026-12-29 each is a thin bar that grows up and down from the
 middle, after a picture from the owner (`SoundBars`).
 
-- **22 bars**, 8 points wide and 5 apart, after two pictures from the owner (2026-12-29). Silence is a row of gray dots. The two bars nearest to each end of the row are fainter.
-- **Each bar is a dark one with a light one inside.** The dark one is from a transform over 171 ms and the light one from one over 43 ms. The long transform rises and falls later, so
-  the light bar fills the dark one to its end while a sound holds, and leaves that end when the sound gets weaker. When a sound starts, the dark bar is as long as the light one.
-- **The light bar goes from white at one end to gray at the other,** half as far past the middle. The white end is at the bottom and at the top in turns. The light bar appears
-  from −72 dBFS and is at its brightest from −50.
-- Tried on the same day: 15 to 113 bars, from 14 points to one pixel wide, with white over green, gray or blue; white bars with a blue core; green bars with a thin white one inside
-  (commits b58fdde to 61177c2); a light bar that faded out completely; and a glow around the white ends, which the owner did not like.
-- While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (commit 6ef32ad).
+- **60 bars**, 2 points wide (the owner wanted more than 40, and thinner ones). Silence is a row of gray dots.
+- **All sound is white.** While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (requested by the owner; commit 6ef32ad).
+- Tried on 2026-12-29, after which the owner came back to plain white bars: a second transform over 171 ms, as green, gray or blue bars behind the white ones or inside them; 15 to
+  113 bars, from 14 points to one pixel wide; and gray pills with lighter ones inside, with and without a glow (commits b58fdde to cd849e2).
 - **The height is not a scale.** It goes from −80 to −15 dBFS with an exponent of 1.8, and a bar's difference from its neighbours counts 1.8 times. Without
   that, speech was one smooth hill and not like the picture. The colors use the real levels.
 - **A bar rises within about 0.03 s and sinks within about 0.13 s.**
@@ -1768,8 +1764,8 @@ threshold's line could push (712c8ae).
 **Decision.** The VMM works them out from the sound after the gain, which is what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
 
-- 22 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms and from the last 171 ms. The lowest are narrower
-  than the short transform can tell apart, so neighbours there look alike.
+- 60 bands (40 until 2026-12-29) of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
+  than the transform can tell apart, so neighbours there look alike.
 - The window shows all pitches on the same scale.
 - The file still has no samples. It is in a private folder, and the guest cannot read it.
 
