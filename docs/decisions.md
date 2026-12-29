@@ -2377,3 +2377,25 @@ limits of 20 GB, 16 GB, 5 GB and 16 GiB left 17.5, 14.8, 3.8 and 16.0 GB free. A
 with a saved `64` shows 69 GB, and saving another setting keeps 68,719,476,736 bytes. These checks were made with the
 Settings of version 0.1.5. **[U]** The fields of the Settings window (ADR-0072) and of the sheet for a new disk have the same
 conversions since the merge, and were not used with VRChat yet.
+
+## ADR-0082 — A Windows camera of our own, with unchanged Wine (tried at the project owner's request, 2026-12-29)
+
+**Context.** Wine's capture filter offers a camera as RGB24 only, and its Smart Tee cannot give VRChat an RGB32 preview. ADR-0066 replaced `qcap.dll` with
+a repaired one, made for one Proton series. With the next series the camera would stop until we built it again. The guest also needed a video driver
+(v4l2loopback, GPL) and a kernel that loads modules, only to hand pictures to Wine.
+
+**Decision.**
+
+- **`vfm-webcam.dll` is a DirectShow camera with a preview pin of its own,** so Wine does not use its Smart Tee. It uses only public Windows interfaces.
+- **It is registered as a Windows camera is,** in the open: `regsvr32` at each start of the game, with the Mac's cameras of that time. It is in the
+  `proton-dxmt` tool's folder under its own name. If Easy Anti-Cheat ever refuses it, the camera goes, and the DLL is not hidden or disguised.
+- **`vfm-camera` only passes connections on,** from 127.0.0.1 to the VMM. The protocol between the VMM and the guest stays the same.
+- **`qcap.dll` is Valve's again.** The patch, its build, the driver, its udev rule and the kernel's module support are removed. An update of the app removes
+  the files from existing disks.
+
+**Rejected.** Converting the pictures to another format before Wine: its capture filter takes several formats from a driver but offers only RGB24. Waiting for the fix in Wine: it was
+proposed upstream (merge requests 10269 and 10377) and closed without a merge.
+
+**Consequences.** The camera no longer depends on the Proton series. It depends on DirectShow, on `regsvr32` in the prefix and on the game's use of DirectShow for webcams.
+Two programs cannot use one camera at the same time, which the driver allowed. **[V]** VRChat used the camera
+for 17 minutes with Easy Anti-Cheat running ([measurements](measurements/2026-12-29-windows-camera.md)).
