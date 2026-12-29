@@ -105,10 +105,9 @@ one installation: `uninstall.sh` does not tell Homebrew that the app is gone.
 
 ### Removing
 
-To remove VRChat for Mac installed with the package or the command above, open Settings (Command-comma) and
-click **Uninstall…** at the bottom (ADR-0063). It moves the app and, unless you choose to
-keep them, the guest disks to the Trash. Moving only the app to the Trash leaves the disks behind, which take many
-gigabytes. If the app does not open, run:
+To remove VRChat for Mac installed with the package or the command above, drag the app to the Trash. Its guest disks stay in
+`~/Library/Application Support/VRChat for Mac`, which can take many gigabytes, until you move that folder to the Trash too
+(ADR-0074). Or remove everything with a command:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh

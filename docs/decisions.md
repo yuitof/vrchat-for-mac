@@ -1990,6 +1990,8 @@ on a widget on the desktop.
 
 ## ADR-0063 — Uninstall from the app's menu (requested by the project owner, 2026-12-27)
 
+Withdrawn by ADR-0074. The launcher still puts its menu back after each event.
+
 **Context.** The package (ADR-0047) is for people who do not use Terminal, but removing the app needed a command.
 Moving the app to the Trash leaves the guest disks behind, which take many gigabytes, without a word about them.
 
@@ -2176,3 +2178,15 @@ the extra row.
 **Decision.** The row **Disk to use** shows it: the new disk is "Creating…" there, with a small spinner beside it, whose tooltip is the step.
 In its menu, **Stop Creating** takes the place of **New Disk…**, because one disk is created at a time. If the disk cannot be created, an
 alert says why and has **Show Log**. It waits until Settings opens if the window is closed.
+
+## ADR-0074 — No uninstaller in the app (requested by the project owner, 2026-12-29)
+
+**Context.** Uninstall was in the app's menus (ADR-0063), then in Settings. Apple's guidelines describe Settings as general options that
+are rarely changed, and Uninstall is an action. Apple tells people to use an app's uninstaller if there is one, and to drag the app to the Trash
+otherwise. Parallels Desktop has none, and leaves its virtual machines on the Mac.
+
+**Decision.** The app has no Uninstall. People drag it to the Trash. `uninstall.sh` stays for Terminal, without `--from-app`, and the app no
+longer carries it. Homebrew's commands stay as they are.
+
+**Consequences.** Dragging the app to the Trash leaves the guest disks, which can take many gigabytes, and the app cannot say so at that moment. The guide
+shows the folder to remove with it.

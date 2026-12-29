@@ -13,9 +13,6 @@
 #   --keep-data   keep the virtual disk, so a later install keeps the Steam sign-in and VRChat
 #   --yes         do not ask before deleting the virtual disk
 #   --app PATH    the app to remove instead of /Applications/VRChat.app
-#   --from-app PID  the running app that started this (VRChat > Uninstall, ADR-0063). It has asked
-#                 the user and quits by itself. The app and the virtual disk go to the Trash, and
-#                 an alert shows the result.
 #
 # SPDX-License-Identifier: MIT
 
@@ -24,8 +21,6 @@ set -eu
 app=/Applications/VRChat.app
 keep_data=no
 assume_yes=no
-launcher_pid=
-left_over=
 support="$HOME/Library/Application Support/VRChat for Mac"
 bundle_id=org.vfm.launcher
 
@@ -33,19 +28,7 @@ say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
 die() {
     printf 'Error: %s\n' "$*" >&2
-    [ -z "$launcher_pid" ] || show_result "VRChat for Mac wasn’t uninstalled" "$*"
     exit 1
-}
-
-# The app that started the uninstaller is gone by now, and there is no terminal.
-show_result() {
-    trap - EXIT
-    osascript - "$1" "$2" >/dev/null 2>&1 <<'EOS' || true
-on run argv
-    activate
-    display alert (item 1 of argv) message (item 2 of argv)
-end run
-EOS
 }
 
 usage() {
@@ -73,11 +56,6 @@ while [ "$#" -gt 0 ]; do
             [ "$#" -ge 2 ] || { usage >&2; exit 2; }
             app=$2
             shift ;;
-        --from-app)
-            [ "$#" -ge 2 ] || { usage >&2; exit 2; }
-            launcher_pid=$2
-            assume_yes=yes
-            shift ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -87,18 +65,13 @@ case $app in
     *.app) ;;
     *) die "The app path must end in .app: $app" ;;
 esac
-case $launcher_pid in
-    *[!0-9]*) launcher_pid=; die "Invalid launcher PID." ;;
-esac
 [ "$(uname -s)" = Darwin ] || die "This uninstaller is for macOS."
-[ -z "$launcher_pid" ] || trap 'die "The uninstaller stopped before it was done."' EXIT
 
 step "Quitting VRChat"
-# Quitting another app needs the user's permission, so the app that started this quits both itself.
-if [ -z "$launcher_pid" ] && pgrep -x VRChatPictures >/dev/null 2>&1; then
+if pgrep -x VRChatPictures >/dev/null 2>&1; then
     osascript -e "tell application id \"$bundle_id.pictures\" to quit" >/dev/null 2>&1 || true
 fi
-if [ -z "$launcher_pid" ] && pgrep -x VRChatForMac >/dev/null 2>&1; then
+if pgrep -x VRChatForMac >/dev/null 2>&1; then
     # The launcher shuts Steam and the virtual machine down cleanly.
     osascript -e "tell application id \"$bundle_id\" to quit" >/dev/null 2>&1 || true
 fi
@@ -126,17 +99,9 @@ remove() {
         rm -rf -- "$1" && say "    removed $1"
     fi
 }
-# From the app, what cannot be downloaded again can be put back until the Trash is emptied.
-discard() {
-    if [ -z "$launcher_pid" ]; then
-        remove "$1"
-    elif [ -e "$1" ]; then
-        trash -s "$1" && say "    moved $1 to the Trash"
-    fi
-}
-discard "$app" || die "Could not remove $app."
+remove "$app" || die "Could not remove $app."
 if [ "$keep_data" = no ]; then
-    discard "$support" || die "The app is removed, but not its virtual disk in $support."
+    remove "$support" || die "The app is removed, but not its virtual disk in $support."
 else
     remove "$support/Window State"
     # Versions up to 0.1.5 had widgets, with copies of screenshots.
@@ -160,8 +125,6 @@ remove "$HOME/Library/Saved Application State/$bundle_id.pictures.savedState"
 for folder in "$HOME/Library/Containers/$bundle_id.widgets" "$HOME/Library/Application Scripts/$bundle_id.widgets"; do
     remove "$folder" 2>/dev/null || {
         say "    could not remove $folder; move it to the Trash in Finder"
-        left_over="$left_over
-$folder"
     }
 done
 for service in Camera Microphone; do
@@ -187,15 +150,3 @@ fi
 printf '\nVRChat for Mac is removed.\n'
 [ "$keep_data" = no ] || say "The virtual disk is kept in $support."
 say "Your VRChat screenshots folder is kept."
-[ -n "$launcher_pid" ] || exit 0
-
-if [ "$keep_data" = no ]; then
-    result="The app and its guest disks are in the Trash. Empty it to free up their storage space."
-else
-    result="The app is in the Trash. Your guest disks are still in Library/Application Support/VRChat for Mac in your home folder."
-fi
-result="$result Your VRChat screenshots folder is kept."
-[ -z "$left_over" ] || result="$result
-
-macOS didn’t allow removing these folders. You can move them to the Trash in Finder:$left_over"
-show_result "VRChat for Mac was uninstalled" "$result"

@@ -221,8 +221,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var reopenAfterShutdown = false
     private var forceStartupShutdown = false
     private var signingOutOfSteam = false
-    private var uninstalling = false
-    private var uninstallAlert: NSAlert?
 
     /// Set by scripts/build-app.sh: a release's version, or the last release and the commit.
     private static let buildVersion = Bundle.main.object(forInfoDictionaryKey: "VFMBuildVersion") as? String
@@ -659,79 +657,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             RunLoop.main.perform {
                 MainActor.assumeIsolated { continuation.resume(returning: alert.runModal() == .alertFirstButtonReturn) }
             }
-        }
-    }
-
-    /// Not while the installer replaces the app: it would finish after the uninstaller.
-    private var canUninstall: Bool { updater == nil && !stopping && !signingOutOfSteam && !uninstalling }
-
-    /// Asks, then quits and leaves the rest to the uninstaller that the app carries (ADR-0063).
-    func uninstall() async {
-        if let uninstallAlert {
-            NSApp.activate()
-            uninstallAlert.window.makeKeyAndOrderFront(nil)
-            return
-        }
-        guard canUninstall else { return NSSound.beep() }
-        let alert = NSAlert()
-        uninstallAlert = alert
-        defer { uninstallAlert = nil }
-        if installedWithHomebrew {
-            let command = "brew uninstall --cask vrchat-for-mac"
-            alert.messageText = "Use Homebrew to uninstall VRChat for Mac"
-            alert.informativeText = "You installed it with Homebrew. Quit VRChat, then enter this command in Terminal:\n\n"
-                + "\(command)\n\nTo remove the guest disks too, add --zap to the command."
-            alert.addButton(withTitle: "Copy Command")
-            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-            guard await firstButtonChosen(in: alert) else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(command, forType: .string)
-            return
-        }
-
-        let disks = availableInstances
-        alert.messageText = "Uninstall VRChat for Mac?"
-        alert.informativeText = "VRChat quits, and the app moves to the Trash. Its settings and logs are deleted. "
-            + "Your screenshots stay where they are."
-        if !disks.isEmpty {
-            let size = ByteCountFormatter.string(fromByteCount: disks.reduce(0) { $0 + diskUsage($1) }, countStyle: .file)
-            let names = disks.count == 1 ? "guest disk" : "\(disks.count) guest disks"
-            alert.informativeText += "\n\nThe \(names) with your Steam sign-in and VRChat can stay for a later installation."
-            alert.showsSuppressionButton = true
-            alert.suppressionButton?.title = "Move the \(names) to the Trash too (\(size))"
-            alert.suppressionButton?.state = .on
-        }
-        alert.addButton(withTitle: "Uninstall").hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        // VRChat can quit or update in the meantime.
-        guard await firstButtonChosen(in: alert), canUninstall else { return }
-
-        let uninstaller = Process()
-        uninstaller.executableURL = URL(fileURLWithPath: "/bin/sh")
-        uninstaller.arguments = [Installer.workspace.appending(path: "uninstall.sh").path,
-                                 "--app", Bundle.main.bundleURL.path, "--from-app", String(getpid())]
-            + (alert.suppressionButton?.state == .off ? ["--keep-data"] : [])
-        uninstaller.standardInput = FileHandle.nullDevice
-        uninstaller.standardOutput = FileHandle.nullDevice
-        uninstaller.standardError = FileHandle.nullDevice
-        do {
-            // It waits until this process and the virtual machine are gone.
-            try uninstaller.run()
-        } catch {
-            let failure = NSAlert(error: error)
-            failure.messageText = "VRChat for Mac wasn’t uninstalled"
-            _ = await firstButtonChosen(in: failure)
-            return
-        }
-        uninstalling = true
-        guestDisks.cancel()
-        closeSession()
-    }
-
-    /// Homebrew would go on listing an app that something else removed.
-    private var installedWithHomebrew: Bool {
-        ReleaseCheck.repository != nil && ["/opt/homebrew", "/usr/local"].contains {
-            FileManager.default.fileExists(atPath: "\($0)/Caskroom/vrchat-for-mac")
         }
     }
 
@@ -1560,7 +1485,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return .terminateNow
     }
 
-    private var canReopen: Bool { startup == .ready && running && !stopping && !signingOutOfSteam && !uninstalling }
+    private var canReopen: Bool { startup == .ready && running && !stopping && !signingOutOfSteam }
 
     /// Settings asked for it, because the running session does not use the saved settings.
     func quitAndReopen() {
@@ -1574,7 +1499,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 
     /// Keep a single reopen request while the previous VM finishes powering off.
     func showSplashForReopen() -> Bool {
-        guard stopping, !uninstalling else { return false }
+        guard stopping else { return false }
         if !reopenAfterShutdown {
             reopenAfterShutdown = true
             setMilestone(.finishingPreviousSession)
@@ -2272,7 +2197,7 @@ struct RuntimeSettings: View {
 
     var body: some View {
         SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime,
-                     uninstall: { Task { await runtime.uninstall() } }, launch: launch)
+                     launch: launch)
             .frame(width: Self.width)
             .frame(minHeight: 400)
     }

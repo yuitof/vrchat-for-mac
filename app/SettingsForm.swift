@@ -748,14 +748,10 @@ struct SettingsForm: View {
     let snapshot: SettingsSnapshot
     /// Set only before the first launch.
     let launch: Launch?
-    /// Asks first.
-    let uninstall: () -> Void
     @StateObject private var draft: SettingsDraft
 
-    init(snapshot: SettingsSnapshot, actions: any SettingsActions,
-         uninstall: @escaping () -> Void, launch: Launch?) {
+    init(snapshot: SettingsSnapshot, actions: any SettingsActions, launch: Launch?) {
         self.snapshot = snapshot
-        self.uninstall = uninstall
         self.launch = launch
         _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions, savesAtOnce: launch == nil))
     }
@@ -834,9 +830,6 @@ struct SettingsForm: View {
                 ScreenshotRows(draft: draft)
             } header: {
                 Text("Screenshots")
-            }
-            if launch == nil {
-                Section { LabeledContent("VRChat for Mac") { Button("Uninstall…", action: uninstall) } }
             }
         }
         .formStyle(.grouped)

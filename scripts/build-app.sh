@@ -36,7 +36,6 @@ fi
 # The app carries the guest kernel and the helper scripts it runs, so it works without the checkout.
 # install-artwork.sh and find-xcode.sh are for the installer, which runs them from the app.
 # install.sh itself is for the Homebrew cask, which runs it with --in-place after installing the app.
-# uninstall.sh is for VRChat > Uninstall VRChat for Mac (ADR-0063).
 kernel="$root/build/guest/Image"
 runtime_scripts="guest-disk.sh guest-ssh.sh guest-poweroff.sh guest-launch-vrchat.sh guest-quit-vrchat.sh
     guest-steam-sign-out.sh guest-mount-screenshots.sh guest-export-screenshots.py guest-set-capacity.sh guest-free-space.sh install-artwork.sh
@@ -170,7 +169,6 @@ for script in $runtime_scripts; do
     cp "$root/scripts/$script" "$resources/Runtime/scripts/$script"
 done
 cp "$root/install.sh" "$resources/Runtime/install.sh"
-cp "$root/uninstall.sh" "$resources/Runtime/uninstall.sh"
 # Install Info.plist before signing so codesign identifies the main executable.
 # Sign before anything runs from the bundle. macOS held direct execution of the bundled scripts
 # in an unsigned .app, and kept holding it for that bundle after signing.

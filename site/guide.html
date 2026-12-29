@@ -152,11 +152,14 @@
     <p>For anything else, <a href="https://github.com/yuitof/vrchat-for-mac/issues">report it on GitHub</a>. The logs in the Help menu show what happened. Issues are public, so remove personal information from logs first.</p>
 
     <h2 id="remove">Remove VRChat for Mac</h2>
-    <p>Press Command-Comma, click Uninstall at the bottom of Settings, then empty the Trash. Don’t just move the app to the Trash. That leaves the guest disk behind, which can take up many gigabytes. Your photos stay on your Mac.</p>
-    <p>If you used Homebrew:</p>
+    <ol>
+      <li>Quit VRChat, then drag it from the Applications folder to the Trash.</li>
+      <li>In the Finder, choose Go &gt; Go to Folder, enter <code>~/Library/Application Support</code>, then drag the VRChat for Mac folder to the Trash. It has Steam and VRChat, and can take up many gigabytes.</li>
+      <li>Empty the Trash.</li>
+    </ol>
+    <p>If you plan to install the app again, skip step 2 to keep your Steam sign-in and VRChat. Your photos stay on your Mac.</p>
+    <p>If you used Homebrew, enter this instead:</p>
     <pre><code>brew uninstall --zap --cask vrchat-for-mac</code></pre>
-    <p>If the app doesn’t open:</p>
-    <pre><code>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh</code></pre>
     <div class="published">Published Date: December 29, 2026</div>
   </main>
   <footer class="footer">
