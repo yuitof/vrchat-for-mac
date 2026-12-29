@@ -87,7 +87,8 @@ struct SettingsSnapshot: Equatable {
     /// A new disk that the launcher is creating, or why it could not.
     struct DiskAddition: Equatable {
         enum State: Equatable {
-            case running(step: String)
+            /// FRACTION is how much of the step is done, if it is known.
+            case running(step: String, fraction: Double? = nil)
             case failed(reason: String)
         }
 
@@ -123,6 +124,23 @@ struct SettingsSnapshot: Equatable {
 
     /// The disk that is being created.
     var comingDisk: DiskAddition? { diskAddition?.isRunning == true ? diskAddition : nil }
+
+    /// The settings, as the form names them, that VRChat runs with older ones of. The microphone and the camera change at once.
+    var waitingForReopening: [String] {
+        guard let active else { return [] }
+        var names: [String] = []
+        if active.instance != saved.instance {
+            // Each disk has its own capacity.
+            names.append("Disk to use")
+        } else if active.diskCapacityGiB != saved.diskCapacityGiB {
+            names.append("Maximum data capacity")
+        }
+        if active.cpus != saved.cpus { names.append("CPU cores") }
+        if active.vcpuQoSEnabled != saved.vcpuQoSEnabled { names.append("vCPU QoS") }
+        if active.memoryGiB != saved.memoryGiB { names.append("Guest memory") }
+        if active.screenshotsFolder != saved.screenshotsFolder { names.append("Screenshots") }
+        return names
+    }
 
     func disk(_ name: String) -> GuestDisk? { disks.first { $0.name == name } }
 
@@ -184,6 +202,8 @@ final class SettingsDraft: ObservableObject {
     @Published var audio: AudioSettings { didSet { error = nil } }
     @Published private(set) var error: String?
     @Published private(set) var applying = false
+    /// The settings that the form asks to reopen VRChat for. Each is asked about once, when it changes (ADR-0075).
+    @Published var asksToReopenFor: [String] = []
     private let actions: any SettingsActions
     private let savesAtOnce: Bool
 
@@ -260,6 +280,8 @@ final class SettingsDraft: ObservableObject {
         if !keepsMemory { memoryText = String(configuration.memoryGiB) }
         if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
         if audio == old.audio { audio = new.audio }
+        let changed = new.waitingForReopening.filter { !old.waitingForReopening.contains($0) }
+        if savesAtOnce, new.canReopen, !changed.isEmpty { asksToReopenFor = changed }
     }
 
     private static func number(_ text: String) -> Int? { Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
@@ -392,6 +414,8 @@ final class SettingsDraft: ObservableObject {
     func showGuestDiskLog() { Task { await actions.showGuestDiskLog() } }
 
     func quitAndReopen() {
+        // The question may follow a number that was corrected, and that one is saved.
+        error = nil
         takeNumbers()
         // A number that was not possible needs a look first.
         guard error == nil else { return }
@@ -399,24 +423,6 @@ final class SettingsDraft: ObservableObject {
             await save()
             if error == nil { await actions.quitAndReopen() }
         }
-    }
-
-    /// The settings, as the form names them, that VRChat runs with older ones of. The microphone and the camera change at once.
-    var waitingForReopening: [String] {
-        guard let active = snapshot.active else { return [] }
-        let saved = snapshot.saved
-        var names: [String] = []
-        if active.instance != saved.instance {
-            // Each disk has its own capacity.
-            names.append("Disk to use")
-        } else if active.diskCapacityGiB != saved.diskCapacityGiB {
-            names.append("Maximum data capacity")
-        }
-        if active.cpus != saved.cpus { names.append("CPU cores") }
-        if active.vcpuQoSEnabled != saved.vcpuQoSEnabled { names.append("vCPU QoS") }
-        if active.memoryGiB != saved.memoryGiB { names.append("Guest memory") }
-        if active.screenshotsFolder != saved.screenshotsFolder { names.append("Screenshots") }
-        return names
     }
 }
 
@@ -437,12 +443,6 @@ private struct GuestDiskRows: View {
             + [.init(id: coming.name, name: coming.name, detail: "Creating…")]
     }
 
-    /// One disk is created at a time.
-    private var addition: MenuPicker.Addition {
-        guard let coming = draft.snapshot.comingDisk else { return .init(name: "New Disk…", perform: draft.nameNewDisk) }
-        return .init(name: "Stop Creating “\(coming.name)”", perform: draft.cancelComingDisk)
-    }
-
     private var capacityHelp: String {
         let disk = draft.snapshot.disk(draft.configuration.instance)
         let limits = disk.map { " It can be from \($0.neededCapacityGiB) GiB to what fits on this Mac, now \($0.availableCapacityGiB) GiB." } ?? ""
@@ -458,11 +458,11 @@ private struct GuestDiskRows: View {
         if showsChoice {
             LabeledContent {
                 HStack {
-                    // The new disk's progress is in the row that has the disk, and adds none (ADR-0073).
-                    if case .running(let step) = draft.snapshot.comingDisk?.state {
-                        ProgressView().controlSize(.small).help("\(step)…")
-                    }
-                    MenuPicker(title: "Disk to use", choices: disks, add: addition,
+                    // The new disk's progress is in the row that has the disk, and adds none (ADR-0073, ADR-0075).
+                    if let coming = draft.snapshot.comingDisk { DiskProgress(disk: coming, stop: draft.cancelComingDisk) }
+                    MenuPicker(title: "Disk to use", choices: disks,
+                               // One disk is created at a time.
+                               add: .init(name: "New Disk…", isPossible: draft.snapshot.comingDisk == nil, perform: draft.nameNewDisk),
                                remove: .init(isPossible: draft.snapshot.canDelete(draft.chosenDisk)) { name in
                                    Task { await draft.deleteDisk(name) }
                                },
@@ -483,6 +483,28 @@ private struct GuestDiskRows: View {
             Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// How far a new disk is, and a button that stops it, like beside the Finder's copies (ADR-0075).
+private struct DiskProgress: View {
+    let disk: SettingsSnapshot.DiskAddition
+    let stop: () -> Void
+
+    var body: some View {
+        if case .running(let step, let fraction) = disk.state {
+            // A ring while the size of the download is known, and otherwise a spinner.
+            ProgressView(value: fraction)
+                .progressViewStyle(.circular)
+                .controlSize(.small)
+                .help(fraction.map { "\(step): \($0.formatted(.percent.precision(.fractionLength(0))))" } ?? "\(step)…")
+                .accessibilityLabel("Creating “\(disk.name)”")
+            Button("Stop creating “\(disk.name)”", systemImage: "xmark.circle.fill", action: stop)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("Stop creating “\(disk.name)”")
         }
     }
 }
@@ -695,6 +717,7 @@ private struct MenuPicker: View {
 
     struct Addition {
         let name: String
+        let isPossible: Bool
         let perform: () -> Void
     }
 
@@ -716,7 +739,7 @@ private struct MenuPicker: View {
                 Text(choice.detail.map { "\(choice.name) (\($0))" } ?? choice.name).tag(choice.id)
             }
             if add != nil || remove != nil { Divider() }
-            if let add { Text(add.name).tag(Self.addItem) }
+            if let add { Text(add.name).tag(Self.addItem).selectionDisabled(!add.isPossible) }
             if let remove {
                 Text("Delete “\(selection)”…").tag(Self.removeItem).selectionDisabled(!remove.isPossible)
             }
@@ -778,6 +801,14 @@ struct SettingsForm: View {
                 Button("Show Log", action: draft.showGuestDiskLog)
             } message: {
                 Text(draft.diskFailure?.reason ?? "")
+            }
+            // Apple's question and words for an app that cannot use a new permission yet (ADR-0075).
+            .alert("VRChat will not use the new \(draft.asksToReopenFor.map { "“\($0)”" }.formatted(.list(type: .and))) \(draft.asksToReopenFor.count == 1 ? "setting" : "settings") until it is quit.",
+                   isPresented: Binding { !draft.asksToReopenFor.isEmpty && draft.newDisk == nil } set: { if !$0 { draft.asksToReopenFor = [] } }) {
+                Button("Quit & Reopen", action: draft.quitAndReopen)
+                Button("Later", role: .cancel) {}
+            } message: {
+                Text("You can choose to quit VRChat now, or do it on your own later.")
             }
             .sheet(isPresented: Binding { draft.newDisk != nil } set: { if !$0 { draft.newDisk = nil } }) {
                 NewDiskSheet(draft: draft)
@@ -856,28 +887,19 @@ struct SettingsForm: View {
     private var footer: some View {
         if let launch {
             launchFooter(launch)
-        } else if draft.error != nil || !draft.waitingForReopening.isEmpty {
+        } else if draft.error != nil || !snapshot.waitingForReopening.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 errorText
-                if !draft.waitingForReopening.isEmpty { reopening }
+                // After Later, and while VRChat starts.
+                if !snapshot.waitingForReopening.isEmpty {
+                    Text("When VRChat reopens: \(snapshot.waitingForReopening.formatted(.list(type: .and)))")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-        }
-    }
-
-    /// Like macOS when an app has to open again to use a new permission. Later is to do nothing (ADR-0072).
-    private var reopening: some View {
-        HStack {
-            Text("When VRChat reopens: \(draft.waitingForReopening.formatted(.list(type: .and)))")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Spacer()
-            if snapshot.canReopen {
-                // Like the form's other buttons. It is not the main action, because the changes are saved already.
-                Button("Quit & Reopen") { draft.quitAndReopen() }
-            }
         }
     }
 

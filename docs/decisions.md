@@ -2151,6 +2151,8 @@ Publish both together. The camera is not in those releases either, which the pag
 
 ## ADR-0072 — Settings are saved at once, without Apply and Reset (requested by the project owner, 2026-12-29)
 
+*ADR-0075 replaces the button at the bottom with a question.*
+
 **Context.** The Settings window had Apply, a question after it, and Reset. The owner asked how Apple would do it. System Settings saves
 each change as it is made. It has no button that resets everything, and macOS offers to quit and reopen an app that has to start again
 to use a new permission.
@@ -2172,6 +2174,8 @@ the window; 2 GB of memory became 8, and a capacity that does not fit became one
 
 ## ADR-0073 — A new disk's progress is in the row of the disk (requested by the project owner, 2026-12-29)
 
+*ADR-0075 moves Stop Creating out of the menu.*
+
 **Context.** While a disk was created, Settings had one row more, with a step, a spinner and Cancel (ADR-0069). The owner did not like
 the extra row.
 
@@ -2190,3 +2194,29 @@ longer carries it. Homebrew's commands stay as they are.
 
 **Consequences.** Dragging the app to the Trash leaves the guest disks, which can take many gigabytes, and the app cannot say so at that moment. The guide
 shows the folder to remove with it.
+
+## ADR-0075 — Reopening is a question, and a new disk has a stop button (requested by the project owner, 2026-12-29)
+
+**Context.** The owner doubted that Quit & Reopen at the bottom of Settings and the way a new disk is created are Apple's way, and asked to
+verify both. Compared with Apple's Human Interface Guidelines and the interface texts in macOS 26.6:
+
+- **[V]** Privacy & Security has the button "Quit & Reopen" with "Later" and "You can choose to quit “%@” now, or do it on your own later."
+  (`SecurityPrivacyExtension.appex`, `HomePrivacySettingsExtension.appex`). Language & Region asks the same way ("Relaunch Now", "Don’t
+  Relaunch"), as does the Settings window that macOS gives to iPad apps for the window size ("Relaunch App", "Not Now", `UIKitMacHelper`).
+  **[I]** From these texts, it is a question when the setting changes. No example of a button that stays in the window was found for an app.
+- **[V]** Feedback Assistant has only a text: "Changes take effect next time you open Feedback Assistant."
+- **[V]** The guidelines: a spinner suits a background operation or a place next to a control; show how much is done when it is known; let
+  people stop it with a button; use a sheet to ask for what an action needs. A pop-up button is for choices, and a pull-down button for
+  actions. Apple's print dialog still has Add Printer in its pop-up menu of printers.
+
+**Decision.**
+- **Settings asks when a setting changes that VRChat has to reopen for,** in macOS's words, with **Quit & Reopen** and **Later**. It asks once for each
+  setting, not again while it waits. The button at the bottom is gone. After Later, and while VRChat starts, one line names what waits.
+- **The button that stops a new disk is beside its progress,** like in the Finder's copies, and no longer in the menu. A ring shows how much is
+  downloaded. The other steps have a spinner, because nothing says how long they take.
+- **New Disk… and Delete… stay in the menu of disks,** although the guidelines prefer another control for actions. New Disk… is like Add Printer.
+
+**Consequences.** Changing several settings asks several times, as macOS does. A number that is saved because the window closes is not asked about.
+**[V]** In a preview with sample data (2026-12-29): the question for memory, capacity, CPU cores and QoS, no second question for one that
+waits, both of its buttons, the stop button, the ring and the spinner; and the ring's numbers from curl's recorded output. **[U]** A real session and a real
+download.

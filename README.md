@@ -151,12 +151,11 @@ The launcher and development scripts use the default instance in
 `~/Library/Application Support/VRChat for Mac/Instances/default/`. It holds `system.img`
 and the SSH key pair in `ssh/`. `build-rootfs.sh` generates the key pair on a fresh installation.
 Other folders in `Instances/` hold more disks, each with its own Steam sign-in and VRChat
-installation. To create one, use **New Disk…** in the **Disk to use** list in the game window's
-Settings or in the menu of **Disk to use** in the Settings window. The rows then ask for the new disk's name
-and capacity: press Return to create it, or Escape to go back. VRChat can keep running while the
-Linux system is downloaded. The new disk becomes the **Disk to use** when it is ready, from the next
-launch, unless you choose another one. To stop creating it, delete it. A release updates a disk with another version's system before starting it. To delete a disk, point at it
-in the list and click the trash button, or choose it and then **Delete…** in the same menu in the Settings window. After you confirm, its folder
+installation. To create one, choose **New Disk…** in the menu of **Disk to use** in
+Settings, then a name and a capacity. VRChat can keep running while the Linux system is downloaded. The new disk
+becomes the **Disk to use** when it is ready, unless you choose another one before. A ring in its row shows the
+download, and the button beside it stops it. A release updates a disk with another version's system before
+starting it. To delete a disk, choose it, then **Delete…** in the same menu. After you confirm, its folder
 goes to the Trash with its Steam sign-in and VRChat installation. The disk that VRChat is running
 with and the only disk can't be deleted.
 An app built from a checkout gives new disks the Linux system of the last release before its commit. If
@@ -234,9 +233,8 @@ After that, the game window remembers its size, position, and fullscreen mode be
 To open Settings during the game, choose **Settings…** in the game's app menu (Command-comma). It is a window of its
 own, in front of the game, which gets no keyboard or mouse input meanwhile. Each change is saved at once, and a typed
 number with Return or when you leave its field. The microphone's switches and the camera's quality change the running
-game too. The other settings are used when VRChat reopens, and **Quit & Reopen** appears while the running session
-has older ones. **New Disk…** and
-**Delete…** are at the end of the list of disks. Guest memory is a limit: the VM takes only what VRChat uses, and macOS
+game too. The other settings are used when VRChat reopens. When you change one, Settings asks whether to
+**Quit & Reopen** now or **Later**. Guest memory is a limit: the VM takes only what VRChat uses, and macOS
 gets back what it frees. If the Mac does not have the space for a disk's capacity, a message says how much fits.
 Before the first launch, Settings has only the disk's capacity, CPU cores, memory and screenshots folder. The
 first launch uses the `default` disk.
