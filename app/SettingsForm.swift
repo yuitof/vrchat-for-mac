@@ -597,22 +597,6 @@ private struct VirtualMachineRows: View {
     }
 }
 
-/// A setting's name, and under it in one line what the setting does. Only for the microphone and the camera: with one for every setting, there was too much text for the owner.
-private struct RowTitle: View {
-    let title: String
-    let summary: String
-
-    init(_ title: String, _ summary: String) {
-        self.title = title
-        self.summary = summary
-    }
-
-    var body: some View {
-        Text(title)
-        Text(summary).lineLimit(1)
-    }
-}
-
 /// Something to know about a setting, before its control. In the same line, because no row may change its height (ADR-0075).
 private struct RowNote: View {
     let text: String
@@ -843,15 +827,15 @@ struct SettingsForm: View {
     private var liveSections: some View {
         Section("Microphone") {
             ForEach(MicrophoneEffect.allCases) { effect in
-                Toggle(isOn: $draft.audio[dynamicMember: effect.setting]) { RowTitle(effect.title, effect.summary) }
-                    .help(effect.help)
+                Toggle(effect.title, isOn: $draft.audio[dynamicMember: effect.setting]).help(effect.help)
             }
         }
         Section("Camera") {
             LabeledContent {
                 MenuPicker(title: "Camera quality", choices: CameraQuality.choices, selection: $draft.cameraQuality)
             } label: {
-                RowTitle("Quality", "High doesn’t mean the best tracking.")
+                Text("Quality")
+                Text("High doesn’t mean the best tracking.").lineLimit(1)
             }
         }
     }
