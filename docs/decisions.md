@@ -1681,34 +1681,26 @@ guest's pointer is free. They are gone during mouse-look.
   camera's choices, in a test window of 1100 × 640 points with a still picture in place of the game.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
-- **The microphone's field** has no title. It is 350 points wide, with a slider at the left and the sound in the rest (400 points
-  were too wide for the owner and 304 too narrow, 2026-12-27).
-  With the bar and the gap beside it, that is the width of the settings' field, so both have their left edge at one place. The sound now is in dots (ADR-0056). The switches for
-  echo suppression, voice isolation and the automatic gain are side by side at the top right (requested by the owner,
-  2026-12-27). The loudest sound ends just under them, and the dots
-  around them, up to 10 points away, are blurred and dimmed. The slider is higher than the sound.
-- **The slider** is on the scale of the sound and sets the noise gate's threshold. Its gray line through the sound moves with
-  the value and can be dragged too. Dots under it are dimmed. All the way down, the gate is off and the line is gone.
-- **The slider has marks,** one for each half dB, that get clear toward the top and bottom. The one that is closest to the line grows
-  and gets the line's color, in 0.1 seconds, when it has been the closest for 0.12 seconds. So none gets long while the slider
-  goes fast. The one before gets short at once, without that wait (requested by the owner, 2026-12-27). The trackpad ticks at each mark that gets
-  the closest, and the slider rests only where one is level with the line. The marks go 25 times as fast as the
-  line, and the fingers 31 times, because the owner wanted the line slower several times. Tried before: only short marks, and one
-  long mark that stayed with the line while the short ones passed it. With the gate off, a dim long one is at the bottom.
-- **It goes over the whole scale,** from −88 to 0 dBFS (requested by the owner, 2026-12-27). The gate went up to −20 before.
-- **The line is only a guide.** The gate compares the loudness of the whole sound, while the dots show single pitches, which
-  are quieter. Both are after the gain and before the gate.
-- **A second slider** at the right set the automatic gain's target for a day, with a gray line, while the threshold's was red. The
-  owner took it out for a fixed target (ADR-0055), and the switch of the automatic gain came back.
-- **There is no number.** One was beside the slider until the owner took it out (2026-12-27).
-- **Two fingers** that swipe up or down on the field move the threshold. Up is a
+- **The microphone's field** has no title. It is 326 points wide (400 and 350 points were too wide for the owner and 304 too narrow,
+  2026-12-27 and 2026-12-29), so its left edge is no longer level with that of the settings' field. At the top left is the noise gate's threshold as a
+  number, and the switches for echo suppression, voice isolation and the automatic gain are side by side at the top right (requested
+  by the owner, 2026-12-27). The sound is under them, as bars (ADR-0056).
+- **The threshold is a number that is dragged** (requested by the owner, 2026-12-29): to the right it goes up and to the left down, 1 dB for
+  each 3 points. Held, it is a drop of clear glass like that around a pressed button. The number rolls like a counter. All the way down it says Off, and the
+  gate is off. The trackpad ticks at each 5 dB, as each dB was too much for the owner.
+- **It goes over the whole scale,** from −88 to 0 dBFS (requested by the owner, 2026-12-27), in steps of 1 dB. They were 0.5 dB while the
+  slider had a mark for each. A saved level in between is rounded.
+- **The bars are only a guide.** The gate compares the loudness of the whole sound, while the bars show single pitches, which
+  are quieter. Both are after the gain and before the gate. So the gate can be open while most bars are gray.
+- **Two fingers** that swipe up or down on the field move the threshold too, 20 points for each dB. Up is a
   higher level also with natural scrolling. It has the inertia of macOS's scrolling, also down to off (requested by the owner,
-  2026-12-27; it was left out at first), and ends on a mark. A drag of a line is much faster, because the line stays under the pointer. There the
-  trackpad ticks at each 5 dB, as each dB was too much for the owner.
+  2026-12-27; it was left out at first).
 - **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
   macOS 26. The gain is automatic by default (ADR-0055). Without it, the gain is the one that was set there.
 
-**Tried before:** a dial for the threshold, whose red line stayed in the middle while the marks turned under it, and before
+**Tried before:** until 2026-12-29, a slider at the left with a mark for each half dB, whose gray line went through the sound; then a slider of the system's glass that came out of the
+number while that was held, with the thumb under the pointer and the level in a row over it, in the slider itself or in a drop of its own (commit f681ed6 has it without
+the level). There are only 17 points over the number, and a number that is dragged needs none of it. Before those: a dial for the threshold, whose red line stayed in the middle while the marks turned under it, and before
 that a white pin with the number in its head; a field of its own for the camera; dots one above the other; a threshold line that moved along a
 fixed scale and through the bars of the sound; bars that grew from the bottom, and bars for the last seconds; a higher field; a ripple around the
 whole bar; a bar that became the field; a drop in the accent color, and then icons in it.
@@ -1762,39 +1754,31 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 
 ## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
 
-The microphone's field shows the pitches from low to high, and how loud each one is now. At first each was a bar. The owner then
-gave a picture of a sound in round dots (2026-12-26), which it now is (`MicrophoneDots`): each column is a pitch, and its
-top three dots get smaller toward the tip (40, 60 and 80% from the top). The dots are 4.7 points wide, 55 columns of up to 12, each about 1.5 semitones;
-the owner found 2.9 points too fine and 5.5 a little too big. A dot grows from nothing when it appears and shrinks when it
-goes (requested by the owner, 2026-12-27). The columns stay in their places, grow up from the bottom, and get lower toward both ends. Their
-height is linear in dB, from −88 dBFS to 0 dBFS, which is 8 dB for each dot (requested by the owner, 2026-12-27; it was 6 dB before). Silence is a row of small dots. Tried before: a wave
-like Siri's in black and white, in layers, as one plain shape, moving and still; and dots that grew up and down from the
-middle, with an exponential height, full at −31 dBFS, and the high pitches shown louder.
+The microphone's field shows the pitches from low to high, and how loud each one is now. Since 2026-12-29 each is a thin bar that grows up and down from the
+middle, after a picture from the owner (`SoundBars`).
+
+- **60 bars**, 2 points wide (the owner wanted more than 40, and thinner ones). Silence is a row of gray dots.
+- **White is over the threshold and gray is under it.** Bars within 7 dB of it are split: white in the middle and gray at both ends, more white the louder they are (requested
+  by the owner). While the gate is off, all but silence is white.
+- **The height is not a scale.** It goes from −80 to −15 dBFS with an exponent of 1.8, and a bar's difference from its neighbours counts 1.8 times. Without
+  that, speech was one smooth hill and not like the picture. The colors use the real levels.
+- **A bar rises within about 0.03 s and sinks within about 0.13 s.**
+
+**Tried before:** plain bars from the bottom, and a wave like Siri's in black and white, in layers, as one plain shape, moving and still. From 2026-12-26 round dots from another
+picture of the owner's, 55 columns of up to 12, linear in dB; and from 2026-12-28 the same dots as a fountain with gravity and air resistance, which the pointer, clicks and the
+threshold's line could push (712c8ae).
 
 **Decision.** The VMM works them out from the sound after the gain and before the noise gate (requested by the owner,
 2026-12-27; it was what the guest gets), with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
 
-- 40 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
+- 60 bands (40 until 2026-12-29) of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
   than the transform can tell apart, so neighbours there look alike.
 - The window shows all pitches on the same scale.
 - The file still has no samples. It is in a private folder, and the guest cannot read it.
-- **The sound is a fountain** (requested by the owner, 2026-12-28), and no longer columns with a tip of three smaller dots. The
-  dots stay round and in their places, and only their size changes, to that of the water at each. Each column shoots water straight
-  up, just fast enough to get as high as the pitch is loud, and it falls back. Gravity is 170 dots/s². The air's resistance
-  grows with the square of the speed, and slows small drops down more. So that the water can fall by itself, the analysis
-  no longer limits how fast a band gets quieter (it was 60 dB in a second). Tried before: a short loud sound as one big
-  drop that broke near the top into small ones, which spread to the sides. The owner found that too much.
-- **The water can be played with** (requested by the owner, 2026-12-28). The pointer is a disc for the water, 4 dots wide, that it bounces off, and at
-  the bottom it splashes, also in silence. Half a second after its last move it is gone, so that it hides no sound. The noise gate's
-  line is like a sieve (requested by the owner): while it moves, whether by a drag, its slider or two fingers, it takes the water along
-  that it meets, and the water trickles down through it. Where and how much changes at random, because holes at fixed places looked like a comb. What it throws up falls back on it and drains.
-  All other water goes through the line at rest. A click shoots the big drop that broke apart, which the sound no longer does, up to the place of the click, but at least
-  3 dots over the sound there. Only the pointer and a click move water to the sides.
-- **Over the sound there are 8 more rows of dots, beside it 8 columns at the left and 2 at the right, and under it 2 rows**, up to the field's edges, so that thrown water does not vanish (requested by the owner,
-  2026-12-28). The sound still ends at the 12th dot. Water bounces softly off the top and the sides.
-  The bottom row of the sound stops the water, but beside it the water falls on to the field's bottom, runs along under the sound and drains.
-  Toward these edges the dots fade into the background (requested by the owner). Right behind each round switch the dots are blurred and dimmed, but not around it. Behind the slider's marks they are not blurred, but dim (requested by the owner).
+
+**[V]** SwiftUI's canvas showed the bars 16 points too high in 1 of 140 frames, because it keeps only the part that is drawn on and that changed its size. With something almost clear all over
+it, there was none in 700.
 
 **[V]** Sines from 150 Hz to 9 kHz are in their band, at their level within 1.6 dB. With synthetic speech in real time
 through the whole chain, the shape followed the words and was flat in silence.

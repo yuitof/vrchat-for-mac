@@ -45,11 +45,10 @@ NS_SWIFT_UI_ACTOR
 // game's picture there in every frame. `frame` is what `image` really covers.
 @property(nonatomic, readonly) NSRect rippleFrame;
 - (void)updateRippleWithImage:(CGImageRef)image frame:(NSRect)frame;
-// The game is blurred behind the sound's field, the noise gate's slider and the camera's choices. This is where they are now, also while they
+// The game is blurred behind the sound's field and the camera's choices. This is where they are now, also while they
 // open, close or are swiped. `glassMoved` runs on the main thread at each step of that.
 @property(nonatomic, readonly) VfmGlassShape soundGlass;
 @property(nonatomic, readonly) VfmGlassShape cameraGlass;
-@property(nonatomic, readonly) VfmGlassShape gateGlass;
 @property(nonatomic, copy) void (^glassMoved)(void);
 @end
 

@@ -11,12 +11,14 @@ struct Counter: View {
     let value: Int
     var unit = ""
     var showsPlus = false
+    /// How long it counts, in seconds.
+    var duration = 0.4
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         CounterWheels(shown: Double(value), unit: unit, showsPlus: showsPlus)
             // Without a bounce, which would count too far and back.
-            .animation(reducesMotion ? nil : .smooth(duration: 0.4), value: value)
+            .animation(reducesMotion ? nil : .smooth(duration: duration), value: value)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(showsPlus && value > 0 ? "+" : "")\(value) \(unit)")
     }

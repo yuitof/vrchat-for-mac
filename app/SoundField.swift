@@ -5,62 +5,24 @@
 #if compiler(>=6.2)
 import SwiftUI
 
-/// Where the noise gate's level is while it moves, and what two fingers and a press on its button do to it.
+/// Where the noise gate's level is while it moves, and what two fingers do to it.
 @available(macOS 26.0, *)
 @MainActor
-final class GateSlider: ObservableObject {
+final class GateMotion: ObservableObject {
     /// How far two fingers go for 1 dB.
     private static let speed: CGFloat = 20
-    /// How far the slider's thumb goes for 1 dB.
-    static let step: CGFloat = 2.2
+    /// How far a drag of the number goes for 1 dB.
+    static let dragSpeed: CGFloat = 3
 
-    /// A press on the button, which shows the slider.
-    struct Hold {
-        /// Where it is, from the left of the game. The thumb comes there.
-        let start: CGFloat
-        let move: SliderMove
-    }
-
-    /// Also while the slider goes back into the button.
-    @Published private(set) var hold: Hold?
-    @Published private(set) var isHeld = false
     /// In dBFS, between two marks, down to where it is off. While it rests it is where its setting is.
     @Published fileprivate(set) var moving: Double?
-    private var move: SliderMove?
+    private var move: GateMove?
     private var time: TimeInterval = 0
     private var rest: Task<Void, Never>?
 
-    /// In dBFS, down to where it is off.
-    func place(in audio: AudioSettings) -> Double { moving ?? audio.gatePlace }
-
     /// The level that sound has to reach, in dBFS. All of it does while the gate is off.
     func level(in audio: AudioSettings) -> Double {
-        audio.gate ? max(place(in: audio), AudioSettings.levelRange.lowerBound) : -.infinity
-    }
-
-    func press(at start: CGFloat, _ audio: AudioSettings) {
-        // It goes fast, so a tick of the trackpad at each mark would be too much.
-        hold = Hold(start: start, move: SliderMove(self, audio, feel: 5))
-        withAnimation(Self.animation(.spring(duration: 0.34, bounce: 0.18))) { isHeld = true }
-    }
-
-    /// DISTANCE is from where the press began. Back from beyond an end, the thumb is under the pointer again.
-    func drag(by distance: CGFloat, in audio: inout AudioSettings) {
-        guard isHeld, let move = hold?.move else { return }
-        move.move(by: move.start + distance / Self.step - move.place, in: &audio)
-    }
-
-    func release() {
-        guard isHeld, let move = hold?.move else { return }
-        move.rest()
-        withAnimation(Self.animation(.spring(duration: 0.36, bounce: 0.1))) { isHeld = false } completion: { [self] in
-            // Not that of a new press.
-            if !isHeld, hold?.move === move { hold = nil }
-        }
-    }
-
-    private static func animation(_ animation: Animation) -> Animation {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .linear(duration: 0) : animation
+        audio.gate ? max(moving ?? audio.gateLevel, AudioSettings.levelRange.lowerBound) : -.infinity
     }
 
     /// Moves it with two fingers or a mouse wheel. Up is louder, whichever way the Mac scrolls. The scrolling that a swipe
@@ -71,7 +33,7 @@ final class GateSlider: ObservableObject {
         // Inertia only goes on with a swipe on the field, not with one from before it opened.
         guard move != nil || event.momentumPhase == [] else { return }
         time = event.timestamp
-        let current = move ?? SliderMove(self, audio)
+        let current = move ?? GateMove(self, audio)
         move = current
         let change = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
         if event.hasPreciseScrollingDeltas {
@@ -95,8 +57,8 @@ final class GateSlider: ObservableObject {
 /// The noise gate's level on its way. Its setting is always at the closest mark.
 @available(macOS 26.0, *)
 @MainActor
-final class SliderMove {
-    private let slider: GateSlider
+final class GateMove {
+    private let motion: GateMotion
     /// Where it began, and where it is: in dBFS, down to where it is off.
     let start: Double
     private(set) var place: Double
@@ -105,8 +67,8 @@ final class SliderMove {
     /// From one tick of the trackpad to the next, in dB.
     private let feel: Double
 
-    init(_ slider: GateSlider, _ audio: AudioSettings, feel: Double = AudioSettings.mark) {
-        (self.slider, self.feel) = (slider, feel)
+    init(_ motion: GateMotion, _ audio: AudioSettings, feel: Double = AudioSettings.mark) {
+        (self.motion, self.feel) = (motion, feel)
         (start, place, kept) = (audio.gatePlace, audio.gatePlace, audio.gateLevel)
     }
 
@@ -114,7 +76,7 @@ final class SliderMove {
         let wasOn = audio.gate, old = tick
         place = min(max(place + change, AudioSettings.off), AudioSettings.levelRange.upperBound)
         audio.moveGate(to: AudioSettings.atMark(place), keeping: kept)
-        slider.moving = place
+        motion.moving = place
         // Also where the gate turns on or off.
         if wasOn != audio.gate || tick != old {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -124,7 +86,7 @@ final class SliderMove {
     private var tick: Double { (max(place, AudioSettings.levelRange.lowerBound) / feel).rounded() }
 
     /// Goes to the closest mark.
-    func rest() { slider.moving = nil }
+    func rest() { motion.moving = nil }
 
     /// By one mark, or from the lowest level to off and back.
     func step(up: Bool, in audio: inout AudioSettings) {
@@ -137,9 +99,8 @@ final class SliderMove {
 /// The microphone's sound under a row of CONTROLS.
 @available(macOS 26.0, *)
 struct SoundField<Controls: View>: View {
-    /// Its size, with the height of the bar beside it. With that bar and the gap between them it is as wide as the settings' field,
-    /// which goes under the bar (SidebarLayout.settingsWidth).
-    static var size: CGSize { CGSize(width: 350, height: 124) }
+    /// Its size, with the height of the bar beside it.
+    static var size: CGSize { CGSize(width: 326, height: 124) }
     /// From the controls to the field's edges and between them, as in the bar (SidebarLayout.buttonMargin).
     private static var inset: CGFloat { 7 }
 
@@ -147,13 +108,13 @@ struct SoundField<Controls: View>: View {
     /// Of the running virtual machine.
     let levels: AudioLevels?
     let isOpen: Bool
-    @ObservedObject var slider: GateSlider
+    @ObservedObject var motion: GateMotion
     @ViewBuilder let controls: Controls
 
     var body: some View {
         VStack(spacing: Self.inset) {
             HStack(spacing: Self.inset) { controls }
-            SoundBars(levels: levels, threshold: slider.level(in: audio), isRunning: isOpen)
+            SoundBars(levels: levels, threshold: motion.level(in: audio), isRunning: isOpen)
                 .padding(.horizontal, 16)
                 .padding(.top, 1)
                 .padding(.bottom, 10)

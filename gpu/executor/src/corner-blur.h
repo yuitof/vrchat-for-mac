@@ -11,7 +11,7 @@ typedef struct {
     CGRect place;
     CGFloat corner, radius;
 } VfmBlurShape;
-enum { kVfmBlurShapes = 3 };
+enum { kVfmBlurShapes = 2 };
 
 // It is part of the frame. It is even behind the glass, and gets weaker around it until there is none, so it has no edge. A filter of
 // Core Animation has the same strength everywhere, takes in what is beside the window, and left dark lines at the

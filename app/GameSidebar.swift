@@ -129,7 +129,6 @@ final class GameSidebar: NSObject, VfmGameSidebar {
 
     var soundGlass: VfmGlassShape { shape(of: model.blurring.sound) }
     var cameraGlass: VfmGlassShape { shape(of: model.blurring.camera) }
-    var gateGlass: VfmGlassShape { shape(of: model.gateGlass) }
 
     var glassMoved: () -> Void {
         get { model.glassMoved }
@@ -217,7 +216,6 @@ final class GameSidebar: NSObject, VfmGameSidebar {
         overlay.isHidden = true
         // The last step of its animations may not come to a view that is hidden.
         model.blurring = BlurringGlass()
-        model.gateGlass = BlurringGlass.Piece()
     }
 
     private func animation(_ animation: Animation) -> Animation {
@@ -505,10 +503,6 @@ private final class SidebarModel: ObservableObject, SettingsActions {
     var blurring = BlurringGlass() {
         didSet { if blurring != oldValue { glassMoved() } }
     }
-    /// Of the noise gate's slider.
-    var gateGlass = BlurringGlass.Piece() {
-        didSet { if gateGlass != oldValue { glassMoved() } }
-    }
     var glassMoved = {}
 
     /// A press on the bar, which can go on from one icon to the next.
@@ -741,12 +735,12 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 
     func openWebsite() { Task { await send(SettingsRequest(action: .openWebsite)) } }
 
-    let gateSlider = GateSlider()
+    let gateMotion = GateMotion()
 
     /// Two fingers on the sound's field move the noise gate's level.
     func scrollGate(_ event: NSEvent) {
         guard let draft else { return }
-        gateSlider.scroll(event, in: &draft.audio)
+        gateMotion.scroll(event, in: &draft.audio)
     }
 
     func measured(header: CGFloat? = nil, rows: CGFloat? = nil) {
@@ -857,9 +851,6 @@ private struct SidebarView: View {
                 field(SidebarLayout.size(in: game.size, needs: needs), right: needs.right)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .modifier(SwipeOffset(swipe: model.swipe))
-                if model.presented == .sound, let draft = model.draft {
-                    GateSliderGlass(model: model, draft: draft, slider: model.gateSlider, field: SidebarLayout.field(in: game, needs: needs).frame)
-                }
                 flow(game, needs) { drops, pieces in
                     // On the settings' field the dots have no glass, and the bar has that of the lists there.
                     let list = drops.held * drops.barred, bar = drops.bar
@@ -878,7 +869,7 @@ private struct SidebarView: View {
                         .opacity(1 - drops.held)
                 }
                 flow(game, needs) { drops, _ in
-                    BlurFollower(model: model, place: \.blurring, glass: BlurringGlass(drops)).frame(width: 0, height: 0).accessibilityHidden(true)
+                    BlurFollower(model: model, glass: BlurringGlass(drops)).frame(width: 0, height: 0).accessibilityHidden(true)
                     if drops.popped > 0 { CameraChoices(model: model, drops: drops) }
                     BarIcons(model: model, drops: drops, infoPress: $infoPress)
                 }
@@ -964,15 +955,14 @@ private struct BlurringGlass: Equatable {
     }
 }
 
-/// Gives the model GLASS at each step of its animations, as the glass itself gets them.
+/// Gives the model the glass at each step of its animations, as the glass itself gets them.
 @available(macOS 26.0, *)
-private struct BlurFollower<Glass>: NSViewRepresentable {
+private struct BlurFollower: NSViewRepresentable {
     let model: SidebarModel
-    let place: ReferenceWritableKeyPath<SidebarModel, Glass>
-    let glass: Glass
+    let glass: BlurringGlass
 
     func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) { model[keyPath: place] = glass }
+    func updateNSView(_ view: NSView, context: Context) { model.blurring = glass }
 }
 
 /// The glass of the bar and of the sound's field, which look the same. Each has a container, because the glass in one
@@ -1298,8 +1288,8 @@ private struct SoundPanel: View {
     @ObservedObject var draft: SettingsDraft
 
     var body: some View {
-        SoundField(audio: draft.audio, levels: model.levels, isOpen: model.expanded, slider: model.gateSlider) {
-            GateButton(slider: model.gateSlider, audio: $draft.audio)
+        SoundField(audio: draft.audio, levels: model.levels, isOpen: model.expanded, motion: model.gateMotion) {
+            GateNumber(motion: model.gateMotion, audio: $draft.audio)
             Spacer(minLength: 0)
             FieldSwitch(model: model, effect: .echoSuppression, isOn: $draft.audio.echoSuppression)
             FieldSwitch(model: model, effect: .voiceIsolation, isOn: $draft.audio.isolation)
@@ -1310,146 +1300,72 @@ private struct SoundPanel: View {
     }
 }
 
-/// The noise gate's level, in the field's top left corner. While it is held, GateSliderGlass is in its place.
-@available(macOS 26.0, *)
-private struct GateButton: View {
-    /// For the longest number.
-    static let size = CGSize(width: 70, height: SidebarLayout.buttonSize)
-
-    @ObservedObject var slider: GateSlider
-    @Binding var audio: AudioSettings
-    @State private var hasBegun = false
-    @GestureState private var isPressed = false
-
-    var body: some View {
-        let isShown = slider.hold == nil
-        // This takes the press and never changes: a view that gets hidden loses its gesture. So a new press can also come while the
-        // slider is still on its way back into the button.
-        Color.clear
-            .frame(width: Self.size.width, height: Self.size.height)
-            .contentShape(Capsule())
-            .overlay { GateNumber(audio: audio).opacity(isShown ? 1 : 0).allowsHitTesting(false) }
-            .modifier(PointerLight(shape: Capsule(), isOn: isShown))
-            .background { Capsule().fill(.white.opacity(isShown ? 0.14 : 0)).allowsHitTesting(false) }
-            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                .updating($isPressed) { _, isPressed, _ in isPressed = true }
-                .onChanged { drag in
-                    if !hasBegun { slider.press(at: drag.startLocation.x, audio) }
-                    hasBegun = true
-                    slider.drag(by: drag.translation.width, in: &audio)
-                }
-                .onEnded { slider.drag(by: $0.translation.width, in: &audio) })
-            .onChange(of: isPressed) {
-                guard !isPressed else { return }
-                hasBegun = false
-                slider.release()
-            }
-            .focusable(interactions: .activate)
-            .onMoveCommand { SliderMove(slider, audio).step(up: $0 == .up || $0 == .right, in: &audio) }
-            .help("""
-                Threshold of the noise gate. Hold and slide, or swipe up or down with two fingers.
-
-                While you are quieter than this, others do not hear you. Pitches under it are dimmed. Raise it if others hear \
-                people around you. Lower it if your own words are cut off. All the way down, the gate is off.
-                """)
-            .accessibilityRepresentation { VStack { GateRepresentation(audio: $audio) } }
-    }
-}
-
+/// The noise gate's level, in the field's top left corner. A drag to the right raises it and one to the left lowers it. Under the
+/// press it is a drop of glass.
 @available(macOS 26.0, *)
 private struct GateNumber: View {
-    let audio: AudioSettings
+    /// For the longest number.
+    private static let width: CGFloat = 70
+    /// Around it, for the drop, which is larger.
+    private static let room: CGFloat = 12
+
+    @ObservedObject var motion: GateMotion
+    @Binding var audio: AudioSettings
+    @State private var move: GateMove?
+    @GestureState private var isHeld = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
+        let size = CGSize(width: Self.width, height: SidebarLayout.buttonSize)
+        Animated(isHeld ? 1.0 : 0) { lift in
+            let strength = min(max(lift, 0), 1)
+            number
+                .frame(width: size.width, height: size.height)
+                .background { Capsule().fill(.white.opacity(0.14)) }
+                .padding(Self.room)
+                .modifier(GlassLens(center: CGPoint(x: size.width / 2 + Self.room, y: size.height / 2 + Self.room),
+                                    size: CGSize(width: size.width + 4 * lift, height: size.height + 4 * lift), strength: strength))
+                .padding(-Self.room)
+        }
+        .animation(reducesMotion ? nil : isHeld ? GlassTrack.lift : GlassTrack.settle, value: isHeld)
+        .modifier(PointerLight(shape: Capsule(), isOn: !isHeld))
+        .contentShape(Capsule())
+        .gesture(DragGesture(minimumDistance: 0)
+            .updating($isHeld) { _, isHeld, _ in isHeld = true }
+            .onChanged { follow($0.translation.width) }
+            .onEnded { follow($0.translation.width) })
+        .onChange(of: isHeld) { if !isHeld { (move, _) = (nil, move?.rest()) } }
+        .focusable(interactions: .activate)
+        .onMoveCommand { GateMove(motion, audio).step(up: $0 == .up || $0 == .right, in: &audio) }
+        .help("""
+            Threshold of the noise gate. Drag the number to the right or left, or swipe up or down with two fingers.
+
+            While you are quieter than this, others do not hear you. Pitches under it are gray. Raise it if others hear \
+            people around you. Lower it if your own words are cut off. All the way down, the gate is off.
+            """)
+        .accessibilityRepresentation { VStack { GateRepresentation(audio: $audio) } }
+    }
+
+    private var number: some View {
         ZStack {
             if audio.gate {
-                Counter(value: Int(audio.gateLevel.rounded()), unit: "dB").transition(.blurReplace)
+                // Closer to the pointer than numbers that a click changes.
+                Counter(value: Int(audio.gateLevel.rounded()), unit: "dB", duration: 0.15).transition(.blurReplace)
             } else {
                 Text("Off").transition(.blurReplace)
             }
         }
-        .font(.system(size: 12, weight: .regular))
+        .font(.system(size: 12))
         .foregroundStyle(.white)
         .animation(reducesMotion ? nil : .smooth(duration: 0.2), value: audio.gate)
-        .frame(width: GateButton.size.width, height: GateButton.size.height)
-    }
-}
-
-/// The noise gate's slider while its button is held, in the system's glass, which blurs what is behind it. It grows out of the
-/// button to both sides, at the same height and with the thumb right under the pointer. So where it is depends on the level, and it
-/// can go beyond the field, which would cut it off. The number is back when the button is.
-@available(macOS 26.0, *)
-private struct GateSliderGlass: View {
-    private static let track = CGFloat(AudioSettings.levelRange.upperBound - AudioSettings.off) * GateSlider.step + GlassSliderTrack.thumb.width
-    /// From the track to the ends of the glass.
-    private static let inset: CGFloat = 12
-
-    @ObservedObject var model: SidebarModel
-    @ObservedObject var draft: SettingsDraft
-    @ObservedObject var slider: GateSlider
-    /// The sound's field, from the top left of the game.
-    let field: CGRect
-
-    /// From the left end of the track to the thumb's center.
-    private func thumb(at place: Double) -> CGFloat {
-        GlassSliderTrack.thumb.width / 2 + CGFloat(place - AudioSettings.off) * GateSlider.step
     }
 
-    private var button: CGRect {
-        CGRect(origin: CGPoint(x: field.minX + SidebarLayout.buttonMargin, y: field.minY + SidebarLayout.buttonMargin), size: GateButton.size)
-    }
-
-    /// All of it. The window's left edge can move it away from the pointer.
-    private func frame(for hold: GateSlider.Hold) -> CGRect {
-        CGRect(x: max(hold.start - thumb(at: hold.move.start) - Self.inset, SidebarLayout.margin), y: button.minY,
-               width: Self.track + 2 * Self.inset, height: button.height)
-    }
-
-    var body: some View {
-        Animated(slider.isHeld ? 1.0 : 0) { grown in
-            let frame = slider.hold.map(frame), part = min(max(grown, 0), 1)
-            // On its way out of the button.
-            let glass = frame.map {
-                Drop(frame: button, radius: button.height / 2).mixed(with: Drop(frame: $0, radius: $0.height / 2), by: grown)
-            } ?? .none
-            ZStack(alignment: .topLeading) {
-                Color.clear
-                BlurFollower(model: model, place: \.gateGlass, glass: .init(drop: glass, blur: part)).frame(width: 0, height: 0)
-                if frame != nil {
-                    GlassShadow(shape: Capsule(), radius: 12, opacity: 0.35 * part)
-                        .frame(width: glass.frame.width, height: glass.frame.height)
-                        .offset(x: glass.frame.minX, y: glass.frame.minY)
-                }
-                DropGlass(drops: [glass], isClear: false, joins: 0.01,
-                          area: CGRect(x: 0, y: 0, width: field.maxX + 20, height: button.maxY + 20).integral)
-                    .opacity(Flow.ease(part, 0, 0.35))
-                if let frame {
-                    content(frame, on: glass.frame, part)
-                        .frame(width: glass.frame.width, height: glass.frame.height, alignment: .topLeading)
-                        .clipShape(Capsule())
-                        .offset(x: glass.frame.minX, y: glass.frame.minY)
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .onChange(of: model.expanded) { if !model.expanded { slider.release() } }
-    }
-
-    /// It stays in its place, and the growing glass uncovers it.
-    private func content(_ frame: CGRect, on glass: CGRect, _ part: Double) -> some View {
-        ZStack(alignment: .topLeading) {
-            // As on the button.
-            Color.white.opacity(0.14 * (1 - part))
-            GateNumber(audio: draft.audio)
-                .opacity(1 - Flow.ease(part, 0, 0.4))
-                .offset(x: button.minX - glass.minX, y: button.minY - glass.minY)
-            GlassSliderTrack(marks: [], thumb: thumb(at: slider.place(in: draft.audio)), lift: part, stretch: 0, presence: 1)
-                .frame(width: Self.track, height: button.height)
-                .opacity(Flow.ease(part, 0.25, 0.8))
-                .offset(x: frame.minX + Self.inset - glass.minX, y: frame.minY - glass.minY)
-        }
+    /// Back from beyond an end, it goes on from the same place.
+    private func follow(_ distance: CGFloat) {
+        // A tick of the trackpad at each dB would be too much.
+        let current = move ?? GateMove(motion, audio, feel: 5)
+        move = current
+        current.move(by: current.start + distance / GateMotion.dragSpeed - current.place, in: &audio)
     }
 }
 
