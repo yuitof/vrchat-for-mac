@@ -2096,7 +2096,8 @@ ADR-0054). After many designs of the microphone's field, the owner wanted none o
 ADR-0048, 0053, 0054, 0056 and 0058 about the game window's panel.
 
 - **Microphone and Camera come first.** Echo suppression, voice isolation and the automatic gain are the Mac's switches, without icons. What each does is in its
-  tooltip: a line under each title was too much for the owner.
+  tooltip: a line under each title was too much for the owner. *Since 2026-12-29 there is a short line again (the owner missed an explanation), as in System Settings.
+  Two names are Apple's way of saying it: "Voice Isolation", as in Control Center, and "Automatically adjust volume", like "Automatically adjust brightness" in Displays.*
 - **The microphone and the camera are saved at once,** because the running game follows them and a player wants to hear the difference. Everything else needs Apply, as before,
   because it may need another launch. There is no Cancel or Close button: the window's own button and
   Command-W close it, and drop what was not applied (requested by the owner).

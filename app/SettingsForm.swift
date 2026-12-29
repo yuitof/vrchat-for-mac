@@ -821,7 +821,11 @@ struct SettingsForm: View {
     private var liveSections: some View {
         Section("Microphone") {
             ForEach(MicrophoneEffect.allCases) { effect in
-                Toggle(effect.title, isOn: $draft.audio[dynamicMember: effect.setting]).help(effect.help)
+                Toggle(isOn: $draft.audio[dynamicMember: effect.setting]) {
+                    Text(effect.title)
+                    Text(effect.summary)
+                }
+                .help(effect.help)
             }
         }
         Section("Camera") {

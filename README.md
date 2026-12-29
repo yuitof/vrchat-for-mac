@@ -16,7 +16,7 @@ VRChat's sound plays on the Mac. The development app starts the VM and VRChat an
 native Steam sign-in window when needed. The microphone needs macOS permission for the app that starts the VM (System Settings →
 Privacy & Security → Microphone). The game's sound from the Mac's speakers is cancelled from the
 microphone, so other players do not hear it back; other apps' audio is left as it is. The
-microphone's gain follows how loud you speak. Voice isolation and echo suppression are in
+microphone's volume follows how loud you speak. This, Voice Isolation and echo suppression are in
 Settings, and the threshold is in VRChat's own microphone settings.
 Start with the [documentation index](docs/README.md).
 

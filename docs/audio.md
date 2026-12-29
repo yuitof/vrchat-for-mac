@@ -123,7 +123,7 @@ The launcher log reports each change.
 
 ### Automatic gain (ADR-0055)
 
-By default the gain follows the voice (`audio/src/loudness.rs`). It brings the louder parts of the voice to
+By default the gain follows the voice (`audio/src/loudness.rs`). Settings calls it **Automatically adjust volume**. It brings the louder parts of the voice to
 −18 dBFS, by −20 to +20 dB:
 
 - Only periods over −70 dBFS before the gain count, or −50 without voice isolation. Between words, and while
