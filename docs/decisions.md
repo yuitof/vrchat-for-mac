@@ -2240,7 +2240,7 @@ otherwise. Parallels Desktop has none, and leaves its virtual machines on the Ma
 longer carries it. Homebrew's commands stay as they are.
 
 **Consequences.** Dragging the app to the Trash leaves the guest disks, which can take many gigabytes, and the app cannot say so at that moment. The guide
-shows the folder to remove with it.
+shows the folder to remove with it, and the command of `uninstall.sh` for people who installed with Terminal.
 
 ## ADR-0075 — The look of Quit & Reopen, and a stop button for a new disk (requested by the project owner, 2026-12-29)
 
