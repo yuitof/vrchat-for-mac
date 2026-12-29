@@ -12,8 +12,8 @@ final class GuestDisks: ObservableObject {
     var isAdding: Bool { addition?.isRunning == true }
 
     let log: URL
-    /// A new disk that is to be used is ready.
-    var useDisk: (String) -> Void = { _ in }
+    /// The new disk with this name is ready.
+    var isReady: (String) -> Void = { _ in }
     private var installer: Process?
     private var cancelled = false
 
@@ -35,11 +35,10 @@ final class GuestDisks: ObservableObject {
             try process.run()
             try? writer.close()
             installer = process
-            addition = .init(name: name, capacityGiB: disk.capacityGiB, state: .running(fraction: nil))
+            addition = .init(name: name, state: .running(fraction: nil))
             Task { await follow(process, reader, adding: name) }
         } catch {
-            addition = .init(name: name, capacityGiB: disk.capacityGiB, state: .failed(
-                reason: "The installer did not start. \(error.localizedDescription)"))
+            addition = .init(name: name, state: .failed(reason: "The installer did not start. \(error.localizedDescription)"))
         }
     }
 
@@ -51,10 +50,6 @@ final class GuestDisks: ObservableObject {
 
     func dismissFailure() {
         if !isAdding { addition = nil }
-    }
-
-    func choose(_ isChosen: Bool) {
-        if isAdding { addition?.isChosen = isChosen }
     }
 
     private func follow(_ process: Process, _ reader: FileHandle, adding name: String) async {
@@ -69,9 +64,8 @@ final class GuestDisks: ObservableObject {
         try? reader.close()
         let reason = output.finish()
         if process.terminationReason == .exit, process.terminationStatus == 0 {
-            let isChosen = addition?.isChosen == true
             addition = nil
-            if isChosen { useDisk(name) }
+            isReady(name)
         } else if cancelled {
             addition = nil
         } else {

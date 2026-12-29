@@ -2174,7 +2174,7 @@ the window; 2 GB of memory became 8, and a capacity that does not fit became one
 
 ## ADR-0073 — A new disk's progress is in the row of the disk (requested by the project owner, 2026-12-29)
 
-*ADR-0075 moves Stop Creating out of the menu.*
+*Replaced by ADR-0076: the progress is in the sheet.*
 
 **Context.** While a disk was created, Settings had one row more, with a step, a spinner and Cancel (ADR-0069). The owner did not like
 the extra row.
@@ -2196,6 +2196,8 @@ longer carries it. Homebrew's commands stay as they are.
 shows the folder to remove with it.
 
 ## ADR-0075 — The look of Quit & Reopen, and a stop button for a new disk (requested by the project owner, 2026-12-29)
+
+*ADR-0076 replaces the ring and its row, and the button Download.*
 
 **Context.** The owner doubted that Quit & Reopen at the bottom of Settings and the way a new disk is created are Apple's way, and asked to
 verify both. Compared with Apple's Human Interface Guidelines and the interface texts in macOS 26.6:
@@ -2232,3 +2234,23 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
 **[V]** In a preview with sample data (2026-12-29): the button for one and for several settings, light and dark, without it while VRChat starts, and a click on
 it; the ring, filling and turning, and a click on it; and the ring's numbers from curl's recorded output. The form had the same height in all of these states, and stayed at its end when the bar appeared. **[U]** A real session and a real
 download.
+
+## ADR-0076 — A new disk's download is in its sheet (requested by the project owner, 2026-12-29)
+
+**Context.** The owner knew the ring with the stop square from Apple's downloads, but doubted its place. In the App Store it takes the place of the button of the app that
+is downloaded. Here it was beside a menu of disks, which already had the new disk as its choice, and it appeared far from the button that started the download.
+
+**Decision.**
+- **The sheet that asks for the disk then shows its download:** a bar, the percentage and **Cancel**, as Disk Utility shows its work in the sheet that asked for it. The
+  bar moves back and forth while the size is unknown. The sheet closes when the disk is ready. If the download fails, it closes and an alert says why.
+- **Continue Download in Background** closes the sheet, because macOS closes no window that has one open. **[V]** The words are those of macOS for downloading languages
+  (`TranslationAPIExtension.appex`, `CONTINUE_IN_BACKGROUND`). In the menu of disks, **Downloading “disk-2”…** then takes the place of **New Disk…** and opens the sheet again.
+- **The rows of Settings show nothing of it.** The disk to use stays the old one until the new one is ready. The launcher then chooses the new one, unless the user has
+  chosen another one since.
+- **The capacity is typed,** as in Settings. The owner did not want to select it from a menu. It starts with the recommended one, and Create says if it does not fit.
+- **The menu of disks has only names.** The owner did not want the capacity beside them, and the row below has it.
+- **The button is Create** (the owner's choice, after Download was tried). The text above it says that Linux is downloaded.
+
+**Consequences.** **[V]** In a preview with sample data (2026-12-29): a capacity that is too large, one that is no number, Return in both fields, the bar in both forms, light and dark,
+going on in the background and opening the sheet again, the new disk as the disk to use, a failure, and Escape before and during the download. No row changed its height.
+**[U]** A real download.

@@ -281,10 +281,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let coming = preferences.string(forKey: Self.comingDiskKey), Self.validInstanceName(coming),
            isDisk(diskURL(coming)) { useDisk(coming) }
         launchConfiguration = savedConfiguration
-        guestDisks.useDisk = { [weak self] in self?.useDisk($0) }
+        guestDisks.isReady = { [weak self] name in
+            if UserDefaults.standard.string(forKey: Self.comingDiskKey) == name { self?.useDisk(name) }
+        }
     }
 
-    /// The disk that is being downloaded, if it is to be used when it is ready.
+    /// The disk that is being downloaded. It becomes the disk to use when it is ready, unless the user chooses another one
+    /// before.
     private static let comingDiskKey = "comingDisk"
 
     private func useDisk(_ name: String) {
@@ -582,10 +585,10 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             return "A guest disk named “\(disk.name)” already exists."
         }
         if let warning = guestDisk("").fitting(disk.capacityGiB).warning {
-            return "\(warning). Choose another maximum data capacity."
+            return "\(warning)."
         }
+        UserDefaults.standard.set(disk.name, forKey: Self.comingDiskKey)
         guestDisks.add(disk)
-        chooseComingDisk(true)
         return nil
     }
 
@@ -663,16 +666,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     func dismissGuestDiskFailure() async { guestDisks.dismissFailure() }
 
     func cancelGuestDisk() async {
-        chooseComingDisk(false)
+        UserDefaults.standard.removeObject(forKey: Self.comingDiskKey)
         guestDisks.cancel()
-    }
-
-    func chooseComingDisk(_ isChosen: Bool) {
-        guestDisks.choose(isChosen)
-        guard isChosen, let coming = guestDisks.addition, coming.isRunning else {
-            return UserDefaults.standard.removeObject(forKey: Self.comingDiskKey)
-        }
-        UserDefaults.standard.set(coming.name, forKey: Self.comingDiskKey)
     }
 
     func showGuestDiskLog() async { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
