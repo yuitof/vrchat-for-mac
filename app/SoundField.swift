@@ -39,10 +39,11 @@ struct SoundField<Controls: View>: View {
 @available(macOS 26.0, *)
 private struct SoundBars: View {
     /// Of the bars and of the dots of silence.
-    nonisolated private static let width: CGFloat = 6, dot: CGFloat = 3
+    nonisolated private static let width: CGFloat = 14, dot: CGFloat = 4
     /// How many bars at each side count as around one.
-    nonisolated private static let near = 2
-    nonisolated private static let front = Color.white, behind = Color.green, silent = Color.white.opacity(0.45)
+    nonisolated private static let near = 1
+    /// The green is brighter than the system's, which looked dull beside the white.
+    nonisolated private static let front = Color.white, behind = Color(red: 0.3, green: 1, blue: 0.45), silent = Color.white.opacity(0.45)
     /// From where a pitch sounds, in dBFS. Its bar is then just longer than a dot.
     nonisolated private static let audible = -70.0
     /// In dBFS, from a dot to a bar of the full height. Single pitches are quieter than the whole sound.
