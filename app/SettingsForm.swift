@@ -455,16 +455,6 @@ private struct GuestDiskRows: View {
     }
 }
 
-/// Where the form is scrolled to.
-private struct ScrollPlace: Equatable {
-    let offset: CGFloat
-    /// How much of the form is still below.
-    let hidden: CGFloat
-
-    /// The row and the space under it. Someone who sees it takes the form to be at its end, also a few points before that.
-    var showsLastRow: Bool { hidden < 60 }
-}
-
 /// Takes the place of the menu of disks while a new one is downloaded, so that no row is added (ADR-0078).
 private struct DownloadRow: View {
     let download: SettingsSnapshot.Download
@@ -758,7 +748,6 @@ struct SettingsForm: View {
     /// Set only before the first launch.
     let launch: Launch?
     @StateObject private var draft: SettingsDraft
-    @State private var scrollPosition = ScrollPosition()
 
     init(snapshot: SettingsSnapshot, actions: any SettingsActions, launch: Launch?) {
         self.snapshot = snapshot
@@ -770,6 +759,8 @@ struct SettingsForm: View {
     var body: some View {
         form
             .safeAreaBar(edge: .top) { header.padding(.top, 4).padding(.bottom, 18) }
+            // The form has the space for the bar already.
+            .ignoresSafeArea(.container, edges: launch == nil ? .bottom : [])
             .safeAreaBar(edge: .bottom) { footer }
             .onChange(of: draft.configuration) { save() }
             .onChange(of: draft.audio) { save() }
@@ -833,18 +824,14 @@ struct SettingsForm: View {
                 ScreenshotRows(draft: draft)
             } header: {
                 Text("Screenshots")
+            } footer: {
+                // The place of Quit & Reopen, always there: the form does not move when the button appears, and at its end the
+                // button covers nothing (ADR-0075). As an inset of the scroll view, the space took the clicks on the rows in it.
+                // The form adds 10 points above a footer.
+                if launch == nil { Color.clear.frame(height: Self.footerHeight - 10).accessibilityHidden(true) }
             }
         }
         .formStyle(.grouped)
-        .scrollPosition($scrollPosition)
-        .onScrollGeometryChange(for: ScrollPlace.self) {
-            ScrollPlace(offset: $0.contentOffset.y, hidden: $0.contentSize.height - $0.visibleRect.maxY)
-        } action: { old, new in
-            // The user did not scroll. The bar has appeared or grown, and covers the last row, which was in view.
-            if launch == nil, old.showsLastRow, new.hidden > old.hidden, new.offset == old.offset {
-                withAnimation { scrollPosition.scrollTo(edge: .bottom) }
-            }
-        }
         // The window of the first launch has the size of its settings.
         .scrollDisabled(launch != nil)
     }
@@ -864,11 +851,16 @@ struct SettingsForm: View {
         }
     }
 
+    /// With Quit & Reopen. A message above the button makes it higher.
+    private static let footerHeight: CGFloat = 60
+
+    private var showsFooter: Bool { draft.error != nil || !snapshot.waitingForReopening.isEmpty }
+
     @ViewBuilder
     private var footer: some View {
         if let launch {
             launchFooter(launch)
-        } else if draft.error != nil || !snapshot.waitingForReopening.isEmpty {
+        } else if showsFooter {
             VStack(alignment: .leading, spacing: 8) {
                 errorText
                 if !snapshot.waitingForReopening.isEmpty { reopening }
@@ -879,6 +871,7 @@ struct SettingsForm: View {
             .padding(.trailing, 20)
             .padding(.top, 12)
             .padding(.bottom, 16)
+            .frame(minHeight: Self.footerHeight)
         }
     }
 
