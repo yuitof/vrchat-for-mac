@@ -1290,7 +1290,8 @@ private struct SoundPanel: View {
     }
 }
 
-/// A row with a pale capsule while it is on, like the one that is set in the camera's list (CameraChoices).
+/// A row that is white with a blue icon while it is on, as in the microphone's menu of Control Center. While it is off, it has
+/// nothing behind it, also under the pointer.
 @available(macOS 26.0, *)
 private struct FieldSwitch: View {
     let model: SidebarModel
@@ -1303,18 +1304,19 @@ private struct FieldSwitch: View {
             HStack(spacing: 3) {
                 MicrophoneEffectSymbol(effect: effect)
                     .font(.system(size: GlassIconStyle.size, weight: .semibold))
+                    .foregroundStyle(isOn ? Color.blue : .white.opacity(0.75))
                     .frame(width: SidebarLayout.buttonSize, height: SidebarLayout.buttonSize)
                 Text(effect.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(isOn ? Color(red: 0.3, green: 0.35, blue: 0.5) : .white.opacity(0.75))
                 Spacer(minLength: 0)
             }
             .padding(.leading, 3)
-            .foregroundStyle(.white.opacity(isOn ? 1 : 0.7))
             .contentShape(Capsule())
         }
         .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-        .modifier(PointerLight(shape: Capsule()))
-        .background { Capsule().fill(.white.opacity(isOn ? 0.16 : 0)) }
+        .modifier(PointerLight(shape: Capsule(), isShade: true, isOn: isOn))
+        .background { Capsule().fill(.white.opacity(isOn ? 0.94 : 0)) }
         .animation(.easeOut(duration: 0.2), value: isOn)
         .modifier(PressLight(press: press, shape: Capsule()))
         .help("\(effect.title): \(isOn ? "on" : "off")\n\(effect.help)")
