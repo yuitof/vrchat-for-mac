@@ -1687,7 +1687,9 @@ guest's pointer is free. They are gone during mouse-look.
   by the owner, 2026-12-27). The sound is under them, as bars (ADR-0056).
 - **The threshold is a number that is dragged** (requested by the owner, 2026-12-29): to the right it goes up and to the left down, 1 dB for
   each 3 points. Held, it is a drop of clear glass like that around a pressed button. The number rolls like a counter. All the way down it says Off, and the
-  gate is off. The trackpad ticks at each 5 dB, as each dB was too much for the owner.
+  gate is off. The trackpad ticks at each 5 dB, which is enough for a drag over many.
+- **A click on the number opens it for typing** (requested by the owner, 2026-12-29), like the numbers in the settings. The minus and dB stay, so only digits are typed. Return or a click
+  elsewhere takes it, and Escape does not. The button is only brighter meanwhile, as the owner did not like the blue edge that the settings' numbers have. A number under the scale becomes −88. While the gate is off, the field starts empty and an empty one leaves it off.
 - **It goes over the whole scale,** from −88 to 0 dBFS (requested by the owner, 2026-12-27), in steps of 1 dB. They were 0.5 dB while the
   slider had a mark for each. A saved level in between is rounded.
 - **The bars are only a guide.** The gate compares the loudness of the whole sound, while the bars show single pitches, which
