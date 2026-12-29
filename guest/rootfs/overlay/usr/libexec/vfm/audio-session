@@ -15,6 +15,9 @@ wireplumber &
 pipewire-pulse &
 /usr/libexec/vfm/vfm-audio &
 wait_socket "$XDG_RUNTIME_DIR/pulse/native"
+# Steam and the game connect here. It hides the outputs' monitors, which Wine lists as microphones (docs/audio.md).
+/usr/libexec/vfm/vfm-pulse-filter "$XDG_RUNTIME_DIR/pulse/native" "$XDG_RUNTIME_DIR/pulse/game" &
+wait_socket "$XDG_RUNTIME_DIR/pulse/game"
 systemd-notify --ready
 # systemd cleans up the whole process group and restarts it on failure.
 wait -n || true

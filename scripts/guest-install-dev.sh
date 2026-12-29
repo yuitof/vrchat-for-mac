@@ -75,6 +75,7 @@ fi
 pe="$root/build/dxmt-pe/x86_64-windows"
 so="$root/build/guest-client/x86_64/winemetal.so"
 audio="$root/build/guest/vfm-audio"
+pulse_filter="$root/build/guest/vfm-pulse-filter"
 discord="$root/build/guest/vfm-discord"
 discord_bridge="$root/build/guest/vfm-discord-bridge.exe"
 wine_audio="$root/build/wine-audio"
@@ -82,7 +83,8 @@ airconv="$root/build/airconv-helper/linux-aarch64/vfm-airconv"
 [ -f "$pe/d3d11.dll" ] || "$root/scripts/build-dxmt-pe.sh"
 [ -f "$so" ] || "$root/gpu/client/guest/build.sh"
 build_input_agent
-if [ ! -x "$audio" ] || [ "$root/guest/audio/vfm-audio.c" -nt "$audio" ]; then
+if [ ! -x "$audio" ] || [ ! -x "$pulse_filter" ] || [ "$root/guest/audio/vfm-audio.c" -nt "$audio" ] ||
+   [ "$root/guest/audio/vfm-pulse-filter.c" -nt "$pulse_filter" ]; then
   "$root/guest/audio/build.sh"
 fi
 for source in "$root"/guest/discord/*; do
@@ -99,7 +101,7 @@ fi
 [ -f "$airconv" ] || "$root/guest/airconv-helper/build.sh"
 install_steam_launcher
 "$ssh" 'rm -rf /tmp/vfm-dev && mkdir -p /tmp/vfm-dev'
-for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" "$so" "$agent" "$audio" "$airconv" \
+for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" "$so" "$agent" "$audio" "$pulse_filter" "$airconv" \
          "$discord" "$discord_bridge" "$root/guest/rootfs/overlay/usr/libexec/vfm/vfm-proton" \
          "$root/guest/rootfs/overlay/etc/systemd/system/vfm-discord.service" \
          "$wine_audio/mmdevapi.dll" "$wine_audio/winepulse.so" "$wine_audio/proton-version" \
@@ -125,7 +127,7 @@ done
   if ! rpm -q pipewire pipewire-pulseaudio wireplumber >/dev/null; then
     sudo -n dnf -y install pipewire pipewire-pulseaudio wireplumber
   fi
-  sudo -n install -m 755 install-proton-dxmt desktop vfm-input-agent vfm-audio audio-session zram-swap cache-trim \
+  sudo -n install -m 755 install-proton-dxmt desktop vfm-input-agent vfm-audio vfm-pulse-filter audio-session zram-swap cache-trim \
     vfm-discord vfm-proton /usr/libexec/vfm/
   sudo -n install -m 644 vfm-zram.service vfm-cache-trim.service vfm-audio.service vfm-desktop.service \
     vfm-discord.service /etc/systemd/system/

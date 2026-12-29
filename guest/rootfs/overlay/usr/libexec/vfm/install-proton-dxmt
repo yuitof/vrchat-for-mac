@@ -120,16 +120,9 @@ update_module() {
 # experimental-11.0, and only in this derived tool. scripts/check-proton.py tells when Valve changes their source.
 series() { sed -n '1s/^[0-9]* \([a-z]*-[0-9.]*\)-.*/\1/p' "$1" 2>/dev/null || true; }
 made_for() { [ -n "$(series "$src/version")" ] && [ "$(series "$1/proton-version")" = "$(series "$src/version")" ]; }
-# The audio pair calls each other, so it is replaced together or not at all (docs/audio.md).
-audio=/usr/share/vfm/wine-audio
+# Earlier versions replaced Wine's audio modules. vfm-pulse-filter does without that, so put Valve's back.
 for file in x86_64-windows/mmdevapi.dll x86_64-unix/winepulse.so; do
-  if made_for "$audio" &&
-     [ -f "$audio/mmdevapi.dll" ] && [ -f "$audio/winepulse.so" ]; then
-    from="$audio/${file##*/}"
-  else
-    from="$src/files/lib/wine/$file"
-  fi
-  update_module "$from" "$dst/files/lib/wine/$file"
+  update_module "$src/files/lib/wine/$file" "$dst/files/lib/wine/$file"
 done
 # The camera filter calls Proton's own Unix side, qcap.so (docs/camera.md).
 camera=/usr/share/vfm/wine-camera
