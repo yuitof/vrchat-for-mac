@@ -2185,9 +2185,9 @@ and the launcher knows which folder it is.
 **Decision.** `site/guide.html` is the whole guide and is called **Install VRChat for Mac**.
 
 - **It follows the installation in five numbered steps,** from the installer to the first sign-in in VRChat.
-- **Each setting is explained where it appears:** the four of the first launch under the picture of their window, and the others in one section after
-  the steps. A setting that is added, renamed or removed in the app has to change there too.
-- **Everything else is in one last section, Help and more** (requested by the project owner, 2026-12-29): a few problems, the camera, updating and
+- **Each setting is explained where it appears:** the four of the first launch under the picture of their window, and the others first in
+  Help and more. A setting that is added, renamed or removed in the app has to change there too.
+- **Everything else is in one section right after the steps, Help and more** (requested by the project owner, 2026-12-29): the other settings, a few problems, the camera, updating and
   removing the app, how it works, the installer's options and the license, in a few lines each. At first, the page left most of these to the README and
   `docs/`. Details for developers are still only there. The home page answers the common questions.
 - **Old links go on working,** as in ADR-0065. The anchors `open-anyway`, `accessibility` and `first-launch` are on the page. Do not remove them.
