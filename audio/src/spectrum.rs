@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 /// Bands of the same musical width between the two frequencies, lowest first.
 /// Keep in step with app/AudioLevels.swift.
-pub(super) const BANDS: usize = 44;
+pub(super) const BANDS: usize = 70;
 const LOWEST: f32 = 80.0;
 const HIGHEST: f32 = 10_000.0;
 /// Samples that a transform looks at together: 43 ms, and 171 ms for the bars behind.
@@ -175,6 +175,7 @@ mod tests {
     fn each_pitch_has_its_place_and_level() {
         let place =
             |frequency: f32| (frequency / LOWEST).ln() / (HIGHEST / LOWEST).ln() * BANDS as f32;
+        let octave = place(2.0 * LOWEST);
         for frequency in [150.0, 440.0, 1000.0, 3000.0, 9000.0] {
             let mut spectrum = Spectrum::default();
             hear(&mut spectrum, frequency);
@@ -191,7 +192,7 @@ mod tests {
                 for (n, level) in bands.iter().enumerate() {
                     let distance = (n as f32 + 0.5 - place(frequency)).abs();
                     assert!(
-                        distance < 8.0 || *level < -60.0,
+                        distance < octave || *level < -60.0,
                         "{frequency} Hz, band {n}: {level}"
                     );
                 }

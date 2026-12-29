@@ -1749,7 +1749,7 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 The microphone's field shows the pitches from low to high, and how loud each one is now. Since 2026-12-29 each is a thin bar that grows up and down from the
 middle, after a picture from the owner (`SoundBars`).
 
-- **44 bars**, 1 point wide and on whole pixels (the owner wanted more than 40, then fewer than 60, and thinner ones than 2 and 1.5 points). Silence is a row of gray dots.
+- **70 bars**, 1 point wide and on whole pixels (the owner wanted thinner ones than 2 and 1.5 points; 60 were too many at 2 points, and 44 too few at 1). Silence is a row of gray dots.
 - **A bar is white while its pitch sounds,** which is over −70 dBFS, and gray while it does not (requested by the owner, 2026-12-29). There are no steps between.
 - **Behind each white bar is a green one** from a transform over 171 ms instead of 43 (requested by the owner, 2026-12-29; it was gray at first). It rises and falls later, so green shows over
   and under the white bars when a sound gets weaker, and stays for a moment after it. When a sound starts, the white covers it.
@@ -1765,7 +1765,7 @@ threshold's line could push (712c8ae).
 **Decision.** The VMM works them out from the sound after the gain, which is what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
 
-- 44 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms and from the last 171 ms. The lowest are narrower
+- 70 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms and from the last 171 ms. The lowest are narrower
   than the short transform can tell apart, so neighbours there look alike.
 - The window shows all pitches on the same scale.
 - The file still has no samples. It is in a private folder, and the guest cannot read it.
