@@ -22,9 +22,8 @@ struct SoundField<Controls: View>: View {
         VStack(spacing: Self.inset) {
             HStack(spacing: Self.inset) { controls }
             SoundBars(levels: levels, isRunning: isOpen)
-                // 237.5 points are left. Of the 48 bars and 47 spaces, each then gets 2.5, which is 5 whole pixels.
-                .padding(.leading, 37)
-                .padding(.trailing, 37.5)
+                // 285 points are left. Of the 48 bars and 47 spaces, each then gets 3.
+                .padding(.horizontal, 13.5)
                 .padding(.top, 1)
                 .padding(.bottom, 10)
         }
