@@ -369,11 +369,11 @@ html:not(.js) .install-commands { display: none; }
 .faq details[open] summary::after { transform: translateY(-50%) rotate(45deg); }
 .faq details p { padding: 0 40px 24px 0; color: var(--text-2); }
 
-/* ---------- Install guide ---------- */
-/* An article in the manner of Apple Support's how-to pages: one text column, plain numbered
+/* ---------- Guide ---------- */
+/* Articles in the manner of Apple Support's how-to pages: one text column, plain numbered
    steps, screenshots at their window's size inside the steps, notes in small grey type. */
 
-.nav-links a[aria-current="page"] { opacity: 1; }
+.nav-links a[aria-current] { opacity: 1; }
 
 .article {
   --article-link: #0066cc;
@@ -403,24 +403,40 @@ html:not(.js) .install-commands { display: none; }
 .article .note { font-size: 14px; line-height: 1.42859; letter-spacing: -0.016em; color: #6e6e73; }
 .article li > .note { margin-top: 0; }
 
-/* The jump links under the subheader, each with a circled chevron as on Apple Support. */
-.article .jump-links { list-style: none; padding: 0; }
-.article .jump-links a { text-decoration: none; }
-.article .jump-links a:hover { text-decoration: underline; }
-.article .jump-links a::after {
-  content: ""; display: inline-block; vertical-align: -0.12em;
-  width: 0.82em; height: 0.82em; margin-left: 0.3em;
-  background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.25' fill='none' stroke='black' stroke-width='1.3'/%3E%3Cpath d='M4.9 6.6 8 9.6l3.1-3' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.25' fill='none' stroke='black' stroke-width='1.3'/%3E%3Cpath d='M4.9 6.6 8 9.6l3.1-3' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+/* The guide's pages, at the top of each. */
+.guide-tabs {
+  display: flex; flex-wrap: wrap; gap: 8px 24px;
+  margin-bottom: 40px; padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  font-size: 14px; line-height: 1.42859; letter-spacing: -0.016em;
 }
+.article .guide-tabs a { text-decoration: none; }
+.article .guide-tabs a:hover { text-decoration: underline; }
+.article .guide-tabs a[aria-current] { color: var(--text); font-weight: 600; }
 
-/* Commands, in the bordered code box Apple Support uses. It drops below the text before it. */
-.article code {
-  display: inline-block; position: relative; top: 9px; box-sizing: border-box;
-  max-width: 100%; margin-top: -5px; padding: 2px 4px; overflow-x: auto; white-space: pre;
-  font-family: var(--font-mono); font-size: 16px; letter-spacing: 0; color: #666;
-  background: #fafbfc; border: 1px solid #dedede; border-radius: 0;
+/* The guide's pages have more and shorter sections than an article. */
+.article.guide h1 { font-size: 40px; line-height: 1.1; }
+.article.guide h2 { margin-top: 44px; font-size: 24px; line-height: 1.16667; letter-spacing: 0.009em; }
+.article.guide h1 + h2 { margin-top: 28px; }
+
+.pager { display: flex; justify-content: space-between; gap: 24px; margin-top: 32px; }
+.pager .next { margin-left: auto; text-align: right; }
+.pager span { display: block; font-size: 12px; line-height: 1.33337; color: #6e6e73; }
+.article .pager + .published { margin-top: 40px; }
+
+.license { margin-top: 14px; padding: 6px 20px 20px; border-radius: 12px; background: var(--bg-alt); font-size: 14px; line-height: 1.42859; }
+
+/* Commands. One in a sentence, and those to copy on lines of their own. */
+.article code { font-family: var(--font-mono); font-size: 0.88em; letter-spacing: 0; }
+.article :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--bg-alt); }
+.article pre {
+  position: relative; margin: 14px 0 0; padding: 12px 74px 12px 16px;
+  border-radius: 10px; background: var(--bg-alt);
+}
+.article pre code { display: block; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: none; font-size: 14px; line-height: 1.6; }
+.article li > pre { margin-bottom: 14px; }
+.article pre button {
+  position: absolute; top: 9px; right: 9px; padding: 4px 11px; cursor: pointer;
+  font: 12px/1.5 var(--font); color: #0066cc; background: var(--bg); border: 0; border-radius: 980px;
 }
 
 /* Screenshots: left-aligned at the window's size in points, as on Apple Support. */
@@ -459,6 +475,8 @@ html:not(.js) .install-commands { display: none; }
   .article h1 { font-size: 32px; line-height: 1.125; letter-spacing: 0.004em; }
   .article h2 { margin-top: 40px; font-size: 28px; line-height: 1.14286; letter-spacing: 0.007em; }
   .article .subheader { font-size: 19px; line-height: 1.42110; letter-spacing: 0.012em; }
+  .article.guide h1 { font-size: 32px; line-height: 1.125; }
+  .article.guide h2 { font-size: 24px; line-height: 1.16667; }
 }
 
 .install-guide-link { margin-top: 20px; font-size: 14px; color: var(--text-2); letter-spacing: -0.01em; }

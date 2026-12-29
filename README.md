@@ -22,11 +22,11 @@ Start with the [documentation index](docs/README.md).
 
 ## Installing
 
-The [install guide](https://yuitof.github.io/vrchat-for-mac/guide.html) walks through each step,
-from installing to the first launch.
+The [guide](https://yuitof.github.io/vrchat-for-mac/guide.html) walks through each step,
+from installing to the first launch, and explains the app's features and settings.
 
 You need an Apple silicon Mac with macOS 26 or later and at least 16 GB of free space, which
-the installer checks. With 64 GB or more, VRChat can keep more worlds and avatars. No developer tools
+the installer checks. With 60 GB or more, VRChat can keep more worlds and avatars. No developer tools
 are needed.
 
 Download and open

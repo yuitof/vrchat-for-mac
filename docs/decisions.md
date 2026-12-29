@@ -795,6 +795,8 @@ ordering, the hidden replies and the clearing on another connection.
 
 ## ADR-0037: Show the launcher's own windows in an install guide on the website (requested by the project owner, 2026-12-19)
 
+The single page became a guide of several pages in ADR-0065.
+
 **Context.** The owner asked for a detailed guide on the website, from installing the app to
 starting the game, with screenshots and a sample QR code on the Steam sign-in window, laid out
 like Apple's own support articles. ADR-0027 allows only original images on the site, without
@@ -1531,6 +1533,10 @@ of deleted files goes back to the Mac.
   (https://docs.vrchat.com/docs/configuration-file), so with a limit below about 44 GiB the cache can
   fill the disk. When less than 3 GiB is free at launch, the launcher says so before Steam starts, and
   offers to clear the cache.
+- The website and README recommend 60 GB free (2026-12-28; 64 GB before). The files take 10 GiB, a full
+  cache 30 GiB and updates 4 GiB, so 44 GiB together. The default limit has steps of 16 GiB, so a Mac needs
+  48 GiB (51.5 GB) free to get one that holds them; 60 GB is the next round number. With 40 GB free it is
+  32 GiB, which the cache can fill.
 - A version of the app without this script keeps the last limit, and can only raise the disk's size.
 
 **[V]** (2026-12-25, a picture in place of VRChat) A saved shared limit of 128 GiB moved to the chosen disk.
@@ -1899,7 +1905,7 @@ only reads it (`app/widgets/`).
 - The artworks are 20 photos by seven VRChat players. The owner asked for more than the first eight, and more
   photographers. The launcher also saves them in `Widgets/Artworks` (requested by the owner), where the widget reads
   them. The extension uses its own before the first launch. Their license, CC BY-SA 4.0, asks for credit: the
-  photographer's name is on the photo (`docs/licensing.md` §8). They stay out of the MIT license.
+  photographer's name is on the photo (`docs/licensing.md` §9). They stay out of the MIT license.
 - *Pictures* has the small, medium and large sizes, and the calendar the small and medium ones. The owner found the next
   larger size of each unnecessary.
 - Where macOS tints widgets, the calendar's four steps are steps of opacity.
@@ -2036,6 +2042,28 @@ guest's own pages are 4 KiB either way, as FEX needs.
 - Nothing became meaningfully faster.
 
 **[U]** Not tried: busy instances and other chips. Measure again if something needs 4 KiB alignment.
+
+## ADR-0065 — A guide of three pages on the website (requested by the project owner, 2026-12-28)
+
+**Context.** The guide was one page (ADR-0037) about installing and signing in. For the camera, other ways to install and
+how the app works it linked to Markdown files on GitHub, which are written for developers. The owner asked for several
+pages in the manner of Apple's guides, with everything the guide links to on the website itself. A first version with 21
+pages, a search field and a table of contents over the page was too much. The owner chose this one from smaller plans.
+
+**Decision.**
+- **Getting started** (`site/guide.html`) opens from the Guide link and begins with the installation. **Play VRChat** and **Help and
+  more** are in `site/guide/`. The three links are at the top of each page, and the previous and next page at the end.
+- **Short text.** Play VRChat explains the game window's controls in words, without pictures. Getting started shows the
+  four windows that people click through.
+- **Links to GitHub are only for what GitHub does:** the source code, releases and issues. The files in `docs/` stay the
+  reference for developers.
+- **Old links go on working.** Released installers and release notes link to `guide.html#open-anyway`, `#accessibility` and
+  `#first-launch`, which are on the page. It sends the other anchors of the first version on. Do not remove them.
+- **Still no build step** (ADR-0027). `scripts/check-site.py` finds broken links and anchors, links to documents on GitHub, and pages
+  that are not in the order at the top. The Pages workflow runs it before it publishes.
+
+**Consequences.** What changes in the app also has to change in the guide. **[V]** The camera is not in the releases up to v0.1.5
+([milestones](measurements/2026-12-28-milestones.md)), and Help and more says so. Change that with the release that has it.
 
 ## ADR-0066 — The camera in releases, captured with AVFoundation (approved by the project owner, 2026-12-28)
 
