@@ -92,7 +92,8 @@ for source in "$root"/guest/discord/*; do
   fi
 done
 if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] || [ ! -f "$wine_audio/winepulse.so" ] ||
-   [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ]; then
+   [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ] ||
+   [ "$root/patches/wine/0003-valve-audio-20261221.patch" -nt "$wine_audio/proton-version" ]; then
   "$root/scripts/build-wine-audio.sh"
 fi
 [ -f "$airconv" ] || "$root/guest/airconv-helper/build.sh"

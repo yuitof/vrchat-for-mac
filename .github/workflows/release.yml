@@ -111,6 +111,10 @@ jobs:
       - *archives
       - name: Build the x86-64 graphics runtime for FEX
         run: scripts/build-fex-rootfs.sh 2>&1 | tee -a "$LOG"
+      - name: Compare Proton's source with the one that our Wine modules were made for
+        run: python3 scripts/check-proton.py 2>&1 | tee -a "$LOG"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Build the Wine audio modules
         run: scripts/build-wine-audio.sh 2>&1 | tee -a "$LOG"
       - name: Build Wine's camera filter

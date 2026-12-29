@@ -64,7 +64,8 @@ fi
 mkdir -p "$out"
 wine_audio="$root/build/wine-audio"
 if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] || [ ! -f "$wine_audio/winepulse.so" ] ||
-   [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ]; then
+   [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ] ||
+   [ "$root/patches/wine/0003-valve-audio-20261221.patch" -nt "$wine_audio/proton-version" ]; then
   "$root/scripts/build-wine-audio.sh"
 fi
 # The Mac's cameras (docs/camera.md): the driver for the kernel that the app carries, and Wine's capture filter.

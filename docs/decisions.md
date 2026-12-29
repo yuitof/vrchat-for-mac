@@ -2099,9 +2099,30 @@ capture filter was used with exactly one build of Proton Experimental, which Ste
 
 **Consequences.** Users install nothing for the camera. A quality change no longer reopens it. If Valve changes the calls between
 `qcap.dll` and `qcap.so` within a series, the camera breaks until the filter is built again; with the earlier rule it broke
-with every Proton update. The audio modules keep the exact rule, because their source did change, so
-the current Proton runs with its own audio modules.
+with every Proton update. The audio modules follow in ADR-0067.
 
 **[V]** Results are in [2026-12-28](measurements/2026-12-28-camera.md). In VRChat, Selfie Expression followed
 the owner's face. **[U]** Not confirmed yet: the camera prompt on a Mac that
 never gave access, unplugging a camera during use, and a build from GitHub Actions.
+
+## ADR-0067 — The audio modules with the whole Proton 11.0 series (approved by the project owner, 2026-12-29)
+
+**Context.** `install-proton-dxmt` used our `mmdevapi.dll` and `winepulse.so` with exactly one build of Proton Experimental,
+20261209. With 20261221 the app silently went back to Valve's modules. Windows programs then see no device that is
+connected later, and the microphones include a "Monitor of …" for each output **[V]**. Choosing one would send the
+game's own sound to others **[I]**.
+
+**Decision.**
+
+- **The series rule of the camera filter** (ADR-0066) is also used for the audio pair. The two modules call each other
+  through `dlls/mmdevapi/unixlib.h`, and both are ours, so they are replaced together or not at all.
+- **Valve's own changes** between our pin 957ac7cf and 99e19772 (20261221) are a patch, `0003-valve-audio-20261221.patch`: spatial
+  audio objects and a simpler timestamp. The pin stays, because it has a tag and 99e19772 does not.
+- **`scripts/check-proton.py`** compares Valve's current source of the replaced modules with the state that ours match. The release workflow runs it and
+  shows a warning, because a difference needs a look and not always a change.
+
+**Consequences.** Between releases, a Proton update can bring changes that our modules lack, or, less likely, need something from the rest of
+Wine that changed. With another series the app uses Valve's modules again. VRChat's microphone list still does not
+change while it runs, because VRChat reads it once ([audio](audio.md)).
+
+**[V]** Results are in [2026-12-29](measurements/2026-12-29-audio-modules.md). **[U]** Not tried yet: VRChat with these modules.

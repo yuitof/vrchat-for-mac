@@ -116,11 +116,14 @@ update_module() {
     mv -f "$2.new.$$" "$2"
   fi
 }
-# Apply the matching audio pair only to this derived tool. Their Unix-call
-# calling convention is tied to the Valve build used for the source pin.
+# Our Wine modules are used with every build of the Proton series that they were made for, such as
+# experimental-11.0, and only in this derived tool. scripts/check-proton.py tells when Valve changes their source.
+series() { sed -n '1s/^[0-9]* \([a-z]*-[0-9.]*\)-.*/\1/p' "$1" 2>/dev/null || true; }
+made_for() { [ -n "$(series "$src/version")" ] && [ "$(series "$1/proton-version")" = "$(series "$src/version")" ]; }
+# The audio pair calls each other, so it is replaced together or not at all (docs/audio.md).
 audio=/usr/share/vfm/wine-audio
 for file in x86_64-windows/mmdevapi.dll x86_64-unix/winepulse.so; do
-  if [ "$(cat "$audio/proton-version" 2>/dev/null || true)" = "$ver" ] &&
+  if made_for "$audio" &&
      [ -f "$audio/mmdevapi.dll" ] && [ -f "$audio/winepulse.so" ]; then
     from="$audio/${file##*/}"
   else
@@ -128,13 +131,10 @@ for file in x86_64-windows/mmdevapi.dll x86_64-unix/winepulse.so; do
   fi
   update_module "$from" "$dst/files/lib/wine/$file"
 done
-# The camera filter only depends on its own Unix side, qcap.so, which rarely changes. It is used
-# with every build of the Proton series that it was made for, such as experimental-11.0 (docs/camera.md).
+# The camera filter calls Proton's own Unix side, qcap.so (docs/camera.md).
 camera=/usr/share/vfm/wine-camera
 file=x86_64-windows/qcap.dll
-series() { sed -n '1s/^[0-9]* \([a-z]*-[0-9.]*\)-.*/\1/p' "$1" 2>/dev/null || true; }
-if grep -Fqw vfm.camera /proc/cmdline && [ -f "$camera/qcap.dll" ] &&
-   [ -n "$(series "$src/version")" ] && [ "$(series "$camera/proton-version")" = "$(series "$src/version")" ]; then
+if grep -Fqw vfm.camera /proc/cmdline && [ -f "$camera/qcap.dll" ] && made_for "$camera"; then
   from="$camera/qcap.dll"
 else
   from="$src/files/lib/wine/$file"
