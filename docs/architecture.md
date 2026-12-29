@@ -116,8 +116,8 @@ The following design applies to the standalone app (M15).
   by reference across processes, and the remaining copy is the app's composition pass, which is
   avoidable for a full-window game by presenting the IOSurface directly. Measure in M15/M18.
 - The guest desktop (Steam UI) uses the ordinary virtio-gpu 2D/blob scanout through libkrun's display
-  backend in this design. The development launcher currently embeds the existing Xvnc desktop
-  over the loopback-only RFB forward. See ADR-0021.
+  backend in this design. The guest currently shows it on Xvnc, which a VNC client on the Mac can
+  open through the VMM's loopback-only forward. See ADR-0021.
 
 ### 3.3 Memory
 

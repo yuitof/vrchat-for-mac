@@ -100,7 +100,7 @@ class LoginPage(SteamPage):
         elif count == 1:
             self.type_text("codes[0]", code)
         else:
-            raise ConnectionError("Open Steam Desktop to enter this code")
+            raise ConnectionError("Steam's code field is unavailable")
         self.evaluate("""
           const verify = buttons.find(e => /^(sign in|continue|submit|verify)$/i.test(e.textContent.trim()));
           if (verify && !verify.disabled) verify.click();

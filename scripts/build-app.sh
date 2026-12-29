@@ -122,7 +122,6 @@ swiftc -O -target arm64-apple-macos26.0 -parse-as-library \
     "$root/app/SettingsForm.swift" \
     "$root/app/CameraPermission.swift" "$root/app/AudioSettings.swift" \
     "$root/app/SoundControls.swift" "$root/app/MissionControlObserver.swift" \
-    "$root/app/SteamDesktopConnection.swift" "$root/app/SteamDesktopZRLE.swift" "$root/app/SteamDesktopWindow.swift" \
     "$root/app/SteamSignInWindow.swift" "$root/app/SteamAgreementWindow.swift" \
     -o "$macos/VRChatForMac"
 swiftc -O -target arm64-apple-macos26.0 "$root/app/IconTool.swift" -o "$macos/vfm-icon"
