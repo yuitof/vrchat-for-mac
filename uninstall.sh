@@ -68,9 +68,6 @@ esac
 [ "$(uname -s)" = Darwin ] || die "This uninstaller is for macOS."
 
 step "Quitting VRChat"
-if pgrep -x VRChatPictures >/dev/null 2>&1; then
-    osascript -e "tell application id \"$bundle_id.pictures\" to quit" >/dev/null 2>&1 || true
-fi
 if pgrep -x VRChatForMac >/dev/null 2>&1; then
     # The launcher shuts Steam and the virtual machine down cleanly.
     osascript -e "tell application id \"$bundle_id\" to quit" >/dev/null 2>&1 || true
@@ -104,11 +101,6 @@ if [ "$keep_data" = no ]; then
     remove "$support" || die "The app is removed, but not its virtual disk in $support."
 else
     remove "$support/Window State"
-    # Versions up to 0.1.5 had widgets, with copies of screenshots.
-    remove "$support/Widgets/Artworks"
-    remove "$support/Widgets/Pictures"
-    remove "$support/Widgets/pictures.json"
-    remove "$support/Widgets/settings.json"
 fi
 remove "$HOME/Library/Logs/VRChat for Mac"
 remove "$HOME/Library/Caches/vfm"
@@ -118,15 +110,6 @@ if defaults read "$bundle_id" >/dev/null 2>&1; then
     say "    removed the launcher's settings"
 fi
 remove "$HOME/Library/Preferences/$bundle_id.plist"
-defaults delete "$bundle_id.pictures" >/dev/null 2>&1 || true
-remove "$HOME/Library/Preferences/$bundle_id.pictures.plist"
-remove "$HOME/Library/Saved Application State/$bundle_id.pictures.savedState"
-# macOS keeps what those widgets showed here, screenshots included. It can refuse to let a terminal in.
-for folder in "$HOME/Library/Containers/$bundle_id.widgets" "$HOME/Library/Application Scripts/$bundle_id.widgets"; do
-    remove "$folder" 2>/dev/null || {
-        say "    could not remove $folder; move it to the Trash in Finder"
-    }
-done
 for service in Camera Microphone; do
     tccutil reset "$service" "$bundle_id" >/dev/null 2>&1 || true
 done

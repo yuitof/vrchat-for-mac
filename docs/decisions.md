@@ -2175,7 +2175,9 @@ the play time or copies screenshots. **Help → Screenshots Folder** opens the f
 and the launcher knows which folder it is.
 
 - **Version 0.1.5 was released with them.** An update removes the widgets with the old app. The folder `Application Support/VRChat for Mac/Widgets` stays, with the
-  play time and copies of up to 30 screenshots, until the app is uninstalled. `uninstall.sh` and the cask still remove what those versions left.
+  play time and copies of up to 30 screenshots, until that folder is deleted with the guest disks. `uninstall.sh` and the cask no longer mention the widgets
+  (requested by the project owner, 2026-12-29), so what macOS keeps for them stays: `~/Library/Containers/org.vfm.launcher.widgets`, the folder of the same name in
+  `Application Scripts`, and the viewer's preferences and window state.
 - **The photos stay in the repository's history** and in the releases up to 0.1.5, under CC BY-SA 4.0 with their credits.
 
 ## ADR-0071 — One page for the guide (requested by the project owner, 2026-12-29)
