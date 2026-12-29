@@ -125,7 +125,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     static let shared = Runtime()
-    static let defaultScreenshotsFolder = Screenshot.defaultFolder
+    static let defaultScreenshotsFolder = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Pictures/VRChat", directoryHint: .isDirectory).path
 
     /// Set when the user starts VRChat from the first-run Settings window.
     private static let completedFirstRunSetupKey = "completedFirstRunSetup"
@@ -152,10 +153,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         didSet { updateSplashVisibility() }
     }
     @Published private(set) var startup = Startup.inProgress {
-        didSet {
-            updateSplashVisibility()
-            updatePlaying()
-        }
+        didSet { updateSplashVisibility() }
     }
     @Published private(set) var milestone = Milestone.checkingLauncherFiles
     @Published private(set) var running = false
@@ -167,16 +165,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var vm: Process?
     private var cameraPermission: CameraPermission?
     private var audioFile: AudioSettingsFile?
-    private static let maximumScreenshotsFolders = 8
-    /// The default folder, the saved one and those the user chose in this launcher's panel, if they
-    /// still exist. The widgets show the pictures in them.
-    private var screenshotsFolders: [String] {
-        Screenshot.folders(.standard)
-    }
     private weak var folderPanel: NSOpenPanel?
-    private let widgets = WidgetExport()
-    /// The game is open from its first window until it closes or restarts, or the VM shuts down.
-    private func updatePlaying() { widgets.setPlaying(startup == .ready && !stopping) }
     private var missionControl: MissionControlObserver?
     private var readiness: Task<Void, Never>?
     private var gameLaunch: Process?
@@ -225,10 +214,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
     private var signInPresentation: Task<Void, Never>?
     private var stopping = false {
-        didSet {
-            updateSplashVisibility()
-            updatePlaying()
-        }
+        didSet { updateSplashVisibility() }
     }
     private var quitPending = false
     private var quitAfterShutdown = false
@@ -599,14 +585,15 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             NSApp.activate()
             response = await panel.begin()
         }
-        guard response == .OK, let folder = panel.url?.path else { return nil }
-        if !screenshotsFolders.contains(folder) {
-            // The default folder is always listed.
-            let others = screenshotsFolders.dropFirst() + [folder]
-            UserDefaults.standard.set(Array(others.suffix(Self.maximumScreenshotsFolders - 1)),
-                                      forKey: "screenshotsFolders")
-        }
-        return folder
+        return response == .OK ? panel.url?.path : nil
+    }
+
+    /// The folder of the running session, or of the next one.
+    func openScreenshots() {
+        let folder = URL(filePath: (activeConfiguration ?? savedConfiguration).screenshotsFolder, directoryHint: .isDirectory)
+        // Before the first launch, the default folder is not there yet.
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if !NSWorkspace.shared.open(folder) { NSSound.beep() }
     }
 
     /// VRChat keeps running while the disk is created. The installer would update a disk that exists.
@@ -760,9 +747,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         }
         uninstalling = true
         guestDisks.cancel()
-        for viewer in NSRunningApplication.runningApplications(withBundleIdentifier: "org.vfm.launcher.pictures") {
-            viewer.terminate()
-        }
         closeSession()
     }
 
@@ -991,8 +975,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             screenshotsUnavailable = true
             NSLog("Could not prepare the VRChat screenshot folder. %@", error.localizedDescription)
         }
-        widgets.follow(screenshotsFolders)
-        Task { await ArtworkStore.fetch() }
         if launchConfiguration.diskCapacityGiB > 0 {
             arguments += ["--disk-capacity-gib", String(launchConfiguration.diskCapacityGiB)]
         }
@@ -1094,11 +1076,11 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             }
             steamSignOutToken = token
             // Finder requests stay in the launcher; the executor has no access to the log files.
-            for (event, url) in [("vm-log", log), ("launch-log", launchLog)] {
+            for (event, url) in [("vm-log", log), ("launch-log", launchLog), ("screenshots", nil)] {
                 let result = notify_register_dispatch("\(windowReadyEvent).\(event)", &token, .main) { [weak self] token in
                     MainActor.assumeIsolated {
                         guard let self, self.logTokens.contains(token) else { return }
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                        if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) } else { self.openScreenshots() }
                     }
                 }
                 guard result == NOTIFY_STATUS_OK else {
@@ -1523,7 +1505,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         readiness = nil
         cancelGameLaunch()
         cancelWindowEvents()
-        widgets.stop()
         signingOutOfSteam = false
         vm = nil
         cameraPermission = nil
@@ -2042,26 +2023,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Runtime.shared.launch()
     }
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        // SwiftUI would take the link, close the window in front for it and not tell the delegate.
-        NSAppleEventManager.shared().setEventHandler(
-            self, andSelector: #selector(openPicture(_:reply:)),
-            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
-    }
-
-    /// A click on the picture widget opens the app with the link of the picture or artwork, for the viewer.
-    @objc private func openPicture(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-        if let link = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
-           link.hasPrefix(WidgetData.pictureScheme + ":") {
-            // At once, because this app may not have finished launching and is about to quit.
-            let opened = DispatchSemaphore(value: 0)
-            PictureViewer.open(link) { opened.signal() }
-            _ = opened.wait(timeout: .now() + 10)
-        }
-        // Looking at pictures does not start VRChat.
-        if !launched { NSApp.terminate(nil) }
-    }
-
     private var menuItems: [NSMenuItem] = []
 
     private func installMenu() {
@@ -2094,6 +2055,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
         let help = addMenu("Help")
+        help.addItem(withTitle: "Screenshots Folder", action: #selector(openScreenshots), keyEquivalent: "").target = self
+        help.addItem(.separator())
         for (title, url) in [("VM Log", Runtime.shared.log), ("Launch Log", Runtime.shared.launchLog)] {
             let item = help.addItem(withTitle: title, action: #selector(revealLog(_:)), keyEquivalent: "")
             item.target = self
@@ -2108,6 +2071,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Runtime.shared.showSettings()
     }
 
+
+    @objc private func openScreenshots() {
+        Runtime.shared.openScreenshots()
+    }
 
     @objc private func quitVRChat() {
         Runtime.shared.closeSession()
@@ -2313,7 +2280,6 @@ struct RuntimeSettings: View {
 
     var body: some View {
         SettingsForm(snapshot: runtime.settingsSnapshot, actions: runtime,
-                     openPictures: { PictureViewer.open() },
                      uninstall: { Task { await runtime.uninstall() } }, launch: launch)
             .frame(width: Self.width)
             .frame(minHeight: 400)
@@ -2349,42 +2315,7 @@ extension NSScreen {
     }
 }
 
-/// The app inside this one that shows the pictures.
-enum PictureViewer {
-    /// With the LINK of a picture or artwork, it shows where that is. DONE comes on another thread.
-    @MainActor static func open(_ link: String? = nil, done: @escaping @Sendable () -> Void = {}) {
-        let viewer = Bundle.main.bundleURL.appending(path: "Contents/Helpers/VRChat Pictures.app")
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        if let identifier = Bundle(url: viewer)?.bundleIdentifier {
-            NSApp.yieldActivation(toApplicationWithBundleIdentifier: identifier)
-        }
-        let finished: @Sendable (NSRunningApplication?, (any Error)?) -> Void = { _, error in
-            if let error { NSLog("Could not open the pictures. %@", error.localizedDescription) }
-            done()
-        }
-        if let url = link.flatMap(URL.init(string:)) {
-            NSWorkspace.shared.open([url], withApplicationAt: viewer, configuration: configuration, completionHandler: finished)
-        } else {
-            NSWorkspace.shared.openApplication(at: viewer, configuration: configuration, completionHandler: finished)
-        }
-    }
-}
-
 @main
-enum Main {
-    @MainActor static func main() {
-        // The viewer runs this for the widgets. It has no window or Dock icon.
-        guard CommandLine.arguments.contains("--update-widgets") else { return VRChatForMacApp.main() }
-        Task.detached {
-            await WidgetExport.update(Screenshot.folders(.standard),
-                                      fetchArtworks: CommandLine.arguments.contains("--fetch-artworks"))
-            exit(0)
-        }
-        dispatchMain()
-    }
-}
-
 struct VRChatForMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 

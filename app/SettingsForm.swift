@@ -770,15 +770,13 @@ struct SettingsForm: View {
     let snapshot: SettingsSnapshot
     /// Set only before the first launch.
     let launch: Launch?
-    let openPictures: () -> Void
     /// Asks first.
     let uninstall: () -> Void
     @StateObject private var draft: SettingsDraft
 
     init(snapshot: SettingsSnapshot, actions: any SettingsActions,
-         openPictures: @escaping () -> Void, uninstall: @escaping () -> Void, launch: Launch?) {
+         uninstall: @escaping () -> Void, launch: Launch?) {
         self.snapshot = snapshot
-        self.openPictures = openPictures
         self.uninstall = uninstall
         self.launch = launch
         _draft = StateObject(wrappedValue: SettingsDraft(snapshot: snapshot, actions: actions))
@@ -843,9 +841,6 @@ struct SettingsForm: View {
             }
             Section {
                 ScreenshotRows(draft: draft)
-                if launch == nil {
-                    LabeledContent("Pictures from VRChat") { Button("Open VRChat Pictures", action: openPictures) }
-                }
             } header: {
                 Text("Screenshots")
             } footer: {

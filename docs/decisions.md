@@ -1867,6 +1867,8 @@ people with older systems to have it.
 
 ## ADR-0060 — Widgets for pictures and play time (requested by the project owner, 2026-12-26)
 
+Withdrawn by ADR-0070.
+
 The owner wants widgets with the pictures of the screenshots folders, and a calendar of the days VRChat was played,
 colored by how long. The calendar counted launches at first, and the owner chose the time of all sessions of a day.
 The pictures are the user's own and photos from Knowbody Online, mixed at random. A setting shows only one kind.
@@ -1935,6 +1937,8 @@ reports a microphone that is late.
 Measurements are in `docs/measurements/2026-12-27-microphone-quality.md`.
 
 ## ADR-0062 — An app for the pictures, and artworks from the repository (requested by the project owner, 2026-12-27)
+
+Withdrawn by ADR-0070.
 
 The owner wants a small app that opens with a click on the *Pictures* widget: a viewer for screenshots and artworks,
 after the look of macOS's Clock, where the user also chooses what the widget shows. The owner also asked whether artworks
@@ -2094,7 +2098,7 @@ ADR-0048, 0053, 0054, 0056 and 0058 about the game window's panel.
   Command-W close it, and drop what was not applied (requested by the owner).
 - **Uninstall…** is at the bottom of Settings, and no longer in the menus (requested by the owner).
 - **Before the first launch** the window has only what it had (ADR-0058), so there is no Uninstall yet.
-- **Pictures** has a button at the screenshots folder. The button for the website is gone.
+- **The buttons for the pictures and the website** are gone (ADR-0070).
 - **The way to it is only the menu or Command-comma.** During mouse-look the menu bar cannot be reached with the pointer, but the shortcut works.
 
 - **A new disk is made in a sheet** with a name, a size and Create, like Disk Utility's, because the owner found the row that turned into a
@@ -2109,3 +2113,16 @@ sound's settings (`VFM_AUDIO_SETTINGS`). The empty toolbar that gives the game w
 
 **[V]** In a preview with sample data, each switch was saved at once, the first launch's window was as before, Return in the sheet started a new disk, and
 Escape did not. The window over the running game is still to be tested.
+
+## ADR-0070 — No widgets and no picture viewer (requested by the project owner, 2026-12-29)
+
+**Context.** The app had two widgets (ADR-0060) and *VRChat Pictures* with photos by VRChat players (ADR-0062). The owner wants the app to be plain VRChat,
+without extras.
+
+**Decision.** All of it is gone: the widgets, the viewer, the photos with their license, and the download of new ones. The app no longer counts
+the play time or copies screenshots. **Help → Screenshots Folder** opens the folder in Finder, beside the logs. The game window's process can only ask for that,
+and the launcher knows which folder it is.
+
+- **Version 0.1.5 was released with them.** An update removes the widgets with the old app. The folder `Application Support/VRChat for Mac/Widgets` stays, with the
+  play time and copies of up to 30 screenshots, until the app is uninstalled. `uninstall.sh` and the cask still remove what those versions left.
+- **The photos stay in the repository's history** and in the releases up to 0.1.5, under CC BY-SA 4.0 with their credits.

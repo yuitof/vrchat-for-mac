@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh
 #
-# Quits VRChat, then removes the app with its widgets, the virtual disk with its SSH key (it holds
+# Quits VRChat, then removes the app, the virtual disk with its SSH key (it holds
 # the Steam sign-in and the VRChat installation), the logs, the shader cache, the launcher's settings
 # and its camera and microphone permissions. Docker images and volumes that a source install
 # (install.sh --from-source) left behind are removed when Docker is running. The screenshots
@@ -139,7 +139,7 @@ if [ "$keep_data" = no ]; then
     discard "$support" || die "The app is removed, but not its virtual disk in $support."
 else
     remove "$support/Window State"
-    # Copies of screenshots and artworks. The play time stays with the disk.
+    # Versions up to 0.1.5 had widgets, with copies of screenshots.
     remove "$support/Widgets/Artworks"
     remove "$support/Widgets/Pictures"
     remove "$support/Widgets/pictures.json"
@@ -156,7 +156,7 @@ remove "$HOME/Library/Preferences/$bundle_id.plist"
 defaults delete "$bundle_id.pictures" >/dev/null 2>&1 || true
 remove "$HOME/Library/Preferences/$bundle_id.pictures.plist"
 remove "$HOME/Library/Saved Application State/$bundle_id.pictures.savedState"
-# macOS keeps what the widgets showed here, screenshots included. It can refuse to let a terminal in.
+# macOS keeps what those widgets showed here, screenshots included. It can refuse to let a terminal in.
 for folder in "$HOME/Library/Containers/$bundle_id.widgets" "$HOME/Library/Application Scripts/$bundle_id.widgets"; do
     remove "$folder" 2>/dev/null || {
         say "    could not remove $folder; move it to the Trash in Finder"

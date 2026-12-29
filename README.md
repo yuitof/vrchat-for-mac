@@ -114,10 +114,10 @@ gigabytes. If the app does not open, run:
 curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh
 ```
 
-It quits VRChat and removes the app with its widgets, logs, shader cache, settings and camera and microphone
+It quits VRChat and removes the app, its logs, shader cache, settings and camera and microphone
 permissions. It asks before deleting the virtual disk, which holds the Steam sign-in and VRChat;
 `--keep-data` keeps it and `--yes` deletes it without asking. Docker data from source installs is
-removed too. Your screenshots folder stays. The widgets' play time goes with the virtual disk.
+removed too. Your screenshots folder stays.
 
 ## Trying it (development)
 
@@ -287,27 +287,7 @@ warning offers to clear the cache.
 
 VRChat camera photos and keyboard screenshots appear in `~/Pictures/VRChat/` on the Mac
 within a few seconds. Choose a different folder under **Settings → Screenshots → Save to**. The new
-folder takes effect the next time the app starts.
-
-Two widgets come with the app. Control-click the desktop, choose **Edit Widgets** and search for
-VRChat:
-
-- **Pictures** shows your 30 newest pictures from the screenshots folders, mixed with 20 photos taken in
-  VRChat by seven of its players, from [Knowbody Online](https://knowbody.online/). They come in random
-  order, a different one each hour. Click the widget to open **VRChat Pictures**.
-- **Play Calendar** shows how long you played today, or this month in the small size. As in GitHub's graph,
-  each day's blue shows how long you played compared with your longest days. Time counts while the game window is open,
-  but not while the Mac sleeps, from the first launch of a version that has the widget. Click it to start
-  VRChat.
-
-**VRChat Pictures** shows all your screenshots and the photos, and does not start VRChat. You can also open it with
-**Open VRChat Pictures** in Settings. Its menu in the top right corner sets what all *Pictures*
-widgets show and how often they change, from every 10 seconds to never. To keep one picture in the widget,
-Control-click it and choose **Show in Widget**. When the project adds photos, the app downloads them from GitHub, unless its
-check for updates is off.
-
-They appear after the app has been opened once, and change while it runs: a new picture shows within a
-few seconds, and the play time is updated every 15 minutes and when you quit.
+folder takes effect the next time the app starts. **Help → Screenshots Folder** opens it in Finder.
 
 Click the focused game window to engage the mouse for gameplay. The window recenters the hidden
 pointer as you move it during gameplay. Mission Control can take over the Mac pointer. Open an
@@ -357,9 +337,7 @@ VRChat (x86-64, unmodified, genuine EAC)
 Original code in this repository is licensed under the [MIT License](LICENSE).
 Third-party components keep their own licenses; see
 [`docs/licensing.md`](docs/licensing.md). The MIT License of this project does
-not relicense any upstream component. The photos in
-[`app/widgets/Artworks`](app/widgets/Artworks/CREDITS.md) are licensed under
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+not relicense any upstream component.
 
 VRChat, Steam and Easy Anti-Cheat are proprietary and are never redistributed
 by this project; they are installed through their official channels.

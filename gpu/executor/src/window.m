@@ -1311,12 +1311,13 @@ static void request_game_shutdown(NSWindow *window, const char *event) {
     post_launcher_request(event, NSApp.keyWindow ?: NSApp.mainWindow);
     activate_launcher();
 }
-- (void)revealLauncherLog:(NSMenuItem *)sender {
+// The launcher shows a log or the screenshots in Finder.
+- (void)revealInFinder:(NSMenuItem *)sender {
     const char *readyEvent = getenv("VFM_WINDOW_READY_EVENT");
     if (!readyEvent) return;
     NSString *event = [NSString stringWithFormat:@"%s.%@", readyEvent, sender.representedObject];
     uint32_t result = notify_post(event.UTF8String);
-    if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: reveal log request failed (%u)\n", result);
+    if (result != NOTIFY_STATUS_OK) fprintf(stderr, "vfm-window: Finder request failed (%u)\n", result);
 }
 - (VfmView *)focusedGameView {
     NSView *view = NSApp.keyWindow.contentView;
@@ -1814,10 +1815,14 @@ static void install_game_menu(VfmWindowDelegate *target) {
 
     NSMenuItem *helpItem = [[NSMenuItem alloc] initWithTitle:@"Help" action:NULL keyEquivalent:@""];
     NSMenu *helpMenu = [[NSMenu alloc] initWithTitle:@"Help"];
-    NSMenuItem *vmLog = [helpMenu addItemWithTitle:@"VM Log" action:@selector(revealLauncherLog:) keyEquivalent:@""];
+    NSMenuItem *screenshots = [helpMenu addItemWithTitle:@"Screenshots Folder" action:@selector(revealInFinder:) keyEquivalent:@""];
+    screenshots.target = target;
+    screenshots.representedObject = @"screenshots";
+    [helpMenu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *vmLog = [helpMenu addItemWithTitle:@"VM Log" action:@selector(revealInFinder:) keyEquivalent:@""];
     vmLog.target = target;
     vmLog.representedObject = @"vm-log";
-    NSMenuItem *launchLog = [helpMenu addItemWithTitle:@"Launch Log" action:@selector(revealLauncherLog:) keyEquivalent:@""];
+    NSMenuItem *launchLog = [helpMenu addItemWithTitle:@"Launch Log" action:@selector(revealInFinder:) keyEquivalent:@""];
     launchLog.target = target;
     launchLog.representedObject = @"launch-log";
     helpItem.submenu = helpMenu;
