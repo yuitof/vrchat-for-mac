@@ -885,10 +885,10 @@ than the Mac has.
   memory and ended VRChat before it reached a world
   ([measurements](measurements/2026-12-24-guest-memory.md)). A Mac with 8 GB has no choice and also gets
   8 GiB, which is untested **[I]**.
-- Disk: from 16 GiB, or what its files need, to what fits on the Mac (ADR-0051). At first the only upper
-  limit was the size of the volume. New disks stay 64 GiB (`install.sh`). The disk is sparse and other
+- Disk: from 16 GB, or what its files need, to what fits on the Mac (ADR-0051, in GB since ADR-0067). At first the only upper
+  limit was the size of the volume. New disks have 64 GB (`install.sh`). The disk is sparse and other
   files can fill the Mac later under any limit, so the launcher warns before booting when the volume's
-  free space is below both what the disk can still grow and 20 GiB (Continue or Quit; once per launcher
+  free space is below both what the disk can still grow and 20 GB (Continue or Quit; once per launcher
   session).
 - Saved values outside this Mac's limits load as the nearest allowed value. The label for the CPU cores
   shows the Mac's total ("CPU cores: 6 of 10"). The one for memory did too, until the project owner asked
@@ -1369,7 +1369,7 @@ start an older system than the app expects.
   its size. The project owner asked for this in place of a separate dialog, without a row of buttons
   (2026-12-25). Capital letters, spaces and underscores
   become what folder names allow while the user types.
-- Creating runs the app's `install.sh --disk-only --capacity GIB` with that `VFM_INSTANCE`. The mode
+- Creating runs the app's `install.sh --disk-only --capacity GB` with that `VFM_INSTANCE`. The mode
   leaves the app alone. Creating a disk starts no VM, so it works while VRChat runs. The disk gets its
   own SSH key and appears in `Instances/` only when complete.
 - Every disk starts empty, with the Linux system downloaded from the app's own release and checked
@@ -1488,6 +1488,8 @@ the game window asked for the Settings window, whose Apply, Cancel and Reset did
 itself is untested.
 
 ## ADR-0051 — Limit what the guest's files can take without shrinking the disk (requested by the project owner, 2026-12-24)
+
+Sizes here are in GiB, as they were then. ADR-0067 made the limits, marks and warnings the same numbers of GB.
 
 **Maximum data capacity** could only grow, because ext4 cannot shrink while it is mounted and the
 launcher has no other system to shrink it from. A new disk has 64 GiB, so that was also the least.
@@ -1843,7 +1845,7 @@ the game window has the rest. (Over a running game the window had everything unt
 - **The window of the first launch does not scroll or resize** (requested by the project owner). Its height fits all
   settings and an error of two lines, so another setting there needs another height (`RuntimeSettings.setupHeight`).
 - **Memory is typed like the disk's capacity**, without a stepper beside it (requested by the project owner).
-- **The disk's capacity is filled in and not selected.** It starts with the saved capacity, else the disk's size (64 GiB
+- **The disk's capacity is filled in and not selected.** It starts with the saved capacity, else the disk's size (64 GB
   from the installer), else this Mac's default. The window used to open with that number selected, and what the user
   was typing at that moment replaced it (found and fixed 2026-12-26 **[V]**). Tab still goes to it first.
 - **CPU cores is a pop-up button in the window**, for example "6 (recommended)" up to "10 (all)" (the project owner found
@@ -2080,3 +2082,33 @@ pages, a search field and a table of contents over the page was too much. The ow
 
 **Consequences.** What changes in the app also has to change in the guide. **[V]** The camera is not in the releases up to v0.1.5
 ([milestones](measurements/2026-12-28-milestones.md)), and Help and more says so. Change that with the release that has it.
+
+## ADR-0067 — Disk sizes in GB, as macOS shows storage (requested by the project owner, 2026-12-29)
+
+**Context.** **Maximum data capacity** counted in GiB. macOS shows storage in GB of 1000³ bytes, so the numbers did not match:
+on a Mac whose volume has 994.7 GB, **Max** was 926 GiB, and 186 GB of free space were 173 GiB. The app's other messages
+about storage were in GB already.
+
+**Decision.** Settings, its warnings, `install.sh --capacity` and new disks count in GB. A new label alone would have been
+7% off. The numbers of ADR-0051 stay: at least 16, by default 64 in steps of 16, marks at 16, 32, 48, 64, 128 and 256,
+4 more than the files take, and warnings below 3 (guest) and 20 (Mac).
+
+- **Memory stays in GiB with the label GB**, as macOS shows a Mac's memory.
+- **Existing disks keep their size and limit to the byte** until the user chooses another. They show the nearest GB, so
+  64 GiB is 69 GB. **Reset** makes that 64 GB, which reserves the rest of the disk and deletes nothing.
+- **`Instances/NAME/capacity` has the unit**, for example `64 GB`. A number alone is from version 0.1.5 or earlier and means GiB.
+  Those versions find no number in the new text and use the disk's own size. A bare number of bytes would have made them
+  extend the disk to 1 PiB.
+- **`vfm-vmm --disk-capacity` and `scripts/guest-set-capacity.sh` take bytes.** 1 GB is not a multiple of the file system's
+  blocks of 4 KiB, so the VMM and the installer round the image up to a whole MiB.
+- **16 GB are 14.9 GiB.** Linux, Steam, Proton and VRChat take 10 GiB without VRChat's cache, and updates needed up to 3.4 GiB.
+- With 60 GB free, the default is still 48. That is less than the 48 GiB of before, and holds the 44 GiB (47.2 GB) that
+  ADR-0051 counted.
+- The picture of the first launch on the website still says 64 GiB, as version 0.1.5 does. Take it again with the release that
+  has this (`tools/guide-screenshots/capture.sh`).
+
+**[V]** (2026-12-29) `install.sh --disk-only --capacity 20` made a disk of 20,000,538,624 bytes. In a VM on it, with 1.2 GB used,
+limits of 20 GB, 16 GB, 5 GB and 16 GiB left 17.5, 14.8, 3.8 and 16.0 GB free. A limit of 100 GB extended the disk to
+100,000,595,968 bytes and its file system with it, and 64 GiB after that left 67.5 GB free. In the settings model, a disk
+with a saved `64` shows 69 GB, and saving another setting keeps 68,719,476,736 bytes. **[I]** The slider in the game window
+was compiled, but not used with VRChat.

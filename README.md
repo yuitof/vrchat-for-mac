@@ -246,7 +246,7 @@ Disk…** and **Add Location…** are at the end of the lists. Hold **−** or *
 of CPU cores faster and faster. Drag a slider to change the guest's memory or the disk's maximum
 capacity. The one for memory stops at common sizes from 8 GB up to all of the Mac's memory. That is a
 limit: the VM takes only what VRChat uses, and macOS gets back what it frees. Capacity
-has marks at 16, 32, 48, 64, 128 and 256 GiB, as far as the Mac's volume is larger, and at **Max**,
+has marks at 16, 32, 48, 64, 128 and 256 GB, as far as the Mac's volume is larger, and at **Max**,
 the size of the volume. A slider is saved when you let go. For any other size, click the number,
 type and press Return. If the Mac does not have the space, a warning says how much fits, and the
 largest mark that fits is used. Below what the disk's files need, a warning says how much that is, and
@@ -296,10 +296,12 @@ draft, and **Cancel** closes Settings and discards unapplied edits. For a camera
 alone, **Apply** is enough.
 **Maximum data capacity** is how much Steam, VRChat and its cache can take on the chosen disk. Each guest
 disk has its own, and the list of disks shows it. It applies at startup. The disk only takes space on
-the Mac as data is written. The capacity is at least 16 GiB, or what the files on the disk need, and at
-most what fits on the Mac: its free space and what the disk takes already. It is 64 GiB by default, or 48, 32 or 16 GiB on a Mac without space for that. Lowering
-it deletes nothing, and **Clear Cache…** can make room for a lower one.
-VRChat's cache takes up to 30 GB, so it can fill a small disk. If less than 3 GiB is free at launch, a
+the Mac as data is written. The capacity is at least 16 GB, or what the files on the disk need, and at
+most what fits on the Mac: its free space and what the disk takes already. It is 64 GB by default, or
+48, 32 or 16 GB on a Mac without space for that. GB are counted as macOS shows storage, so a disk of
+64 GiB from version 0.1.5 or earlier shows 69 GB. Lowering the capacity deletes nothing, and
+**Clear Cache…** can make room for a lower one.
+VRChat's cache takes up to 30 GB, so it can fill a small disk. If less than 3 GB is free at launch, a
 warning offers to clear the cache.
 
 VRChat camera photos and keyboard screenshots appear in `~/Pictures/VRChat/` on the Mac
