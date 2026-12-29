@@ -834,7 +834,7 @@ in whoever scans it.
 
 **Consequences.** The screenshots go stale when the windows change: run `capture.sh` after
 changing what first-run Settings or the sign-in window show. It needs Screen Recording permission
-for the terminal and a Mac left alone for about half a minute. Settings shows the capturing Mac's
+for the terminal. Its windows stay behind the others (since 2026-12-29). Settings shows the capturing Mac's
 chip, core count and memory. Update the guide's published date when its content changes. The Pages
 workflow checks local references in every HTML page.
 
@@ -2355,8 +2355,8 @@ warnings below 3 (guest) and 20 (Mac).
 - **16 GB are 14.9 GiB.** Linux, Steam, Proton and VRChat take 10 GiB without VRChat's cache, and updates needed up to 3.4 GiB.
 - With 60 GB free, the default is still 48. That is less than the 48 GiB of before, and holds the 44 GiB (47.2 GB) that
   ADR-0051 counted.
-- The picture of the first launch on the website still says 64 GiB, as version 0.1.5 does. Take it again with the release that
-  has this (`tools/guide-screenshots/capture.sh`).
+- The picture of the first launch on the website shows this window with version 0.1.6, the release after 0.1.5. If that release gets another number, take
+  it again (`tools/guide-screenshots/capture.sh VERSION`).
 
 **[V]** (2026-12-29) `install.sh --disk-only --capacity 20` made a disk of 20,000,538,624 bytes. In a VM on it, with 1.2 GB used,
 limits of 20 GB, 16 GB, 5 GB and 16 GiB left 17.5, 14.8, 3.8 and 16.0 GB free. A limit of 100 GB extended the disk to

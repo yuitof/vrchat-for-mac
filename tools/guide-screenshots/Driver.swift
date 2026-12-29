@@ -21,7 +21,7 @@ final class Driver: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // The website is light, so the windows are too.
         NSApp.appearance = NSAppearance(named: .aqua)
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         Task {
             await run()
             try? FileManager.default.removeItem(at: replyFile)
@@ -29,32 +29,27 @@ final class Driver: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Captures one window without its shadow, at the display's pixel density. Titled windows
-    /// are captured as the key window, so their buttons show in colour.
+    /// Captures one window without its shadow, at the display's pixel density. It stays behind the other windows and is drawn as
+    /// the key window (Appearance), so its buttons show in colour.
     private func capture(_ window: NSWindow, _ name: String) async {
-        // Also over an app in full screen: a window on another desktop has no image.
+        // Also behind an app in full screen: a window on another desktop has no image.
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.orderFrontRegardless()
-        if window.styleMask.contains(.titled) {
-            for _ in 0..<20 where !(NSApp.isActive && window.isKeyWindow) {
-                NSApp.activate(ignoringOtherApps: true)
-                window.makeKeyAndOrderFront(nil)
-                try? await Task.sleep(for: .milliseconds(250))
+        window.orderBack(nil)
+        window.becomeKey()
+        window.becomeMain()
+        let file = output.appending(path: "\(name).png").path
+        // macOS sometimes has no image yet of a window behind the others.
+        for _ in 0..<4 where !FileManager.default.fileExists(atPath: file) {
+            try? await Task.sleep(for: .seconds(1.5))
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            process.arguments = ["-x", "-o", "-l", String(window.windowNumber), file]
+            do {
+                try process.run()
+                process.waitUntilExit()
+            } catch {
+                FileHandle.standardError.write(Data("Could not run screencapture: \(error)\n".utf8))
             }
-            if !window.isKeyWindow {
-                FileHandle.standardError.write(Data("\(name): the window is not key. Leave the Mac alone while capturing.\n".utf8))
-            }
-        }
-        try? await Task.sleep(for: .seconds(1.5))
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l", String(window.windowNumber),
-                             output.appending(path: "\(name).png").path]
-        do {
-            try process.run()
-            process.waitUntilExit()
-        } catch {
-            FileHandle.standardError.write(Data("Could not run screencapture: \(error)\n".utf8))
         }
     }
 
@@ -84,7 +79,6 @@ final class Driver: NSObject, NSApplicationDelegate {
 
     private func run() async {
         let runtime = Runtime.shared
-        NSApp.activate()
         try? await Task.sleep(for: .seconds(1))
 
         // First launch: Settings opens before the virtual machine starts.
@@ -117,9 +111,37 @@ final class Driver: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Makes every window of this app look like the key window of the active app, without taking the focus from the person at the Mac.
+/// macOS does not let an app started by another program come to the front by itself, and an inactive window has gray buttons.
+private enum Appearance {
+    static func pretendToBeActive() {
+        replace(NSWindow.self, #selector(getter: NSWindow.isKeyWindow), #selector(NSWindow.guideAlways))
+        replace(NSWindow.self, #selector(getter: NSWindow.isMainWindow), #selector(NSWindow.guideAlways))
+        replace(NSApplication.self, #selector(getter: NSApplication.isActive), #selector(NSApplication.guideAlways))
+        replace(NSWindow.self, #selector(NSWindow.makeKeyAndOrderFront(_:)), #selector(NSWindow.guideOrderBack(_:)))
+    }
+
+    private static func replace(_ type: AnyClass, _ original: Selector, _ replacement: Selector) {
+        guard let original = class_getInstanceMethod(type, original), let new = class_getInstanceMethod(type, replacement) else {
+            fatalError("AppKit has no \(original)")
+        }
+        method_setImplementation(original, method_getImplementation(new))
+    }
+}
+
+extension NSWindow {
+    @objc fileprivate func guideAlways() -> Bool { true }
+    @objc fileprivate func guideOrderBack(_ sender: Any?) { orderBack(sender) }
+}
+
+extension NSApplication {
+    @objc fileprivate func guideAlways() -> Bool { true }
+}
+
 @main
 struct GuideScreenshots {
     static func main() {
+        Appearance.pretendToBeActive()
         let environment = ProcessInfo.processInfo.environment
         let output = URL(fileURLWithPath: environment["GUIDE_OUTPUT"] ?? FileManager.default.currentDirectoryPath)
         MainActor.assumeIsolated {
