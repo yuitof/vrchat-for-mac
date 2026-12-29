@@ -2190,8 +2190,8 @@ and the launcher knows which folder it is.
 - **Each setting is explained where it appears:** the four of the first launch under the picture of their window, and the others first in
   Help and more. A setting that is added, renamed or removed in the app has to change there too.
 - **Everything else is in one section right after the steps, Help and more** (requested by the project owner, 2026-12-29): the other settings, the camera,
-  removing the app, how it works, the installer's options, the license and a few problems, in a few lines each. At first, the page left most of these to the README and
-  `docs/`. Details for developers are still only there. The home page answers the common questions.
+  removing the app and a few problems, in a few lines each. How the app works, the installer's options, building from source and the license are for
+  developers, and are in the README and `docs/`. The home page answers the common questions.
 - **Old links go on working,** as in ADR-0065. The anchors `open-anyway`, `accessibility` and `first-launch` are on the page. Do not remove them.
   The other two pages were online for less than a day, so nothing leads on from them.
 - **There is still no build step.** `scripts/check-site.py` finds broken links and anchors, and links to documents on GitHub.
