@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 /// Bands of the same musical width between the two frequencies, lowest first.
 /// Keep in step with app/AudioLevels.swift.
-pub(super) const BANDS: usize = 60;
+pub(super) const BANDS: usize = 44;
 const LOWEST: f32 = 80.0;
 const HIGHEST: f32 = 10_000.0;
 /// Samples that a transform looks at together: 43 ms, and 171 ms for the bars behind.

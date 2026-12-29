@@ -9,7 +9,7 @@ import SwiftUI
 @available(macOS 26.0, *)
 struct SoundField<Controls: View>: View {
     /// Its size, with the height of the bar beside it.
-    static var size: CGSize { CGSize(width: 280, height: 124) }
+    static var size: CGSize { CGSize(width: 326, height: 124) }
     /// From the controls to the field's edges and between them, as in the bar (SidebarLayout.buttonMargin).
     private static var inset: CGFloat { 7 }
 
@@ -34,13 +34,13 @@ struct SoundField<Controls: View>: View {
 }
 
 /// The microphone's sound as the game gets it. Each bar is a pitch, from low at the left to high at the right, and grows up and
-/// down from the middle. It is white while its pitch sounds. Behind it is a gray bar for a longer time, which comes and goes
+/// down from the middle. It is white while its pitch sounds. Behind it is a green bar for a longer time, which comes and goes
 /// later. Silence is a row of gray dots.
 @available(macOS 26.0, *)
 private struct SoundBars: View {
     nonisolated private static let width: CGFloat = 2
-    /// How bright the bars behind are, and those in front.
-    nonisolated private static let dimmed = 0.45, bright = 0.95
+    /// The bars in front, those behind, and the dots of silence.
+    nonisolated private static let front = Color.white, behind = Color.green.opacity(0.9), silent = Color.white.opacity(0.45)
     /// From where a pitch sounds, in dBFS. Its bar is then just longer than a dot.
     nonisolated private static let audible = -70.0
     /// In dBFS, from a dot to a bar of the full height. Single pitches are quieter than the whole sound.
@@ -74,8 +74,9 @@ private struct SoundBars: View {
                 }
                 for index in front.indices {
                     let part = Self.height(of: index, in: front)
-                    context.fill(bar(index, max(part, Self.height(of: index, in: back))), with: .color(.white.opacity(Self.dimmed)))
-                    if front[index] > Self.audible { context.fill(bar(index, part), with: .color(.white.opacity(Self.bright))) }
+                    let isBehind = back[index] > Self.audible
+                    context.fill(bar(index, isBehind ? Self.height(of: index, in: back) : 0), with: .color(isBehind ? Self.behind : Self.silent))
+                    if front[index] > Self.audible { context.fill(bar(index, part), with: .color(Self.front)) }
                 }
             }
         }
