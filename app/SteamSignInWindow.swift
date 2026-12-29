@@ -367,7 +367,7 @@ private struct SteamSignInView: View {
                 Text("Steam Sign-In").font(.headline).padding(.top, 18).accessibilityAddTraits(.isHeader)
             }
         }
-        // Beside the window's buttons. Before macOS 26, a title bar is above the content.
+        // Beside the window's buttons.
         .ignoresSafeArea(.container, edges: .top)
     }
 

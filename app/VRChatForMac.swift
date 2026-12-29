@@ -547,6 +547,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             folderPanel.makeKeyAndOrderFront(nil)
             return nil
         }
+        guard let settingsWindow else { return nil }
         let panel = NSOpenPanel()
         folderPanel = panel
         defer { folderPanel = nil }
@@ -554,16 +555,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         panel.canChooseDirectories = true
         panel.directoryURL = URL(fileURLWithPath: current, isDirectory: true)
         panel.message = "Choose where VRChat screenshots appear on this Mac."
-        let response: NSApplication.ModalResponse
-        if let settingsWindow, settingsWindow.isVisible {
-            response = await panel.beginSheetModal(for: settingsWindow)
-        } else {
-            // The game window asked. Open over it, also in its fullscreen space.
-            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-            NSApp.activate()
-            response = await panel.begin()
-        }
-        return response == .OK ? panel.url?.path : nil
+        return await panel.beginSheetModal(for: settingsWindow) == .OK ? panel.url?.path : nil
     }
 
     /// The folder of the running session, or of the next one.
@@ -675,7 +667,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let settingsWindow, settingsWindow.isVisible {
             return await alert.beginSheetModal(for: settingsWindow) == .alertFirstButtonReturn
         }
-        // The game window asked. Open over it, also in its fullscreen space.
+        // Settings is closed. Open over the game, also in its fullscreen space.
         alert.window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         NSApp.activate()
         return await withCheckedContinuation { continuation in
@@ -1996,7 +1988,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func openSettings() {
         Runtime.shared.showSettings()
     }
-
 
     @objc private func openScreenshots() {
         Runtime.shared.openScreenshots()

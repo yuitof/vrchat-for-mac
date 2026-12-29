@@ -32,7 +32,7 @@ enum DiskSize {
     }
 }
 
-struct VMConfiguration: Codable, Equatable {
+struct VMConfiguration: Equatable {
     /// The guest disk: a folder in Application Support/VRChat for Mac/Instances with system.img and ssh/.
     var instance: String
     var cpus: Int

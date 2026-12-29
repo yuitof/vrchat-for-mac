@@ -4,7 +4,7 @@ import Foundation
 
 /// The game's volume on this Mac, and what the VMM does to the microphone before the game hears it
 /// (ADR-0050, audio/src/settings.rs).
-struct AudioSettings: Codable, Equatable {
+struct AudioSettings: Equatable {
     /// In whole dB. The VMM accepts the same ranges.
     static let gainRange = -20...20
 
