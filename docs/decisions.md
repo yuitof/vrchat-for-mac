@@ -2216,18 +2216,19 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
   ones, like Choose… in a row, squarer. Blue was tried. The owner chose gray: the changes are saved already, and nobody has to click it. Beside it is
   "Quit VRChat for this change to take effect.", close to macOS's own words, and the settings' names in small gray text under it. While VRChat starts there is
   no button, and the text says that the change takes effect next time.
-- **The bar has a hard scroll edge.** With the soft one, the rows under the bar showed through its small text.
+- **The bar does not cover the last rows when the form was scrolled to its end.** The form then scrolls on as the bar appears. Elsewhere it stays where it is.
 - **One control shows how far a new disk is and stops it:** a ring with a stop square in it, like downloads had in the App Store. It fills while
   the size of the download is known, and turns otherwise. **[V]** The Mac's App Store still has the square's picture (`BuyButtonStop`). **[R]** Its downloads now
   have a pause button (App Store User Guide). Ours stays a stop square, because a stopped download starts again from the beginning. A ring, a separate x button and the menu side by side were tried first. No Apple example of such a row
   was found.
-- **The row keeps its height while a disk is created.** The ring is the only addition, and its tooltip names the disk and says how much is downloaded. The menu's choice has the
-  disk's name and capacity like the others, without "Creating…". A line of text under the label was tried, and the owner did not want the row to grow.
+- **No row changes its height, and none is added.** While a disk is downloaded, the ring is the only addition, and its tooltip names the disk and says how much is
+  downloaded. The menu's choice has the disk's name and capacity like the others, without "Creating…". The recommended memory, a capacity that Linux
+  could not apply and a screenshots folder that it could not open are short gray notes before the control, in the same line.
 - **A new disk is "downloaded", not "created".** That is what takes the time and what people wait for, so the sheet has **Download**, and the tooltip and the
   alert say the same.
 - **New Disk… and Delete… stay in the menu of disks,** although the guidelines prefer another control for actions. New Disk… is like Add Printer.
 
 **Consequences.** No Apple window with such a button at the bottom was found, so the place is ours and only the look is Apple's.
 **[V]** In a preview with sample data (2026-12-29): the button for one and for several settings, light and dark, without it while VRChat starts, and a click on
-it; the ring, filling and turning, and a click on it; and the ring's numbers from curl's recorded output. **[U]** A real session and a real
+it; the ring, filling and turning, and a click on it; and the ring's numbers from curl's recorded output. The form had the same height in all of these states, and stayed at its end when the bar appeared. **[U]** A real session and a real
 download.

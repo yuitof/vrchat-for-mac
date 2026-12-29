@@ -470,15 +470,16 @@ private struct GuestDiskRows: View {
             }
         }
         LabeledContent {
-            NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: capacityText, commit: draft.takeNumbers)
-                .disabled(draft.comingDisk != nil)
+            HStack(alignment: .firstTextBaseline) {
+                if draft.snapshot.diskExpansionFailed, draft.comingDisk == nil {
+                    RowNote("Not applied yet")
+                        .help("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
+                }
+                NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: capacityText, commit: draft.takeNumbers)
+                    .disabled(draft.comingDisk != nil)
+            }
         } label: {
             Text("Maximum data capacity").help(capacityHelp)
-        }
-        if draft.snapshot.diskExpansionFailed {
-            Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -665,13 +666,24 @@ private struct VirtualMachineRows: View {
                 .help("Prefer performance cores for the virtual machine’s CPU threads.")
         }
         LabeledContent {
-            NumberField(title: "Guest memory in GB", unit: "GB", text: $draft.memoryText, commit: draft.takeNumbers)
+            HStack(alignment: .firstTextBaseline) {
+                // The menu above names its recommended choice, and a field cannot.
+                if draft.memoryText != String(host.defaultMemoryGiB) { RowNote("Recommended: \(host.defaultMemoryGiB) GB") }
+                NumberField(title: "Guest memory in GB", unit: "GB", text: $draft.memoryText, commit: draft.takeNumbers)
+            }
         } label: {
             Text("Guest memory").help(memoryHelp)
-            // The menu above names its recommended choice, and a field cannot.
-            if draft.memoryText != String(host.defaultMemoryGiB) { Text("Recommended: \(host.defaultMemoryGiB) GB") }
         }
     }
+}
+
+/// Something to know about a setting, before its control. In the same line, because no row may change its height (ADR-0075).
+private struct RowNote: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View { Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
 }
 
 /// A number to type, at the end of its row.
@@ -702,18 +714,18 @@ private struct ScreenshotRows: View {
 
     var body: some View {
         LabeledContent("Save to") {
-            HStack {
-                Text((draft.configuration.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(draft.configuration.screenshotsFolder)
+            HStack(alignment: .firstTextBaseline) {
+                if draft.snapshot.screenshotsUnavailable {
+                    RowNote("Inside the VM for now")
+                        .help("The virtual machine could not open \(draft.configuration.screenshotsFolder).")
+                } else {
+                    Text((draft.configuration.screenshotsFolder as NSString).abbreviatingWithTildeInPath)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(draft.configuration.screenshotsFolder)
+                }
                 Button("Choose…") { Task { await draft.chooseScreenshotsFolder() } }
             }
-        }
-        if draft.snapshot.screenshotsUnavailable {
-            Text("Screenshots will be saved inside the VM.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -792,6 +804,9 @@ struct SettingsForm: View {
     /// Set only before the first launch.
     let launch: Launch?
     @StateObject private var draft: SettingsDraft
+    @State private var scrollPosition = ScrollPosition()
+    /// What the bar at the bottom said before the form last moved.
+    @State private var lastBarTexts: [String] = []
 
     init(snapshot: SettingsSnapshot, actions: any SettingsActions, launch: Launch?) {
         self.snapshot = snapshot
@@ -804,8 +819,6 @@ struct SettingsForm: View {
         form
             .safeAreaBar(edge: .top) { header.padding(.top, 4).padding(.bottom, 18) }
             .safeAreaBar(edge: .bottom) { footer }
-            // The bar has small text, which the soft edge leaves over what is under it.
-            .scrollEdgeEffectStyle(.hard, for: .bottom)
             .onChange(of: draft.configuration) { save() }
             .onChange(of: draft.audio) { save() }
             .onChange(of: draft.cameraQuality) { save() }
@@ -878,9 +891,20 @@ struct SettingsForm: View {
             }
         }
         .formStyle(.grouped)
+        .scrollPosition($scrollPosition)
+        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 1 } action: { wasAtEnd, isAtEnd in
+            // The bar has appeared or grown, and covers the last rows. They were visible a moment ago.
+            if wasAtEnd, !isAtEnd, barTexts != lastBarTexts, launch == nil {
+                withAnimation { scrollPosition.scrollTo(edge: .bottom) }
+            }
+        }
+        // After the form has moved.
+        .onChange(of: barTexts) { _, new in Task { lastBarTexts = new } }
         // The window of the first launch has the size of its settings.
         .scrollDisabled(launch != nil)
     }
+
+    private var barTexts: [String] { [draft.error].compactMap(\.self) + snapshot.waitingForReopening }
 
     /// They change VRChat while it runs, at once.
     @ViewBuilder
