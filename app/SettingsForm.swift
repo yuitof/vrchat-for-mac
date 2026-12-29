@@ -428,6 +428,16 @@ private struct GuestDiskRows: View {
     }
 }
 
+/// Where the form is scrolled to.
+private struct ScrollPlace: Equatable {
+    let offset: CGFloat
+    /// How much of the form is still below.
+    let hidden: CGFloat
+
+    /// The row and the space under it. Someone who sees it takes the form to be at its end, also a few points before that.
+    var showsLastRow: Bool { hidden < 60 }
+}
+
 /// Takes the place of the menu of disks while a new one is downloaded, so that no row is added (ADR-0078).
 private struct DownloadRow: View {
     let download: SettingsSnapshot.Download
@@ -460,7 +470,7 @@ private struct DownloadRow: View {
         }
         // As the row with the menu, which has its text a little above the middle: neither the row nor the title moves.
         .frame(height: 16)
-        .padding(.bottom, 4)
+        .padding(.bottom, 4.25)
     }
 }
 
@@ -584,6 +594,22 @@ private struct VirtualMachineRows: View {
         } label: {
             Text("Guest memory").help(memoryHelp)
         }
+    }
+}
+
+/// A setting's name, and under it in one line what the setting does. Only for the microphone and the camera: with one for every setting, there was too much text for the owner.
+private struct RowTitle: View {
+    let title: String
+    let summary: String
+
+    init(_ title: String, _ summary: String) {
+        self.title = title
+        self.summary = summary
+    }
+
+    var body: some View {
+        Text(title)
+        Text(summary).lineLimit(1)
     }
 }
 
@@ -722,8 +748,6 @@ struct SettingsForm: View {
     let launch: Launch?
     @StateObject private var draft: SettingsDraft
     @State private var scrollPosition = ScrollPosition()
-    /// What the bar at the bottom said before the form last moved.
-    @State private var lastBarTexts: [String] = []
 
     init(snapshot: SettingsSnapshot, actions: any SettingsActions, launch: Launch?) {
         self.snapshot = snapshot
@@ -802,35 +826,32 @@ struct SettingsForm: View {
         }
         .formStyle(.grouped)
         .scrollPosition($scrollPosition)
-        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 1 } action: { wasAtEnd, isAtEnd in
-            // The bar has appeared or grown, and covers the last rows. They were visible a moment ago.
-            if wasAtEnd, !isAtEnd, barTexts != lastBarTexts, launch == nil {
+        .onScrollGeometryChange(for: ScrollPlace.self) {
+            ScrollPlace(offset: $0.contentOffset.y, hidden: $0.contentSize.height - $0.visibleRect.maxY)
+        } action: { old, new in
+            // The user did not scroll. The bar has appeared or grown, and covers the last row, which was in view.
+            if launch == nil, old.showsLastRow, new.hidden > old.hidden, new.offset == old.offset {
                 withAnimation { scrollPosition.scrollTo(edge: .bottom) }
             }
         }
-        // After the form has moved.
-        .onChange(of: barTexts) { _, new in Task { lastBarTexts = new } }
         // The window of the first launch has the size of its settings.
         .scrollDisabled(launch != nil)
     }
-
-    private var barTexts: [String] { [draft.error].compactMap(\.self) + snapshot.waitingForReopening }
 
     /// They change VRChat while it runs, at once.
     @ViewBuilder
     private var liveSections: some View {
         Section("Microphone") {
             ForEach(MicrophoneEffect.allCases) { effect in
-                Toggle(isOn: $draft.audio[dynamicMember: effect.setting]) {
-                    Text(effect.title)
-                    Text(effect.summary)
-                }
-                .help(effect.help)
+                Toggle(isOn: $draft.audio[dynamicMember: effect.setting]) { RowTitle(effect.title, effect.summary) }
+                    .help(effect.help)
             }
         }
         Section("Camera") {
-            LabeledContent("Quality") {
+            LabeledContent {
                 MenuPicker(title: "Camera quality", choices: CameraQuality.choices, selection: $draft.cameraQuality)
+            } label: {
+                RowTitle("Quality", "High doesn’t mean the best tracking.")
             }
         }
     }

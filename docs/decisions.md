@@ -2097,6 +2097,7 @@ ADR-0048, 0053, 0054, 0056 and 0058 about the game window's panel.
 
 - **Microphone and Camera come first.** Echo suppression, voice isolation and the automatic gain are the Mac's switches, without icons. What each does is in its
   tooltip: a line under each title was too much for the owner. *Since 2026-12-29 there is a short line again (the owner missed an explanation), as in System Settings.
+  The camera's quality has one too, that High does not mean the best tracking (requested by the owner). The other settings have none: lines under all of them were too much.
   Two names are Apple's way of saying it: "Voice Isolation", as in Control Center, and "Automatically adjust volume", like "Automatically adjust brightness" in Displays.*
 - **The microphone and the camera are saved at once,** because the running game follows them and a player wants to hear the difference. Everything else needs Apply, as before,
   because it may need another launch. There is no Cancel or Close button: the window's own button and
@@ -2219,7 +2220,8 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
   ones, like Choose… in a row, squarer. Blue was tried. The owner chose gray: the changes are saved already, and nobody has to click it. Beside it is
   "Quit VRChat for this change to take effect.", close to macOS's own words, and the settings' names in small gray text under it. While VRChat starts there is
   no button, and the text says that the change takes effect next time.
-- **The bar does not cover the last rows when the form was scrolled to its end.** The form then scrolls on as the bar appears. Elsewhere it stays where it is.
+- **The bar does not cover the last row when that was in view.** The form then scrolls on as the bar appears. Elsewhere it stays where it is. At first this needed the exact end of the form: 4 points before it,
+  the bar covered the row (found by the owner).
 - **One control shows how far a new disk is and stops it:** a ring with a stop square in it, like downloads had in the App Store. It fills while
   the size of the download is known, and turns otherwise. **[V]** The Mac's App Store still has the square's picture (`BuyButtonStop`). **[R]** Its downloads now
   have a pause button (App Store User Guide). Ours stays a stop square, because a stopped download starts again from the beginning. A ring, a separate x button and the menu side by side were tried first. No Apple example of such a row
