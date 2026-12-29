@@ -2215,11 +2215,12 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
 - **It looks like the main button of macOS's sheets and alerts:** a blue capsule, at the end of the bar. The guidelines give the accent color to the main
   action of a view, and this is the only one. Beside it is "Quit VRChat for this change to take effect.", close to macOS's own words, and
   the settings' names in small gray text under it. While VRChat starts there is no button, and the text says that the change takes effect next time.
-- **One control shows how far a new disk is and stops it:** a ring with a stop square in it, like a download in the App Store. It fills while the size
-  of the download is known, and turns otherwise. A ring, a separate x button and the menu side by side were tried first. No Apple example of such a row
+- **One control shows how far a new disk is and stops it:** a ring with a stop square in it, like downloads had in the App Store. It fills while
+  the size of the download is known, and turns otherwise. **[V]** The Mac's App Store still has the square's picture (`BuyButtonStop`). **[R]** Its downloads now
+  have a pause button (App Store User Guide). Ours stays a stop square, because a stopped download starts again from the beginning. A ring, a separate x button and the menu side by side were tried first. No Apple example of such a row
   was found.
-- **"Creating “disk-2”…" is small text under Disk to use,** and no longer in the menu's choice, which has the disk's name and capacity like the others. System
-  Settings says that a voice for Siri is still downloading in a text of its own, too.
+- **The row keeps its height while a disk is created.** The ring is the only addition, and its tooltip names the disk and the step. The menu's choice has the
+  disk's name and capacity like the others, without "Creating…". A line of text under the label was tried, and the owner did not want the row to grow.
 - **New Disk… and Delete… stay in the menu of disks,** although the guidelines prefer another control for actions. New Disk… is like Add Printer.
 
 **Consequences.** No Apple window with such a button at the bottom was found, so the place is ours and only the look is Apple's.

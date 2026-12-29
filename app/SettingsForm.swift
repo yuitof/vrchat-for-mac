@@ -467,8 +467,6 @@ private struct GuestDiskRows: View {
             } label: {
                 Text("Disk to use")
                     .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
-                // Under the label, like the recommended memory, and where System Settings says it of a voice for Siri.
-                if let coming = draft.snapshot.comingDisk { Text("Creating “\(coming.name)”…") }
             }
         }
         LabeledContent {
@@ -485,8 +483,8 @@ private struct GuestDiskRows: View {
     }
 }
 
-/// Stops a new disk. Around it, a ring shows how much is downloaded, like in the App Store, and turns while that is not
-/// known (ADR-0075).
+/// Stops a new disk. Around it, a ring shows how much is downloaded, and turns while that is not known. It is not a pause
+/// button like the App Store's, because the download cannot go on later (ADR-0075).
 private struct StopButton: View {
     let disk: SettingsSnapshot.DiskAddition
     let stop: () -> Void
@@ -521,11 +519,11 @@ private struct StopButton: View {
                 RoundedRectangle(cornerRadius: 1.5).fill(.tint).frame(width: 6, height: 6)
             }
             .frame(width: 17, height: 17)
-            .padding(3)
-            .contentShape(Circle())
+            .padding(.horizontal, 3)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("\(status)\nClick to stop.")
+        .help("Creating “\(disk.name)”. \(status)\nClick to stop.")
         .accessibilityLabel("Stop creating “\(disk.name)”")
         .accessibilityValue(status)
     }
