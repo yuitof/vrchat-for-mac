@@ -1684,8 +1684,10 @@ guest's pointer is free. They are gone during mouse-look.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
 - **The microphone's field** has three rows: echo suppression, voice isolation and the automatic gain, each with its icon and its name (requested by the owner, 2026-12-29,
-  after the microphone's menu in Control Center). A click on a row turns it on or off. As there, a row that is on is a nearly white capsule with a
-  blue icon, and one that is off is slightly dimmed with nothing behind it, also under the pointer. A pale capsule like the one of the camera's choices was tried first. Each row is level with an icon of the bar. The field is 176 points wide. There is no picture of the sound (ADR-0056).
+  after the microphone's menu in Control Center). A click on a row turns it on or off. A row that is on is a white capsule with a blue icon. The blurred game shows a little
+  through it, because a solid white was too plain for the owner. It is 86% white: 74% looked gray, and a gradient like an old glossy button. A row that is off is slightly dimmed and has nothing behind it, also under the pointer.
+  A pale capsule like the one of the camera's choices was tried first. Each row is level with an icon of the bar. The field is 176 points wide. There is no picture of the
+  sound (ADR-0056).
 - **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
   macOS 26. The gain is automatic by default (ADR-0055). Without it, the gain is the one that was set there.
 
