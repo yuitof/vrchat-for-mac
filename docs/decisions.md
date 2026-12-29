@@ -2215,11 +2215,14 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
 - **It looks like the main button of macOS's sheets and alerts:** a blue capsule, at the end of the bar. The guidelines give the accent color to the main
   action of a view, and this is the only one. Beside it is "Quit VRChat for this change to take effect.", close to macOS's own words, and
   the settings' names in small gray text under it. While VRChat starts there is no button, and the text says that the change takes effect next time.
-- **The button that stops a new disk is beside its progress,** like in the Finder's copies, and no longer in the menu. A ring shows how much is
-  downloaded. The other steps have a spinner, because nothing says how long they take.
+- **One control shows how far a new disk is and stops it:** a ring with a stop square in it, like a download in the App Store. It fills while the size
+  of the download is known, and turns otherwise. A ring, a separate x button and the menu side by side were tried first. No Apple example of such a row
+  was found.
+- **"Creating “disk-2”…" is small text under Disk to use,** and no longer in the menu's choice, which has the disk's name and capacity like the others. System
+  Settings says that a voice for Siri is still downloading in a text of its own, too.
 - **New Disk… and Delete… stay in the menu of disks,** although the guidelines prefer another control for actions. New Disk… is like Add Printer.
 
 **Consequences.** No Apple window with such a button at the bottom was found, so the place is ours and only the look is Apple's.
 **[V]** In a preview with sample data (2026-12-29): the button for one and for several settings, light and dark, without it while VRChat starts, and a click on
-it; the stop button, the ring and the spinner; and the ring's numbers from curl's recorded output. **[U]** A real session and a real
+it; the ring, filling and turning, and a click on it; and the ring's numbers from curl's recorded output. **[U]** A real session and a real
 download.

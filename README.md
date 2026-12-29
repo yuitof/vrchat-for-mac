@@ -154,7 +154,7 @@ Other folders in `Instances/` hold more disks, each with its own Steam sign-in a
 installation. To create one, choose **New Disk…** in the menu of **Disk to use** in
 Settings, then a name and a capacity. VRChat can keep running while the Linux system is downloaded. The new disk
 becomes the **Disk to use** when it is ready, unless you choose another one before. A ring in its row shows the
-download, and the button beside it stops it. A release updates a disk with another version's system before
+download. Click it to stop. A release updates a disk with another version's system before
 starting it. To delete a disk, choose it, then **Delete…** in the same menu. After you confirm, its folder
 goes to the Trash with its Steam sign-in and VRChat installation. The disk that VRChat is running
 with and the only disk can't be deleted.

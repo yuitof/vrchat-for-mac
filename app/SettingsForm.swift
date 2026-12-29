@@ -436,7 +436,7 @@ private struct GuestDiskRows: View {
         // The installer may have put it in its place a moment before the launcher knows.
         guard let coming = draft.snapshot.comingDisk else { return disks }
         return disks.filter { $0.id != coming.name }
-            + [.init(id: coming.name, name: coming.name, detail: "Creating…")]
+            + [.init(id: coming.name, name: coming.name, detail: "\(coming.capacityGiB) GiB")]
     }
 
     private var capacityHelp: String {
@@ -453,9 +453,9 @@ private struct GuestDiskRows: View {
     var body: some View {
         if showsChoice {
             LabeledContent {
-                HStack {
+                HStack(spacing: 2) {
                     // The new disk's progress is in the row that has the disk, and adds none (ADR-0073, ADR-0075).
-                    if let coming = draft.snapshot.comingDisk { DiskProgress(disk: coming, stop: draft.cancelComingDisk) }
+                    if let coming = draft.snapshot.comingDisk { StopButton(disk: coming, stop: draft.cancelComingDisk) }
                     MenuPicker(title: "Disk to use", choices: disks,
                                // One disk is created at a time.
                                add: .init(name: "New Disk…", isPossible: draft.snapshot.comingDisk == nil, perform: draft.nameNewDisk),
@@ -467,6 +467,8 @@ private struct GuestDiskRows: View {
             } label: {
                 Text("Disk to use")
                     .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
+                // Under the label, like the recommended memory, and where System Settings says it of a voice for Siri.
+                if let coming = draft.snapshot.comingDisk { Text("Creating “\(coming.name)”…") }
             }
         }
         LabeledContent {
@@ -483,25 +485,49 @@ private struct GuestDiskRows: View {
     }
 }
 
-/// How far a new disk is, and a button that stops it, like beside the Finder's copies (ADR-0075).
-private struct DiskProgress: View {
+/// Stops a new disk. Around it, a ring shows how much is downloaded, like in the App Store, and turns while that is not
+/// known (ADR-0075).
+private struct StopButton: View {
     let disk: SettingsSnapshot.DiskAddition
     let stop: () -> Void
+    @State private var isTurning = false
+
+    private var fraction: Double? { if case .running(_, let fraction) = disk.state { fraction } else { nil } }
+
+    private var status: String {
+        guard case .running(let step, let fraction) = disk.state else { return "" }
+        return fraction.map { "\(step): \($0.formatted(.percent.precision(.fractionLength(0))))" } ?? "\(step)…"
+    }
 
     var body: some View {
-        if case .running(let step, let fraction) = disk.state {
-            // A ring while the size of the download is known, and otherwise a spinner.
-            ProgressView(value: fraction)
-                .progressViewStyle(.circular)
-                .controlSize(.small)
-                .help(fraction.map { "\(step): \($0.formatted(.percent.precision(.fractionLength(0))))" } ?? "\(step)…")
-                .accessibilityLabel("Creating “\(disk.name)”")
-            Button("Stop creating “\(disk.name)”", systemImage: "xmark.circle.fill", action: stop)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .help("Stop creating “\(disk.name)”")
+        Button(action: stop) {
+            ZStack {
+                if let fraction {
+                    Circle().stroke(.quaternary, lineWidth: 2.5)
+                    Circle()
+                        .trim(from: 0, to: fraction)
+                        .stroke(.tint, style: .init(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 0.3), value: fraction)
+                } else {
+                    Circle()
+                        .trim(from: 0, to: 0.85)
+                        .stroke(.tertiary, style: .init(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(isTurning ? 360 : 0))
+                        .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: isTurning)
+                        .onAppear { isTurning = true }
+                        .onDisappear { isTurning = false }
+                }
+                RoundedRectangle(cornerRadius: 1.5).fill(.tint).frame(width: 6, height: 6)
+            }
+            .frame(width: 17, height: 17)
+            .padding(3)
+            .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .help("\(status)\nClick to stop.")
+        .accessibilityLabel("Stop creating “\(disk.name)”")
+        .accessibilityValue(status)
     }
 }
 
