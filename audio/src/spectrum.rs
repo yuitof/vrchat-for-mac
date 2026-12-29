@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 /// Bands of the same musical width between the two frequencies, lowest first.
 /// Keep in step with app/AudioLevels.swift.
-pub(super) const BANDS: usize = 70;
+pub(super) const BANDS: usize = 113;
 const LOWEST: f32 = 80.0;
 const HIGHEST: f32 = 10_000.0;
 /// Samples that a transform looks at together: 43 ms, and 171 ms for the bars behind.
@@ -179,12 +179,15 @@ mod tests {
         for frequency in [150.0, 440.0, 1000.0, 3000.0, 9000.0] {
             let mut spectrum = Spectrum::default();
             hear(&mut spectrum, frequency);
-            for bands in spectrum.bands() {
+            for (bands, length) in spectrum.bands().into_iter().zip(LENGTHS) {
+                // A low band is narrower than a bin, whose middle is then the loudest.
+                let half_a_bin = 0.5 * RATE as f32 / length as f32;
+                let near = 1.0 + place(frequency + half_a_bin) - place(frequency);
                 let loudest = (0..BANDS)
                     .max_by(|&a, &b| bands[a].total_cmp(&bands[b]))
                     .unwrap();
                 assert!(
-                    (loudest as f32 + 0.5 - place(frequency)).abs() <= 1.0,
+                    (loudest as f32 + 0.5 - place(frequency)).abs() <= near,
                     "{frequency} Hz is in band {loudest}"
                 );
                 assert!((bands[loudest] + 20.0).abs() < 1.6, "{}", bands[loudest]);
