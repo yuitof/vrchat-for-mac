@@ -1751,7 +1751,7 @@ middle, after a picture from the owner (`SoundBars`).
 
 - **70 bars**, 1 point wide and on whole pixels (the owner wanted thinner ones than 2 and 1.5 points; 60 were too many at 2 points, and 44 too few at 1). Silence is a row of gray dots.
 - **A bar is white while its pitch sounds,** which is over −70 dBFS, and gray while it does not (requested by the owner, 2026-12-29). There are no steps between.
-- **Behind each white bar is a green one** from a transform over 171 ms instead of 43 (requested by the owner, 2026-12-29; it was gray at first). It rises and falls later, so green shows over
+- **Behind each white bar is a blue one**, like the icons of the switches, from a transform over 171 ms instead of 43 (requested by the owner, 2026-12-29; it was gray and then green at first). It rises and falls later, so blue shows over
   and under the white bars when a sound gets weaker, and stays for a moment after it. When a sound starts, the white covers it.
 - While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (commit 6ef32ad).
 - **The height is not a scale.** It goes from −80 to −15 dBFS with an exponent of 1.8, and a bar's difference from its neighbours counts 1.8 times. Without

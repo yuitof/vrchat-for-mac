@@ -34,13 +34,13 @@ struct SoundField<Controls: View>: View {
 }
 
 /// The microphone's sound as the game gets it. Each bar is a pitch, from low at the left to high at the right, and grows up and
-/// down from the middle. It is white while its pitch sounds. Behind it is a green bar for a longer time, which comes and goes
+/// down from the middle. It is white while its pitch sounds. Behind it is a blue bar for a longer time, which comes and goes
 /// later. Silence is a row of gray dots.
 @available(macOS 26.0, *)
 private struct SoundBars: View {
     nonisolated private static let width: CGFloat = 1
     /// The bars in front, those behind, and the dots of silence.
-    nonisolated private static let front = Color.white, behind = Color.green.opacity(0.9), silent = Color.white.opacity(0.45)
+    nonisolated private static let front = Color.white, behind = Color.blue, silent = Color.white.opacity(0.45)
     /// From where a pitch sounds, in dBFS. Its bar is then just longer than a dot.
     nonisolated private static let audible = -70.0
     /// In dBFS, from a dot to a bar of the full height. Single pitches are quieter than the whole sound.
