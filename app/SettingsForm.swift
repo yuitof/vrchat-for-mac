@@ -871,11 +871,12 @@ struct SettingsForm: View {
     private var reopening: some View {
         HStack {
             Text("When VRChat reopens: \(draft.waitingForReopening.formatted(.list(type: .and)))")
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
             Spacer()
             if snapshot.canReopen {
+                // Like the form's other buttons. It is not the main action, because the changes are saved already.
                 Button("Quit & Reopen") { draft.quitAndReopen() }
-                .modifier(GlassButton())
             }
         }
     }

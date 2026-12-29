@@ -2162,7 +2162,7 @@ to use a new permission.
 - **Quit & Reopen appears at the bottom** while the running session has other settings than the saved ones, and the text beside it names
   them. The microphone and the camera change at once, so they never bring it up. It replaces the note "Applies next
   launch" under each section and the question after Apply. It ends the session like Quit, and starts again as if the user had opened the
-  app while it shuts down. Nobody has to use it: the next launch has the settings too. While VRChat starts, there is only the text.
+  app while it shuts down. It looks like the form's other buttons, not blue or large, because the changes are saved already. Nobody has to use it: the next launch has the settings too. While VRChat starts, there is only the text.
 - **No Reset.** The menu of CPU cores names the recommended number, as does the field for memory while it has another one.
 - **The first launch keeps Launch VRChat,** which saves what the window shows.
 
