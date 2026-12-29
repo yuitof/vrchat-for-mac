@@ -15,6 +15,7 @@ vrchat-for-mac/
 ├── scripts/                     fetch-deps.sh, build, release and install scripts     [exists]
 ├── tools/hwprobe/               host capability probe (Swift)                      [exists]
 ├── tools/guide-screenshots/     captures the launcher windows for site/guide.html (ADR-0037) [exists]
+├── tools/camera-probe/          Windows program that opens cameras as VRChat does, and a relay for tests [exists]
 ├── docs/                        architecture, decisions, roadmap, risks, specs     [exists]
 │   ├── research/                upstream studies (DXMT, libkrun, ARM64EC/EAC, SteamAC)
 │   └── measurements/            dated benchmark and test results (from M5)
