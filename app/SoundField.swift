@@ -34,19 +34,16 @@ struct SoundField<Controls: View>: View {
 }
 
 /// The microphone's sound as the game gets it. Each bar is a pitch, from low at the left to high at the right, and grows up and
-/// down from the middle. There are two lengths of time for each pitch: the louder one is white, and the other is a
-/// short blue core in it. Silence is a row of gray dots.
+/// down from the middle. There are two lengths of time for each pitch: the louder one is a green bar, and the
+/// other a thin white one inside it. Silence is a row of gray dots.
 @available(macOS 26.0, *)
 private struct SoundBars: View {
-    /// One pixel of a Retina display.
-    nonisolated private static let width: CGFloat = 0.5
-    nonisolated private static let dot: CGFloat = 1
-    /// How much of the shorter bar is blue.
-    nonisolated private static let core = 0.45
+    /// Of the bars, of those inside them, and of the dots of silence.
+    nonisolated private static let width: CGFloat = 6, innerWidth: CGFloat = 2, dot: CGFloat = 3
     /// How many bars at each side count as around one.
-    nonisolated private static let near = 5
+    nonisolated private static let near = 2
     /// The bars, those inside them, and the dots of silence.
-    nonisolated private static let outer = Color.white, inner = Color.blue, silent = Color.white.opacity(0.45)
+    nonisolated private static let outer = Color.green, inner = Color.white, silent = Color.white.opacity(0.45)
     /// From where a pitch sounds, in dBFS. Its bar is then just longer than a dot.
     nonisolated private static let audible = -70.0
     /// In dBFS, from a dot to a bar of the full height. Single pitches are quieter than the whole sound.
@@ -73,18 +70,22 @@ private struct SoundBars: View {
                 // SwiftUI keeps only the part that is drawn on. When its size changed, it showed one frame in about 100 at a wrong
                 // height, so all of it always has something.
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.002)))
-                let width = max(Self.width, 1 / displayScale), step = (size.width - width) / CGFloat(short.count - 1)
-                func bar(_ index: Int, _ part: Double) -> Path {
-                    let height = Self.dot + (size.height - Self.dot) * part
-                    // Between two pixels, a bar this thin would be blurred.
-                    let x = (CGFloat(index) * step * displayScale).rounded() / displayScale
-                    return Path(roundedRect: CGRect(x: x, y: (size.height - height) / 2, width: width, height: height), cornerRadius: width / 2)
+                let step = (size.width - Self.width) / CGFloat(short.count - 1)
+                func fill(_ index: Int, _ width: CGFloat, _ height: CGFloat, _ color: Color) {
+                    // Between two pixels, a thin bar would be blurred.
+                    let left = (CGFloat(index) * step * displayScale).rounded() / displayScale
+                    let bar = CGRect(x: left + (Self.width - width) / 2, y: (size.height - height) / 2, width: width, height: height)
+                    context.fill(Path(roundedRect: bar, cornerRadius: width / 2), with: .color(color))
                 }
                 for index in short.indices {
-                    let parts = [Self.height(of: index, in: short), Self.height(of: index, in: long)]
-                    let sounds = max(short[index], long[index]) > Self.audible
-                    context.fill(bar(index, sounds ? parts.max()! : 0), with: .color(sounds ? Self.outer : Self.silent))
-                    if min(short[index], long[index]) > Self.audible { context.fill(bar(index, parts.min()! * Self.core), with: .color(Self.inner)) }
+                    guard max(short[index], long[index]) > Self.audible else {
+                        fill(index, Self.dot, Self.dot, Self.silent)
+                        continue
+                    }
+                    let heights = [short, long].map { Self.width + (size.height - Self.width) * Self.height(of: index, in: $0) }
+                    fill(index, Self.width, heights.max()!, Self.outer)
+                    // The green goes all around it.
+                    fill(index, Self.innerWidth, heights.min()! - (Self.width - Self.innerWidth), Self.inner)
                 }
             }
         }

@@ -141,7 +141,7 @@ noise over −50 dBFS turns it up while nobody speaks.
 `echo off` leaves the microphone as it is and gives the canceller no reference. It keeps what it learned,
 and works again as soon as it is turned on. `VFM_ECHO_CANCELLATION=0` still removes it for a whole run.
 
-`audio/src/levels.rs` writes levels to a 936-byte file that the launcher creates and names in
+`audio/src/levels.rs` writes levels to a 280-byte file that the launcher creates and names in
 `VFM_AUDIO_LEVELS`. All its readers and its writer map it. It holds two meters, first the microphone's and
 then the game's, and after them the microphone's spectrum over two lengths of time (ADR-0056), but no samples:
 
@@ -151,8 +151,8 @@ then the game's, and after them the microphone's spectrum over two lengths of ti
 | 4      | `f32` | the same                                                       | dBFS after the volume  |
 | 8      | `u64` | when they were written, in ns of `CLOCK_UPTIME_RAW`            | the same               |
 
-From offset 32 there are 113 `f32`, the dBFS of bands with the same musical width from 80 Hz to 10 kHz in the last 43 ms of the
-microphone's sound after the gain. From offset 484 there are the same bands over the last 171 ms. Both are as old as its meter.
+From offset 32 there are 31 `f32`, the dBFS of bands with the same musical width from 80 Hz to 10 kHz in the last 43 ms of the
+microphone's sound after the gain. From offset 156 there are the same bands over the last 171 ms. Both are as old as its meter.
 
 A level rises at once and falls by 30 dB a second. Readers ignore a meter that is older than 0.3 s, as it
 is while the guest does not record or play.

@@ -191,8 +191,8 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let level = |i: usize| f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
         assert_eq!(bytes[..16], [0; 16], "the microphone's");
-        assert_eq!((level(32), level(480)), (0.0, -112.0));
-        assert_eq!((bytes.len(), level(484), level(932)), (936, -60.0, -172.0));
+        assert_eq!((level(32), level(152)), (0.0, -30.0));
+        assert_eq!((bytes.len(), level(156), level(276)), (280, -60.0, -90.0));
         assert_eq!(level(16), -5.0);
         assert!((level(20) + 13.3).abs() < 0.01);
         let time = u64::from_le_bytes(bytes[24..32].try_into().unwrap());
