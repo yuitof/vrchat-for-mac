@@ -119,6 +119,7 @@ docker run --rm --platform linux/arm64 \
     cp -a /in/rootfs/overlay/. $R/
     gcc -std=gnu11 -O2 -Wall -Wextra /in/audio/vfm-audio.c -o $R/usr/libexec/vfm/vfm-audio \
       $(pkg-config --cflags --libs libpipewire-0.3)
+    gcc -std=gnu11 -O2 -Wall -Wextra /in/audio/vfm-pulse-filter.c -o $R/usr/libexec/vfm/vfm-pulse-filter
     install -d $R/usr/share/vfm/wine-audio
     install -m 644 /wine-audio/mmdevapi.dll /wine-audio/winepulse.so /wine-audio/proton-version $R/usr/share/vfm/wine-audio/
     # Discord Rich Presence (docs/discord.md): the guest relay and the pipe bridge that
