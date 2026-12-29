@@ -548,8 +548,8 @@ private struct NewDiskSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel, action: draft.cancelNewDisk).keyboardShortcut(.cancelAction)
-                // The name of this button in macOS, where it is about languages to translate.
-                Button("Continue Download in Background") { draft.showsNewDisk = false }
+                // Settings cannot close while a sheet is open. The download goes on.
+                Button("Hide") { draft.showsNewDisk = false }
             }
             .padding(.top, 18)
         }
@@ -595,18 +595,15 @@ private struct VirtualMachineRows: View {
         return "\(cores) Recommended: \(host.defaultCPUs), leaving performance cores for macOS and graphics."
     }
 
-    private func name(ofCPUs count: Int) -> String {
-        if count == host.defaultCPUs { return "\(count) (recommended)" }
-        return count == host.logicalCores ? "\(count) (all)" : String(count)
-    }
-
     var body: some View {
-        // A short list, so there is no value that has to be shown beside a stepper (ADR-0058).
         LabeledContent {
-            Picker("CPU cores", selection: $draft.configuration.cpus) {
-                ForEach(Array(host.cpuRange), id: \.self) { Text(name(ofCPUs: $0)).tag($0) }
+            HStack(alignment: .firstTextBaseline) {
+                if draft.configuration.cpus != host.defaultCPUs { RowNote("Recommended: \(host.defaultCPUs)") }
+                Text(String(draft.configuration.cpus)).monospacedDigit().foregroundStyle(.primary)
+                Stepper("CPU cores", value: $draft.configuration.cpus, in: host.cpuRange)
+                    .labelsHidden()
+                    .accessibilityValue(String(draft.configuration.cpus))
             }
-            .labelsHidden()
         } label: {
             Text("CPU cores").help(cpuHelp)
         }
@@ -616,7 +613,6 @@ private struct VirtualMachineRows: View {
         }
         LabeledContent {
             HStack(alignment: .firstTextBaseline) {
-                // The menu above names its recommended choice, and a field cannot.
                 if draft.memoryText != String(host.defaultMemoryGiB) { RowNote("Recommended: \(host.defaultMemoryGiB) GB") }
                 NumberField(title: "Guest memory in GB", unit: "GB", text: $draft.memoryText, commit: draft.takeNumbers)
             }

@@ -2165,7 +2165,7 @@ to use a new permission.
   them. The microphone and the camera change at once, so they never bring it up. It replaces the note "Applies next
   launch" under each section and the question after Apply. It ends the session like Quit, and starts again as if the user had opened the
   app while it shuts down. It looks like the form's other buttons, not blue or large, because the changes are saved already. Nobody has to use it: the next launch has the settings too. While VRChat starts, there is only the text.
-- **No Reset.** The menu of CPU cores names the recommended number, as does the field for memory while it has another one.
+- **No Reset.** CPU cores and memory name the recommended number while they have another one.
 - **The first launch keeps Launch VRChat,** which saves what the window shows.
 
 **Consequences.** Cancel is only where something is started that can be stopped: in the sheet for a new disk, and while a disk is created.
@@ -2243,8 +2243,8 @@ is downloaded. Here it was beside a menu of disks, which already had the new dis
 **Decision.**
 - **The sheet that asks for the disk then shows its download:** a bar, the percentage and **Cancel**, as Disk Utility shows its work in the sheet that asked for it. The
   bar moves back and forth while the size is unknown. The sheet closes when the disk is ready. If the download fails, it closes and an alert says why.
-- **Continue Download in Background** closes the sheet, because macOS closes no window that has one open. **[V]** The words are those of macOS for downloading languages
-  (`TranslationAPIExtension.appex`, `CONTINUE_IN_BACKGROUND`). In the menu of disks, **Downloading “disk-2”…** then takes the place of **New Disk…** and opens the sheet again.
+- **Hide** closes the sheet and the download goes on, because macOS closes no window that has a sheet open. "Continue Download in Background", as macOS says for languages to
+  translate, was tried, and the owner did not like it. In the menu of disks, **Downloading “disk-2”…** then takes the place of **New Disk…** and opens the sheet again.
 - **The rows of Settings show nothing of it.** The disk to use stays the old one until the new one is ready. The launcher then chooses the new one, unless the user has
   chosen another one since.
 - **The capacity is typed,** as in Settings. The owner did not want to select it from a menu. It starts with the recommended one, and Create says if it does not fit.
@@ -2254,3 +2254,12 @@ is downloaded. Here it was beside a menu of disks, which already had the new dis
 **Consequences.** **[V]** In a preview with sample data (2026-12-29): a capacity that is too large, one that is no number, Return in both fields, the bar in both forms, light and dark,
 going on in the background and opening the sheet again, the new disk as the disk to use, a failure, and Escape before and during the download. No row changed its height.
 **[U]** A real download.
+
+## ADR-0077 — CPU cores with arrows (requested by the project owner, 2026-12-29)
+
+**Context.** The menu of CPU cores (ADR-0058) had "6 (recommended)" and "10 (all)". The owner doubted that it is Apple's way.
+
+**Decision.** The row has the number and the Mac's stepper. While the number is not the recommended one, "Recommended: 6" is before it, as for memory. The arrows stop at the least
+that VRChat needs and at all of the Mac's cores. An Automatic choice, as Logic Pro has for its threads, was proposed, and the owner did not want it.
+
+**Consequences.** **[V]** In a preview (2026-12-29): each click was saved, the arrows stopped at 6 and 10 on the M1 Max, and the row kept its height.
