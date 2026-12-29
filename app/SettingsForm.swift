@@ -377,10 +377,7 @@ private struct GuestDiskRows: View {
     let showsChoice: Bool
 
     private var disks: [MenuPicker.Choice] {
-        draft.snapshot.disks
-            // The installer may have put it in its place a moment before the launcher knows.
-            .filter { $0.name != draft.snapshot.download?.name }
-            .map { .init(id: $0.name, name: $0.name) }
+        draft.snapshot.disks.map { .init(id: $0.name, name: $0.name) }
     }
 
     private var capacityHelp: String {
@@ -390,11 +387,12 @@ private struct GuestDiskRows: View {
     }
 
     var body: some View {
-        if showsChoice {
+        if let download = draft.snapshot.download {
+            DownloadRow(download: download, stop: draft.stopDownload)
+        } else if showsChoice {
             LabeledContent {
                 MenuPicker(title: "Disk to use", choices: disks,
-                           // One disk is downloaded at a time.
-                           add: .init(name: "New Disk…", isPossible: draft.snapshot.download == nil, perform: draft.showNewDisk),
+                           add: .init(name: "New Disk…", perform: draft.showNewDisk),
                            remove: .init(isPossible: draft.snapshot.canDelete(draft.configuration.instance)) { name in
                                Task { await draft.deleteDisk(name) }
                            },
@@ -404,14 +402,6 @@ private struct GuestDiskRows: View {
                     .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
             }
         }
-        if let download = draft.snapshot.download {
-            DownloadRow(download: download, stop: draft.stopDownload)
-        } else {
-            capacity
-        }
-    }
-
-    private var capacity: some View {
         LabeledContent {
             HStack(alignment: .firstTextBaseline) {
                 if draft.snapshot.diskExpansionFailed {
@@ -426,7 +416,7 @@ private struct GuestDiskRows: View {
     }
 }
 
-/// Takes the place of the capacity while a new disk is downloaded, so that no row is added (ADR-0078).
+/// Takes the place of the menu of disks while a new one is downloaded, so that no row is added (ADR-0078).
 private struct DownloadRow: View {
     let download: SettingsSnapshot.Download
     let stop: () -> Void
@@ -452,7 +442,9 @@ private struct DownloadRow: View {
                 .help("Stop")
                 .accessibilityLabel("Stop downloading “\(download.name)”")
         }
+        // As the row with the menu, which has its text a little above the middle: neither the row nor the title moves.
         .frame(height: 16)
+        .padding(.bottom, 4)
     }
 }
 
@@ -659,7 +651,6 @@ private struct MenuPicker: View {
 
     struct Addition {
         let name: String
-        let isPossible: Bool
         let perform: () -> Void
     }
 
@@ -681,7 +672,7 @@ private struct MenuPicker: View {
                 Text(choice.detail.map { "\(choice.name) (\($0))" } ?? choice.name).tag(choice.id)
             }
             if add != nil || remove != nil { Divider() }
-            if let add { Text(add.name).tag(Self.addItem).selectionDisabled(!add.isPossible) }
+            if let add { Text(add.name).tag(Self.addItem)}
             if let remove {
                 Text("Delete “\(selection)”…").tag(Self.removeItem).selectionDisabled(!remove.isPossible)
             }

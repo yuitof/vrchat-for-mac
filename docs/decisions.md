@@ -2266,15 +2266,17 @@ threads, was proposed, and the owner did not want it. **Recommended values are g
 
 **Consequences.** **[V]** In a preview (2026-12-29): each click was saved, the arrows stopped at 6 and 10 on the M1 Max, and the row kept its height.
 
-## ADR-0078 — A new disk's download takes the place of the capacity (requested by the project owner, 2026-12-29)
+## ADR-0078 — A new disk's download takes the place of the menu of disks (requested by the project owner, 2026-12-29)
 
 **Context.** Settings cannot close while a sheet is open, so the sheet with the download (ADR-0076) needed Hide, and then a way to open it again, which was hard to find. A small
-window like Finder's was built next. Before trying it, the owner proposed to turn the row **Maximum data capacity** into the progress bar.
+window like Finder's was built next. Before trying it, the owner proposed to turn the row **Maximum data capacity** into the progress bar. In the preview, the owner then found
+that the download and the capacity do not belong together.
 
-**Decision.** The sheet closes with Create. While the disk is downloaded, the row under **Disk to use** is "Downloading “disk-2”" with the percentage, a bar and a button that stops it. Between the bar and the button, the percentage left a gap that the owner did not like. Before and
-after the download itself, the bar moves back and forth without a percentage. The row has the height of the capacity's, which returns when the download ends. **New Disk…** waits until then.
-Settings can close meanwhile. If the download fails, the launcher's alert says why and has **Show Log**, also with Settings closed.
+**Decision.** The sheet closes with Create. While the disk is downloaded, the row **Disk to use** is "Downloading “disk-2”" with the percentage, a bar and a button that stops it. That
+is where New Disk… was chosen. Between the bar and the button, the percentage left a gap that the owner did not like. Before and after the download itself, the bar moves back and forth without a percentage.
+The row and its title stay where they are. The menu returns when the download ends. Settings can close meanwhile. If the download fails, the launcher's alert says why and has **Show Log**,
+also with Settings closed.
 
-**Consequences.** The capacity of the disk in use cannot be seen or changed for that time, about a minute. **[V]** In a preview with the real code that follows the installer and an installer that only
-pretends (2026-12-29): the bar in both forms, light and dark, a long name, the button that stops it, the new disk as the disk to use, and a failure. The form had the same height
-throughout. **[U]** A real download, and the alert of the launcher.
+**Consequences.** Another disk cannot be chosen, deleted or added for that time, about a minute. The capacity below is still that of the disk in use. **[V]** In a preview with the real code that
+follows the installer and an installer that only pretends (2026-12-29): the bar in both forms, light and dark, a long name, the button that stops it, the new disk as the disk to use, and a
+failure. The form had the same height throughout. **[U]** A real download, and the alert of the launcher.
