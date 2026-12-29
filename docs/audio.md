@@ -152,7 +152,8 @@ then the game's, and after them the microphone's spectrum (ADR-0056), but no sam
 | 8      | `u64` | when they were written, in ns of `CLOCK_UPTIME_RAW`            | the same               |
 
 From offset 32 there are 60 `f32`, the dBFS of bands with the same musical width from 80 Hz to 10 kHz in the
-microphone's sound after the gain. They are as old as its meter.
+microphone's sound after the gain. They are as old as its meter. Nothing reads the file now: the game window
+showed the spectrum until 2026-12-29 (ADR-0056).
 
 A level rises at once and falls by 30 dB a second. Readers ignore a meter that is older than 0.3 s, as it
 is while the guest does not record or play.

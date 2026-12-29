@@ -1273,15 +1273,14 @@ private struct CornerIcon<Symbol: View>: View {
     }
 }
 
-/// The microphone's sound under the switches for what changes it.
+/// The switches for what changes the microphone's sound.
 @available(macOS 26.0, *)
 private struct SoundPanel: View {
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
 
     var body: some View {
-        SoundField(levels: model.levels, isOpen: model.expanded) {
-            Spacer(minLength: 0)
+        SoundField {
             FieldSwitch(model: model, effect: .echoSuppression, isOn: $draft.audio.echoSuppression)
             FieldSwitch(model: model, effect: .voiceIsolation, isOn: $draft.audio.isolation)
             FieldSwitch(model: model, effect: .automaticGain, isOn: $draft.audio.automaticGain)
@@ -1291,6 +1290,7 @@ private struct SoundPanel: View {
     }
 }
 
+/// A row with a pale capsule while it is on, like the one that is set in the camera's list (CameraChoices).
 @available(macOS 26.0, *)
 private struct FieldSwitch: View {
     let model: SidebarModel
@@ -1300,19 +1300,23 @@ private struct FieldSwitch: View {
 
     var body: some View {
         Button { isOn.toggle() } label: {
-            MicrophoneEffectSymbol(effect: effect)
-                .font(.system(size: GlassIconStyle.size, weight: .semibold))
-                .modifier(Slash(part: isOn ? 0 : 1))
-                .frame(width: SidebarLayout.buttonSize, height: SidebarLayout.buttonSize)
-                .contentShape(Circle())
+            HStack(spacing: 3) {
+                MicrophoneEffectSymbol(effect: effect)
+                    .font(.system(size: GlassIconStyle.size, weight: .semibold))
+                    .frame(width: SidebarLayout.buttonSize, height: SidebarLayout.buttonSize)
+                Text(effect.title)
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 3)
+            .foregroundStyle(.white.opacity(isOn ? 1 : 0.7))
+            .contentShape(Capsule())
         }
         .buttonStyle(LiquidPressReader(mouse: model.mouse, press: $press))
-        .foregroundStyle(isOn ? Color.blue : .white)
-        .modifier(PointerLight(shape: Circle(), isShade: isOn))
-        .background { Circle().fill(.white.opacity(isOn ? 0.96 : 0.14)) }
+        .modifier(PointerLight(shape: Capsule()))
+        .background { Capsule().fill(.white.opacity(isOn ? 0.16 : 0)) }
         .animation(.easeOut(duration: 0.2), value: isOn)
-        .modifier(PressLight(press: press, shape: Circle()))
-        .modifier(PressStretch(press: press))
+        .modifier(PressLight(press: press, shape: Capsule()))
         .help("\(effect.title): \(isOn ? "on" : "off")\n\(effect.help)")
         .accessibilityLabel(effect.title)
         .accessibilityValue(isOn ? "On" : "Off")

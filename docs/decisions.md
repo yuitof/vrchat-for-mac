@@ -1683,13 +1683,13 @@ guest's pointer is free. They are gone during mouse-look.
   camera's choices, in a test window of 1100 × 640 points with a still picture in place of the game.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
-- **The microphone's field** has no title. It is 326 points wide (400 and 350 points were too wide for the owner and 304 too narrow,
-  2026-12-27 and 2026-12-29), so its left edge is no longer level with that of the settings' field. The switches for echo suppression, voice isolation
-  and the automatic gain are side by side at the top right (requested by the owner, 2026-12-27). The sound is under them, as bars (ADR-0056).
+- **The microphone's field** has three rows: echo suppression, voice isolation and the automatic gain, each with its icon and its name (requested by the owner, 2026-12-29,
+  after the microphone's menu in Control Center). A click on a row turns it on or off. They look like the camera's choices, also at the owner's request: a row that is on is white in
+  a pale capsule, and one that is off is slightly dimmed without a capsule. Each row is level with an icon of the bar. The field is 176 points wide. There is no picture of the sound (ADR-0056).
 - **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
   macOS 26. The gain is automatic by default (ADR-0055). Without it, the gain is the one that was set there.
 
-**Tried before:** a noise gate with a threshold in this field, until ADR-0068 removed it. On 2026-12-29 the threshold was a number at the top left that could be
+**Tried before:** three round switches without names over the microphone's sound, white with a blue icon while on, in a field 326 points wide (commit d13602c); a noise gate with a threshold in this field, until ADR-0068 removed it. On 2026-12-29 the threshold was a number at the top left that could be
 dragged, typed after a click and swiped (commit 6ef32ad). Before that there was a slider at the left with a mark for each half dB, whose gray line went through the sound; then a slider of the system's glass that came out of the
 number while that was held, with the thumb under the pointer and the level in a row over it, in the slider itself or in a drop of its own (commit f681ed6 has it without
 the level). There are only 17 points over the number, and a number that is dragged needs none of it. Before those: a dial for the threshold, whose red line stayed in the middle while the marks turned under it, and before
@@ -1745,6 +1745,9 @@ most, without clipping. In recordings of synthetic speech, a fan and a keyboard 
 quieter than the player got the player's gain of 4 dB and no more. A real voice is still to be tested.
 
 ## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
+
+**No longer shown** since 2026-12-29: the owner found that it did not fit Apple's design, and asked for named switches instead (ADR-0054). The VMM still writes the
+spectrum and the levels, which nothing reads now. The rest of this record is about what there was (last in commit d13602c).
 
 The microphone's field shows the pitches from low to high, and how loud each one is now. Since 2026-12-29 each is a thin bar that grows up and down from the
 middle, after a picture from the owner (`SoundBars`).
