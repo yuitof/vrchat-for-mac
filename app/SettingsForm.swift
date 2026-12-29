@@ -436,6 +436,10 @@ private struct DownloadRow: View {
         HStack {
             Text("Downloading “\(download.name)”").lineLimit(1).truncationMode(.middle)
             Spacer()
+            // Before the bar: after it, there was a gap while the percentage is unknown or short.
+            if let fraction = download.fraction {
+                Text(fraction.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().foregroundStyle(.secondary)
+            }
             // Without a value, it moves back and forth.
             ProgressView(value: download.fraction)
                 .progressViewStyle(.linear)
@@ -443,10 +447,6 @@ private struct DownloadRow: View {
                 // Another bar once it has a value. The one that moved kept its picture for a while.
                 .id(download.fraction == nil)
                 .frame(width: 150)
-            Text(download.fraction?.formatted(.percent.precision(.fractionLength(0))) ?? "")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 42, alignment: .trailing)
             Button(action: stop) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                 .buttonStyle(.plain)
                 .help("Stop")

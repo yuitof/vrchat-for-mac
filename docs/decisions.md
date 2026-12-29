@@ -2271,7 +2271,7 @@ threads, was proposed, and the owner did not want it. **Recommended values are g
 **Context.** Settings cannot close while a sheet is open, so the sheet with the download (ADR-0076) needed Hide, and then a way to open it again, which was hard to find. A small
 window like Finder's was built next. Before trying it, the owner proposed to turn the row **Maximum data capacity** into the progress bar.
 
-**Decision.** The sheet closes with Create. While the disk is downloaded, the row under **Disk to use** is "Downloading “disk-2”" with a bar, the percentage and a button that stops it. Before and
+**Decision.** The sheet closes with Create. While the disk is downloaded, the row under **Disk to use** is "Downloading “disk-2”" with the percentage, a bar and a button that stops it. Between the bar and the button, the percentage left a gap that the owner did not like. Before and
 after the download itself, the bar moves back and forth without a percentage. The row has the height of the capacity's, which returns when the download ends. **New Disk…** waits until then.
 Settings can close meanwhile. If the download fails, the launcher's alert says why and has **Show Log**, also with Settings closed.
 
