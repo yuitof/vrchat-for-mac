@@ -1750,7 +1750,10 @@ The microphone's field shows the pitches from low to high, and how loud each one
 middle, after a picture from the owner (`SoundBars`).
 
 - **60 bars**, 2 points wide (the owner wanted more than 40, and thinner ones). Silence is a row of gray dots.
-- **All sound is white.** While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (requested by the owner; commit 6ef32ad).
+- **A bar is white while its pitch sounds,** which is over −70 dBFS, and gray while it does not (requested by the owner, 2026-12-29). There are no steps between.
+- **Behind each white bar is a gray one** from a transform over 171 ms instead of 43 (requested by the owner, 2026-12-29). It rises and falls later, so gray shows over
+  and under the white bars when a sound gets weaker, and stays for a moment after it. When a sound starts, the white covers it.
+- While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (commit 6ef32ad).
 - **The height is not a scale.** It goes from −80 to −15 dBFS with an exponent of 1.8, and a bar's difference from its neighbours counts 1.8 times. Without
   that, speech was one smooth hill and not like the picture. The colors use the real levels.
 - **A bar rises within about 0.03 s and sinks within about 0.13 s.**
@@ -1762,8 +1765,8 @@ threshold's line could push (712c8ae).
 **Decision.** The VMM works them out from the sound after the gain, which is what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
 
-- 60 bands (40 until 2026-12-29) of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
-  than the transform can tell apart, so neighbours there look alike.
+- 60 bands (40 until 2026-12-29) of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms and from the last 171 ms. The lowest are narrower
+  than the short transform can tell apart, so neighbours there look alike.
 - The window shows all pitches on the same scale.
 - The file still has no samples. It is in a private folder, and the guest cannot read it.
 

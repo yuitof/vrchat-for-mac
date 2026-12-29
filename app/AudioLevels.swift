@@ -14,7 +14,8 @@ final class AudioLevels {
     /// Bands of the same musical width from 80 Hz to 10 kHz, lowest first (audio/src/spectrum.rs).
     static let bandCount = 60
     private static let spectrumOffset = 32
-    static let byteCount = spectrumOffset + bandCount * MemoryLayout<Float>.size
+    private static let spectrumSize = bandCount * MemoryLayout<Float>.size
+    static let byteCount = spectrumOffset + 2 * spectrumSize
     private let page: UnsafeMutableRawPointer
 
     init?(path: String) {
@@ -34,11 +35,16 @@ final class AudioLevels {
     /// Nil while nothing plays.
     var game: Meter? { meter(at: 16) }
 
-    /// How loud each band is in the microphone's sound as the game gets it, in dBFS. Nil while the game does not listen.
-    var spectrum: [Double]? {
+    /// How loud each band is in the microphone's sound as the game gets it, in dBFS: in the last 43 ms, and in the last 171 ms.
+    /// Nil while the game does not listen.
+    var spectra: (short: [Double], long: [Double])? {
         guard microphone != nil else { return nil }
-        return (0..<Self.bandCount).map {
-            let level = page.load(fromByteOffset: Self.spectrumOffset + $0 * MemoryLayout<Float>.size, as: Float.self)
+        return (spectrum(at: Self.spectrumOffset), spectrum(at: Self.spectrumOffset + Self.spectrumSize))
+    }
+
+    private func spectrum(at offset: Int) -> [Double] {
+        (0..<Self.bandCount).map {
+            let level = page.load(fromByteOffset: offset + $0 * MemoryLayout<Float>.size, as: Float.self)
             return level.isFinite ? Double(level) : -.greatestFiniteMagnitude
         }
     }

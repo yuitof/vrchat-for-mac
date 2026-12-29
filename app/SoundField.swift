@@ -34,14 +34,15 @@ struct SoundField<Controls: View>: View {
 }
 
 /// The microphone's sound as the game gets it. Each bar is a pitch, from low at the left to high at the right, and grows up and
-/// down from the middle. Silence is a row of gray dots.
+/// down from the middle. It is white while its pitch sounds. Behind it is a gray bar for a longer time, which comes and goes
+/// later. Silence is a row of gray dots.
 @available(macOS 26.0, *)
 private struct SoundBars: View {
     nonisolated private static let width: CGFloat = 2
-    /// How bright the dots of silence are, and the bars.
+    /// How bright the bars behind are, and those in front.
     nonisolated private static let dimmed = 0.45, bright = 0.95
-    /// How far over silence a bar has its full brightness, in dB.
-    nonisolated private static let dawn = 14.0
+    /// From where a pitch sounds, in dBFS. Its bar is then just longer than a dot.
+    nonisolated private static let audible = -70.0
     /// In dBFS, from a dot to a bar of the full height. Single pitches are quieter than the whole sound.
     nonisolated private static let scale = -80.0...(-15.0)
     /// More than 1 makes loud pitches stand out from the others.
@@ -51,23 +52,30 @@ private struct SoundBars: View {
 
     let levels: AudioLevels?
     let isRunning: Bool
-    @State private var motion = BarMotion()
+    @State private var short = BarMotion()
+    @State private var long = BarMotion()
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 60, paused: !isRunning)) { timeline in
-            let _ = motion.advance(to: timeline.date.timeIntervalSinceReferenceDate, spectrum: levels?.spectrum)
-            // A new value for each frame: SwiftUI does not see that the motion has changed.
-            let bars = motion.bars
+            let time = timeline.date.timeIntervalSinceReferenceDate, spectra = levels?.spectra
+            let _ = short.advance(to: time, spectrum: spectra?.short)
+            let _ = long.advance(to: time, spectrum: spectra?.long)
+            // New values for each frame: SwiftUI does not see that the motion has changed.
+            let front = short.bars, back = long.bars
             Canvas { context, size in
                 // SwiftUI keeps only the part that is drawn on. When its size changed, it showed one frame in about 100 at a wrong
                 // height, so all of it always has something.
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.002)))
-                let step = (size.width - Self.width) / CGFloat(bars.count - 1)
-                for (index, level) in bars.enumerated() {
-                    let around = bars[max(index - 3, 0)...min(index + 3, bars.count - 1)], mean = around.reduce(0, +) / Double(around.count)
-                    let height = Self.width + (size.height - Self.width) * Self.height(of: level + (level - mean) * Self.detail)
-                    let bar = CGRect(x: CGFloat(index) * step, y: (size.height - height) / 2, width: Self.width, height: height)
-                    context.fill(Path(roundedRect: bar, cornerRadius: Self.width / 2), with: .color(.white.opacity(Self.brightness(of: level))))
+                let step = (size.width - Self.width) / CGFloat(front.count - 1)
+                func bar(_ index: Int, _ part: Double) -> Path {
+                    let height = Self.width + (size.height - Self.width) * part
+                    return Path(roundedRect: CGRect(x: CGFloat(index) * step, y: (size.height - height) / 2, width: Self.width, height: height),
+                                cornerRadius: Self.width / 2)
+                }
+                for index in front.indices {
+                    let part = Self.height(of: index, in: front)
+                    context.fill(bar(index, max(part, Self.height(of: index, in: back))), with: .color(.white.opacity(Self.dimmed)))
+                    if front[index] > Self.audible { context.fill(bar(index, part), with: .color(.white.opacity(Self.bright))) }
                 }
             }
         }
@@ -76,12 +84,9 @@ private struct SoundBars: View {
     }
 
     /// From 0 to 1.
-    nonisolated private static func height(of level: Double) -> Double {
-        pow(Flow.part(level, scale.lowerBound, scale.upperBound), contrast)
-    }
-
-    nonisolated private static func brightness(of level: Double) -> Double {
-        dimmed + (bright - dimmed) * Flow.part(level, scale.lowerBound, scale.lowerBound + dawn)
+    nonisolated private static func height(of index: Int, in bars: [Double]) -> Double {
+        let around = bars[max(index - 3, 0)...min(index + 3, bars.count - 1)], mean = around.reduce(0, +) / Double(around.count)
+        return pow(Flow.part(bars[index] + (bars[index] - mean) * detail, scale.lowerBound, scale.upperBound), contrast)
     }
 }
 
