@@ -38,7 +38,7 @@ struct SoundField<Controls: View>: View {
 /// later. Silence is a row of gray dots.
 @available(macOS 26.0, *)
 private struct SoundBars: View {
-    nonisolated private static let width: CGFloat = 2
+    nonisolated private static let width: CGFloat = 1.5
     /// The bars in front, those behind, and the dots of silence.
     nonisolated private static let front = Color.white, behind = Color.green.opacity(0.9), silent = Color.white.opacity(0.45)
     /// From where a pitch sounds, in dBFS. Its bar is then just longer than a dot.
