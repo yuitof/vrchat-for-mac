@@ -12,7 +12,7 @@ final class AudioLevels {
     }
 
     /// Bands of the same musical width from 80 Hz to 10 kHz, lowest first (audio/src/spectrum.rs).
-    static let bandCount = 15
+    static let bandCount = 44
     private static let spectrumOffset = 32
     private static let spectrumSize = bandCount * MemoryLayout<Float>.size
     static let byteCount = spectrumOffset + 2 * spectrumSize
