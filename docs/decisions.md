@@ -2167,3 +2167,12 @@ to use a new permission.
 **Consequences.** Cancel is only where something is started that can be stopped: in the sheet for a new disk, and while a disk is created.
 **[V]** In a preview with sample data (2026-12-29): a number being typed was not saved, and was with Return, on leaving the field and on closing
 the window; 2 GB of memory became 8, and a capacity that does not fit became one that does. **[U]** Quit & Reopen with a real session.
+
+## ADR-0073 — A new disk's progress is in the row of the disk (requested by the project owner, 2026-12-29)
+
+**Context.** While a disk was created, Settings had one row more, with a step, a spinner and Cancel (ADR-0069). The owner did not like
+the extra row.
+
+**Decision.** The row **Disk to use** shows it: the new disk is "Creating…" there, with a small spinner beside it, whose tooltip is the step.
+In its menu, **Stop Creating** takes the place of **New Disk…**, because one disk is created at a time. If the disk cannot be created, an
+alert says why and has **Show Log**. It waits until Settings opens if the window is closed.

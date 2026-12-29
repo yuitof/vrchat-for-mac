@@ -151,6 +151,8 @@ protocol SettingsActions: AnyObject {
     /// Starts to create a disk. The snapshot says how it is getting on.
     func addGuestDisk(_ disk: NewGuestDisk) async -> String?
     func cancelGuestDisk() async
+    /// The user has read why the disk could not be created.
+    func dismissGuestDiskFailure() async
     /// Whether the disk that is being created becomes the disk to use.
     func chooseComingDisk(_ isChosen: Bool) async
     func showGuestDiskLog() async
@@ -297,6 +299,18 @@ final class SettingsDraft: ObservableObject {
 
     func cancelComingDisk() { Task { await actions.cancelGuestDisk() } }
 
+    /// Why the new disk could not be created, until the user has read it.
+    var diskFailure: (name: String, reason: String)? {
+        guard let addition = snapshot.diskAddition, case .failed(let reason) = addition.state else { return nil }
+        return (addition.name, reason)
+    }
+
+    func dismissDiskFailure() {
+        guard diskFailure != nil else { return }
+        snapshot.diskAddition = nil
+        Task { await actions.dismissGuestDiskFailure() }
+    }
+
     func deleteDisk(_ name: String) async { error = await actions.deleteGuestDisk(name) }
 
     /// The configuration with the typed numbers, if the launcher accepts it.
@@ -420,7 +434,13 @@ private struct GuestDiskRows: View {
         // The installer may have put it in its place a moment before the launcher knows.
         guard let coming = draft.snapshot.comingDisk else { return disks }
         return disks.filter { $0.id != coming.name }
-            + [.init(id: coming.name, name: coming.name, detail: "\(coming.capacityGiB) GiB")]
+            + [.init(id: coming.name, name: coming.name, detail: "Creating…")]
+    }
+
+    /// One disk is created at a time.
+    private var addition: MenuPicker.Addition {
+        guard let coming = draft.snapshot.comingDisk else { return .init(name: "New Disk…", perform: draft.nameNewDisk) }
+        return .init(name: "Stop Creating “\(coming.name)”", perform: draft.cancelComingDisk)
     }
 
     private var capacityHelp: String {
@@ -437,12 +457,17 @@ private struct GuestDiskRows: View {
     var body: some View {
         if showsChoice {
             LabeledContent {
-                MenuPicker(title: "Disk to use", choices: disks,
-                           add: draft.snapshot.comingDisk == nil ? .init(name: "New Disk…", perform: draft.nameNewDisk) : nil,
-                           remove: .init(isPossible: draft.snapshot.canDelete(draft.chosenDisk)) { name in
-                               Task { await draft.deleteDisk(name) }
-                           },
-                           selection: $draft.chosenDisk)
+                HStack {
+                    // The new disk's progress is in the row that has the disk, and adds none (ADR-0073).
+                    if case .running(let step) = draft.snapshot.comingDisk?.state {
+                        ProgressView().controlSize(.small).help("\(step)…")
+                    }
+                    MenuPicker(title: "Disk to use", choices: disks, add: addition,
+                               remove: .init(isPossible: draft.snapshot.canDelete(draft.chosenDisk)) { name in
+                                   Task { await draft.deleteDisk(name) }
+                               },
+                               selection: $draft.chosenDisk)
+                }
             } label: {
                 Text("Disk to use")
                     .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
@@ -458,35 +483,6 @@ private struct GuestDiskRows: View {
             Text("Linux could not apply the maximum data capacity. VRChat will retry at the next launch.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-        }
-        if let addition = draft.snapshot.diskAddition { DiskAdditionRow(draft: draft, addition: addition) }
-    }
-}
-
-/// How the new disk is getting on, or why there is none.
-private struct DiskAdditionRow: View {
-    @ObservedObject var draft: SettingsDraft
-    let addition: SettingsSnapshot.DiskAddition
-
-    var body: some View {
-        switch addition.state {
-        case .running(let step):
-            LabeledContent {
-                HStack(spacing: 12) {
-                    ProgressView().controlSize(.small)
-                    Button("Cancel", action: draft.cancelComingDisk)
-                }
-            } label: {
-                Text("Creating “\(addition.name)”")
-                Text("\(step)…")
-            }
-        case .failed(let reason):
-            LabeledContent {
-                Button("Show Log", action: draft.showGuestDiskLog)
-            } label: {
-                Text("Could not create “\(addition.name)”")
-                Text(reason)
-            }
         }
     }
 }
@@ -780,6 +776,13 @@ struct SettingsForm: View {
             // The header is beside the window's buttons.
             .ignoresSafeArea(.container, edges: .top)
             .onChange(of: snapshot) { _, new in draft.follow(new) }
+            .alert("“\(draft.diskFailure?.name ?? "")” couldn’t be created",
+                   isPresented: Binding { draft.diskFailure != nil && draft.newDisk == nil } set: { if !$0 { draft.dismissDiskFailure() } }) {
+                Button("OK") {}
+                Button("Show Log", action: draft.showGuestDiskLog)
+            } message: {
+                Text(draft.diskFailure?.reason ?? "")
+            }
             .sheet(isPresented: Binding { draft.newDisk != nil } set: { if !$0 { draft.newDisk = nil } }) {
                 NewDiskSheet(draft: draft)
             }

@@ -49,6 +49,10 @@ final class GuestDisks: ObservableObject {
         installer.terminate()
     }
 
+    func dismissFailure() {
+        if !isAdding { addition = nil }
+    }
+
     func choose(_ isChosen: Bool) {
         if isAdding { addition?.isChosen = isChosen }
     }

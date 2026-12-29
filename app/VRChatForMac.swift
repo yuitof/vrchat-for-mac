@@ -735,6 +735,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         }
     }
 
+    func dismissGuestDiskFailure() async { guestDisks.dismissFailure() }
+
     func cancelGuestDisk() async {
         chooseComingDisk(false)
         guestDisks.cancel()
