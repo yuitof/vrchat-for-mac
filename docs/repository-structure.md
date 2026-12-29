@@ -41,7 +41,7 @@ vrchat-for-mac/
 │                                shows, and both use WidgetData.swift (ADR-0060)
 │                                viewer/ is VRChat Pictures; ArtworkStore.swift gets new artworks (ADR-0062)
 │                                SoundControls.swift has the names, symbols and limits of the microphone's settings
-├── site/                        project website and install guide, static HTML/CSS/JS (ADR-0027) [exists]
+├── site/                        project website and guide, static HTML/CSS/JS (ADR-0027, ADR-0065) [exists]
 ├── .github/workflows/pages.yml  publishes site/ to GitHub Pages                    [exists]
 ├── .github/workflows/release.yml builds the prebuilt release (ADR-0031)            [exists]
 ├── external/                    fetched upstream sources (ignored)

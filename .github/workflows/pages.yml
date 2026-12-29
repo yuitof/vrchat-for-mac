@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "scripts/check-site.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -37,24 +38,9 @@ jobs:
             echo "::notice::$GITHUB_REF_NAME moved after this run started; publishing $head"
           fi
 
+      # Links, anchors, the order of the guide's pages and the release files, such as the installer (ADR-0047).
       - name: Check the site
-        run: |
-          cd src/site
-          test -f index.html
-          # Every local file a page references must exist.
-          for page in *.html; do
-            grep -oE '(href|src)="[^"#:]+"' "$page" | sed -E 's/^[a-z]+="//; s/"$//' | sort -u |
-              while read -r path; do
-                test -f "$path" || { echo "::error file=site/$page::missing $path"; exit 1; }
-              done
-          done
-          # So must every release file, such as the installer package (ADR-0047). A new file is
-          # there once the first release with it is published.
-          grep -ohE 'https://github\.com/[^" ]+/releases/latest/download/[^" ]+' *.html | sort -u |
-            while read -r url; do
-              curl -fsSIL --retry 3 -o /dev/null "$url" ||
-                { echo "::error::The latest release does not have $url"; exit 1; }
-            done
+        run: python3 src/scripts/check-site.py --online
 
       - uses: actions/configure-pages@v5
 
