@@ -11,9 +11,14 @@ microphone permission for the app that starts the VM.
 
 The Valve Wine snapshot at `957ac7cf` enumerates the PulseAudio devices during startup and keeps the
 results in memory **[V]**. The local [Wine patch](../patches/wine/0001-vfm-audio-hotplug.patch) refreshes
-the inventory and reports endpoint state changes to Windows applications. The two built modules
-are installed into the derived Proton tool when its Valve version matches the build stamp. The
+the inventory and reports endpoint state changes to Windows applications. It also leaves the monitors of
+the outputs out of the microphones; Valve's modules list them as "Monitor of …". The two built modules
+are installed into the derived Proton tool for every build of the series `experimental-11.0` (ADR-0067). The
 original Steam tool stays on Valve's modules.
+
+VRChat itself reads its microphone list once, so a microphone connected later is not in it until
+VRChat starts again. That is [VRChat's own bug](https://feedback.vrchat.com/bug-reports/p/9a833b), still "tracked"
+on 2026-12-29 **[R]**. Mac System Default follows macOS without it.
 
 ## VM boundary
 

@@ -28,6 +28,7 @@ docker run --rm --platform linux/amd64 \
     if [ "$CAMERA" = yes ]; then
       patch -p1 < /in/patches/0002-qcap-smart-tee-preview.patch
     else
+      patch -p1 < /in/patches/0003-valve-audio-20261221.patch
       patch -p1 < /in/patches/0001-vfm-audio-hotplug.patch
     fi
     XDG_CACHE_HOME=/work dlls/winevulkan/make_vulkan -x vk.xml -X video.xml
