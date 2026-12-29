@@ -78,18 +78,11 @@ struct SettingsSnapshot: Equatable {
         }
     }
 
-    /// A new disk that the launcher is downloading, or why it could not.
-    struct DiskAddition: Equatable {
-        enum State: Equatable {
-            /// FRACTION is how much is downloaded. It is nil before and after the download itself.
-            case running(fraction: Double?)
-            case failed(reason: String)
-        }
-
-        var name: String
-        var state: State
-
-        var isRunning: Bool { if case .running = state { true } else { false } }
+    /// A new disk that the launcher is downloading.
+    struct Download: Equatable {
+        let name: String
+        /// How much is downloaded. Nil before and after the download itself.
+        var fraction: Double?
     }
 
     var buildVersion: String
@@ -99,7 +92,7 @@ struct SettingsSnapshot: Equatable {
     /// The limits of a new disk.
     var newDisk: GuestDisk
     /// Nil once the new disk is ready.
-    var diskAddition: DiskAddition?
+    var download: Download?
     var saved: VMConfiguration
     var cameraQuality: String
     var audio: AudioSettings
@@ -112,9 +105,6 @@ struct SettingsSnapshot: Equatable {
 
     /// The Mac's chip and memory.
     var mac: String { "\(hardware) · \(host.memoryGiB) GB" }
-
-    /// The disk that is being downloaded.
-    var comingDisk: DiskAddition? { diskAddition?.isRunning == true ? diskAddition : nil }
 
     /// The settings, as the form names them, that VRChat runs with older ones of. The microphone and the camera change at once.
     var waitingForReopening: [String] {
@@ -159,10 +149,7 @@ protocol SettingsActions: AnyObject {
     func chooseScreenshotsFolder(from current: String) async -> String?
     /// Starts to download a disk. The snapshot says how it is getting on.
     func addGuestDisk(_ disk: NewGuestDisk) async -> String?
-    func cancelGuestDisk() async
-    /// The user has read why the disk could not be downloaded.
-    func dismissGuestDiskFailure() async
-    func showGuestDiskLog() async
+    func stopDownload() async
     func quitAndReopen() async
     /// Moves a disk to the Trash if the user confirms it.
     func deleteGuestDisk(_ name: String) async -> String?
@@ -200,8 +187,6 @@ final class SettingsDraft: ObservableObject {
 
         var name: String { didSet { if name != oldValue { error = nil } } }
         var capacityText: String { didSet { if capacityText != oldValue { error = nil } } }
-        /// The sheet shows how much of it is downloaded.
-        var isDownloading = false
         /// Why the launcher could not start to download it.
         var error: String?
     }
@@ -243,11 +228,7 @@ final class SettingsDraft: ObservableObject {
         last.diskCapacityGiB = configuration.diskCapacityGiB
         if configuration == last { configuration = new.saved }
         // The new disk is ready, and the launcher has chosen it.
-        if let coming = old.comingDisk, new.comingDisk == nil, new.saved.instance == coming.name {
-            configuration.instance = coming.name
-        }
-        // It is ready, or an alert says why it is not.
-        if newDisk.isDownloading, new.comingDisk == nil, new.diskAddition != old.diskAddition { showsNewDisk = false }
+        if let coming = old.download?.name, new.download == nil, new.saved.instance == coming { configuration.instance = coming }
         // The chosen disk was deleted.
         if new.disk(configuration.instance) == nil { configuration.instance = new.saved.instance }
         takeSavedCapacity()
@@ -268,14 +249,10 @@ final class SettingsDraft: ObservableObject {
         return (possible, warning)
     }
 
-    /// Opens the sheet for a new disk with a name that is free, or for the one that is being downloaded.
+    /// Opens the sheet for a new disk, with a name that is free.
     func showNewDisk() {
-        if let coming = snapshot.comingDisk {
-            newDisk = .init(name: coming.name, capacityText: "", isDownloading: true)
-        } else {
-            let number = (2...).first { snapshot.disk("disk-\($0)") == nil } ?? 2
-            newDisk = .init(name: "disk-\(number)", capacityText: String(snapshot.newDisk.recommendedCapacityGiB))
-        }
+        let number = (2...).first { snapshot.disk("disk-\($0)") == nil } ?? 2
+        newDisk = .init(name: "disk-\(number)", capacityText: String(snapshot.newDisk.recommendedCapacityGiB))
         showsNewDisk = true
     }
 
@@ -290,32 +267,16 @@ final class SettingsDraft: ObservableObject {
         !newDisk.name.isEmpty && newDiskNameWarning == nil && Self.number(newDisk.capacityText) != nil && !applying
     }
 
-    /// Starts to download it.
+    /// The sheet closes once the launcher has started to download it.
     func createDisk() async {
         guard canCreateDisk, let capacity = Self.number(newDisk.capacityText) else { return }
         applying = true
         defer { applying = false }
         newDisk.error = await actions.addGuestDisk(.init(name: newDisk.name, capacityGiB: capacity))
-        newDisk.isDownloading = newDisk.error == nil
+        if newDisk.error == nil { showsNewDisk = false }
     }
 
-    /// The disk that is being downloaded stops, if it is what the sheet shows.
-    func cancelNewDisk() {
-        showsNewDisk = false
-        if newDisk.isDownloading { Task { await actions.cancelGuestDisk() } }
-    }
-
-    /// Why the new disk could not be downloaded, until the user has read it.
-    var diskFailure: (name: String, reason: String)? {
-        guard let addition = snapshot.diskAddition, case .failed(let reason) = addition.state else { return nil }
-        return (addition.name, reason)
-    }
-
-    func dismissDiskFailure() {
-        guard diskFailure != nil else { return }
-        snapshot.diskAddition = nil
-        Task { await actions.dismissGuestDiskFailure() }
-    }
+    func stopDownload() { Task { await actions.stopDownload() } }
 
     func deleteDisk(_ name: String) async { error = await actions.deleteGuestDisk(name) }
 
@@ -395,8 +356,6 @@ final class SettingsDraft: ObservableObject {
         }
     }
 
-    func showGuestDiskLog() { Task { await actions.showGuestDiskLog() } }
-
     func quitAndReopen() {
         // About a number that was corrected and saved before.
         error = nil
@@ -420,7 +379,7 @@ private struct GuestDiskRows: View {
     private var disks: [MenuPicker.Choice] {
         draft.snapshot.disks
             // The installer may have put it in its place a moment before the launcher knows.
-            .filter { $0.name != draft.snapshot.comingDisk?.name }
+            .filter { $0.name != draft.snapshot.download?.name }
             .map { .init(id: $0.name, name: $0.name) }
     }
 
@@ -434,9 +393,8 @@ private struct GuestDiskRows: View {
         if showsChoice {
             LabeledContent {
                 MenuPicker(title: "Disk to use", choices: disks,
-                           // One disk is downloaded at a time. How far it is, is only in the sheet (ADR-0076).
-                           add: .init(name: draft.snapshot.comingDisk.map { "Downloading “\($0.name)”…" } ?? "New Disk…",
-                                      perform: draft.showNewDisk),
+                           // One disk is downloaded at a time.
+                           add: .init(name: "New Disk…", isPossible: draft.snapshot.download == nil, perform: draft.showNewDisk),
                            remove: .init(isPossible: draft.snapshot.canDelete(draft.configuration.instance)) { name in
                                Task { await draft.deleteDisk(name) }
                            },
@@ -446,6 +404,14 @@ private struct GuestDiskRows: View {
                     .help("A folder in ~/Library/Application Support/VRChat for Mac/Instances with system.img and its SSH key.")
             }
         }
+        if let download = draft.snapshot.download {
+            DownloadRow(download: download, stop: draft.stopDownload)
+        } else {
+            capacity
+        }
+    }
+
+    private var capacity: some View {
         LabeledContent {
             HStack(alignment: .firstTextBaseline) {
                 if draft.snapshot.diskExpansionFailed {
@@ -460,7 +426,37 @@ private struct GuestDiskRows: View {
     }
 }
 
-/// Asks for a new disk's name and capacity, and then shows its download, like the sheets of Disk Utility (ADR-0076).
+/// Takes the place of the capacity while a new disk is downloaded, so that no row is added (ADR-0078).
+private struct DownloadRow: View {
+    let download: SettingsSnapshot.Download
+    let stop: () -> Void
+
+    var body: some View {
+        // Not LabeledContent, which aligns the text's baselines: with the bar, the row was a little higher than the others.
+        HStack {
+            Text("Downloading “\(download.name)”").lineLimit(1).truncationMode(.middle)
+            Spacer()
+            // Without a value, it moves back and forth.
+            ProgressView(value: download.fraction)
+                .progressViewStyle(.linear)
+                .labelsHidden()
+                // Another bar once it has a value. The one that moved kept its picture for a while.
+                .id(download.fraction == nil)
+                .frame(width: 150)
+            Text(download.fraction?.formatted(.percent.precision(.fractionLength(0))) ?? "")
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 42, alignment: .trailing)
+            Button(action: stop) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .buttonStyle(.plain)
+                .help("Stop")
+                .accessibilityLabel("Stop downloading “\(download.name)”")
+        }
+        .frame(height: 16)
+    }
+}
+
+/// Asks for a new disk's name and capacity, like the sheets of Disk Utility (ADR-0069).
 private struct NewDiskSheet: View {
     @ObservedObject var draft: SettingsDraft
     @FocusState private var isNaming: Bool
@@ -474,86 +470,52 @@ private struct NewDiskSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if draft.newDisk.isDownloading { download } else { question }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("New Guest Disk").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Downloads Linux, about 260 MB. The disk has its own Steam sign-in and VRChat.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding([.horizontal, .top], 20)
+            Form {
+                Section {
+                    TextField("Name", text: $draft.newDisk.name)
+                        .focused($isNaming)
+                        // Not in the binding: the field would go on showing what was typed.
+                        .onChange(of: draft.newDisk.name) { _, typed in
+                            if folderName(typed) != typed { draft.newDisk.name = folderName(typed) }
+                        }
+                    LabeledContent("Maximum data capacity") {
+                        NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: $draft.newDisk.capacityText)
+                    }
+                } footer: {
+                    // Always there, so that the sheet keeps its size.
+                    Text(problem ?? " ")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityHidden(problem == nil)
+                }
+            }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+            .onAppear { isNaming = true }
+            .background(EditShortcuts())
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel, action: { draft.showsNewDisk = false }).keyboardShortcut(.cancelAction)
+                Button("Create") { Task { await draft.createDisk() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!draft.canCreateDisk)
+            }
+            .padding([.horizontal, .bottom], 20)
         }
         .frame(width: 420)
         // The launcher quits when the game closes, also with this open.
         .presentationPreventsAppTermination(false)
-    }
-
-    private func title(_ title: String, _ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private var question: some View {
-        title("New Guest Disk", "Downloads Linux, about 260 MB. The disk has its own Steam sign-in and VRChat.")
-            .padding([.horizontal, .top], 20)
-        Form {
-            Section {
-                TextField("Name", text: $draft.newDisk.name)
-                    .focused($isNaming)
-                    // Not in the binding: the field would go on showing what was typed.
-                    .onChange(of: draft.newDisk.name) { _, typed in
-                        if folderName(typed) != typed { draft.newDisk.name = folderName(typed) }
-                    }
-                LabeledContent("Maximum data capacity") {
-                    NumberField(title: "Maximum data capacity in GiB", unit: "GiB", text: $draft.newDisk.capacityText)
-                }
-            } footer: {
-                // Always there, so that the sheet keeps its size.
-                Text(problem ?? " ")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityHidden(problem == nil)
-            }
-        }
-        .formStyle(.grouped)
-        .scrollDisabled(true)
-        .fixedSize(horizontal: false, vertical: true)
-        .onAppear { isNaming = true }
-        .background(EditShortcuts())
-        HStack {
-            Spacer()
-            Button("Cancel", role: .cancel, action: draft.cancelNewDisk).keyboardShortcut(.cancelAction)
-            Button("Create") { Task { await draft.createDisk() } }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!draft.canCreateDisk)
-        }
-        .padding([.horizontal, .bottom], 20)
-    }
-
-    private var download: some View {
-        // Nil before and after the download itself, and the bar then moves back and forth.
-        let fraction: Double? = if case .running(let fraction) = draft.snapshot.diskAddition?.state { fraction } else { nil }
-        return VStack(alignment: .leading, spacing: 0) {
-            title("Downloading “\(draft.newDisk.name)”", "This may take a few minutes. You can keep playing.")
-            ProgressView(value: fraction)
-                .progressViewStyle(.linear)
-                .accessibilityLabel("Downloading “\(draft.newDisk.name)”")
-                .padding(.top, 16)
-            Text(fraction?.formatted(.percent.precision(.fractionLength(0))) ?? "Preparing…")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .padding(.top, 2)
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel, action: draft.cancelNewDisk).keyboardShortcut(.cancelAction)
-                // Settings cannot close while a sheet is open. The download goes on.
-                Button("Hide") { draft.showsNewDisk = false }
-            }
-            .padding(.top, 18)
-        }
-        .padding(20)
     }
 }
 
@@ -584,21 +546,19 @@ private struct VirtualMachineRows: View {
     private var host: HostResources { draft.snapshot.host }
 
     private var memoryHelp: String {
-        "The most that the virtual machine can take. macOS keeps what it does not use. Recommended: \(host.defaultMemoryGiB) GB, so that a busy world leaves enough for macOS and the game’s graphics."
+        "The most that the virtual machine can take. macOS keeps what it does not use."
     }
 
     private var cpuHelp: String {
         let efficiency = host.logicalCores - host.performanceCores
-        let cores = efficiency > 0
+        return efficiency > 0
             ? "This Mac has \(host.performanceCores) performance and \(efficiency) efficiency cores."
             : "This Mac has \(host.logicalCores) cores."
-        return "\(cores) Recommended: \(host.defaultCPUs), leaving performance cores for macOS and graphics."
     }
 
     var body: some View {
         LabeledContent {
             HStack(alignment: .firstTextBaseline) {
-                if draft.configuration.cpus != host.defaultCPUs { RowNote("Recommended: \(host.defaultCPUs)") }
                 Text(String(draft.configuration.cpus)).monospacedDigit().foregroundStyle(.primary)
                 Stepper("CPU cores", value: $draft.configuration.cpus, in: host.cpuRange)
                     .labelsHidden()
@@ -612,10 +572,7 @@ private struct VirtualMachineRows: View {
                 .help("Prefer performance cores for the virtual machine’s CPU threads.")
         }
         LabeledContent {
-            HStack(alignment: .firstTextBaseline) {
-                if draft.memoryText != String(host.defaultMemoryGiB) { RowNote("Recommended: \(host.defaultMemoryGiB) GB") }
-                NumberField(title: "Guest memory in GB", unit: "GB", text: $draft.memoryText, commit: draft.takeNumbers)
-            }
+            NumberField(title: "Guest memory in GB", unit: "GB", text: $draft.memoryText, commit: draft.takeNumbers)
         } label: {
             Text("Guest memory").help(memoryHelp)
         }
@@ -702,6 +659,7 @@ private struct MenuPicker: View {
 
     struct Addition {
         let name: String
+        let isPossible: Bool
         let perform: () -> Void
     }
 
@@ -723,7 +681,7 @@ private struct MenuPicker: View {
                 Text(choice.detail.map { "\(choice.name) (\($0))" } ?? choice.name).tag(choice.id)
             }
             if add != nil || remove != nil { Divider() }
-            if let add { Text(add.name).tag(Self.addItem)}
+            if let add { Text(add.name).tag(Self.addItem).selectionDisabled(!add.isPossible) }
             if let remove {
                 Text("Delete “\(selection)”…").tag(Self.removeItem).selectionDisabled(!remove.isPossible)
             }
@@ -782,13 +740,6 @@ struct SettingsForm: View {
             // The header is beside the window's buttons.
             .ignoresSafeArea(.container, edges: .top)
             .onChange(of: snapshot) { _, new in draft.follow(new) }
-            .alert("“\(draft.diskFailure?.name ?? "")” couldn’t be downloaded",
-                   isPresented: Binding { draft.diskFailure != nil && !draft.showsNewDisk } set: { if !$0 { draft.dismissDiskFailure() } }) {
-                Button("OK") {}
-                Button("Show Log", action: draft.showGuestDiskLog)
-            } message: {
-                Text(draft.diskFailure?.reason ?? "")
-            }
             .sheet(isPresented: $draft.showsNewDisk) {
                 NewDiskSheet(draft: draft)
             }

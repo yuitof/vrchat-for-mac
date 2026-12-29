@@ -2165,7 +2165,7 @@ to use a new permission.
   them. The microphone and the camera change at once, so they never bring it up. It replaces the note "Applies next
   launch" under each section and the question after Apply. It ends the session like Quit, and starts again as if the user had opened the
   app while it shuts down. It looks like the form's other buttons, not blue or large, because the changes are saved already. Nobody has to use it: the next launch has the settings too. While VRChat starts, there is only the text.
-- **No Reset.** CPU cores and memory name the recommended number while they have another one.
+- **No Reset.** No setting names a recommended value (ADR-0077).
 - **The first launch keeps Launch VRChat,** which saves what the window shows.
 
 **Consequences.** Cancel is only where something is started that can be stopped: in the sheet for a new disk, and while a disk is created.
@@ -2224,7 +2224,7 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
   have a pause button (App Store User Guide). Ours stays a stop square, because a stopped download starts again from the beginning. A ring, a separate x button and the menu side by side were tried first. No Apple example of such a row
   was found.
 - **No row changes its height, and none is added.** While a disk is downloaded, the ring is the only addition, and its tooltip names the disk and says how much is
-  downloaded. The menu's choice has the disk's name and capacity like the others, without "Creating…". The recommended memory, a capacity that Linux
+  downloaded. The menu's choice has the disk's name and capacity like the others, without "Creating…". A capacity that Linux
   could not apply and a screenshots folder that it could not open are short gray notes before the control, in the same line.
 - **A new disk is "downloaded", not "created".** That is what takes the time and what people wait for, so the sheet has **Download**, and the tooltip and the
   alert say the same.
@@ -2236,6 +2236,8 @@ it; the ring, filling and turning, and a click on it; and the ring's numbers fro
 download.
 
 ## ADR-0076 — A new disk's download is in its sheet (requested by the project owner, 2026-12-29)
+
+*ADR-0078 moves the download to a row of Settings, and so removes Hide and the menu's Downloading… The typed capacity, Create and the menu's plain names stay.*
 
 **Context.** The owner knew the ring with the stop square from Apple's downloads, but doubted its place. In the App Store it takes the place of the button of the app that
 is downloaded. Here it was beside a menu of disks, which already had the new disk as its choice, and it appeared far from the button that started the download.
@@ -2259,7 +2261,20 @@ going on in the background and opening the sheet again, the new disk as the disk
 
 **Context.** The menu of CPU cores (ADR-0058) had "6 (recommended)" and "10 (all)". The owner doubted that it is Apple's way.
 
-**Decision.** The row has the number and the Mac's stepper. While the number is not the recommended one, "Recommended: 6" is before it, as for memory. The arrows stop at the least
-that VRChat needs and at all of the Mac's cores. An Automatic choice, as Logic Pro has for its threads, was proposed, and the owner did not want it.
+**Decision.** The row has the number and the Mac's stepper, which stops at the least that VRChat needs and at all of the Mac's cores. An Automatic choice, as Logic Pro has for its
+threads, was proposed, and the owner did not want it. **Recommended values are gone** from Settings, its tooltips and the guide (the owner: not needed). A new Mac still starts with them.
 
 **Consequences.** **[V]** In a preview (2026-12-29): each click was saved, the arrows stopped at 6 and 10 on the M1 Max, and the row kept its height.
+
+## ADR-0078 — A new disk's download takes the place of the capacity (requested by the project owner, 2026-12-29)
+
+**Context.** Settings cannot close while a sheet is open, so the sheet with the download (ADR-0076) needed Hide, and then a way to open it again, which was hard to find. A small
+window like Finder's was built next. Before trying it, the owner proposed to turn the row **Maximum data capacity** into the progress bar.
+
+**Decision.** The sheet closes with Create. While the disk is downloaded, the row under **Disk to use** is "Downloading “disk-2”" with a bar, the percentage and a button that stops it. Before and
+after the download itself, the bar moves back and forth without a percentage. The row has the height of the capacity's, which returns when the download ends. **New Disk…** waits until then.
+Settings can close meanwhile. If the download fails, the launcher's alert says why and has **Show Log**, also with Settings closed.
+
+**Consequences.** The capacity of the disk in use cannot be seen or changed for that time, about a minute. **[V]** In a preview with the real code that follows the installer and an installer that only
+pretends (2026-12-29): the bar in both forms, light and dark, a long name, the button that stops it, the new disk as the disk to use, and a failure. The form had the same height
+throughout. **[U]** A real download, and the alert of the launcher.

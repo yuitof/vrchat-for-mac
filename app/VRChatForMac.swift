@@ -281,9 +281,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let coming = preferences.string(forKey: Self.comingDiskKey), Self.validInstanceName(coming),
            isDisk(diskURL(coming)) { useDisk(coming) }
         launchConfiguration = savedConfiguration
-        guestDisks.isReady = { [weak self] name in
-            if UserDefaults.standard.string(forKey: Self.comingDiskKey) == name { self?.useDisk(name) }
-        }
+        guestDisks.ended = { [weak self] in self?.newDiskEnded($0, $1) }
     }
 
     /// The disk that is being downloaded. It becomes the disk to use when it is ready, unless the user chooses another one
@@ -402,7 +400,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             disks: disks.map(guestDisk),
             // No disk has an empty name.
             newDisk: guestDisk(""),
-            diskAddition: guestDisks.addition,
+            download: guestDisks.download,
             saved: saved,
             cameraQuality: savedCameraQuality,
             audio: savedAudio,
@@ -577,7 +575,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
 
     /// VRChat keeps running while the disk is downloaded. The installer would update a disk that exists.
     func addGuestDisk(_ disk: NewGuestDisk) -> String? {
-        guard !guestDisks.isAdding else { return "Another guest disk is being downloaded." }
+        guard guestDisks.download == nil else { return "Another guest disk is being downloaded." }
         guard Self.validInstanceName(disk.name), disk.name.count <= SettingsDraft.NewDisk.maximumNameLength else {
             return "Guest disk names use lowercase letters, digits and hyphens."
         }
@@ -587,9 +585,33 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let warning = guestDisk("").fitting(disk.capacityGiB).warning {
             return "\(warning)."
         }
+        do {
+            try guestDisks.add(disk)
+        } catch {
+            return "The installer did not start. \(error.localizedDescription)"
+        }
         UserDefaults.standard.set(disk.name, forKey: Self.comingDiskKey)
-        guestDisks.add(disk)
         return nil
+    }
+
+    func stopDownload() async { guestDisks.stop() }
+
+    private func newDiskEnded(_ name: String, _ end: GuestDisks.End) {
+        switch end {
+        case .ready:
+            if UserDefaults.standard.string(forKey: Self.comingDiskKey) == name { useDisk(name) }
+        case .stopped:
+            break
+        case .failed(let reason):
+            let alert = NSAlert()
+            alert.messageText = "“\(name)” couldn’t be downloaded"
+            alert.informativeText = reason
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Show Log")
+            Task {
+                if !(await firstButtonChosen(in: alert)) { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
+            }
+        }
     }
 
     func deleteGuestDisk(_ name: String) async -> String? {
@@ -663,15 +685,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         }
     }
 
-    func dismissGuestDiskFailure() async { guestDisks.dismissFailure() }
-
-    func cancelGuestDisk() async {
-        UserDefaults.standard.removeObject(forKey: Self.comingDiskKey)
-        guestDisks.cancel()
-    }
-
-    func showGuestDiskLog() async { NSWorkspace.shared.activateFileViewerSelecting([guestDisks.log]) }
-
     func windowWillClose(_ notification: Notification) {
         if firstRunSetup {
             // Closing first-run setup quits without starting VRChat. Setup opens again next time.
@@ -709,7 +722,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             updateCheckDone = true
             if let repository = ReleaseCheck.repository,
                UserDefaults.standard.object(forKey: Self.checkForUpdatesKey) as? Bool ?? true,
-               appFolderWritable, !guestDisks.isAdding {
+               appFolderWritable, guestDisks.download == nil {
                 busy = true
                 setMilestone(.checkingForUpdates)
                 Task {
@@ -2187,7 +2200,7 @@ struct RuntimeSettings: View {
     }
 
     @ObservedObject var runtime: Runtime
-    /// Its progress is in the snapshot.
+    /// Its download is in the snapshot.
     @ObservedObject var guestDisks: GuestDisks
 
     var body: some View {
