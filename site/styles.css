@@ -405,9 +405,10 @@ html:not(.js) .install-commands { display: none; }
 
 /* The guide has more and shorter sections than an article. */
 .article.guide h1 { font-size: 40px; line-height: 1.1; }
+.article.guide h2 + h3 { margin-top: 20px; }
 .article.guide h2 { margin-top: 44px; font-size: 24px; line-height: 1.16667; letter-spacing: 0.009em; }
 
-.article.guide h3 { margin-top: 28px; font-size: 17px; line-height: 1.47059; font-weight: 600; }
+.article.guide h3 { margin-top: 32px; font-size: 20px; line-height: 1.2; font-weight: 600; }
 
 /* What each setting means. */
 .article .settings { margin: 14px 0 0; }

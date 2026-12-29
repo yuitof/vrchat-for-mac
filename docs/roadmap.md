@@ -52,7 +52,8 @@ fetching. Research documents in `docs/research/`. Tests: see the commit messages
   (CAMetalLayer).
 - **Success:** offscreen render matches a checked-in golden image (pixel-exact on the same device;
   tolerance documented for other GPUs). The on-screen variant presents at display refresh.
-- **Test:** `gpu/tests/native-triangle`, run in CI on macOS runners if available, otherwise locally.
+- **Test:** a native Metal triangle, removed with the proof of concept's protocol on 2026-12-29.
+  `gpu/tests/d3d11-triangle/build-native.sh` renders the same triangle through native DXMT.
 
 ### M6: Protocol design → headers
 - **Deliverables:** `gpu/proto/vfm_gpu_proto.h` and the Rust mirror implementing
@@ -61,6 +62,8 @@ fetching. Research documents in `docs/research/`. Tests: see the commit messages
 
 ### M7: Loopback
 - **Success:** V1, F1, R1, R2, I1, P1 from the PoC spec pass. Latency numbers recorded.
+  (R1, G1 and G2 used the proof of concept's own opcodes, which are gone:
+  [spec §6](gpu-remoting-poc.md).)
 
 ### M8: virtio-gpu transport
 - **Build:** libkrun external context provider patch (`patches/libkrun/`), the T2 client transport,

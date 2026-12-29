@@ -22,8 +22,7 @@ screens selects another rectangle in the confirmed layout and leaves the guest f
 DXMT positions the existing Windows client inside that rectangle after Wine reports the destination
 monitor. The windowed frame fits the target work area, and the fullscreen frame fits the destination
 monitor. The input agent continues to map the pointer through the actual X11 client rectangle.
-Older input agents use the single-monitor resize path. Build the input agent, DXMT PE DLLs and host
-executor together before testing this branch.
+Build the input agent, DXMT PE DLLs and host executor together before testing a change to this.
 
 ```sh
 guest/input-agent/build.sh

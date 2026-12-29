@@ -33,8 +33,6 @@ void* vfm_aec3_new(int rate, int render_channels, int capture_channels) {
                   webrtc::StreamConfig(rate, capture_channels)};
 }
 
-void vfm_aec3_free(void* aec) { delete static_cast<Aec3*>(aec); }
-
 // One 10 ms frame of interleaved PCM on its way to the speaker.
 int vfm_aec3_render(void* aec, const int16_t* frame) {
   auto* a = static_cast<Aec3*>(aec);

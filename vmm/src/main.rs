@@ -75,8 +75,9 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
                          from the macOS launcher (audio/src/settings.rs)
   --no-discord  disable the game's Discord Rich Presence on the Mac";
 
-/// VNC port on the Mac for the development desktop (guest 5900).
+/// The guest input agent's vsock port.
 const INPUT_PORT: u32 = 7002;
+/// VNC port on the Mac for the development desktop (guest 5900).
 const VNC_HOST_PORT: u16 = 5905;
 /// The root disk ends on a whole MiB, so that its last file system block is complete.
 const DISK_ALIGNMENT: u64 = 1 << 20;
@@ -372,7 +373,6 @@ unsafe extern "C" {
     fn vfm_display_layout(selected: u32, packet: *mut u8, capacity: usize, destination: *mut u64) -> usize;
     fn vfm_net_socketpair(fds: *mut i32) -> i32;
     fn vfm_net_start(vm_fd: i32, forwards: *const u16, nforwards: i32) -> i32;
-
 }
 
 /// virtio-net on user-mode NAT (libslirp, src/net_slirp.c): guest 10.0.2.15,

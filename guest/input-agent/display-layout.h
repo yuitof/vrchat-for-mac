@@ -13,8 +13,8 @@ enum { VFM_INPUT_LAYOUT = 7, VFM_MAX_DISPLAYS = 8, VFM_MAX_DESKTOP_EDGE = 16384 
 enum { VFM_LAYOUT_BYTES = 8 + 8 * VFM_MAX_DISPLAYS };
 #define VFM_LAYOUT_FEATURE (UINT64_C(1) << 60)
 
-/* The DXMT guest_desktop reply has a tagged variant for a monitor rectangle.
- * The original untagged width/height reply still supports a single output. */
+/* Tags the DXMT guest_desktop reply as a monitor rectangle. DXMT's patches also
+ * accept an untagged width and height, which the executor no longer sends. */
 #define VFM_DISPLAY_RECT (UINT64_C(1) << 63)
 
 struct vfm_display {

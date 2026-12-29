@@ -48,8 +48,7 @@ codesign -f -s - "$stage/libvfm_gpu_provider.dylib"
 cp "$root/target/release/vfm-gpu-executor" "$stage/VRChat"
 codesign -f -s - "$stage/VRChat"
 # DXMT's unix side for protocol v1, without the shader compiler (it runs in the guest,
-# ADR-0014; patches/dxmt/0003). Optional: without it the executor serves the PoC only.
-rm -f "$bin/winemetal.dylib"   # the earlier build, with airconv and LLVM
+# ADR-0014; patches/dxmt/0003). Optional: without it the executor renders nothing.
 if [ -f "$root/build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib" ]; then
   cp "$root/build/dxmt-host/src/nativemetal/winemetal_noairconv.dylib" "$stage/winemetal_noairconv.dylib"
   codesign -f -s - "$stage/winemetal_noairconv.dylib"

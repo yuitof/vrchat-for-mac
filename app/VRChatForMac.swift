@@ -547,6 +547,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             folderPanel.makeKeyAndOrderFront(nil)
             return nil
         }
+        guard let settingsWindow else { return nil }
         let panel = NSOpenPanel()
         folderPanel = panel
         defer { folderPanel = nil }
@@ -554,16 +555,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         panel.canChooseDirectories = true
         panel.directoryURL = URL(fileURLWithPath: current, isDirectory: true)
         panel.message = "Choose where VRChat screenshots appear on this Mac."
-        let response: NSApplication.ModalResponse
-        if let settingsWindow, settingsWindow.isVisible {
-            response = await panel.beginSheetModal(for: settingsWindow)
-        } else {
-            // The game window asked. Open over it, also in its fullscreen space.
-            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-            NSApp.activate()
-            response = await panel.begin()
-        }
-        return response == .OK ? panel.url?.path : nil
+        return await panel.beginSheetModal(for: settingsWindow) == .OK ? panel.url?.path : nil
     }
 
     /// The folder of the running session, or of the next one.
@@ -675,7 +667,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         if let settingsWindow, settingsWindow.isVisible {
             return await alert.beginSheetModal(for: settingsWindow) == .alertFirstButtonReturn
         }
-        // The game window asked. Open over it, also in its fullscreen space.
+        // Settings is closed. Open over the game, also in its fullscreen space.
         alert.window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         NSApp.activate()
         return await withCheckedContinuation { continuation in
@@ -750,17 +742,13 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         guard isDisk(disk) else {
             if name != Self.defaultInstance {
                 failStartup("Could not find system.img in Instances/\(name). Choose another guest disk in Settings.")
-            } else if files.fileExists(atPath: applicationSupport.appending(path: "system.img").path) {
-                failStartup("Move the existing VM files with scripts/guest-disk.sh --migrate.")
             } else {
                 failStartup("Could not find the VRChat for Mac disk in Application Support. Run the installer again.")
             }
             return
         }
         guard isDisk(sshKey) else {
-            failStartup(name == Self.defaultInstance
-                ? "The default VM is missing its SSH key. Run scripts/guest-disk.sh --migrate from the original checkout."
-                : "Instances/\(name) is missing its SSH key in ssh/id_ed25519.")
+            failStartup("Instances/\(name) is missing its SSH key in ssh/id_ed25519.")
             return
         }
         if !diskSystemCheckDone {
@@ -1996,7 +1984,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func openSettings() {
         Runtime.shared.showSettings()
     }
-
 
     @objc private func openScreenshots() {
         Runtime.shared.openScreenshots()

@@ -2,7 +2,7 @@
 //! process (`vfm-gpu-executor`) sharing named POSIX shared memory with this
 //! test, which acts as the client; doorbells go over a pipe.
 //!
-//!   R2  triangle through the protocol with the executor in another process
+//!   R2  handshake, arenas and a clean exit with the executor in another process
 //!   P1  synchronous round-trip latency (NOP) for T0 and T1
 //!
 //! SPDX-License-Identifier: MIT
@@ -16,15 +16,10 @@ use std::time::{Duration, Instant};
 use vfm_gpu_executor::{Blobs, Context, Region, shm};
 use vfm_gpu_proto as p;
 
-const SIZE: u32 = 256;
 const ARENA: usize = 4 << 20;
-const VERTICES: [f32; 18] = [0.0, 0.8, 1.0, 0.0, 0.0, 1.0, -0.8, -0.8, 0.0, 1.0, 0.0, 1.0, 0.8, -0.8, 0.0, 0.0, 1.0, 1.0];
 
 fn bytes_of<T: Copy>(v: &T) -> Vec<u8> {
     unsafe { std::slice::from_raw_parts(v as *const T as *const u8, size_of::<T>()) }.to_vec()
-}
-fn h(ty: p::Type, i: u32) -> p::Handle {
-    p::handle_make(ty as u8, 1, i)
 }
 
 struct Client {
@@ -65,67 +60,6 @@ impl Client {
     }
 }
 
-/// Render the reference triangle through the protocol; `kick` makes the
-/// executor run (T0: process in place, T1: doorbell). Returns the pixels.
-fn render_triangle(c: &mut Client, arena: Region, kick: &mut dyn FnMut()) -> Vec<u8> {
-    let src = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/native-triangle/triangle.metal")).unwrap();
-    unsafe { ptr::copy_nonoverlapping(src.as_ptr(), arena.ptr, src.len()) };
-    let mut sync = |c: &mut Client, op: u16, body: Vec<u8>| {
-        let seq = c.push(op, p::F_SYNC, &body);
-        kick();
-        assert_eq!(c.wait_reply(seq), 0, "op {op:#x} failed");
-    };
-    sync(c, p::op::HELLO, bytes_of(&p::Hello { proto_major: 0, proto_minor: 1, reserved: 0, client_features: 0 }));
-    c.push(p::op::ARENA_REGISTER, 0, &bytes_of(&p::ArenaRegister { arena: 0, blob: 1, size: ARENA as u64 }));
-    let lib = h(p::Type::Library, 0);
-    sync(c, p::op::NEW_LIBRARY, bytes_of(&p::NewLibrary { handle: lib, kind: 1, reserved: 0,
-        code: p::MemRef { arena: 0, reserved: 0, offset: 0, length: src.len() as u64 } }));
-    for (i, name) in ["tri_vertex", "tri_fragment"].iter().enumerate() {
-        let mut body = bytes_of(&p::NewFunction { handle: h(p::Type::Function, i as u32), library: lib, name_len: name.len() as u32, reserved: 0 });
-        body.extend_from_slice(name.as_bytes());
-        c.push(p::op::NEW_FUNCTION, 0, &body);
-    }
-    let mut colors = [0u32; 8];
-    colors[0] = p::pixel::BGRA8_UNORM;
-    let pso = h(p::Type::RenderPipeline, 0);
-    sync(c, p::op::NEW_RENDER_PIPELINE, bytes_of(&p::NewRenderPipeline { handle: pso, vertex_function: h(p::Type::Function, 0),
-        fragment_function: h(p::Type::Function, 1), color_formats: colors, depth_format: 0, sample_count: 1 }));
-    let tex = h(p::Type::Texture, 0);
-    sync(c, p::op::NEW_TEXTURE, bytes_of(&p::NewTexture { handle: tex, pixel_format: p::pixel::BGRA8_UNORM, width: SIZE, height: SIZE,
-        usage: p::USAGE_RENDER_TARGET, storage: p::STORAGE_SHARED, reserved: 0 }));
-    let (q, cmd, enc, ev) = (h(p::Type::Queue, 0), h(p::Type::CommandBuffer, 0), h(p::Type::RenderEncoder, 0), h(p::Type::SharedEvent, 0));
-    c.push(p::op::NEW_COMMAND_QUEUE, 0, &bytes_of(&p::NewCommandQueue { handle: q, max_command_buffers: 4 }));
-    c.push(p::op::NEW_SHARED_EVENT, 0, &bytes_of(&p::NewSharedEvent { handle: ev, mirror_slot: 0, reserved: 0 }));
-    c.push(p::op::COMMAND_BUFFER, 0, &bytes_of(&p::CommandBuffer { handle: cmd, queue: q }));
-    let mut re = p::RenderEncoder { handle: enc, command_buffer: cmd, ..Default::default() };
-    re.color[0] = p::ColorAttachment { texture: tex, load_action: p::LOAD_CLEAR, store_action: p::STORE_STORE, clear: [0.1, 0.1, 0.1, 1.0] };
-    c.push(p::op::RENDER_ENCODER, 0, &bytes_of(&re));
-    let mut recs = bytes_of(&p::RecSetPipeline { rec: p::Rec { ty: p::rec::SET_PIPELINE, size: 16, reserved: 0 }, pipeline: pso });
-    let v: Vec<u8> = VERTICES.iter().flat_map(|f| f.to_le_bytes()).collect();
-    recs.extend(bytes_of(&p::RecSetVertexBytes { rec: p::Rec { ty: p::rec::SET_VERTEX_BYTES, size: (16 + v.len()) as u16, reserved: 0 }, index: 0, length: v.len() as u32 }));
-    recs.extend(&v);
-    recs.extend(bytes_of(&p::RecDraw { rec: p::Rec { ty: p::rec::DRAW, size: 40, reserved: 0 }, primitive: p::prim::TRIANGLE, instance_count: 1,
-        vertex_start: 0, vertex_count: 3, base_instance: 0, reserved: 0 }));
-    let mut body = bytes_of(&p::RenderEncode { encoder: enc, record_count: 3, record_bytes: recs.len() as u32 });
-    body.extend(recs);
-    c.push(p::op::RENDER_ENCODE, 0, &body);
-    c.push(p::op::END_ENCODING, 0, &bytes_of(&p::HandleOp { handle: enc }));
-    c.push(p::op::ENCODE_SIGNAL_EVENT, 0, &bytes_of(&p::EncodeSignalEvent { command_buffer: cmd, event: ev, value: 1 }));
-    c.push(p::op::COMMIT, 0, &bytes_of(&p::HandleOp { handle: cmd }));
-    sync(c, p::op::WAIT_EVENT, bytes_of(&p::WaitEvent { event: ev, value: 1, timeout_ns: 5_000_000_000 }));
-    let out = 1 << 20;
-    sync(c, p::op::TEXTURE_READ, bytes_of(&p::TextureRead { texture: tex, x: 0, y: 0, width: SIZE, height: SIZE, bytes_per_row: SIZE * 4,
-        reserved: 0, destination: p::MemRef { arena: 0, reserved: 0, offset: out, length: (SIZE * SIZE * 4) as u64 } }));
-    unsafe { std::slice::from_raw_parts(arena.ptr.add(out as usize), (SIZE * SIZE * 4) as usize) }.to_vec()
-}
-
-/// Pixels well inside the triangle are not the clear colour and the corners are.
-fn triangle_drawn(px: &[u8]) -> bool {
-    let at = |x: u32, y: u32| &px[((y * SIZE + x) * 4) as usize..][..3];
-    let clear = [26u8, 26, 26]; // 0.1 * 255 rounded (BGR)
-    at(128, 140) != clear && at(2, 2) == clear && at(253, 2) == clear
-}
-
 struct Executor {
     child: Child,
     names: [String; 2],
@@ -139,28 +73,37 @@ impl Drop for Executor {
     }
 }
 
-fn spawn() -> (Client, Region, Executor) {
+fn spawn() -> (Client, Executor) {
     // unique per spawn: tests run in parallel threads of one process
     static SPAWNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let tag = format!("{}-{}", std::process::id(), SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    let names = [format!("/vfmg-c-{tag}"), format!("/vfmg-a-{tag}")];
-    let ctrl = shm::map(&names[0], p::CONTROL_BLOB_BYTES as usize, true).expect("create control shm");
-    let arena = shm::map(&names[1], ARENA, true).expect("create arena shm");
+    let prefix = format!("/vfmg-{tag}-");
+    let names = [format!("{prefix}0"), format!("{prefix}1")];
+    let ctrl = shm::create(&names[0], p::CONTROL_BLOB_BYTES as usize).expect("create control shm");
+    shm::create(&names[1], ARENA).expect("create arena shm");
     let child = Command::new(env!("CARGO_BIN_EXE_vfm-gpu-executor"))
-        .args([&names[0], &names[1], &ARENA.to_string()])
+        .args([&names[0], &prefix])
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn executor");
-    (Client { ctrl, head: 0, seq: 0 }, arena, Executor { child, names })
+    (Client { ctrl, head: 0, seq: 0 }, Executor { child, names })
 }
 
 #[test]
-fn r2_triangle_with_executor_in_another_process() {
-    let (mut c, arena, mut exe) = spawn();
+fn r2_executor_in_another_process() {
+    let (mut c, mut exe) = spawn();
     let mut stdin = exe.child.stdin.take().unwrap();
-    let px = render_triangle(&mut c, arena, &mut || stdin.write_all(b"!").unwrap());
-    assert!(triangle_drawn(&px), "triangle not rendered");
+    let mut sync = |op: u16, body: Vec<u8>| {
+        let seq = c.push(op, p::F_SYNC, &body);
+        stdin.write_all(b"!").unwrap();
+        c.wait_reply(seq)
+    };
+    let register = |arena, blob| bytes_of(&p::ArenaRegister { arena, blob, size: ARENA as u64 });
+    assert_eq!(sync(p::op::HELLO, bytes_of(&p::Hello { proto_major: 0, proto_minor: 1, reserved: 0, client_features: 0 })), p::Status::Ok as u32);
+    assert_eq!(sync(p::op::ARENA_REGISTER, register(0, 1)), p::Status::Ok as u32);
+    assert_eq!(sync(p::op::ARENA_REGISTER, register(1, 9)), p::Status::BadMemory as u32, "no such blob");
+    assert_eq!(sync(p::op::ARENA_UNREGISTER, bytes_of(&p::ArenaUnregister { arena: 0, reserved: 0 })), p::Status::Ok as u32);
     // The client going away (doorbell closed) ends the executor cleanly.
     drop(stdin);
     let out = exe.child.wait_with_output_ref();
@@ -193,7 +136,7 @@ fn percentile(v: &mut [Duration], q: f64) -> Duration {
 fn p1_sync_round_trip_latency() {
     const N: usize = 2000;
     // T1: separate process, pipe doorbell, spinning reply wait.
-    let (mut c, _arena, mut exe) = spawn();
+    let (mut c, mut exe) = spawn();
     let mut stdin = exe.child.stdin.take().unwrap();
     let mut t1 = Vec::with_capacity(N);
     for _ in 0..N {
@@ -213,7 +156,7 @@ fn p1_sync_round_trip_latency() {
         }
     }
     let name = format!("/vfmg-p0-{}", std::process::id());
-    let ctrl = shm::map(&name, p::CONTROL_BLOB_BYTES as usize, true).unwrap();
+    let ctrl = shm::create(&name, p::CONTROL_BLOB_BYTES as usize).unwrap();
     shm::unlink(&name);
     let mut ctx = Context::new(ctrl, B(vec![ctrl])).unwrap();
     let mut c0 = Client { ctrl, head: 0, seq: 0 };

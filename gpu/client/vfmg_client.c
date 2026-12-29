@@ -3,7 +3,7 @@
  *
  * Built two ways from this source:
  *  - guest: winemetal.so, the Wine unixlib behind DXMT's winemetal.dll
- *    (transport: virtio-gpu, gpu/client/transport_virtgpu.c);
+ *    (transport: virtio-gpu, gpu/client/guest/transport_virtgpu.c);
  *  - host test loop: a native winemetal.dylib for DXMT's native d3d11.dylib
  *    (transport: named shared memory + pipe to vfm-gpu-executor).
  *
@@ -486,7 +486,7 @@ static uint64_t rd(const uint8_t *p, unsigned w) { uint64_t v = 0; memcpy(&v, p,
 static void wr64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
 
 /* An output the reply will carry, in host order. */
-struct out { void *dst; size_t len; const uint8_t *orig; const struct vfmg_v1_struct *st; uint64_t arena_ptr_fix; };
+struct out { void *dst; size_t len; const struct vfmg_v1_struct *st; };
 struct marshal {
     struct buf extra;
     struct out outs[64];
@@ -562,7 +562,7 @@ static int marshal_field(struct marshal *m, uint8_t *copy, const struct vfmg_v1_
         }
         if (d->kind != VFMG_K_PTR_IN) {
             if (m->nouts == 64) return -1;
-            m->outs[m->nouts++] = (struct out){ src, st->size, NULL, st, 0 };
+            m->outs[m->nouts++] = (struct out){ src, st->size, st };
             m->must_sync = 1;
         }
         wr64(f, REF_INLINE | off);
@@ -596,7 +596,7 @@ static int marshal_field(struct marshal *m, uint8_t *copy, const struct vfmg_v1_
                 wr64(f, ref);
             } else {
                 if (m->nouts == 64) return -1;
-                m->outs[m->nouts++] = (struct out){ src, len, NULL, NULL, 0 };
+                m->outs[m->nouts++] = (struct out){ src, len, NULL };
                 wr64(f, REF_INLINE);                   /* nonzero: present */
             }
         }

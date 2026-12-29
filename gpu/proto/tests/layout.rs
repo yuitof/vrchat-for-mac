@@ -33,30 +33,9 @@ fn c_and_rust_layouts_match() {
         ReplySlot => "vfmg_reply_slot" { done_seq, status, out_len, waiting, data }
         ErrorRecord => "vfmg_error_record" { sticky_status, context_lost, failing_seq, failing_opcode, error_count }
         Msg => "vfmg_msg" { size, opcode, flags, seq, reply_slot, reserved }
-        MemRef => "vfmg_mem_ref" { arena, offset, length }
         Hello => "vfmg_hello" { proto_major, proto_minor, client_features }
         HelloReply => "vfmg_hello_reply" { proto_major, proto_minor, caps_offset, features }
         ArenaRegister => "vfmg_arena_register" { arena, blob, size }
-        NewCommandQueue => "vfmg_new_command_queue" { handle, max_command_buffers }
-        NewBuffer => "vfmg_new_buffer" { handle, length, storage, memory }
-        NewTexture => "vfmg_new_texture" { handle, pixel_format, width, height, usage, storage }
-        NewLibrary => "vfmg_new_library" { handle, kind, code }
-        NewFunction => "vfmg_new_function" { handle, library, name_len }
-        NewRenderPipeline => "vfmg_new_render_pipeline" { handle, vertex_function, fragment_function, color_formats, depth_format, sample_count }
-        NewSharedEvent => "vfmg_new_shared_event" { handle, mirror_slot }
-        CommandBuffer => "vfmg_command_buffer" { handle, queue }
-        ColorAttachment => "vfmg_color_attachment" { texture, load_action, store_action, clear }
-        RenderEncoder => "vfmg_render_encoder" { handle, command_buffer, color }
-        RenderEncode => "vfmg_render_encode" { encoder, record_count, record_bytes }
-        EncodeSignalEvent => "vfmg_encode_signal_event" { command_buffer, event, value }
-        WaitEvent => "vfmg_wait_event" { event, value, timeout_ns }
-        TextureRead => "vfmg_texture_read" { texture, x, y, width, height, bytes_per_row, destination }
-        Rec => "vfmg_rec" { reserved }
-        RecSetPipeline => "vfmg_rec_set_pipeline" { rec, pipeline }
-        RecSetVertexBuffer => "vfmg_rec_set_vertex_buffer" { rec, buffer, offset, index }
-        RecSetVertexBytes => "vfmg_rec_set_vertex_bytes" { rec, index, length }
-        RecSetViewport => "vfmg_rec_set_viewport" { rec, origin_x, origin_y, width, height, znear, zfar }
-        RecDraw => "vfmg_rec_draw" { rec, primitive, instance_count, vertex_start, vertex_count, base_instance }
         VgpuCmd => "vfmg_vgpu_cmd" { index, value, reserved }
         Caps => "vfmg_caps" { magic, size, macos_major, unified_memory, gpu_families, registry_id, max_buffer_length, recommended_working_set, argument_buffers_tier, device_name, reserved }
     };
@@ -107,8 +86,8 @@ fn c_and_rust_layouts_match() {
 
 #[test]
 fn handle_encoding_roundtrips() {
-    let h = handle_make(Type::Buffer as u8, 0x12_3456, 0xdead_beef);
-    assert_eq!(handle_type(h), Type::Buffer as u8);
+    let h = handle_make(0x2a, 0x12_3456, 0xdead_beef);
+    assert_eq!(handle_type(h), 0x2a);
     assert_eq!(handle_gen(h), 0x12_3456);
     assert_eq!(handle_index(h), 0xdead_beef);
 }

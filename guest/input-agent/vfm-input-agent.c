@@ -1,21 +1,21 @@
 /* vfm-input-agent: injects input from the Mac's game windows into the guest X
- * server (XTest). The desktop VM delivers key and pointer reports via
- * virtio-input and connects over vsock for cursor, layout, and clipboard.
- * Older VMMs use the TCP listener and the same eight-byte message format.
+ * server (XTest). Key and pointer reports arrive via virtio-input
+ * (virtio-pointer.h):
  *
- *   [u8 type][u8 down][u16 a][u32 b]   (little-endian)
  *   1 key       X keysym b, pressed if down
  *   2 button    X button a, pressed if down
  *   3 motion    relative: dx = (int16) a, dy = (int16) b
  *   4 position  warp within the focused toplevel window: x = a / 65535, y = b / 65535
  *               (no raw motion, so games reading raw input see no movement)
- *   5 desktop   set the output and desktop to a by b pixels; reply with the
- *               actual width and height as two little-endian u32s, or zero on failure
- *               down=1 requests feature flags in the high bits of the reply
- *   6 cursor    query confinement, native visibility and normalized cursor position
- *               down=1 subscribes: reply with STREAM and the current flags, then send
- *               EVENT | flags whenever they change on this connection
- *   7 layout    configure the output list negotiated with desktop down=2
+ *
+ * The game window connects over vsock for the rest:
+ *
+ *   [u8 type][u8 down][u16 a][u32 b]   (little-endian)
+ *   5 features  down=2: reply with the feature flags
+ *   6 cursor    down=1 subscribes to confinement and native visibility: reply with
+ *               STREAM and the current flags, then send EVENT | flags whenever they
+ *               change on this connection
+ *   7 layout    configure the output list (display-layout.h)
  *   8 clipboard execute an editing shortcut with optional text (clipboard-protocol.h)
  *   9 session   open an evdev session (down=0, token in b) or wait for earlier
  *               evdev reports before an edit (down=1, sequence in b)
@@ -36,8 +36,6 @@
 #include <fcntl.h>
 #include <linux/input.h>
 #include <errno.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -53,12 +51,10 @@
 
 static Display *dpy;
 static int virtual_input = -1;
-static bool use_vsock;
+enum { INPUT_PORT = 7002 };   // vsock (vmm/src/main.rs)
 
 static unsigned char held_keys[256], held_buttons[16];
 static int randr_event = -1;
-static RRMode managed_mode;
-static int randr_error;
 static int xfixes_event = -1;
 static Atom active_window;
 static int (*previous_x_error)(Display *, XErrorEvent *);
@@ -66,7 +62,7 @@ static int (*previous_x_error)(Display *, XErrorEvent *);
 #define INPUT_CURSOR_FEATURE (UINT64_C(1) << 63)
 #define INPUT_CURSOR_STREAM (UINT64_C(1) << 62)
 #define INPUT_CURSOR_EVENT (UINT64_C(1) << 61)
-enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4, CURSOR_POSITION = 8 };
+enum { CURSOR_LOCKED = 1, CURSOR_FREE = 2, CURSOR_VISIBLE = 4 };
 
 struct cursor_stream {
     bool subscribed;
@@ -78,118 +74,6 @@ struct cursor_stream {
 static int ignore_destroyed_window(Display *display, XErrorEvent *event) {
     if (event->error_code == BadWindow) return 0;
     return previous_x_error(display, event);
-}
-
-static int record_randr_error(Display *display, XErrorEvent *event) {
-    (void)display;
-    randr_error = event->error_code;
-    return 0;
-}
-
-/* Use the host display mode for the whole guest desktop. X11 window and
- * pointer changes never request a mode change. */
-static uint64_t set_desktop(uint32_t width, uint32_t height) {
-    if (!width || !height || width > 16384 || height > 16384) return 0;
-    Window root = DefaultRootWindow(dpy);
-    XEvent event;
-    while (randr_event >= 0 && XCheckTypedWindowEvent(dpy, root, randr_event + RRScreenChangeNotify, &event))
-        XRRUpdateConfiguration(&event);
-
-    Screen *screen = DefaultScreenOfDisplay(dpy);
-    int old_w = WidthOfScreen(screen), old_h = HeightOfScreen(screen);
-    if (randr_event < 0 || old_w <= 0 || old_h <= 0) return 0;
-    int min_w, min_h, max_w, max_h;
-    if (!XRRGetScreenSizeRange(dpy, root, &min_w, &min_h, &max_w, &max_h) ||
-        (int)width < min_w || (int)width > max_w || (int)height < min_h || (int)height > max_h)
-        return 0;
-    int w = (int)width, h = (int)height;
-    uint64_t dot_clock = (uint64_t)w * h * 60;
-    if (dot_clock > UINT32_MAX) return 0;
-
-    XRRScreenResources *resources = XRRGetScreenResourcesCurrent(dpy, root);
-    if (!resources) return 0;
-    RRCrtc crtc = resources->ncrtc == 1 ? resources->crtcs[0] : None;
-    XRRCrtcInfo *info = crtc != None ? XRRGetCrtcInfo(dpy, resources, crtc) : NULL;
-    if (!info || info->noutput != 1 || info->x != 0 || info->y != 0 || info->rotation != RR_Rotate_0) {
-        if (info) XRRFreeCrtcInfo(info);
-        XRRFreeScreenResources(resources);
-        return 0;
-    }
-    if (w == old_w && h == old_h && width == info->width && height == info->height) {
-        XRRFreeCrtcInfo(info);
-        XRRFreeScreenResources(resources);
-        return width | ((uint64_t)height << 32);
-    }
-
-    char name[32];
-    int name_len = snprintf(name, sizeof name, "vfm-%dx%d", w, h);
-    XRRModeInfo mode = { .width = w, .height = h, .dotClock = dot_clock,
-                        .hTotal = w, .vTotal = h, .name = name, .nameLength = name_len };
-    RRMode id = None;
-    XRROutputInfo *output = XRRGetOutputInfo(dpy, resources, info->outputs[0]);
-    for (int i = 0; output && i < resources->nmode; i++) {
-        const XRRModeInfo *candidate = &resources->modes[i];
-        if (candidate->width != (unsigned)w || candidate->height != (unsigned)h) continue;
-        for (int j = 0; j < output->nmode; j++) {
-            if (output->modes[j] == candidate->id) id = candidate->id;
-        }
-        if (id != None) break;
-    }
-    if (output) XRRFreeOutputInfo(output);
-    XRRFreeScreenResources(resources);
-    int old_mm_w = WidthMMOfScreen(screen), old_mm_h = HeightMMOfScreen(screen);
-    int mm_w = (int)((int64_t)old_mm_w * w / old_w), mm_h = (int)((int64_t)old_mm_h * h / old_h);
-    XSync(dpy, False);
-    XErrorHandler previous = XSetErrorHandler(record_randr_error);
-    randr_error = 0;
-    int success = 0;
-    int created = id == None;
-    if (created) id = XRRCreateMode(dpy, root, &mode);
-    if (id != None) {
-        if (created) XRRAddOutputMode(dpy, info->outputs[0], id);
-        // Grow the framebuffer first if the new CRTC needs the space. Shrink
-        // it only after the new output fits, including mixed size changes.
-        int stage_w = w > old_w ? w : old_w, stage_h = h > old_h ? h : old_h;
-        if (stage_w != old_w || stage_h != old_h)
-            XRRSetScreenSize(dpy, root, stage_w, stage_h, w > old_w ? mm_w : old_mm_w,
-                             h > old_h ? mm_h : old_mm_h);
-        resources = XRRGetScreenResourcesCurrent(dpy, root);
-        int status = resources && !randr_error
-            ? XRRSetCrtcConfig(dpy, resources, crtc, CurrentTime, 0, 0, id, info->rotation, info->outputs, 1)
-            : RRSetConfigFailed;
-        if (resources) XRRFreeScreenResources(resources);
-        if (status == RRSetConfigSuccess) {
-            if (stage_w != w || stage_h != h)
-                XRRSetScreenSize(dpy, root, w, h, mm_w, mm_h);
-            XSync(dpy, False);
-            success = !randr_error;
-        }
-        if (success) {
-            if (managed_mode != None && managed_mode != id) {
-                XRRDeleteOutputMode(dpy, info->outputs[0], managed_mode);
-                XRRDestroyMode(dpy, managed_mode);
-            }
-            if (managed_mode != id) managed_mode = created ? id : None;
-        } else {
-            if (status == RRSetConfigSuccess) {
-                resources = XRRGetScreenResourcesCurrent(dpy, root);
-                if (resources) {
-                    XRRSetCrtcConfig(dpy, resources, crtc, CurrentTime, 0, 0,
-                                     info->mode, info->rotation, info->outputs, 1);
-                    XRRFreeScreenResources(resources);
-                }
-            }
-            XRRSetScreenSize(dpy, root, old_w, old_h, old_mm_w, old_mm_h);
-            if (created) {
-                XRRDeleteOutputMode(dpy, info->outputs[0], id);
-                XRRDestroyMode(dpy, id);
-            }
-        }
-    }
-    XSync(dpy, False);
-    XSetErrorHandler(previous);
-    XRRFreeCrtcInfo(info);
-    return success ? width | ((uint64_t)height << 32) : 0;
 }
 
 static bool layout_matches(const struct vfm_display *displays, unsigned count, unsigned width, unsigned height) {
@@ -296,6 +180,8 @@ static int focus_rect(int *x, int *y, unsigned *w, unsigned *h) {
     return 0;
 }
 
+// Wine confines Unity's locked pointer to a mapped 1x1 InputOnly window.
+// VRChat draws its menu cursor itself, so both modes can have a hidden X cursor.
 static bool is_clip_window(const XWindowAttributes *a) {
     return a->class == InputOnly && a->override_redirect && a->map_state == IsViewable &&
            a->width == 1 && a->height == 1;
@@ -315,33 +201,6 @@ static uint8_t free_cursor_flags(void) {
         XFree(image);
     }
     return flags;
-}
-
-static uint64_t cursor_state(void) {
-    Window root = DefaultRootWindow(dpy), pointer_root, child;
-    int px, py, local_x, local_y;
-    unsigned mask;
-    if (!XQueryPointer(dpy, root, &pointer_root, &child, &px, &py, &local_x, &local_y, &mask))
-        return INPUT_CURSOR_FEATURE;
-
-    XWindowAttributes attributes;
-    // Wine confines Unity's locked pointer to a mapped 1x1 InputOnly window.
-    // VRChat draws its menu cursor itself, so both modes can have a hidden X cursor.
-    if (child != None && XGetWindowAttributes(dpy, child, &attributes) &&
-        is_clip_window(&attributes))
-        return INPUT_CURSOR_FEATURE | CURSOR_LOCKED;
-
-    uint64_t reply = INPUT_CURSOR_FEATURE | free_cursor_flags();
-
-    int x, y;
-    unsigned w, h;
-    if (!focus_rect(&x, &y, &w, &h) && px >= x && py >= y &&
-        (unsigned)(px - x) < w && (unsigned)(py - y) < h) {
-        uint64_t normalized_x = (uint64_t)(px - x) * 65536 / w;
-        uint64_t normalized_y = (uint64_t)(py - y) * 65536 / h;
-        reply |= CURSOR_POSITION | (normalized_x << 16) | (normalized_y << 32);
-    }
-    return reply;
 }
 
 static bool write_all(int connection, const uint8_t *data, size_t length) {
@@ -594,35 +453,27 @@ static bool handle(int connection, struct cursor_stream *stream, const uint8_t m
     uint16_t a = m[2] | m[3] << 8;
     uint32_t b = m[4] | m[5] << 8 | m[6] << 16 | (uint32_t)m[7] << 24;
     switch (m[0]) {
-    case 1: case 2: case 3: case 4:
-        if (use_vsock) return false;
-        inject_input(m[0], m[1] != 0, a, b);
-        return true;
     case VFM_VIRTIO_INPUT_SESSION:
-        if (!use_vsock || virtual_input < 0 || a || !b) return false;
+        if (a || !b) return false;
         if (m[1] == 1) return stream->input_session && wait_for_input(stream, b);
         if (m[1] != 0 || stream->input_session) return false;
         stream->input_session = b;
         return reply_u64(connection, VFM_VIRTIO_INPUT_FEATURE);
     case 5: {
-        if (m[1] == 2) {
-            uint64_t features = INPUT_CURSOR_FEATURE | VFM_LAYOUT_FEATURE;
-            if (vfm_clipboard_available()) features |= VFM_CLIPBOARD_FEATURE;
-            if (virtual_input >= 0) features |= VFM_VIRTIO_INPUT_FEATURE;
-            return reply_u64(connection, features);
-        }
-        uint64_t desktop = set_desktop(a, b);
-        return reply_u64(connection, desktop | (m[1] == 1 ? INPUT_CURSOR_FEATURE : 0));
+        if (m[1] != 2) return false;
+        uint64_t features = INPUT_CURSOR_FEATURE | VFM_LAYOUT_FEATURE | VFM_VIRTIO_INPUT_FEATURE;
+        if (vfm_clipboard_available()) features |= VFM_CLIPBOARD_FEATURE;
+        return reply_u64(connection, features);
     }
     case 6:
-        if (m[1] != 1) return reply_u64(connection, cursor_state());
+        if (m[1] != 1) return false;
         if (!stream->subscribed) watch_cursor(true);
         stream->subscribed = true;
         stream->clip = find_clip_window();
         stream->flags = stream->clip != None ? CURSOR_LOCKED : free_cursor_flags();
         return reply_u64(connection, INPUT_CURSOR_FEATURE | INPUT_CURSOR_STREAM | stream->flags);
     default:
-        return true;
+        return false;
     }
 }
 
@@ -681,34 +532,11 @@ static void serve(int connection) {
     vfm_clipboard_cancel();
 }
 
-static bool boot_uses_vsock(void) {
-    FILE *file = fopen("/proc/cmdline", "r");
-    if (!file) return false;
-    char arg[4096];
-    bool found = false;
-    while (fscanf(file, "%4095s", arg) == 1) {
-        if (!strcmp(arg, "vfm.virtio_input")) { found = true; break; }
-    }
-    fclose(file);
-    return found;
-}
-
-static int input_listener(int port) {
-    int ls = socket(use_vsock ? AF_VSOCK : AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+static int input_listener(void) {
+    int ls = socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (ls < 0) return -1;
-    int bound;
-    if (use_vsock) {
-        struct sockaddr_vm sa = { .svm_family = AF_VSOCK, .svm_port = (unsigned)port,
-                                  .svm_cid = VMADDR_CID_ANY };
-        bound = bind(ls, (struct sockaddr *)&sa, sizeof sa);
-    } else {
-        const int one = 1;
-        setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port),
-                                  .sin_addr.s_addr = htonl(INADDR_ANY) };
-        bound = bind(ls, (struct sockaddr *)&sa, sizeof sa);
-    }
-    if (!bound && !listen(ls, 1)) return ls;
+    struct sockaddr_vm sa = { .svm_family = AF_VSOCK, .svm_port = INPUT_PORT, .svm_cid = VMADDR_CID_ANY };
+    if (!bind(ls, (struct sockaddr *)&sa, sizeof sa) && !listen(ls, 1)) return ls;
     close(ls);
     return -1;
 }
@@ -732,13 +560,9 @@ int main(int argc, char **argv) {
         return ok ? 0 : 1;
     }
     vfm_clipboard_init(dpy, xfixes_event, reply_clipboard);
-    int port = argc > 1 ? atoi(argv[1]) : 7002;
-    use_vsock = boot_uses_vsock();
-    if (use_vsock) {
-        virtual_input = open(VFM_VIRTIO_INPUT_DEVICE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (virtual_input < 0) { perror("vfm-input-agent: open virtio-input"); return 1; }
-    }
-    int ls = input_listener(port);
+    virtual_input = open(VFM_VIRTIO_INPUT_DEVICE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (virtual_input < 0) { perror("vfm-input-agent: open virtio-input"); return 1; }
+    int ls = input_listener();
     if (ls < 0) { perror("vfm-input-agent: listen"); return 1; }
     struct pollfd idle[] = {{ .fd = ls, .events = POLLIN },
                             { .fd = ConnectionNumber(dpy), .events = POLLIN },
@@ -758,13 +582,9 @@ int main(int argc, char **argv) {
         socklen_t peer_size = sizeof peer;
         int c = accept(ls, (struct sockaddr *)&peer, &peer_size);
         if (c < 0) continue;
-        if (use_vsock && (peer_size != sizeof peer || peer.svm_cid != VMADDR_CID_HOST)) {
+        if (peer_size != sizeof peer || peer.svm_cid != VMADDR_CID_HOST) {
             close(c);
             continue;
-        }
-        if (!use_vsock) {
-            const int one = 1;
-            setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
         }
         struct timeval timeout = { .tv_sec = 1 };
         setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);

@@ -52,6 +52,10 @@ No SteamAC code or headers are used.
 **Consequences.** Most creations are asynchronous, so fewer round trips. The host needs per-type
 tables and per-opcode validators, which is more code but auditable and fuzzable.
 
+**Amendment (2026-12-29).** The proof of concept's own object and render opcodes are removed. DXMT's
+calls (protocol v1) had replaced them, no released client sent them, and an untrusted guest could
+still reach them.
+
 ## ADR-0004: Executor in a separate, sandboxed host process (accepted; implemented by ADR-0015)
 
 **Context.** DXMT exposes GPU virtual addresses to its front end, and those are written into argument
@@ -450,6 +454,8 @@ The current launcher and loopback endpoints serve one running instance.
 instance the launcher boots, from the next launch. The launcher passes the name to its helper scripts
 in `VFM_INSTANCE`. One instance still runs at a time.
 
+**Amendment (2026-12-29).** The migration is gone. Every release since v0.1.0 uses this layout.
+
 ## ADR-0025: Register proton-dxmt before Steam starts (requested by the project owner, 2026-12-15)
 
 **Context.** `proton-dxmt` is derived from Steam's Proton Experimental by hard links, with DXMT and
@@ -834,7 +840,7 @@ in whoever scans it.
 
 **Consequences.** The screenshots go stale when the windows change: run `capture.sh` after
 changing what first-run Settings or the sign-in window show. It needs Screen Recording permission
-for the terminal and a Mac left alone for about half a minute. Settings shows the capturing Mac's
+for the terminal. Its windows stay behind the others (since 2026-12-29). Settings shows the capturing Mac's
 chip, core count and memory. Update the guide's published date when its content changes. The Pages
 workflow checks local references in every HTML page.
 
@@ -1026,6 +1032,10 @@ forward and the guest opens no TCP input listener. The guest agent
 retains the legacy TCP listener when booted by an older VMM without the
 virtio-input kernel flag. [Pinned libkrun vsock listener setup, f6f5811a](../external/libkrun/src/devices/src/virtio/vsock/muxer_thread.rs#L229)
 [Measurements](measurements/2026-12-22-virtio-window-input.md)
+
+**2026-12-29:** the TCP listener is gone, with the single-display request and the cursor query that
+only VMMs before v0.1.3 used. The app updates a disk that has another version's system before it
+starts it, so an agent never meets such a VMM.
 
 ## ADR-0044 — Release game input when system UI takes it
 
@@ -2175,7 +2185,9 @@ the play time or copies screenshots. **Help → Screenshots Folder** opens the f
 and the launcher knows which folder it is.
 
 - **Version 0.1.5 was released with them.** An update removes the widgets with the old app. The folder `Application Support/VRChat for Mac/Widgets` stays, with the
-  play time and copies of up to 30 screenshots, until the app is uninstalled. `uninstall.sh` and the cask still remove what those versions left.
+  play time and copies of up to 30 screenshots, until that folder is deleted with the guest disks. `uninstall.sh` and the cask no longer mention the widgets
+  (requested by the project owner, 2026-12-29), so what macOS keeps for them stays: `~/Library/Containers/org.vfm.launcher.widgets`, the folder of the same name in
+  `Application Scripts`, and the viewer's preferences and window state.
 - **The photos stay in the repository's history** and in the releases up to 0.1.5, under CC BY-SA 4.0 with their credits.
 
 ## ADR-0071 — One page for the guide (requested by the project owner, 2026-12-29)
@@ -2185,10 +2197,11 @@ and the launcher knows which folder it is.
 **Decision.** `site/guide.html` is the whole guide and is called **Install VRChat for Mac**.
 
 - **It follows the installation in five numbered steps,** from the installer to the first sign-in in VRChat.
-- **Each setting is explained where it appears:** the four of the first launch under the picture of their window, and the others in one section after
-  the steps. A setting that is added, renamed or removed in the app has to change there too.
-- **Only what most people need comes after that:** a few problems, and how to remove the app. How the app works, the installer's options and building from
-  source are for developers, and are in the README and `docs/`. The home page answers the common questions.
+- **Each setting is explained where it appears:** the four of the first launch under the picture of their window, and the others first in
+  Help and more. A setting that is added, renamed or removed in the app has to change there too.
+- **Everything else is in one section right after the steps, Help and more** (requested by the project owner, 2026-12-29): the other settings, the camera,
+  removing the app and a few problems, in a few lines each. How the app works, the installer's options, building from source and the license are for
+  developers, and are in the README and `docs/`. The home page answers the common questions.
 - **Old links go on working,** as in ADR-0065. The anchors `open-anyway`, `accessibility` and `first-launch` are on the page. Do not remove them.
   The other two pages were online for less than a day, so nothing leads on from them.
 - **There is still no build step.** `scripts/check-site.py` finds broken links and anchors, and links to documents on GitHub.
@@ -2240,7 +2253,7 @@ otherwise. Parallels Desktop has none, and leaves its virtual machines on the Ma
 longer carries it. Homebrew's commands stay as they are.
 
 **Consequences.** Dragging the app to the Trash leaves the guest disks, which can take many gigabytes, and the app cannot say so at that moment. The guide
-shows the folder to remove with it.
+shows the folder to remove with it, and the command of `uninstall.sh` for people who installed with Terminal.
 
 ## ADR-0075 — The look of Quit & Reopen, and a stop button for a new disk (requested by the project owner, 2026-12-29)
 
@@ -2355,8 +2368,8 @@ warnings below 3 (guest) and 20 (Mac).
 - **16 GB are 14.9 GiB.** Linux, Steam, Proton and VRChat take 10 GiB without VRChat's cache, and updates needed up to 3.4 GiB.
 - With 60 GB free, the default is still 48. That is less than the 48 GiB of before, and holds the 44 GiB (47.2 GB) that
   ADR-0051 counted.
-- The picture of the first launch on the website still says 64 GiB, as version 0.1.5 does. Take it again with the release that
-  has this (`tools/guide-screenshots/capture.sh`).
+- The picture of the first launch on the website shows this window with version 0.1.6, the release after 0.1.5. If that release gets another number, take
+  it again (`tools/guide-screenshots/capture.sh VERSION`).
 
 **[V]** (2026-12-29) `install.sh --disk-only --capacity 20` made a disk of 20,000,538,624 bytes. In a VM on it, with 1.2 GB used,
 limits of 20 GB, 16 GB, 5 GB and 16 GiB left 17.5, 14.8, 3.8 and 16.0 GB free. A limit of 100 GB extended the disk to

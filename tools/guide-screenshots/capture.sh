@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: MIT
 # Captures the launcher windows shown in the website's install guide into site/guide/.
 # Compiles copies of app/*.swift with Driver.swift, which opens each window with sample data.
-# Windows appear on screen for about half a minute. The terminal needs Screen Recording
+# Windows appear behind the others for a few seconds. The terminal needs Screen Recording
 # permission (System Settings → Privacy & Security). Needs cwebp (brew install webp).
+#
+#   tools/guide-screenshots/capture.sh [VERSION]   VERSION is the one Settings shows, for pictures
+#                                                  before a release. The latest release's without it.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 output="$root/site/guide"
@@ -32,7 +35,7 @@ cp "$root/app/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string org.vfm.guide-screenshots "$app/Contents/Info.plist"
 plutil -replace CFBundleExecutable -string GuideScreenshots "$app/Contents/Info.plist"
 # Settings shows the version: the latest release's, as readers have it.
-version=$(git -C "$root" describe --tags --abbrev=0 --match 'v*' 2>/dev/null) &&
+version=${1:-$(git -C "$root" describe --tags --abbrev=0 --match 'v*' 2>/dev/null)} && [ -n "$version" ] &&
     plutil -replace CFBundleShortVersionString -string "${version#v}" "$app/Contents/Info.plist"
 swiftc -O -target arm64-apple-macos26.0 -parse-as-library \
     -import-objc-header "$root/app/Notifications.h" \

@@ -116,8 +116,8 @@ The following design applies to the standalone app (M15).
   by reference across processes, and the remaining copy is the app's composition pass, which is
   avoidable for a full-window game by presenting the IOSurface directly. Measure in M15/M18.
 - The guest desktop (Steam UI) uses the ordinary virtio-gpu 2D/blob scanout through libkrun's display
-  backend in this design. The development launcher currently embeds the existing Xvnc desktop
-  over the loopback-only RFB forward. See ADR-0021.
+  backend in this design. The guest currently shows it on Xvnc, which a VNC client on the Mac can
+  open through the VMM's loopback-only forward. See ADR-0021.
 
 ### 3.3 Memory
 
@@ -207,7 +207,6 @@ stay on the ext4 disk. Run `scripts/test-storage.sh` to measure a candidate volu
   recenters the Mac pointer in response to relative motion delivered to the focused game view.
   While the view is focused, the guest sends an initial cursor state and pushes changes on the
   input connection. The agent watches the Wine clip window and XFixes display-cursor events.
-  The pre-subscription query protocol remains available for older installations.
 - **Clipboard:** Explicit Copy, Cut and Paste shortcuts in the focused native game window share
   UTF-8 text over the existing input connection. The guest uses the X11 clipboard
   selection, and the Mac uses the general pasteboard. See ADR-0026.

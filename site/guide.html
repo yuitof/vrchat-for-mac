@@ -60,13 +60,12 @@
       <li>16&nbsp;GB of available storage space. 60&nbsp;GB or more is best</li>
       <li>A Steam account</li>
     </ul>
-    <p>So far, only a Mac with an M1&nbsp;Max chip has been tested. VR headsets aren’t supported.</p>
 
     <h2 id="installer">1. Install the app</h2>
     <ol>
       <li><a href="https://github.com/yuitof/vrchat-for-mac/releases/latest/download/VRChat-for-Mac.pkg">Download the installer</a>, then open it. It’s about 300&nbsp;MB.</li>
       <li id="open-anyway">
-        <p>macOS says “Not Opened,” because the installer isn’t notarized by Apple. Click Done.</p>
+        <p>When macOS blocks it, click Done.</p>
       </li>
       <li>
         <p>Choose Apple menu &gt; System Settings, click Privacy &amp; Security, then scroll down and click Open Anyway. Only do this if you downloaded the installer from this website or the project’s GitHub releases.</p>
@@ -75,31 +74,29 @@
       <li>Confirm, then enter your Mac password or use Touch&nbsp;ID.</li>
       <li>In the installer, click Continue, then click Install. This takes about a minute.</li>
     </ol>
-    <p>If the installer says that VRChat for Mac wasn’t installed, fix what it lists, then open it again.</p>
 
     <h3 id="command">Or install with a command</h3>
-    <p>macOS doesn’t block these. Enter one of them in Terminal instead of using the installer. With <a href="https://brew.sh">Homebrew</a>:</p>
+    <p>Enter one of these in Terminal instead of using the installer. With <a href="https://brew.sh">Homebrew</a>:</p>
     <pre><code>brew install --cask yuitof/tap/vrchat-for-mac</code></pre>
     <p>Without Homebrew:</p>
     <pre><code>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/install.sh | sh</code></pre>
 
     <h2 id="first-launch">2. Choose your settings</h2>
-    <p>Open VRChat from the Applications folder. The first time, it shows these settings. They’re already chosen for your Mac, so if you’re not sure, just click Launch VRChat.</p>
+    <p>Open VRChat from the Applications folder. The first time, it shows these settings. They’re optimized for your Mac. You can leave them as they are and click Launch VRChat.</p>
     <img class="window-shot app-window" src="guide/settings-first-run.webp" width="530" height="540" alt="The settings before the first launch, with the Launch VRChat button.">
-    <p>VRChat runs in a virtual machine, which is like a small computer inside your Mac. The settings call it the guest.</p>
     <dl class="settings">
       <dt>Maximum data capacity</dt>
-      <dd>The most storage space that Steam, VRChat and the worlds you visit can take. It’s only used as it fills up. If your Mac is nearly full, choose less, but at least 16&nbsp;GB.</dd>
+      <dd>The most storage space that Steam, VRChat and the worlds you visit can take. It’s only used as it fills up. If your Mac has room, choose at least 48&nbsp;GB. With less, the worlds that VRChat keeps can fill the disk. The minimum is 16&nbsp;GB.</dd>
       <dt>CPU cores</dt>
-      <dd>How many of your Mac’s processor cores VRChat can use.</dd>
+      <dd>How many of your Mac’s processor cores the virtual machine can use.</dd>
       <dt>Guest memory</dt>
-      <dd>The most memory VRChat can use. macOS keeps what VRChat doesn’t use.</dd>
+      <dd>The most memory the virtual machine can use. macOS keeps what it doesn’t use.</dd>
       <dt>Save to</dt>
       <dd>The folder on your Mac for the photos you take in VRChat.</dd>
     </dl>
 
     <h2 id="accessibility">3. Allow Accessibility access</h2>
-    <p>This lets VRChat give the pointer back when you open Mission Control or Spotlight, or switch apps.</p>
+    <p>This lets you use the pointer outside VRChat while it’s open.</p>
     <ol>
       <li>
         <p>When macOS asks, click Open System Settings.</p>
@@ -112,7 +109,7 @@
     <h2 id="sign-in">4. Sign in to Steam</h2>
     <p>Enter your Steam account name and password, or scan the QR code with the Steam Mobile app.</p>
     <img class="window-shot app-window" src="guide/sign-in.webp" width="410" height="536" alt="The Steam Sign-In window with a password form and a sample QR code.">
-    <p>Keep Remember me selected to stay signed in. If Steam asks for a Steam Guard code, enter it, then click Verify.</p>
+    <p>If Steam asks for a Steam Guard code, enter it, then click Verify.</p>
 
     <h2 id="play">5. Start playing</h2>
     <ol>
@@ -123,8 +120,9 @@
     </ol>
     <p>That’s it. The next time, just open VRChat. The app updates itself, and Steam updates VRChat.</p>
 
-    <h2 id="settings">Settings you can change later</h2>
-    <p>While VRChat is open, press Command-Comma. Settings has everything from step 2, and these:</p>
+    <h2 id="help">Help and more</h2>
+
+    <h3 id="settings">Settings you can change later</h3>
     <dl class="settings">
       <dt>Echo suppression</dt>
       <dd>Keeps the game’s own sound out of your microphone.</dd>
@@ -133,25 +131,24 @@
       <dt>Automatically adjust volume</dt>
       <dd>Keeps your voice at an even volume.</dd>
       <dt>Camera quality</dt>
-      <dd>How sharp and smooth your Mac’s camera is in VRChat’s Selfie Expression.</dd>
+      <dd>How sharp and smooth your Mac’s camera is in VRChat’s Selfie Expression. High quality gives your Mac more to process, and doesn’t guarantee better body tracking, because tracking doesn’t always need a high resolution.</dd>
       <dt>Disk to use</dt>
-      <dd>Steam and VRChat are on a virtual disk, called a guest disk. Choose New Disk to add another one, for example for a second Steam account.</dd>
+      <dd>Choose New Disk to add another disk, for example for a second Steam account.</dd>
       <dt>vCPU QoS</dt>
       <dd>Prefers your Mac’s fastest processor cores for VRChat. Leave it on.</dd>
     </dl>
-    <p>Changes are saved as you make them. Microphone and camera settings work right away. For the others, click Quit &amp; Reopen when it appears, or just wait until the next time you open VRChat.</p>
+    <p>Some settings are applied after you restart VRChat.</p>
 
-    <h2 id="problems">If something goes wrong</h2>
-    <ul>
-      <li><em>VRChat doesn’t start:</em> Check your internet connection, then click Try Again in the alert.</li>
-      <li><em>The pointer is stuck:</em> Press Shift-Command-Escape, then <a href="#accessibility">allow Accessibility access</a>.</li>
-      <li><em>Others can’t hear you:</em> Check the microphone in VRChat’s own settings, and lower its threshold there.</li>
-      <li><em>The disk is almost full:</em> Choose VRChat &gt; Clear Cache in the menu bar, or raise the maximum data capacity in Settings.</li>
-      <li><em>The game is slow:</em> Make the window smaller. A new world is slowest on the first visit.</li>
-    </ul>
-    <p>For anything else, <a href="https://github.com/yuitof/vrchat-for-mac/issues">report it on GitHub</a>. The logs in the Help menu show what happened. Issues are public, so remove personal information from logs first.</p>
+    <h3 id="camera">Use your camera</h3>
+    <p>With Selfie Expression, your avatar follows your face. You can use your Mac’s camera, a camera you connect, or your iPhone.</p>
+    <ol>
+      <li>In VRChat, go to Settings &gt; Tracking &amp; IK &gt; Change Webcam Device, then choose a camera whose name starts with “Mac:”.</li>
+      <li>Turn on Selfie Expression.</li>
+      <li>When macOS asks, allow VRChat to use the camera.</li>
+    </ol>
+    <p>If your camera isn’t in the list, connect it, then quit VRChat and open it again.</p>
 
-    <h2 id="remove">Remove VRChat for Mac</h2>
+    <h3 id="remove">Remove VRChat for Mac</h3>
     <ol>
       <li>Quit VRChat, then drag it from the Applications folder to the Trash.</li>
       <li>In the Finder, choose Go &gt; Go to Folder, enter <code>~/Library/Application Support</code>, then drag the VRChat for Mac folder to the Trash. It has Steam and VRChat, and can take up many gigabytes.</li>
@@ -160,6 +157,16 @@
     <p>If you plan to install the app again, skip step 2 to keep your Steam sign-in and VRChat. Your photos stay on your Mac.</p>
     <p>If you used Homebrew, enter this instead:</p>
     <pre><code>brew uninstall --zap --cask vrchat-for-mac</code></pre>
+    <p>If you used the command without Homebrew, enter this instead. It deletes the app for good, without the Trash, and asks before it also deletes Steam and VRChat:</p>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/yuitof/vrchat-for-mac/main/uninstall.sh | sh</code></pre>
+
+    <h3 id="problems">If something goes wrong</h3>
+    <ul>
+      <li><em>VRChat doesn’t start:</em> Check your internet connection, then click Try Again in the alert.</li>
+      <li><em>The pointer is stuck:</em> Press Shift-Command-Escape, then <a href="#accessibility">allow Accessibility access</a>.</li>
+      <li><em>The disk is almost full:</em> Choose VRChat &gt; Clear Cache in the menu bar, or raise the maximum data capacity in Settings.</li>
+    </ul>
+    <p>For anything else, <a href="https://github.com/yuitof/vrchat-for-mac/issues">report it on GitHub</a>. The logs in the Help menu show what happened. Issues are public, so remove personal information from logs first.</p>
     <div class="published">Published Date: December 29, 2026</div>
   </main>
   <footer class="footer">

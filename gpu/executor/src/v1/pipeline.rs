@@ -383,7 +383,7 @@ mod tests {
             funcs: table.as_ptr(),
         };
         let name = format!("/vfm-compile-{}", std::process::id());
-        let ctrl = shm::map(&name, p::CONTROL_BLOB_BYTES as usize, true).unwrap();
+        let ctrl = shm::create(&name, p::CONTROL_BLOB_BYTES as usize).unwrap();
         shm::unlink(&name);
         let _mapping = shm::Mapping(ctrl);
         let mut ctx = Context::new(ctrl, NoBlobs).unwrap();
