@@ -233,8 +233,8 @@ After that, the game window remembers its size, position, and fullscreen mode be
 To open Settings during the game, choose **Settings…** in the game's app menu (Command-comma). It is a window of its
 own, in front of the game, which gets no keyboard or mouse input meanwhile. Each change is saved at once, and a typed
 number with Return or when you leave its field. The microphone's switches and the camera's quality change the running
-game too. The other settings are used when VRChat reopens. When you change one, Settings asks whether to
-**Quit & Reopen** now or **Later**. Guest memory is a limit: the VM takes only what VRChat uses, and macOS
+game too. The other settings are used when VRChat reopens. **Quit & Reopen** appears while the
+running session has older ones. Guest memory is a limit: the VM takes only what VRChat uses, and macOS
 gets back what it frees. If the Mac does not have the space for a disk's capacity, a message says how much fits.
 Before the first launch, Settings has only the disk's capacity, CPU cores, memory and screenshots folder. The
 first launch uses the `default` disk.

@@ -202,8 +202,6 @@ final class SettingsDraft: ObservableObject {
     @Published var audio: AudioSettings { didSet { error = nil } }
     @Published private(set) var error: String?
     @Published private(set) var applying = false
-    /// The settings that the form asks to reopen VRChat for. Each is asked about once, when it changes (ADR-0075).
-    @Published var asksToReopenFor: [String] = []
     private let actions: any SettingsActions
     private let savesAtOnce: Bool
 
@@ -280,8 +278,6 @@ final class SettingsDraft: ObservableObject {
         if !keepsMemory { memoryText = String(configuration.memoryGiB) }
         if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
         if audio == old.audio { audio = new.audio }
-        let changed = new.waitingForReopening.filter { !old.waitingForReopening.contains($0) }
-        if savesAtOnce, new.canReopen, !changed.isEmpty { asksToReopenFor = changed }
     }
 
     private static func number(_ text: String) -> Int? { Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
@@ -414,7 +410,7 @@ final class SettingsDraft: ObservableObject {
     func showGuestDiskLog() { Task { await actions.showGuestDiskLog() } }
 
     func quitAndReopen() {
-        // The question may follow a number that was corrected, and that one is saved.
+        // About a number that was corrected and saved before.
         error = nil
         takeNumbers()
         // A number that was not possible needs a look first.
@@ -802,14 +798,6 @@ struct SettingsForm: View {
             } message: {
                 Text(draft.diskFailure?.reason ?? "")
             }
-            // Apple's question and words for an app that cannot use a new permission yet (ADR-0075).
-            .alert("VRChat will not use the new \(draft.asksToReopenFor.map { "“\($0)”" }.formatted(.list(type: .and))) \(draft.asksToReopenFor.count == 1 ? "setting" : "settings") until it is quit.",
-                   isPresented: Binding { !draft.asksToReopenFor.isEmpty && draft.newDisk == nil } set: { if !$0 { draft.asksToReopenFor = [] } }) {
-                Button("Quit & Reopen", action: draft.quitAndReopen)
-                Button("Later", role: .cancel) {}
-            } message: {
-                Text("You can choose to quit VRChat now, or do it on your own later.")
-            }
             .sheet(isPresented: Binding { draft.newDisk != nil } set: { if !$0 { draft.newDisk = nil } }) {
                 NewDiskSheet(draft: draft)
             }
@@ -890,16 +878,37 @@ struct SettingsForm: View {
         } else if draft.error != nil || !snapshot.waitingForReopening.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 errorText
-                // After Later, and while VRChat starts.
-                if !snapshot.waitingForReopening.isEmpty {
-                    Text("When VRChat reopens: \(snapshot.waitingForReopening.formatted(.list(type: .and)))")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                if !snapshot.waitingForReopening.isEmpty { reopening }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            // The text is under the sections' titles, and the button under the edge of their rows.
+            .padding(.leading, 30)
+            .padding(.trailing, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
+        }
+    }
+
+    /// The words are macOS's for a new permission, and those of Feedback Assistant. The button has the look that macOS gives
+    /// the main action of a sheet or an alert (ADR-0075).
+    private var reopening: some View {
+        let settings = snapshot.waitingForReopening
+        let changes = settings.count == 1 ? "this change" : "these changes"
+        return HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(snapshot.canReopen ? "Quit VRChat for \(changes) to take effect."
+                    : "\(changes.prefix(1).uppercased())\(changes.dropFirst()) will take effect next time you open VRChat.")
+                Text(settings.formatted(.list(type: .and)))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if snapshot.canReopen {
+                Button(action: draft.quitAndReopen) { DefaultLabel("Quit & Reopen") }
+                    .modifier(GlassButton(isDefault: true))
+                    .fixedSize()
+            }
         }
     }
 

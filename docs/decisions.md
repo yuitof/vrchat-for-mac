@@ -2151,7 +2151,7 @@ Publish both together. The camera is not in those releases either, which the pag
 
 ## ADR-0072 — Settings are saved at once, without Apply and Reset (requested by the project owner, 2026-12-29)
 
-*ADR-0075 replaces the button at the bottom with a question.*
+*ADR-0075 changes the look and the words of Quit & Reopen.*
 
 **Context.** The Settings window had Apply, a question after it, and Reset. The owner asked how Apple would do it. System Settings saves
 each change as it is made. It has no button that resets everything, and macOS offers to quit and reopen an app that has to start again
@@ -2195,7 +2195,7 @@ longer carries it. Homebrew's commands stay as they are.
 **Consequences.** Dragging the app to the Trash leaves the guest disks, which can take many gigabytes, and the app cannot say so at that moment. The guide
 shows the folder to remove with it.
 
-## ADR-0075 — Reopening is a question, and a new disk has a stop button (requested by the project owner, 2026-12-29)
+## ADR-0075 — The look of Quit & Reopen, and a stop button for a new disk (requested by the project owner, 2026-12-29)
 
 **Context.** The owner doubted that Quit & Reopen at the bottom of Settings and the way a new disk is created are Apple's way, and asked to
 verify both. Compared with Apple's Human Interface Guidelines and the interface texts in macOS 26.6:
@@ -2210,13 +2210,16 @@ verify both. Compared with Apple's Human Interface Guidelines and the interface 
   actions. Apple's print dialog still has Add Printer in its pop-up menu of printers.
 
 **Decision.**
-- **Settings asks when a setting changes that VRChat has to reopen for,** in macOS's words, with **Quit & Reopen** and **Later**. It asks once for each
-  setting, not again while it waits. The button at the bottom is gone. After Later, and while VRChat starts, one line names what waits.
+- **Quit & Reopen stays at the bottom of Settings.** A question at each change, like macOS's, was built and tried. The owner preferred the button, but not
+  its look.
+- **It looks like the main button of macOS's sheets and alerts:** a blue capsule, at the end of the bar. The guidelines give the accent color to the main
+  action of a view, and this is the only one. Beside it is "Quit VRChat for this change to take effect.", close to macOS's own words, and
+  the settings' names in small gray text under it. While VRChat starts there is no button, and the text says that the change takes effect next time.
 - **The button that stops a new disk is beside its progress,** like in the Finder's copies, and no longer in the menu. A ring shows how much is
   downloaded. The other steps have a spinner, because nothing says how long they take.
 - **New Disk… and Delete… stay in the menu of disks,** although the guidelines prefer another control for actions. New Disk… is like Add Printer.
 
-**Consequences.** Changing several settings asks several times, as macOS does. A number that is saved because the window closes is not asked about.
-**[V]** In a preview with sample data (2026-12-29): the question for memory, capacity, CPU cores and QoS, no second question for one that
-waits, both of its buttons, the stop button, the ring and the spinner; and the ring's numbers from curl's recorded output. **[U]** A real session and a real
+**Consequences.** No Apple window with such a button at the bottom was found, so the place is ours and only the look is Apple's.
+**[V]** In a preview with sample data (2026-12-29): the button for one and for several settings, light and dark, without it while VRChat starts, and a click on
+it; the stop button, the ring and the spinner; and the ring's numbers from curl's recorded output. **[U]** A real session and a real
 download.
