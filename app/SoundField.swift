@@ -22,8 +22,8 @@ struct SoundField<Controls: View>: View {
         VStack(spacing: Self.inset) {
             HStack(spacing: Self.inset) { controls }
             SoundBars(levels: levels, isRunning: isOpen)
-                // 285 points are left. Of the 48 bars and 47 spaces, each then gets 3.
-                .padding(.horizontal, 13.5)
+                // 281 points are left, for 22 bars and the spaces between them.
+                .padding(.horizontal, 15.5)
                 .padding(.top, 1)
                 .padding(.bottom, 10)
         }
@@ -35,14 +35,20 @@ struct SoundField<Controls: View>: View {
 }
 
 /// The microphone's sound as the game gets it. Each bar is a pitch, from low at the left to high at the right, and grows up and
-/// down from the middle. It is white while its pitch sounds. Behind it is a green bar for a longer time, which comes and goes
-/// later. Silence is a row of gray dots.
+/// down from the middle. The dark bar is for a longer time and the light one in it for a short one, so the light one leaves the
+/// dark one's end when a sound gets weaker. Silence is a row of gray dots.
 @available(macOS 26.0, *)
 private struct SoundBars: View {
-    /// The bars in front, those behind, and the dots of silence.
-    nonisolated private static let front = Color.white, behind = Color.green.opacity(0.9), silent = Color.white.opacity(0.45)
-    /// From where a pitch sounds, in dBFS. Its bar is then just longer than a dot.
-    nonisolated private static let audible = -70.0
+    nonisolated private static let width: CGFloat = 8, space: CGFloat = 5
+    nonisolated private static let dark = 0.17
+    /// The light bar's two ends.
+    nonisolated private static let gray = 0.42, bright = 1.0
+    /// How far the light bar's gray end goes past the middle, as a part of the way to its bright end.
+    nonisolated private static let tail = 0.5
+    /// How much is left of the bars nearest to the row's ends, from the outermost.
+    nonisolated private static let fading = [0.35, 0.7]
+    /// In dBFS, from no light bar to one that is as bright as it gets.
+    nonisolated private static let brightness = -72.0...(-50.0)
     /// In dBFS, from a dot to a bar of the full height. Single pitches are quieter than the whole sound.
     nonisolated private static let scale = -80.0...(-15.0)
     /// More than 1 makes loud pitches stand out from the others.
@@ -61,24 +67,34 @@ private struct SoundBars: View {
             let _ = short.advance(to: time, spectrum: spectra?.short)
             let _ = long.advance(to: time, spectrum: spectra?.long)
             // New values for each frame: SwiftUI does not see that the motion has changed.
-            let front = short.bars, back = long.bars
+            let light = short.bars, dark = long.bars
             Canvas { context, size in
                 // SwiftUI keeps only the part that is drawn on. When its size changed, it showed one frame in about 100 at a wrong
                 // height, so all of it always has something.
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.002)))
-                // The spaces between the bars are as wide as the bars.
-                let width = size.width / CGFloat(2 * front.count - 1)
-                func bar(_ index: Int, _ part: Double) -> Path {
-                    let height = width + (size.height - width) * part
-                    return Path(roundedRect: CGRect(x: CGFloat(2 * index) * width, y: (size.height - height) / 2, width: width, height: height),
-                                cornerRadius: width / 2)
+                let middle = size.height / 2
+                func bar(_ index: Int, from top: CGFloat, to bottom: CGFloat) -> Path {
+                    Path(roundedRect: CGRect(x: CGFloat(index) * (Self.width + Self.space), y: top, width: Self.width, height: bottom - top),
+                         cornerRadius: Self.width / 2)
                 }
-                for index in front.indices {
-                    let part = Self.height(of: index, in: front)
-                    let isBehind = back[index] > Self.audible
-                    context.fill(bar(index, isBehind ? Self.height(of: index, in: back) : 0), with: .color(isBehind ? Self.behind : Self.silent))
-                    if front[index] > Self.audible { context.fill(bar(index, part), with: .color(Self.front)) }
+                func draw(_ index: Int, in context: GraphicsContext) {
+                    var context = context
+                    let fromEnd = min(index, light.count - 1 - index)
+                    context.opacity = fromEnd < Self.fading.count ? Self.fading[fromEnd] : 1
+                    // From the middle to each end.
+                    let half = [light, dark].map { (Self.width + (size.height - Self.width) * Self.height(of: index, in: $0)) / 2 }
+                    let reach = half[0], whole = max(half[0], half[1])
+                    context.fill(bar(index, from: middle - whole, to: middle + whole), with: .color(.white.opacity(Self.dark)))
+                    let brightness = Flow.part(light[index], Self.brightness.lowerBound, Self.brightness.upperBound)
+                    guard brightness > 0 else { return }
+                    // It points down and up in turns.
+                    let down: CGFloat = index.isMultiple(of: 2) ? 1 : -1
+                    let end = middle + down * reach, other = middle - down * max(reach * Self.tail, Self.width / 2)
+                    context.fill(bar(index, from: min(end, other), to: max(end, other)),
+                                 with: .linearGradient(Gradient(colors: [.white.opacity(brightness * Self.bright), .white.opacity(brightness * Self.gray)]),
+                                                       startPoint: CGPoint(x: 0, y: end), endPoint: CGPoint(x: 0, y: other)))
                 }
+                for index in light.indices { draw(index, in: context) }
             }
         }
         .allowsHitTesting(false)
@@ -87,7 +103,7 @@ private struct SoundBars: View {
 
     /// From 0 to 1.
     nonisolated private static func height(of index: Int, in bars: [Double]) -> Double {
-        let around = bars[max(index - 3, 0)...min(index + 3, bars.count - 1)], mean = around.reduce(0, +) / Double(around.count)
+        let around = bars[max(index - 2, 0)...min(index + 2, bars.count - 1)], mean = around.reduce(0, +) / Double(around.count)
         return pow(Flow.part(bars[index] + (bars[index] - mean) * detail, scale.lowerBound, scale.upperBound), contrast)
     }
 }

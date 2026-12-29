@@ -1746,15 +1746,16 @@ quieter than the player got the player's gain of 4 dB and no more. A real voice 
 
 ## ADR-0056 — Show the microphone as a spectrum (requested by the project owner, 2026-12-25)
 
-The microphone's field shows the pitches from low to high, and how loud each one is now. Since 2026-12-29 each is a thin bar that grows up and down from the
+The microphone's field shows the pitches from low to high, and how loud each one is now. Since 2026-12-29 each is a bar that grows up and down from the
 middle, after a picture from the owner (`SoundBars`).
 
-- **48 bars**, 3 points wide and as far apart (chosen by the owner after 32 of 4.5 points, and after 40, 60 and 44 of 2 points). At 2.5 points, with a shorter row, the owner did not like them. Silence is a row of gray dots.
-- **A bar is white while its pitch sounds,** which is over −70 dBFS, and gray while it does not (requested by the owner, 2026-12-29). There are no steps between.
-- **Behind each white bar is a green one** from a transform over 171 ms instead of 43 (requested by the owner, 2026-12-29; it was gray at first). It rises and falls later, so green shows over
-  and under the white bars when a sound gets weaker, and stays for a moment after it. When a sound starts, the white covers it.
-- Tried on the same day, after which the owner came back to white over green: 15 to 113 bars, from 14 points to one pixel wide; blue in place of green; white bars with a blue core;
-  and green bars with a thin white one inside (commits a96b5f7 to 92797f0).
+- **22 bars**, 8 points wide and 5 apart, after two pictures from the owner (2026-12-29). Silence is a row of gray dots. The two bars nearest to each end of the row are fainter.
+- **Each bar is a dark one with a light one inside.** The dark one is from a transform over 171 ms and the light one from one over 43 ms. The long transform rises and falls later, so
+  the light bar fills the dark one to its end while a sound holds, and leaves that end when the sound gets weaker. When a sound starts, the dark bar is as long as the light one.
+- **The light bar goes from white at one end to gray at the other,** half as far past the middle. The white end is at the bottom and at the top in turns. The light bar appears
+  from −72 dBFS and is at its brightest from −50.
+- Tried on the same day: 15 to 113 bars, from 14 points to one pixel wide, with white over green, gray or blue; white bars with a blue core; green bars with a thin white one inside
+  (commits b58fdde to 61177c2); a light bar that faded out completely; and a glow around the white ends, which the owner did not like.
 - While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (commit 6ef32ad).
 - **The height is not a scale.** It goes from −80 to −15 dBFS with an exponent of 1.8, and a bar's difference from its neighbours counts 1.8 times. Without
   that, speech was one smooth hill and not like the picture. The colors use the real levels.
@@ -1767,7 +1768,7 @@ threshold's line could push (712c8ae).
 **Decision.** The VMM works them out from the sound after the gain, which is what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
 
-- 48 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms and from the last 171 ms. The lowest are narrower
+- 22 bands of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms and from the last 171 ms. The lowest are narrower
   than the short transform can tell apart, so neighbours there look alike.
 - The window shows all pitches on the same scale.
 - The file still has no samples. It is in a private folder, and the guest cannot read it.
