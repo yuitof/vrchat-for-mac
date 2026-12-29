@@ -41,10 +41,9 @@
 //   2 button   down, a = X button (1 left, 2 middle, 3 right, 4/5 wheel up/down, 6/7 wheel left/right)
 //   3 motion   relative: a = (int16) dx, b = (int16) dy
 //   4 position absolute in the guest's focused window: a = x, b = y (0..65535 each)
-//   5 desktop  set the guest display to a by b pixels, with width and height in the reply
-//              down=1 requests feature flags in the high bits of the reply
+//   5 features down=2 requests the guest's feature flags
 //   6 cursor   down=1 requests a snapshot and subscribes to tagged change frames
-enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_DESKTOP = 5, EV_CURSOR = 6 };
+enum { EV_KEY = 1, EV_BUTTON = 2, EV_REL = 3, EV_ABS = 4, EV_FEATURES = 5, EV_CURSOR = 6 };
 #define INPUT_CURSOR_FEATURE (UINT64_C(1) << 63)
 #define INPUT_CURSOR_STREAM (UINT64_C(1) << 62)
 #define INPUT_CURSOR_EVENT (UINT64_C(1) << 61)
@@ -73,7 +72,7 @@ static dispatch_source_t input_read_source;
 static InputReply input_cursor_update;
 static uint8_t input_frame[8];
 static size_t input_frame_bytes;
-static BOOL input_capabilities_known, input_supports_layout, input_supports_clipboard;
+static BOOL input_capabilities_known, input_supports_clipboard;
 static BOOL input_close_after_copy;
 static uint16_t input_copy_id, input_reply_id;
 static uint64_t input_copy_deadline;
@@ -87,7 +86,6 @@ static void input_close(void) {
     input_fd = -1;
     input_frame_bytes = 0;
     input_capabilities_known = NO;
-    input_supports_layout = NO;
     input_supports_clipboard = NO;
     input_session = input_sequence = 0;
     if (input_events_fd >= 0) close(input_events_fd);
@@ -246,12 +244,11 @@ static BOOL input_negotiate(void) {
     if (input_fd < 0) return NO;
     if (input_capabilities_known) return YES;
     uint64_t reply;
-    if (!input_write(input_message(EV_DESKTOP, 2, 0, 0)) || !input_read_reply(&reply)) {
+    if (!input_write(input_message(EV_FEATURES, 2, 0, 0)) || !input_read_reply(&reply)) {
         input_close();
         return NO;
     }
     input_capabilities_known = YES;
-    input_supports_layout = (reply & VFM_LAYOUT_FEATURE) != 0;
     input_supports_clipboard = (reply & VFM_CLIPBOARD_FEATURE) != 0;
     if (!(reply & VFM_VIRTIO_INPUT_FEATURE)) {
         input_close();
@@ -316,17 +313,16 @@ static void input_send(uint8_t type, uint8_t down, uint16_t a, uint32_t b) {
     input_request(type, down, a, b, nil, nil);
 }
 
-static void input_configure_displays(NSData *layout, uint16_t width, uint16_t height, InputReply complete) {
+static void input_configure_displays(NSData *layout, InputReply complete) {
     dispatch_async(input_queue, ^{
         input_close_after_copy = NO;
         input_connect();
         uint64_t reply = 0;
-        if (input_negotiate()) {
+        if (layout && input_negotiate()) {
             // Xvnc may allocate a new framebuffer before acknowledging the topology.
             struct timeval timeout = { .tv_sec = 4 };
             setsockopt(input_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
-            NSData *request = input_supports_layout ? layout : input_message(EV_DESKTOP, 1, width, height);
-            if (request && (!input_write(request) || !input_read_reply(&reply))) {
+            if (!input_write(layout) || !input_read_reply(&reply)) {
                 input_close();
                 reply = 0;
             }
@@ -502,11 +498,9 @@ static const struct {
 @property(nonatomic) BOOL guestInputInUse;
 @property(nonatomic) BOOL supportsCursorState;
 @property(nonatomic) BOOL cursorUpdatesStarted;
-@property(nonatomic) BOOL cursorQueryPending;
 @property(nonatomic) uint8_t guestCursor;
 @property(nonatomic) uint16_t heldButtons;
 @property(nonatomic) NSUInteger inputEpoch;
-@property(nonatomic, strong) NSTimer *legacyCursorTimer;
 @property(nonatomic, strong) CAMetalLayer *gameLayer;
 @property(nonatomic) CGSize lastDrawable;
 @property(nonatomic, strong) NSTimer *sizeTimer;
@@ -678,33 +672,24 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
     NSSize displaySize = vfm_display_pixels(screen);
     uint32_t displayWidth = (uint32_t)fmin(16384, lround(displaySize.width));
     uint32_t displayHeight = (uint32_t)fmin(16384, lround(displaySize.height));
-    uint64_t mode = displayWidth | ((uint64_t)displayHeight << 32);
     uint64_t destination;
     uint8_t message[VFM_LAYOUT_BYTES];
     size_t length = vfm_display_layout(screen_id(screen), message, sizeof message, &destination);
     NSData *layout = length ? [NSData dataWithBytes:message length:length] : nil;
     BOOL confirmed = layout && [layout isEqualToData:self.confirmedDisplayLayout];
-    BOOL legacyReady = !self.confirmedDisplayLayout && self.guestDesktop == mode;
-    if (self.settingDesktop || self.needsDesktopSync || (!confirmed && !legacyReady)) {
+    if (self.settingDesktop || self.needsDesktopSync || !confirmed) {
         if (!self.settingDesktop && CACurrentMediaTime() >= self.desktopRetry) {
             self.settingDesktop = YES;
             self.needsDesktopSync = NO;
             __weak VfmView *weak = self;
-            input_configure_displays(layout, (uint16_t)displayWidth, (uint16_t)displayHeight, ^(uint64_t reply) {
+            input_configure_displays(layout, ^(uint64_t reply) {
                 VfmView *v = weak;
                 if (!v) return;
                 v.settingDesktop = NO;
                 v.supportsCursorState = (reply & INPUT_CURSOR_FEATURE) != 0;
                 [v startCursorUpdates];
-                uint64_t desktop = reply & ~INPUT_CURSOR_FEATURE;
-                if (layout && (reply & VFM_LAYOUT_FEATURE)) {
+                if (reply & VFM_LAYOUT_FEATURE) {
                     v.confirmedDisplayLayout = layout;
-                    [v updateWindowPixels];
-                } else if (desktop == mode) {
-                    v.confirmedDisplayLayout = nil;
-                    if (desktop != v.guestDesktop)
-                        fprintf(stderr, "vfm-window: guest desktop %ux%u\n", displayWidth, displayHeight);
-                    v.guestDesktop = desktop;
                     [v updateWindowPixels];
                 } else {
                     v.needsDesktopSync = YES;
@@ -713,7 +698,7 @@ static CGEventRef game_motion_event(CGEventTapProxy proxy, CGEventType type, CGE
             });
         }
     } else {
-        if (confirmed && destination != self.guestDesktop) {
+        if (destination != self.guestDesktop) {
             self.guestDesktop = destination;
             fprintf(stderr, "vfm-window: guest output %s %ux%u at x=%u\n", screen.localizedName.UTF8String,
                     displayWidth, displayHeight, (uint16_t)destination);
@@ -908,10 +893,7 @@ static CGPoint cursor_location(void) {
     [self.resumeTimer invalidate];
     self.resumeTimer = nil;
     self.inputEpoch++;
-    [self.legacyCursorTimer invalidate];
-    self.legacyCursorTimer = nil;
     self.cursorUpdatesStarted = NO;
-    self.cursorQueryPending = NO;
     self.mouseArmed = NO;
     self.releaseShortcutHeld = NO;
     [self.editingKeys removeAllIndexes];
@@ -988,40 +970,28 @@ static CGPoint cursor_location(void) {
     fprintf(stderr, "vfm-window: resumed mouse-look\n");
 }
 
-- (void)requestCursorState:(BOOL)subscribe {
-    if (![self acceptsGameInput] || self.cursorQueryPending) return;
-    self.cursorQueryPending = YES;
+- (void)subscribeToCursor {
     self.guestInputInUse = YES;
     NSUInteger epoch = self.inputEpoch;
     __weak VfmView *weak = self;
-    InputReply update = nil;
-    if (subscribe) update = ^(uint64_t value) {
+    InputReply update = ^(uint64_t value) {
         VfmView *v = weak;
         if (!v || v.inputEpoch != epoch) return;
         if (!value) { [v cursorConnectionLost]; return; }
         if ([v acceptsGameInput]) [v applyCursorFlags:(uint8_t)value];
     };
-    input_request(EV_CURSOR, subscribe, 0, 0, ^(uint64_t reply) {
+    input_request(EV_CURSOR, 1, 0, 0, ^(uint64_t reply) {
         VfmView *v = weak;
         if (!v || v.inputEpoch != epoch) return;
-        v.cursorQueryPending = NO;
         if (![v acceptsGameInput]) return;
 
-        BOOL stream = (reply & INPUT_CURSOR_STREAM) != 0;
-        if (!(reply & INPUT_CURSOR_FEATURE) ||
-            (stream && !valid_cursor_flags(reply & ~(INPUT_CURSOR_FEATURE | INPUT_CURSOR_STREAM)))) {
+        const uint64_t subscribed = INPUT_CURSOR_FEATURE | INPUT_CURSOR_STREAM;
+        if ((reply & subscribed) != subscribed || !valid_cursor_flags(reply & ~subscribed)) {
             [v cursorConnectionLost];
             return;
         }
         [v applyCursorFlags:(uint8_t)reply & (CURSOR_LOCKED | CURSOR_FREE | CURSOR_VISIBLE)];
-        if (subscribe && stream) fprintf(stderr, "vfm-window: subscribed to guest cursor changes\n");
-        if (subscribe && !stream) {
-            // Guests installed before cursor subscriptions still answer queries.
-            v.legacyCursorTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
-                VfmView *view = weak;
-                if (view) [view requestCursorState:NO]; else [timer invalidate];
-            }];
-        }
+        fprintf(stderr, "vfm-window: subscribed to guest cursor changes\n");
     }, update);
 }
 
@@ -1030,7 +1000,7 @@ static CGPoint cursor_location(void) {
         notify_post(mission_control_refresh_event.UTF8String);
     if (!self.supportsCursorState || self.cursorUpdatesStarted || ![self acceptsGameInput]) return;
     self.cursorUpdatesStarted = YES;
-    [self requestCursorState:YES];
+    [self subscribeToCursor];
 }
 
 - (BOOL)position:(NSEvent *)e {
@@ -1271,7 +1241,7 @@ static void activate_launcher(void) {
         ? [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)atoi(launcherPID)] : nil;
     if (!launcher) {
         fprintf(stderr, "vfm-window: the launcher is not running\n");
-    } else if (@available(macOS 14.0, *)) {
+    } else {
         [NSApp yieldActivationToApplication:launcher];
         if (![launcher activateFromApplication:NSRunningApplication.currentApplication options:0])
             fprintf(stderr, "vfm-window: macOS declined to activate the launcher\n");
