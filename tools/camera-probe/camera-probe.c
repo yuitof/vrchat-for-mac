@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Windows probe for the cameras a game sees through Wine: opens each camera's preview as RGB32 through the DirectShow
-// capture graph, as VRChat does, and counts the pictures.
-//   camera-probe.exe [SECONDS [NAME_PART]]
+// capture graph, as VRChat does, and counts the pictures. With a size, it sets that one on the camera first.
+//   camera-probe.exe [SECONDS [NAME_PART [WIDTHxHEIGHT@FPS]]]
 //   x86_64-w64-mingw32-gcc -std=gnu11 -O2 -Wall -Wextra -s camera-probe.c -o camera-probe.exe -lstrmiids -luuid -lole32 -loleaut32
 #define COBJMACROS
 #define INITGUID
@@ -42,7 +42,28 @@ static ISampleGrabberCB callback = {&cb_vtbl};
 
 #define CHECK(what, call) do { HRESULT hr = (call); if (FAILED(hr)) { printf("  %s: 0x%08lx\n", what, (unsigned long)hr); return; } } while (0)
 
-static void open_camera(IMoniker *moniker, double seconds) {
+// Choose the offered RGB32 type of a size, with a rate, as programs do.
+static HRESULT choose(ICaptureGraphBuilder2 *builder, IBaseFilter *camera, long width, long height, long fps) {
+    IAMStreamConfig *config;
+    int count = 0, size = 0;
+    HRESULT hr = ICaptureGraphBuilder2_FindInterface(builder, &PIN_CATEGORY_PREVIEW, &MEDIATYPE_Video, camera, &IID_IAMStreamConfig, (void **)&config);
+    if (FAILED(hr)) return hr;
+    hr = VFW_E_TYPE_NOT_ACCEPTED;
+    IAMStreamConfig_GetNumberOfCapabilities(config, &count, &size);
+    for (int i = 0; i < count && hr != S_OK; i++) {
+        AM_MEDIA_TYPE *offer;
+        BYTE caps[256];
+        if (IAMStreamConfig_GetStreamCaps(config, i, &offer, caps) != S_OK) continue;
+        VIDEOINFOHEADER *info = (VIDEOINFOHEADER *)offer->pbFormat;
+        if (info->bmiHeader.biWidth != width || info->bmiHeader.biHeight != height || info->bmiHeader.biBitCount != 32) continue;
+        info->AvgTimePerFrame = 10000000 / fps;
+        hr = IAMStreamConfig_SetFormat(config, offer);
+    }
+    IAMStreamConfig_Release(config);
+    return hr;
+}
+
+static void open_camera(IMoniker *moniker, double seconds, const char *wanted) {
     IGraphBuilder *graph;
     ICaptureGraphBuilder2 *builder;
     IBaseFilter *camera, *grabber_filter, *renderer;
@@ -64,7 +85,7 @@ static void open_camera(IMoniker *moniker, double seconds) {
     if (SUCCEEDED(found)) {
         int count = 0, size = 0;
         IAMStreamConfig_GetNumberOfCapabilities(config, &count, &size);
-        for (int i = 0; i < count && i < 4; i++) {
+        for (int i = 0; i < count; i++) {
             AM_MEDIA_TYPE *offer;
             BYTE caps[256];
             if (IAMStreamConfig_GetStreamCaps(config, i, &offer, caps) != S_OK) continue;
@@ -73,10 +94,20 @@ static void open_camera(IMoniker *moniker, double seconds) {
                    info->AvgTimePerFrame ? 1e7 / (double)info->AvgTimePerFrame : 0);
         }
     } else printf("  no stream configuration: 0x%08lx\n", (unsigned long)found);
+    long width, height, fps;
+    if (wanted && sscanf(wanted, "%ldx%ld@%ld", &width, &height, &fps) == 3 && fps > 0)
+        CHECK("choose the size", choose(builder, camera, width, height, fps));
     ISampleGrabber_SetMediaType(grabber, &type);
     ISampleGrabber_SetBufferSamples(grabber, FALSE);
     ISampleGrabber_SetCallback(grabber, &callback, 1);
     CHECK("connect the preview as RGB32", ICaptureGraphBuilder2_RenderStream(builder, &PIN_CATEGORY_PREVIEW, &MEDIATYPE_Video, (IUnknown *)camera, grabber_filter, renderer));
+    AM_MEDIA_TYPE connected;
+    if (ISampleGrabber_GetConnectedMediaType(grabber, &connected) == S_OK && connected.pbFormat) {
+        const VIDEOINFOHEADER *info = (VIDEOINFOHEADER *)connected.pbFormat;
+        printf("  connected as %ldx%ld, %.1f fps\n", info->bmiHeader.biWidth, info->bmiHeader.biHeight,
+               info->AvgTimePerFrame ? 1e7 / (double)info->AvgTimePerFrame : 0);
+        CoTaskMemFree(connected.pbFormat);
+    }
     IGraphBuilder_QueryInterface(graph, &IID_IMediaControl, (void **)&control);
     for (int turn = 0; turn < 2; turn++) {
         frames = changed = 0;
@@ -123,7 +154,7 @@ int main(int argc, char **argv) {
             IPropertyBag_Release(bag);
         }
         printf("camera \"%s\"\n", text);
-        if (seconds > 0 && (argc < 3 || strstr(text, argv[2]))) open_camera(moniker, seconds);
+        if (seconds > 0 && (argc < 3 || strstr(text, argv[2]))) open_camera(moniker, seconds, argc > 3 ? argv[3] : NULL);
         IMoniker_Release(moniker);
     }
     return 0;

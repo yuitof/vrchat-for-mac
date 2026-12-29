@@ -51,7 +51,27 @@ second. The game's window was hidden, 6 vCPUs. The frame rate is the executor's 
 - **[I]** VRChat opens the camera again when it gets no pictures for long: after stops of 38 and 60 s it had the size that this DLL takes without a list.
 - **[U]** Which size VRChat asks for. This DLL offers only one, and Wine's logs are off in VRChat's process.
 
+## With the sizes of VRChat's own qualities
+
+Branch `camera-800x600` (ADR-0080): the camera offers four sizes, and the VMM sends what a program chooses. `tools/camera-probe` set a size and a rate on the preview pin and connected it to Wine's sample
+grabber for 6 s, twice each. A copy of the disk, VRChat not running, 6 vCPUs, the VMM's test pattern of 30 pictures per second.
+
+| Chosen | Pictures per second | The whole guest's cores |
+|---|---:|---:|
+| Nothing, which gives 800 × 600 at 30 | 30 | 0.23 |
+| 800 × 600 at 30 | 30 | 0.22 |
+| 800 × 600 at 20 | 20 | 0.18 |
+| 640 × 480 at 20 | 20 | 0.13 |
+| 320 × 240 at 15 | 15 | 0.07 |
+| 176 × 144 at 5 | 5 | 0.06 |
+
+- **[V]** No picture was missed at 30, and a saved picture of each run had the pattern in the right size, place and colors, in RGB32 and in RGB24.
+- **[V]** After the relay was stopped for 38 s during use at 640 × 480 and 20, pictures came again in the same size and rate, and after it was killed too. Meanwhile the program got black.
+- **[V]** A pin with a chosen type must offer only that one. Wine's sample grabber connects its input again with the first type that the camera's pin offers when that differs (`dlls/qedit/samplegrabber.c`,
+  `sample_grabber_source_DecideAllocator`). While the pin still offered all types, every size but the first failed with `VFW_E_NOT_CONNECTED`, and the chosen rate was lost.
+- **[V]** For these sizes the VMM would choose 1760 × 1328 or 640 × 480 of the FaceTime HD Camera, 1920 × 1440 or 640 × 480 of an iPhone, and 1920 × 1440 of its Desk View, all 4:3. No camera was started.
+
 ## Not tried
 
 **[U]** The avatar's face was not looked at. Hours of use, choosing another camera in VRChat's menu, the iPhone's cameras, unplugging a camera, a change of
-quality during use, a new prefix, a whole system image from `scripts/build-rootfs.sh`, and what VRChat asks of a camera with several sizes.
+quality during use, a new prefix, a real camera with the chosen sizes, a whole system image from `scripts/build-rootfs.sh`, and what VRChat asks of a camera with several sizes.

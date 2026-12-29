@@ -126,7 +126,6 @@ struct SettingsSnapshot: Equatable {
     /// Nil once the new disk is ready.
     var download: Download?
     var saved: VMConfiguration
-    var cameraQuality: String
     var audio: AudioSettings
     /// The settings the running virtual machine started with.
     var active: VMConfiguration?
@@ -138,7 +137,7 @@ struct SettingsSnapshot: Equatable {
     /// The Mac's chip and memory.
     var mac: String { "\(hardware) · \(host.memoryGiB) GB" }
 
-    /// The settings, as the form names them, that VRChat runs with older ones of. The microphone and the camera change at once.
+    /// The settings, as the form names them, that VRChat runs with older ones of. The microphone changes at once.
     var waitingForReopening: [String] {
         guard let active else { return [] }
         var names: [String] = []
@@ -176,7 +175,7 @@ struct SettingsSnapshot: Equatable {
 @MainActor
 protocol SettingsActions: AnyObject {
     func settingsError(_ configuration: VMConfiguration) async -> String?
-    func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) async -> String?
+    func apply(_ configuration: VMConfiguration, audio: AudioSettings) async -> String?
     /// The folder the user chose, or nil to keep the current one.
     func chooseScreenshotsFolder(from current: String) async -> String?
     /// Starts to download a disk. The snapshot says how it is getting on.
@@ -207,7 +206,6 @@ final class SettingsDraft: ObservableObject {
     /// What the sheet for a new disk shows, also while it closes.
     @Published var newDisk = NewDisk(name: "", capacityText: "")
     @Published var showsNewDisk = false
-    @Published var cameraQuality: String { didSet { error = nil } }
     @Published var audio: AudioSettings { didSet { error = nil } }
     @Published private(set) var error: String?
     @Published private(set) var applying = false
@@ -230,7 +228,6 @@ final class SettingsDraft: ObservableObject {
         configuration = snapshot.saved
         capacityText = snapshot.capacityText(of: snapshot.saved.instance)
         memoryText = String(snapshot.saved.memoryGiB)
-        cameraQuality = snapshot.cameraQuality
         audio = snapshot.audio
     }
 
@@ -266,7 +263,6 @@ final class SettingsDraft: ObservableObject {
         takeSavedCapacity()
         if !keepsCapacity { capacityText = savedCapacityText }
         if !keepsMemory { memoryText = String(configuration.memoryGiB) }
-        if cameraQuality == old.cameraQuality { cameraQuality = new.cameraQuality }
         if audio == old.audio { audio = new.audio }
     }
 
@@ -335,13 +331,11 @@ final class SettingsDraft: ObservableObject {
 
     /// Saves what differs from the saved settings, except for a number that is still being typed.
     func save() async {
-        guard savesAtOnce, configuration != snapshot.saved || cameraQuality != snapshot.cameraQuality
-            || audio != snapshot.audio else { return }
-        if let message = await actions.apply(configuration, cameraQuality: cameraQuality, audio: audio) {
+        guard savesAtOnce, configuration != snapshot.saved || audio != snapshot.audio else { return }
+        if let message = await actions.apply(configuration, audio: audio) {
             configuration = snapshot.saved
             capacityText = savedCapacityText
             memoryText = String(configuration.memoryGiB)
-            cameraQuality = snapshot.cameraQuality
             audio = snapshot.audio
             error = message
         }
@@ -379,7 +373,7 @@ final class SettingsDraft: ObservableObject {
     /// Before the first launch, the button saves the settings.
     func launch(_ launch: SettingsForm.Launch) async {
         guard let checked = await checkedConfiguration() else { return }
-        error = launch(checked, cameraQuality, audio)
+        error = launch(checked, audio)
     }
 
     func chooseScreenshotsFolder() async {
@@ -675,21 +669,12 @@ private struct ScreenshotRows: View {
     }
 }
 
-private enum CameraQuality {
-    static let choices: [MenuPicker.Choice] = [
-        .init(id: "low", name: "Low", detail: "240 × 180, 10 fps"),
-        .init(id: "balanced", name: "Balanced", detail: "320 × 240, 15 fps"),
-        .init(id: "high", name: "High", detail: "400 × 300, 15 fps"),
-    ]
-}
-
 /// A menu of a few named choices. Below them, it has what else can be done with them, like the Mac's menus of printers
 /// and print presets (ADR-0058).
 private struct MenuPicker: View {
     struct Choice: Identifiable {
         let id: String
         let name: String
-        var detail: String?
     }
 
     struct Addition {
@@ -712,7 +697,7 @@ private struct MenuPicker: View {
     var body: some View {
         Picker(title, selection: menuItem) {
             ForEach(choices) { choice in
-                Text(choice.detail.map { "\(choice.name) (\($0))" } ?? choice.name).tag(choice.id)
+                Text(choice.name).tag(choice.id)
             }
             if add != nil || remove != nil { Divider() }
             if let add { Text(add.name).tag(Self.addItem)}
@@ -742,7 +727,7 @@ private struct MenuPicker: View {
 /// All settings (ADR-0069). Before the first launch, only what VRChat may need to start (ADR-0058).
 struct SettingsForm: View {
     /// Saves the settings and starts VRChat. Returns why it could not.
-    typealias Launch = (VMConfiguration, _ cameraQuality: String, _ audio: AudioSettings) -> String?
+    typealias Launch = (VMConfiguration, _ audio: AudioSettings) -> String?
 
     let snapshot: SettingsSnapshot
     /// Set only before the first launch.
@@ -764,7 +749,6 @@ struct SettingsForm: View {
             .safeAreaBar(edge: .bottom) { footer }
             .onChange(of: draft.configuration) { save() }
             .onChange(of: draft.audio) { save() }
-            .onChange(of: draft.cameraQuality) { save() }
             // What was typed last. The field keeps the focus as the window closes.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
                 draft.takeNumbers()
@@ -808,7 +792,7 @@ struct SettingsForm: View {
 
     private var form: some View {
         Form {
-            if launch == nil { liveSections }
+            if launch == nil { microphoneSection }
             Section {
                 // The first launch uses the default disk.
                 GuestDiskRows(draft: draft, showsChoice: launch == nil)
@@ -836,17 +820,11 @@ struct SettingsForm: View {
         .scrollDisabled(launch != nil)
     }
 
-    /// They change VRChat while it runs, at once.
-    @ViewBuilder
-    private var liveSections: some View {
+    /// Its switches change VRChat while it runs, at once.
+    private var microphoneSection: some View {
         Section("Microphone") {
             ForEach(MicrophoneEffect.allCases) { effect in
                 Toggle(effect.title, isOn: $draft.audio[dynamicMember: effect.setting]).help(effect.help)
-            }
-        }
-        Section("Camera") {
-            LabeledContent("Quality") {
-                MenuPicker(title: "Camera quality", choices: CameraQuality.choices, selection: $draft.cameraQuality)
             }
         }
     }

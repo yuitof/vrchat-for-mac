@@ -66,25 +66,33 @@ static AVCaptureDevice *find_device(NSString *source) {
     return index < devices.count ? devices[index] : nil;
 }
 
-/// The camera's smallest format that covers the guest's largest picture, 400x300 at 15 per second.
-/// Of formats with the same size, the slowest one that is fast enough.
-static AVCaptureDeviceFormat *small_format(AVCaptureDevice *device) {
+/// The fastest of the frame rates that a format has.
+static AVFrameRateRange *fastest(AVCaptureDeviceFormat *format) {
+    AVFrameRateRange *best = nil;
+    for (AVFrameRateRange *range in format.videoSupportedFrameRateRanges)
+        if (!best || range.maxFrameRate > best.maxFrameRate) best = range;
+    return best;
+}
+
+/// The camera's smallest format that covers a size and a rate. One with the 4:3 shape of the guest's pictures goes before
+/// the others, which leave wide black bars. Of formats with the same size, the slowest one that is fast enough.
+static AVCaptureDeviceFormat *covering_format(AVCaptureDevice *device, uint16_t width, uint16_t height, uint8_t fps) {
     AVCaptureDeviceFormat *best = nil;
     double least = 0;
     for (AVCaptureDeviceFormat *format in device.formats) {
         CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(format.formatDescription);
-        double rate = 0;
-        for (AVFrameRateRange *range in format.videoSupportedFrameRateRanges) rate = MAX(rate, range.maxFrameRate);
-        double cost = (double)size.width * size.height + rate / 1000;
-        if (size.width < 400 || size.height < 300 || rate < 15 || (best && cost >= least)) continue;
+        double rate = fastest(format).maxFrameRate;
+        bool same_shape = fabs(size.width * 3.0 / (size.height * 4.0) - 1) < 0.02;
+        double cost = (double)size.width * size.height + rate / 1000 + (same_shape ? 0 : 1e9);
+        if (size.width < width || size.height < height || round(rate) < fps || (best && cost >= least)) continue;
         best = format;
         least = cost;
     }
     return best;
 }
 
-/// Start a camera. Returns NULL and a reason when it cannot be used.
-void *vfm_camera_open(const char *source, char *error, size_t capacity) {
+/// Start a camera for pictures of a size and rate. Returns NULL and a reason when it cannot be used.
+void *vfm_camera_open(const char *source, uint16_t width, uint16_t height, uint8_t fps, char *error, size_t capacity) {
     @autoreleasepool {
         AVCaptureDevice *device = find_device(@(source));
         if (!device) return refuse(error, capacity, @"the camera is not connected");
@@ -116,9 +124,14 @@ void *vfm_camera_open(const char *source, char *error, size_t capacity) {
         [camera->_session commitConfiguration];
         // The format counts for every app that uses the camera, so leave it when another one does.
         // The lock keeps the session from choosing its own format as it starts.
-        AVCaptureDeviceFormat *format = device.inUseByAnotherApplication ? nil : small_format(device);
+        AVCaptureDeviceFormat *format =
+            device.inUseByAnotherApplication ? nil : covering_format(device, width, height, fps);
         BOOL locked = format && [device lockForConfiguration:NULL];
-        if (locked) device.activeFormat = format;
+        if (locked) {
+            device.activeFormat = format;
+            // Some cameras start at half of the rate that the format allows.
+            device.activeVideoMinFrameDuration = fastest(format).minFrameDuration;
+        }
         [camera->_session startRunning];
         if (locked) [device unlockForConfiguration];
         if (!camera->_session.running) return refuse(error, capacity, @"the camera did not start");

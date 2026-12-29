@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-// A DirectShow camera for Windows programs in the guest. It offers RGB32 and RGB24 on a capture and a preview pin of
-// its own, so that Wine needs no conversion between its capture filter and the game (docs/camera.md).
+// A DirectShow camera for Windows programs in the guest. It offers a few sizes in RGB32 and RGB24 on a capture and a
+// preview pin of its own, so that Wine needs no conversion between its capture filter and the game (docs/camera.md).
 //
 // vfm-proton registers it with regsvr32 at each start of the game. That also reads the list of the Mac's cameras and
 // makes each one an instance in the registry's category of video inputs, with its name and the value VfmPort. While a
-// program streams, the filter is connected to that port on 127.0.0.1 (vfm-camera.c) and reads pictures: width and
-// height as little-endian 16-bit numbers, then rows of BGR from the top.
+// program streams, the filter is connected to that port on 127.0.0.1 (vfm-camera.c). It sends the width and height as
+// little-endian 16-bit numbers and the pictures per second as a byte. Then it reads pictures: rows of BGR from the top.
 #define COBJMACROS
 #define INITGUID
 #include <winsock2.h>
@@ -24,9 +24,14 @@
 
 DEFINE_GUID(CLSID_VfmWebcam, 0x5d1a6a0e, 0x37c4, 0x4d5b, 0x9c, 0x2e, 0x71, 0x0b, 0x4e, 0x86, 0xf3, 0x5a);
 
-enum { WIDTH = 400, HEIGHT = 300, FPS = 15, TYPES = 2, PINS = 2 };
+// What VRChat asks for at its own qualities (ADR-0080). The first is the default, and the most that the VMM accepts.
+static const struct size { LONG width, height; } SIZES[] = {{800, 600}, {640, 480}, {320, 240}, {176, 144}};
+// Each size in RGB32 and in RGB24.
+enum { TYPES = 2 * ARRAYSIZE(SIZES), PINS = 2 };
 enum { LIST_PORT = 4109, FIRST_CAMERA_PORT = 4110, MAX_CAMERAS = 10, LABEL_BYTES = 32 };
-static const REFERENCE_TIME FRAME = 10000000 / FPS;
+enum { PIECE_BYTES = 1 << 17, SLICE_MS = 100, SECOND_MS = 1000, PATIENCE_MS = 10000 };
+// 30 pictures per second to 1. A program chooses the rate with the type's AvgTimePerFrame.
+static const REFERENCE_TIME SECOND = 10000000, SHORTEST_FRAME = 10000000 / 30, LONGEST_FRAME = 10000000;
 
 static HINSTANCE instance;
 static LONG objects;
@@ -62,19 +67,22 @@ struct filter {
 
 // ---- Media types
 
+static unsigned row_bytes(LONG width, unsigned bits) { return ((unsigned)width * bits / 8 + 3) & ~3u; }
+
 static void fill_type(AM_MEDIA_TYPE *type, VIDEOINFOHEADER *info, int index) {
-    int bits = index == 0 ? 32 : 24;
+    const struct size *size = &SIZES[index / 2];
+    unsigned bits = index % 2 ? 24 : 32;
     memset(type, 0, sizeof(*type));
     memset(info, 0, sizeof(*info));
     info->bmiHeader.biSize = sizeof(info->bmiHeader);
-    info->bmiHeader.biWidth = WIDTH;
-    info->bmiHeader.biHeight = HEIGHT;
+    info->bmiHeader.biWidth = size->width;
+    info->bmiHeader.biHeight = size->height;
     info->bmiHeader.biPlanes = 1;
     info->bmiHeader.biBitCount = (WORD)bits;
     info->bmiHeader.biCompression = BI_RGB;
-    info->bmiHeader.biSizeImage = WIDTH * HEIGHT * bits / 8;
-    info->AvgTimePerFrame = FRAME;
-    info->dwBitRate = info->bmiHeader.biSizeImage * 8 * FPS;
+    info->bmiHeader.biSizeImage = row_bytes(size->width, bits) * (DWORD)size->height;
+    info->AvgTimePerFrame = SHORTEST_FRAME;
+    info->dwBitRate = (DWORD)(info->bmiHeader.biSizeImage * 8 * SECOND / SHORTEST_FRAME);
     type->majortype = MEDIATYPE_Video;
     type->subtype = bits == 32 ? MEDIASUBTYPE_RGB32 : MEDIASUBTYPE_RGB24;
     type->bFixedSizeSamples = TRUE;
@@ -113,10 +121,33 @@ static int offered(const AM_MEDIA_TYPE *type) {
     if (!IsEqualGUID(&type->majortype, &MEDIATYPE_Video) || !IsEqualGUID(&type->formattype, &FORMAT_VideoInfo) ||
         type->cbFormat < sizeof(VIDEOINFOHEADER) || !type->pbFormat) return -1;
     const BITMAPINFOHEADER *bitmap = &((VIDEOINFOHEADER *)type->pbFormat)->bmiHeader;
-    if (bitmap->biWidth != WIDTH || abs(bitmap->biHeight) != HEIGHT || bitmap->biCompression != BI_RGB) return -1;
-    if (IsEqualGUID(&type->subtype, &MEDIASUBTYPE_RGB32) && bitmap->biBitCount == 32) return 0;
-    if (IsEqualGUID(&type->subtype, &MEDIASUBTYPE_RGB24) && bitmap->biBitCount == 24) return 1;
+    if (bitmap->biCompression != BI_RGB) return -1;
+    for (int i = 0; i < TYPES; i++) {
+        const struct size *size = &SIZES[i / 2];
+        if (bitmap->biWidth == size->width && abs(bitmap->biHeight) == size->height && bitmap->biBitCount == (i % 2 ? 24 : 32) &&
+            IsEqualGUID(&type->subtype, i % 2 ? &MEDIASUBTYPE_RGB24 : &MEDIASUBTYPE_RGB32)) return i;
+    }
     return -1;
+}
+
+// The time between two pictures of an offered type.
+static REFERENCE_TIME frame_time(const AM_MEDIA_TYPE *type) {
+    REFERENCE_TIME frame = ((VIDEOINFOHEADER *)type->pbFormat)->AvgTimePerFrame;
+    if (frame < SHORTEST_FRAME) return SHORTEST_FRAME;
+    return frame > LONGEST_FRAME ? LONGEST_FRAME : frame;
+}
+
+// Copy an offered type that a program made, with the sizes and a rate that the pictures will have.
+static HRESULT copy_offered(AM_MEDIA_TYPE *to, const AM_MEDIA_TYPE *from) {
+    HRESULT hr = copy_type(to, from);
+    if (FAILED(hr)) return hr;
+    VIDEOINFOHEADER *info = (VIDEOINFOHEADER *)to->pbFormat;
+    info->bmiHeader.biSizeImage = row_bytes(info->bmiHeader.biWidth, info->bmiHeader.biBitCount) * (DWORD)abs(info->bmiHeader.biHeight);
+    info->AvgTimePerFrame = frame_time(to);
+    to->lSampleSize = info->bmiHeader.biSizeImage;
+    to->bFixedSizeSamples = TRUE;
+    to->bTemporalCompression = FALSE;
+    return S_OK;
 }
 
 // A connection may leave parts of the type open.
@@ -135,16 +166,21 @@ static bool receive_all(SOCKET link, void *data, int size) {
         if (n <= 0) return false;
         at += n;
         size -= n;
+        // Each call costs Wine a request to its server, so let a large picture arrive in larger pieces.
+        if (size > PIECE_BYTES) Sleep(1);
     }
     return true;
 }
+
+// The pictures to ask the VMM for.
+struct pictures { int width, height, fps; };
 
 static SOCKET connect_port(USHORT port) {
     SOCKET link = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(port)};
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     // Short, so that Stop never waits long.
-    DWORD timeout = 1000;
+    DWORD timeout = SECOND_MS;
     if (link == INVALID_SOCKET) return link;
     setsockopt(link, SOL_SOCKET, SO_RCVTIMEO, (char *)&timeout, sizeof(timeout));
     if (connect(link, (struct sockaddr *)&address, sizeof(address)) == 0) return link;
@@ -152,25 +188,52 @@ static SOCKET connect_port(USHORT port) {
     return INVALID_SOCKET;
 }
 
-// Write the picture, scaled to the fixed size, in the rows' order that the connection asks for.
-static void draw(BYTE *out, const AM_MEDIA_TYPE *type, const BYTE *picture, unsigned width, unsigned height) {
+static SOCKET open_camera(USHORT port, const struct pictures *wanted) {
+    const char request[5] = {(char)wanted->width, (char)(wanted->width >> 8), (char)wanted->height, (char)(wanted->height >> 8), (char)wanted->fps};
+    SOCKET link = connect_port(port);
+    if (link == INVALID_SOCKET || send(link, request, sizeof(request), 0) == sizeof(request)) return link;
+    closesocket(link);
+    return INVALID_SOCKET;
+}
+
+// The connected pins' largest size and highest rate. A program normally connects one pin.
+static struct pictures wanted_pictures(const struct filter *filter) {
+    struct pictures wanted = {0};
+    REFERENCE_TIME shortest = LONGEST_FRAME;
+    for (int i = 0; i < PINS; i++) {
+        const struct pin *pin = &filter->pins[i];
+        if (!pin->input) continue;
+        const BITMAPINFOHEADER *bitmap = &((VIDEOINFOHEADER *)pin->type.pbFormat)->bmiHeader;
+        if (bitmap->biWidth > wanted.width) { wanted.width = bitmap->biWidth; wanted.height = abs(bitmap->biHeight); }
+        if (frame_time(&pin->type) < shortest) shortest = frame_time(&pin->type);
+    }
+    wanted.fps = (int)((SECOND + shortest / 2) / shortest);
+    return wanted;
+}
+
+// Write the picture in the pin's size and in the rows' order that its connection asks for. One more byte than the
+// picture has must be readable.
+static void draw(BYTE *out, const AM_MEDIA_TYPE *type, const BYTE *picture, const struct pictures *from) {
     const BITMAPINFOHEADER *bitmap = &((VIDEOINFOHEADER *)type->pbFormat)->bmiHeader;
-    unsigned bytes = bitmap->biBitCount / 8, stride = (WIDTH * bytes + 3) & ~3u;
-    for (unsigned y = 0; y < HEIGHT; y++) {
-        BYTE *to = out + stride * (bitmap->biHeight > 0 ? HEIGHT - 1 - y : y);
-        const BYTE *row = picture + (size_t)(y * height / HEIGHT) * width * 3;
-        for (unsigned x = 0; x < WIDTH; x++, to += bytes) {
-            const BYTE *from = row + x * width / WIDTH * 3;
-            to[0] = from[0];
-            to[1] = from[1];
-            to[2] = from[2];
-            if (bytes == 4) to[3] = 255;
+    int width = bitmap->biWidth, height = abs(bitmap->biHeight), bytes = bitmap->biBitCount / 8;
+    unsigned stride = row_bytes(width, bitmap->biBitCount), step = ((unsigned)from->width << 16) / (unsigned)width;
+    for (int y = 0; y < height; y++) {
+        BYTE *to = out + stride * (unsigned)(bitmap->biHeight > 0 ? height - 1 - y : y);
+        const BYTE *row = picture + y * from->height / height * from->width * 3;
+        for (int x = 0; x < width; x++, to += bytes) {
+            const BYTE *pixel = row + ((unsigned)x * step >> 16) * 3;
+            if (bytes == 4) {
+                UINT32 color;
+                memcpy(&color, pixel, 4);
+                color |= 0xff000000;
+                memcpy(to, &color, 4);
+            } else memcpy(to, pixel, 3);
         }
     }
 }
 
-static void deliver(struct filter *filter, const BYTE *picture, unsigned width, unsigned height) {
-    REFERENCE_TIME time = 0, end;
+static void deliver(struct filter *filter, const BYTE *picture, const struct pictures *size) {
+    REFERENCE_TIME time = 0;
     EnterCriticalSection(&filter->lock);
     bool running = filter->state == State_Running;
     if (filter->clock) IReferenceClock_GetTime(filter->clock, &time);
@@ -179,7 +242,6 @@ static void deliver(struct filter *filter, const BYTE *picture, unsigned width, 
     // A camera has no pictures while it is paused.
     if (!running) return;
     if (time < 0) time = 0;
-    end = time + FRAME;
     // Connections do not change while the thread runs, so the pins need no lock.
     for (int i = 0; i < PINS; i++) {
         struct pin *pin = &filter->pins[i];
@@ -187,7 +249,8 @@ static void deliver(struct filter *filter, const BYTE *picture, unsigned width, 
         BYTE *data;
         if (!pin->input || IMemAllocator_GetBuffer(pin->allocator, &sample, NULL, NULL, 0) != S_OK) continue;
         if (SUCCEEDED(IMediaSample_GetPointer(sample, &data)) && IMediaSample_GetSize(sample) >= (long)pin->type.lSampleSize) {
-            draw(data, &pin->type, picture, width, height);
+            REFERENCE_TIME end = time + frame_time(&pin->type);
+            draw(data, &pin->type, picture, size);
             IMediaSample_SetActualDataLength(sample, (long)pin->type.lSampleSize);
             IMediaSample_SetTime(sample, &time, &end);
             IMediaSample_SetSyncPoint(sample, TRUE);
@@ -197,30 +260,47 @@ static void deliver(struct filter *filter, const BYTE *picture, unsigned width, 
     }
 }
 
+static void deliver_black(struct filter *filter, BYTE *picture, const struct pictures *size) {
+    memset(picture, 0, (size_t)(size->width * size->height * 3));
+    deliver(filter, picture, size);
+}
+
+// Wait for the next picture, and show black meanwhile. The Mac can need seconds to start a camera, above all an iPhone's.
+static bool await_picture(struct filter *filter, SOCKET link, BYTE *picture, const struct pictures *size) {
+    for (int waited = SLICE_MS; waited <= PATIENCE_MS; waited += SLICE_MS) {
+        struct timeval slice = {0, SLICE_MS * 1000};
+        fd_set links;
+        FD_ZERO(&links);
+        FD_SET(link, &links);
+        int ready = select(0, &links, NULL, NULL, &slice);
+        if (ready) return ready > 0;
+        if (WaitForSingleObject(filter->stop, 0) != WAIT_TIMEOUT) return false;
+        if (waited % SECOND_MS == 0) deliver_black(filter, picture, size);
+    }
+    return false;
+}
+
 static DWORD WINAPI stream(void *data) {
     struct filter *filter = data;
-    BYTE *picture = calloc(WIDTH * HEIGHT, 3);
+    // Connections do not change while the thread runs.
+    const struct pictures size = wanted_pictures(filter);
+    const int bytes = size.width * size.height * 3;
+    BYTE *picture = malloc((size_t)bytes + 1);
     SOCKET link = INVALID_SOCKET;
     WSADATA wsa;
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     WSAStartup(MAKEWORD(2, 2), &wsa);
     while (picture && WaitForSingleObject(filter->stop, 0) == WAIT_TIMEOUT) {
-        BYTE header[4];
-        if (link == INVALID_SOCKET) link = connect_port(filter->port);
-        if (link != INVALID_SOCKET && receive_all(link, header, sizeof(header))) {
-            unsigned width = header[0] | header[1] << 8, height = header[2] | header[3] << 8;
-            if (width && height && width <= WIDTH && height <= HEIGHT &&
-                receive_all(link, picture, (int)(width * height * 3))) {
-                deliver(filter, picture, width, height);
-                continue;
-            }
+        if (link == INVALID_SOCKET) link = open_camera(filter->port, &size);
+        if (link != INVALID_SOCKET && await_picture(filter, link, picture, &size) && receive_all(link, picture, bytes)) {
+            deliver(filter, picture, &size);
+            continue;
         }
         // No camera, or it stopped: black, and another try in a second.
         if (link != INVALID_SOCKET) closesocket(link);
         link = INVALID_SOCKET;
-        memset(picture, 0, WIDTH * HEIGHT * 3);
-        deliver(filter, picture, WIDTH, HEIGHT);
-        WaitForSingleObject(filter->stop, 1000);
+        deliver_black(filter, picture, &size);
+        WaitForSingleObject(filter->stop, SECOND_MS);
     }
     if (link != INVALID_SOCKET) closesocket(link);
     free(picture);
@@ -235,10 +315,15 @@ static struct pin *from_pin(IPin *iface) { return CONTAINING_RECORD(iface, struc
 static struct pin *from_config(IAMStreamConfig *iface) { return CONTAINING_RECORD(iface, struct pin, IAMStreamConfig_iface); }
 static struct pin *from_set(IKsPropertySet *iface) { return CONTAINING_RECORD(iface, struct pin, IKsPropertySet_iface); }
 
+// A pin with a type that a program chose offers only this one, as a camera does on Windows. Wine's sample grabber connects
+// the pin again with the first type that it offers.
+static bool has_type(const struct pin *pin) { return pin->type_set || pin->peer; }
+
 struct type_enum { IEnumMediaTypes IEnumMediaTypes_iface; LONG refs; ULONG at; struct pin *pin; };
 struct pin_enum { IEnumPins IEnumPins_iface; LONG refs; ULONG at; struct filter *filter; };
 static HRESULT new_type_enum(struct pin *pin, ULONG at, IEnumMediaTypes **out);
 static HRESULT new_pin_enum(struct filter *filter, ULONG at, IEnumPins **out);
+static AM_MEDIA_TYPE *pin_type(struct pin *pin, int index);
 
 static HRESULT WINAPI pin_QueryInterface(IPin *iface, REFIID iid, void **out) {
     struct pin *pin = from_pin(iface);
@@ -296,12 +381,11 @@ static HRESULT WINAPI pin_Connect(IPin *iface, IPin *peer, const AM_MEDIA_TYPE *
             VIDEOINFOHEADER info;
             fill_type(&type, &info, i);
             if ((pin->type_set && offered(&set) != i) || !allows(wanted, &type)) continue;
-            // Take the whole type if it was given, with its rows' order.
-            const AM_MEDIA_TYPE *use = wanted && offered(wanted) == i ? wanted : &type;
+            // Take a whole type as it was given, with its rate and its rows' order.
+            const AM_MEDIA_TYPE *use = wanted && offered(wanted) == i ? wanted : pin->type_set ? &set : &type;
             if (FAILED(hr = IPin_ReceiveConnection(peer, iface, use))) continue;
             clear_type(&pin->type);
-            hr = copy_type(&pin->type, use);
-            pin->type.lSampleSize = info.bmiHeader.biSizeImage;
+            hr = copy_offered(&pin->type, use);
             pin->peer = peer;
             IPin_AddRef(peer);
             if (SUCCEEDED(hr)) hr = IPin_QueryInterface(peer, &IID_IMemInputPin, (void **)&pin->input);
@@ -365,7 +449,14 @@ static HRESULT WINAPI pin_QueryId(IPin *iface, WCHAR **out) {
     memcpy(*out, name, size);
     return S_OK;
 }
-static HRESULT WINAPI pin_QueryAccept(IPin *iface, const AM_MEDIA_TYPE *type) { (void)iface; return offered(type) >= 0 ? S_OK : S_FALSE; }
+static HRESULT WINAPI pin_QueryAccept(IPin *iface, const AM_MEDIA_TYPE *type) {
+    struct pin *pin = from_pin(iface);
+    int index = offered(type);
+    EnterCriticalSection(&pin->filter->lock);
+    bool accepts = index >= 0 && (!has_type(pin) || index == offered(&pin->type));
+    LeaveCriticalSection(&pin->filter->lock);
+    return accepts ? S_OK : S_FALSE;
+}
 static HRESULT WINAPI pin_EnumMediaTypes(IPin *iface, IEnumMediaTypes **out) { return new_type_enum(from_pin(iface), 0, out); }
 static HRESULT WINAPI pin_QueryInternalConnections(IPin *iface, IPin **pins, ULONG *count) { (void)iface; (void)pins; (void)count; return E_NOTIMPL; }
 static HRESULT WINAPI pin_EndOfStream(IPin *iface) { (void)iface; return E_UNEXPECTED; }
@@ -389,21 +480,13 @@ static HRESULT WINAPI config_SetFormat(IAMStreamConfig *iface, AM_MEDIA_TYPE *ty
     else if (pin->peer) hr = VFW_E_ALREADY_CONNECTED;
     else if (!type) { clear_type(&pin->type); pin->type_set = false; hr = S_OK; }
     else if (offered(type) < 0) hr = VFW_E_INVALIDMEDIATYPE;
-    else { clear_type(&pin->type); hr = copy_type(&pin->type, type); pin->type_set = SUCCEEDED(hr); }
+    else { clear_type(&pin->type); hr = copy_offered(&pin->type, type); pin->type_set = SUCCEEDED(hr); }
     LeaveCriticalSection(&pin->filter->lock);
     return hr;
 }
 static HRESULT WINAPI config_GetFormat(IAMStreamConfig *iface, AM_MEDIA_TYPE **out) {
-    struct pin *pin = from_config(iface);
-    HRESULT hr = S_OK;
-    EnterCriticalSection(&pin->filter->lock);
-    if (pin->peer || pin->type_set) {
-        *out = CoTaskMemAlloc(sizeof(**out));
-        if (*out && FAILED(copy_type(*out, &pin->type))) { CoTaskMemFree(*out); *out = NULL; }
-    } else *out = new_type(0);
-    if (!*out) hr = E_OUTOFMEMORY;
-    LeaveCriticalSection(&pin->filter->lock);
-    return hr;
+    *out = pin_type(from_config(iface), 0);
+    return *out ? S_OK : E_OUTOFMEMORY;
 }
 static HRESULT WINAPI config_GetNumberOfCapabilities(IAMStreamConfig *iface, int *count, int *size) {
     (void)iface;
@@ -417,11 +500,12 @@ static HRESULT WINAPI config_GetStreamCaps(IAMStreamConfig *iface, int index, AM
     if (index >= TYPES) return S_FALSE;
     if (type && !(*type = new_type(index))) return E_OUTOFMEMORY;
     if (data) {
-        const SIZE size = {WIDTH, HEIGHT};
+        const LONG pixels = SIZES[index / 2].width * SIZES[index / 2].height, bits = index % 2 ? 24 : 32;
+        const SIZE size = {SIZES[index / 2].width, SIZES[index / 2].height};
         VIDEO_STREAM_CONFIG_CAPS caps = {.guid = FORMAT_VideoInfo, .InputSize = size, .MinCroppingSize = size, .MaxCroppingSize = size,
             .CropGranularityX = 1, .CropGranularityY = 1, .CropAlignX = 1, .CropAlignY = 1, .MinOutputSize = size, .MaxOutputSize = size,
-            .OutputGranularityX = 1, .OutputGranularityY = 1, .MinFrameInterval = FRAME, .MaxFrameInterval = FRAME,
-            .MinBitsPerSecond = WIDTH * HEIGHT * 24 * FPS, .MaxBitsPerSecond = WIDTH * HEIGHT * 32 * FPS};
+            .OutputGranularityX = 1, .OutputGranularityY = 1, .MinFrameInterval = SHORTEST_FRAME, .MaxFrameInterval = LONGEST_FRAME,
+            .MinBitsPerSecond = pixels * bits, .MaxBitsPerSecond = pixels * bits * 30};
         memcpy(data, &caps, sizeof(caps));
     }
     return S_OK;
@@ -477,17 +561,37 @@ static ULONG WINAPI types_Release(IEnumMediaTypes *iface) {
     if (!refs) { IPin_Release(&types->pin->IPin_iface); free(types); }
     return refs;
 }
+static ULONG type_count(struct pin *pin) {
+    EnterCriticalSection(&pin->filter->lock);
+    ULONG count = has_type(pin) ? 1 : TYPES;
+    LeaveCriticalSection(&pin->filter->lock);
+    return count;
+}
+
+// The type that was chosen, or the offered one with an index.
+static AM_MEDIA_TYPE *pin_type(struct pin *pin, int index) {
+    AM_MEDIA_TYPE *type;
+    EnterCriticalSection(&pin->filter->lock);
+    if (has_type(pin)) {
+        type = CoTaskMemAlloc(sizeof(*type));
+        if (type && FAILED(copy_type(type, &pin->type))) { CoTaskMemFree(type); type = NULL; }
+    } else type = new_type(index);
+    LeaveCriticalSection(&pin->filter->lock);
+    return type;
+}
+
 static HRESULT WINAPI types_Next(IEnumMediaTypes *iface, ULONG count, AM_MEDIA_TYPE **out, ULONG *got) {
     struct type_enum *types = from_types(iface);
     ULONG n = 0;
-    while (n < count && types->at < TYPES && (out[n] = new_type((int)types->at))) { n++; types->at++; }
+    while (n < count && types->at < type_count(types->pin) && (out[n] = pin_type(types->pin, (int)types->at))) { n++; types->at++; }
     if (got) *got = n;
     return n == count ? S_OK : S_FALSE;
 }
 static HRESULT WINAPI types_Skip(IEnumMediaTypes *iface, ULONG count) {
     struct type_enum *types = from_types(iface);
-    types->at = count > TYPES - types->at ? TYPES + 0u : types->at + count;
-    return types->at < TYPES ? S_OK : S_FALSE;
+    ULONG all = type_count(types->pin), left = all > types->at ? all - types->at : 0;
+    types->at += count > left ? left : count;
+    return count > left ? S_FALSE : S_OK;
 }
 static HRESULT WINAPI types_Reset(IEnumMediaTypes *iface) { from_types(iface)->at = 0; return S_OK; }
 static HRESULT WINAPI types_Clone(IEnumMediaTypes *iface, IEnumMediaTypes **out) { return new_type_enum(from_types(iface)->pin, from_types(iface)->at, out); }
@@ -585,11 +689,12 @@ static ULONG WINAPI filter_Release(IBaseFilter *iface) {
 static HRESULT WINAPI filter_GetClassID(IBaseFilter *iface, CLSID *out) { (void)iface; *out = CLSID_VfmWebcam; return S_OK; }
 static HRESULT WINAPI filter_Stop(IBaseFilter *iface) {
     struct filter *filter = from_filter(iface);
+    // Without the lock, which the thread may be waiting for. The state changes after it, because a stopped filter's pins
+    // can be disconnected, and the thread uses them.
+    stop_stream(filter);
     EnterCriticalSection(&filter->lock);
     filter->state = State_Stopped;
     LeaveCriticalSection(&filter->lock);
-    // Without the lock, which the thread may be waiting for.
-    stop_stream(filter);
     return S_OK;
 }
 static HRESULT WINAPI filter_Pause(IBaseFilter *iface) {
@@ -756,12 +861,11 @@ static void remove_cameras(void) {
 
 // Read the names of the Mac's cameras (docs/camera.md) and return their number, 0 without cameras.
 static int read_list(char labels[MAX_CAMERAS][LABEL_BYTES]) {
-    BYTE head[10];
+    BYTE head[5];
     int count = 0;
     SOCKET link = connect_port(LIST_PORT);
     if (link == INVALID_SOCKET) return 0;
-    if (receive_all(link, head, sizeof(head)) && !memcmp(head, "VFC\2", 4) && head[4] <= MAX_CAMERAS && head[5] == FPS &&
-        (head[6] | head[7] << 8) == WIDTH && (head[8] | head[9] << 8) == HEIGHT &&
+    if (receive_all(link, head, sizeof(head)) && !memcmp(head, "VFC\3", 4) && head[4] <= MAX_CAMERAS &&
         receive_all(link, labels, head[4] * LABEL_BYTES)) count = head[4];
     closesocket(link);
     return count;
@@ -774,7 +878,7 @@ static LONG add_cameras(void) {
     WSAStartup(MAKEWORD(2, 2), &wsa);
     int count = read_list(labels);
     // The relay may just be starting again.
-    for (int i = 0; i < 2 && !count; i++) { Sleep(1000); count = read_list(labels); }
+    for (int i = 0; i < 2 && !count; i++) { Sleep(SECOND_MS); count = read_list(labels); }
     WSACleanup();
     for (int slot = 0; slot < count && !error; slot++) {
         WCHAR key[160], path[32], name[LABEL_BYTES];

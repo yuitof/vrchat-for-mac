@@ -2378,6 +2378,29 @@ with a saved `64` shows 69 GB, and saving another setting keeps 68,719,476,736 b
 Settings of version 0.1.5. **[U]** The fields of the Settings window (ADR-0072) and of the sheet for a new disk have the same
 conversions since the merge, and were not used with VRChat yet.
 
+## ADR-0080 — VRChat chooses the camera's size, and the app has no camera quality (decided by the project owner, 2026-12-29)
+
+**Context.** Settings had a camera quality, Low, Balanced or High, of at most 400 × 300 at 15 pictures per second. VRChat saw a camera with this one size, and the Mac sent smaller
+pictures at Low and Balanced, which the guest enlarged again. VRChat has a quality of its own for Selfie Expression. According to its wiki it takes 177 × 144 to 800 × 600 at
+5 to 30 pictures per second, and all camera data is processed on the computer **[R]**.
+
+**Decision.**
+
+- **Each camera offers 800 × 600, 640 × 480, 320 × 240 and 176 × 144,** at any rate up to 30, as a webcam does. The Mac takes and sends what the program chooses, and nothing is
+  enlarged on the way.
+- **After a program has chosen, the pin offers only that type,** as cameras do on Windows.
+- **The setting is gone from the app,** with its file and the VMM's options for it. There is one place for the quality, VRChat's.
+- **The Mac's 4:3 formats go first,** because all sizes have that shape or nearly, and VRChat's wiki asks for a webcam that supports 4:3 **[R]**.
+- **The app and the guest's `vfm-webcam.dll` (ADR-0082) have to match.** An update of the app brings both.
+
+**Rejected.** The full size and rate of each camera at High, which was built and measured on the branch `windows-camera-full-quality`: 1920 × 1080 at 30 took 187 MB per second into the VM and about 0.5
+cores in it, and 1920 × 1440 at 60 about 1.4 cores. VRChat asks for no more than 800 × 600, and **[I]** its tracking shrinks what it looks at to about 256 × 256: it loads Google's
+MediaPipe. A change of the size also needed Selfie Expression to be turned off and on, and a user reports that VRChat loses memory each time
+([bug report](https://feedback.vrchat.com/bug-reports/p/turning-selfie-expression-on-and-off-repeatedly-causes-major-vram-and-ram-leak)) **[R]**.
+One fixed size of 800 × 600: a program that needs 5 small pictures per second would get 30 large ones.
+
+**Consequences.** **[U]** That VRChat chooses the size of its quality is not seen yet. If it chooses nothing, it gets 800 × 600 at 30. Someone far from the camera could have gained from a larger picture.
+
 ## ADR-0082 — A Windows camera of our own, with unchanged Wine (tried at the project owner's request, 2026-12-29)
 
 **Context.** Wine's capture filter offers a camera as RGB24 only, and its Smart Tee cannot give VRChat an RGB32 preview. ADR-0066 replaced `qcap.dll` with
@@ -2389,7 +2412,7 @@ a repaired one, made for one Proton series. With the next series the camera woul
 - **`vfm-webcam.dll` is a DirectShow camera with a preview pin of its own,** so Wine does not use its Smart Tee. It uses only public Windows interfaces.
 - **It is registered as a Windows camera is,** in the open: `regsvr32` at each start of the game, with the Mac's cameras of that time. It is in the
   `proton-dxmt` tool's folder under its own name. If Easy Anti-Cheat ever refuses it, the camera goes, and the DLL is not hidden or disguised.
-- **`vfm-camera` only passes connections on,** from 127.0.0.1 to the VMM. The protocol between the VMM and the guest stays the same.
+- **`vfm-camera` only passes connections on,** from 127.0.0.1 to the VMM. It does not know the protocol, which only the VMM and the DLL share.
 - **`qcap.dll` is Valve's again.** The patch, its build, the driver, its udev rule and the kernel's module support are removed. An update of the app removes
   the files from existing disks.
 

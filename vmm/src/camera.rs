@@ -5,7 +5,7 @@ use std::fs::{self, DirBuilder};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::{
-    fs::{DirBuilderExt, OpenOptionsExt},
+    fs::DirBuilderExt,
     net::{UnixListener, UnixStream},
 };
 use std::path::{Path, PathBuf};
@@ -18,59 +18,40 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PORT: u32 = 4109;
 const FIRST_CAMERA_PORT: u32 = 4110;
-pub const MAX_DEVICES: usize = 10; // The pinned Wine build enumerates /dev/video0 through /dev/video9.
+pub const MAX_DEVICES: usize = 10; // vfm-camera.c listens on as many ports.
 const LABEL_BYTES: usize = 32;
 const POLL: Duration = Duration::from_millis(200);
+/// How long the guest can take no data while a picture is being sent.
+const BLOCKED: Duration = Duration::from_secs(1);
 const STALLED: Duration = Duration::from_secs(5);
 const SLOW_START: Duration = Duration::from_secs(20);
 /// The guest connects again at once after a failure, such as an unplugged camera.
 const RETRY: Duration = Duration::from_secs(1);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Quality {
+/// The size of a picture, and how many come per second. The Windows program chooses them (ADR-0080).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Picture {
     width: u16,
     height: u16,
     fps: u8,
 }
 
-impl Quality {
-    const HIGH: Self = Self {
-        width: 400,
-        height: 300,
-        fps: 15,
-    };
-
-    pub fn parse(value: &str) -> Option<Self> {
-        let (width, height, fps) = match value {
-            "low" => (240, 180, 10),
-            "balanced" => (320, 240, 15),
-            "high" => return Some(Self::HIGH),
-            _ => return None,
-        };
-        Some(Self { width, height, fps })
+impl Picture {
+    /// What the guest asks for is not trusted. VRChat's best quality is the most (vfm-webcam.c).
+    fn decode([w0, w1, h0, h1, fps]: [u8; 5]) -> Option<Self> {
+        let width = u16::from_le_bytes([w0, w1]);
+        let height = u16::from_le_bytes([h0, h1]);
+        let allowed =
+            (16..=800).contains(&width) && (16..=600).contains(&height) && (1..=30).contains(&fps);
+        allowed.then_some(Self { width, height, fps })
     }
 
-    fn frame_bytes(self) -> usize {
+    fn bytes(self) -> usize {
         usize::from(self.width) * usize::from(self.height) * 3
     }
 
-    fn send_frame(self, stream: &mut UnixStream, frame: &[u8], framed: bool) -> io::Result<()> {
-        if framed {
-            let [w0, w1] = self.width.to_le_bytes();
-            let [h0, h1] = self.height.to_le_bytes();
-            stream.write_all(&[w0, w1, h0, h1])?;
-        }
-        stream.write_all(frame)
-    }
-}
-
-impl Default for Quality {
-    fn default() -> Self {
-        Self {
-            width: 320,
-            height: 240,
-            fps: 15,
-        }
+    fn black(self) -> Vec<u8> {
+        vec![0; self.bytes()]
     }
 }
 
@@ -87,13 +68,7 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    pub fn start(
-        devices: Vec<Device>,
-        quality: Quality,
-        permission: Option<PathBuf>,
-        catalog: bool,
-        settings: Option<PathBuf>,
-    ) -> io::Result<Self> {
+    pub fn start(devices: Vec<Device>, permission: Option<PathBuf>) -> io::Result<Self> {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -106,31 +81,16 @@ impl Bridge {
             stop: Arc::new(AtomicBool::new(false)),
             workers: Vec::new(),
         };
-        if catalog {
-            let message = encode_catalog(&devices, quality, settings.is_some());
-            bridge.listen(PORT, move |mut stream, _| {
-                stream.set_nonblocking(false)?;
-                stream.set_write_timeout(Some(POLL))?;
-                stream.write_all(&message)
-            })?;
-        }
+        let list = encode_list(&devices);
+        bridge.listen(PORT, move |mut stream, _| {
+            stream.set_nonblocking(false)?;
+            stream.set_write_timeout(Some(BLOCKED))?;
+            stream.write_all(&list)
+        })?;
         for (index, device) in devices.into_iter().enumerate() {
-            let port = if catalog {
-                FIRST_CAMERA_PORT + index as u32
-            } else {
-                PORT
-            };
             let permission = permission.clone();
-            let settings = settings.clone();
-            bridge.listen(port, move |stream, stop| {
-                stream_camera(
-                    stream,
-                    &device.source,
-                    quality,
-                    permission.as_deref(),
-                    settings.as_deref(),
-                    stop,
-                )
+            bridge.listen(FIRST_CAMERA_PORT + index as u32, move |stream, stop| {
+                stream_camera(stream, &device.source, permission.as_deref(), stop)
             })?;
         }
         Ok(bridge)
@@ -154,12 +114,17 @@ impl Bridge {
                         match listener.accept() {
                             Ok((stream, _)) => {
                                 if let Err(error) = handle(stream, &stop) {
-                                    eprintln!("vfm-camera: {error}");
-                                    thread::sleep(RETRY);
+                                    if !hung_up(&error) {
+                                        eprintln!("vfm-camera: {error}");
+                                        thread::sleep(RETRY);
+                                    }
                                 }
                             }
                             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                                thread::sleep(POLL)
+                                // A program waits for its first picture, so answer at once.
+                                if readable(&listener, POLL).is_err() {
+                                    thread::sleep(POLL);
+                                }
                             }
                             Err(error) => {
                                 eprintln!("vfm-camera: accept: {error}");
@@ -192,12 +157,10 @@ impl Drop for Bridge {
     }
 }
 
-fn encode_catalog(devices: &[Device], quality: Quality, live: bool) -> Vec<u8> {
-    let mut message = b"VFC".to_vec();
-    let surface = if live { Quality::HIGH } else { quality };
-    message.extend([if live { 2 } else { 1 }, devices.len() as u8, surface.fps]);
-    message.extend(surface.width.to_le_bytes());
-    message.extend(surface.height.to_le_bytes());
+/// The names of the cameras, each a different one.
+fn encode_list(devices: &[Device]) -> Vec<u8> {
+    let mut message = b"VFC\x03".to_vec();
+    message.push(devices.len() as u8);
     let mut labels = Vec::new();
     for device in devices {
         let name: String = device.name.chars().filter(|c| !c.is_control()).collect();
@@ -235,15 +198,24 @@ fn camera_label(name: &str, suffix: &str) -> String {
 fn stream_camera(
     mut stream: UnixStream,
     source: &str,
-    quality: Quality,
     permission: Option<&Path>,
-    settings: Option<&Path>,
     stop: &AtomicBool,
 ) -> io::Result<()> {
     // Accepted Unix sockets on macOS can inherit the listener's nonblocking mode.
     stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(BLOCKED))?;
+    stream.set_write_timeout(Some(BLOCKED))?;
+    let mut request = [0; 5];
+    stream.read_exact(&mut request)?;
+    let picture = Picture::decode(request)
+        .ok_or_else(|| io::Error::other("the guest asked for pictures of an unknown size"))?;
+    // The only place that shows which of the offered sizes VRChat chooses.
+    eprintln!(
+        "vfm-camera: a program opened a camera at {}x{}, {} pictures per second",
+        picture.width, picture.height, picture.fps
+    );
     if let Some(path) = permission {
-        if !await_permission(path, &mut stream, quality, settings.is_some(), stop)? {
+        if !await_permission(path, &mut stream, picture, stop)? {
             return Ok(());
         }
     }
@@ -251,19 +223,37 @@ fn stream_camera(
     if stop.load(Ordering::Relaxed) || closed(&stream)? {
         return Ok(());
     }
-    let mut camera = Camera::open(source)?;
-    stream_live(&mut stream, &mut camera, quality, settings, stop)
+    let mut camera = Camera::open(source, picture)?;
+    stream_live(&mut stream, &mut camera, picture, stop)
 }
 
-/// The guest only receives video. Anything to read, EOF included, means the receiver has stopped.
+/// After its request, the guest only receives video. Anything to read, EOF included, means the receiver has stopped.
 fn closed(stream: &UnixStream) -> io::Result<bool> {
+    readable(stream, Duration::ZERO)
+}
+
+/// Whether an error only says that the guest closed the connection, as a program does that stops a camera or only looks at it.
+/// macOS answers changes to such a socket with "invalid argument" or "not connected".
+fn hung_up(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::InvalidInput
+            | io::ErrorKind::NotConnected
+    )
+}
+
+/// Whether there is something to read or to accept, within a time.
+fn readable(socket: &impl AsRawFd, timeout: Duration) -> io::Result<bool> {
     let mut event = libc::pollfd {
-        fd: stream.as_raw_fd(),
+        fd: socket.as_raw_fd(),
         events: libc::POLLIN,
         revents: 0,
     };
     // SAFETY: poll receives one initialized descriptor for a borrowed socket.
-    if unsafe { libc::poll(&mut event, 1, 0) } < 0 {
+    if unsafe { libc::poll(&mut event, 1, timeout.as_millis() as i32) } < 0 {
         let error = io::Error::last_os_error();
         if error.kind() != io::ErrorKind::Interrupted {
             return Err(error);
@@ -275,7 +265,14 @@ fn closed(stream: &UnixStream) -> io::Result<bool> {
 
 unsafe extern "C" {
     // camera_capture.m
-    fn vfm_camera_open(source: *const c_char, error: *mut c_char, capacity: usize) -> *mut c_void;
+    fn vfm_camera_open(
+        source: *const c_char,
+        width: u16,
+        height: u16,
+        fps: u8,
+        error: *mut c_char,
+        capacity: usize,
+    ) -> *mut c_void;
     fn vfm_camera_wait(camera: *mut c_void, timeout_ms: u32) -> i64;
     fn vfm_camera_copy(camera: *mut c_void, width: u16, height: u16, pixels: *mut u8) -> bool;
     fn vfm_camera_close(camera: *mut c_void);
@@ -292,7 +289,8 @@ enum Camera {
 }
 
 impl Camera {
-    fn open(source: &str) -> io::Result<Self> {
+    /// Start a camera for pictures of a size and rate.
+    fn open(source: &str, picture: Picture) -> io::Result<Self> {
         if source == "test-pattern" {
             return Ok(Self::TestPattern {
                 start: Instant::now(),
@@ -302,7 +300,16 @@ impl Camera {
         let source = CString::new(source)?;
         let mut reason = [0 as c_char; 256];
         // SAFETY: both strings are valid for the call, and the reason is always terminated.
-        let camera = unsafe { vfm_camera_open(source.as_ptr(), reason.as_mut_ptr(), reason.len()) };
+        let camera = unsafe {
+            vfm_camera_open(
+                source.as_ptr(),
+                picture.width,
+                picture.height,
+                picture.fps,
+                reason.as_mut_ptr(),
+                reason.len(),
+            )
+        };
         if camera.is_null() {
             // SAFETY: a failed open wrote a terminated string.
             let reason = unsafe { CStr::from_ptr(reason.as_ptr()) };
@@ -329,25 +336,26 @@ impl Camera {
     }
 
     /// Scale the picture that `wait` returned last.
-    fn copy(&mut self, quality: Quality, frame: &mut Vec<u8>) -> io::Result<()> {
-        frame.resize(quality.frame_bytes(), 0);
+    fn copy(&mut self, size: Picture, frame: &mut Vec<u8>) -> io::Result<()> {
+        frame.resize(size.bytes(), 0);
         match self {
             Self::Mac(camera) => {
                 // SAFETY: the handle is open, and the frame holds width * height * 3 bytes.
-                if !unsafe {
-                    vfm_camera_copy(*camera, quality.width, quality.height, frame.as_mut_ptr())
-                } {
+                if !unsafe { vfm_camera_copy(*camera, size.width, size.height, frame.as_mut_ptr()) }
+                {
                     return Err(io::Error::other("could not scale the camera's picture"));
                 }
             }
             Self::TestPattern { picture, .. } => {
-                let width = usize::from(quality.width);
+                let width = usize::from(size.width);
                 for (index, pixel) in frame.chunks_exact_mut(3).enumerate() {
                     let bar = (index % width * 8 / width + *picture as usize / 10) % 8;
                     pixel.copy_from_slice(
                         &[0, 1, 2].map(|bit| if bar >> bit & 1 == 1 { 255 } else { 0 }),
                     );
                 }
+                // The first pixel counts the pictures.
+                frame[..3].copy_from_slice(&picture.to_le_bytes()[..3]);
             }
         }
         Ok(())
@@ -374,7 +382,7 @@ impl Pacer {
         let interval = 1_000_000_000 / i64::from(fps);
         let next = self.next.unwrap_or(time);
         // Cameras jitter by a few milliseconds.
-        if time < next - interval / 8 {
+        if time < next - interval / 4 {
             return false;
         }
         // Keep the average rate, but do not catch up after a pause.
@@ -387,47 +395,17 @@ impl Pacer {
     }
 }
 
-fn read_quality(settings: &Path, fallback: Quality) -> Quality {
-    let mut name = String::new();
-    if let Ok(file) = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(settings)
-    {
-        if file.metadata().is_ok_and(|info| info.is_file())
-            && file.take(16).read_to_string(&mut name).is_ok()
-        {
-            return Quality::parse(name.trim()).unwrap_or(fallback);
-        }
-    }
-    fallback
-}
-
 fn stream_live(
     stream: &mut UnixStream,
     camera: &mut Camera,
-    mut quality: Quality,
-    settings: Option<&Path>,
+    size: Picture,
     stop: &AtomicBool,
 ) -> io::Result<()> {
-    stream.set_write_timeout(Some(POLL))?;
-    let mut frame = Vec::new();
+    let mut frame = size.black();
     let mut pacer = Pacer::default();
     let mut started = false;
     let mut last_picture = Instant::now();
-    let mut last_check = None;
     while !stop.load(Ordering::Relaxed) {
-        if let Some(settings) = settings {
-            // The camera keeps running, and the next picture has the new size.
-            if last_check.is_none_or(|check: Instant| check.elapsed() >= POLL) {
-                last_check = Some(Instant::now());
-                let next = read_quality(settings, quality);
-                if next != quality {
-                    quality = next;
-                    pacer = Pacer::default();
-                }
-            }
-        }
         let time = camera.wait(POLL);
         if closed(stream)? {
             return Ok(());
@@ -435,17 +413,15 @@ fn stream_live(
         if let Some(time) = time {
             started = true;
             last_picture = Instant::now();
-            if pacer.is_due(time, quality.fps) {
-                camera.copy(quality, &mut frame)?;
-                quality.send_frame(stream, &frame, settings.is_some())?;
+            if pacer.is_due(time, size.fps) {
+                camera.copy(size, &mut frame)?;
+                stream.write_all(&frame)?;
             }
         } else if last_picture.elapsed() >= if started { STALLED } else { SLOW_START } {
             return Err(io::Error::other("the camera stopped sending pictures"));
         } else if !started {
-            // An iPhone can take seconds to start. Keep the virtual webcam running.
-            frame.clear();
-            frame.resize(quality.frame_bytes(), 0);
-            quality.send_frame(stream, &frame, settings.is_some())?;
+            // An iPhone can take seconds to start. The program gets black meanwhile.
+            stream.write_all(&frame)?;
         }
     }
     Ok(())
@@ -454,34 +430,20 @@ fn stream_live(
 fn await_permission(
     path: &Path,
     stream: &mut UnixStream,
-    quality: Quality,
-    framed: bool,
+    size: Picture,
     stop: &AtomicBool,
 ) -> io::Result<bool> {
     let mut launcher = UnixStream::connect(path)?;
-    launcher.set_read_timeout(Some(Duration::from_micros(
-        1_000_000 / u64::from(quality.fps),
-    )))?;
-    stream.set_write_timeout(Some(POLL))?;
-    let black_frame = vec![0; quality.frame_bytes()];
+    launcher.set_read_timeout(Some(POLL))?;
+    let black = size.black();
     let mut decision = [0];
     while !stop.load(Ordering::Relaxed) {
         match launcher.read(&mut decision) {
-            Ok(1) if decision[0] == 1 => {
-                stream.set_write_timeout(None)?;
-                return Ok(true);
-            }
+            Ok(1) if decision[0] == 1 => return Ok(true),
             Ok(_) => return Ok(false),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) if is_timeout(&error) => {
-                // Keep the virtual webcam running while the permission alert is open.
-                if let Err(error) = quality.send_frame(stream, &black_frame, framed) {
-                    return match error.kind() {
-                        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset => Ok(false),
-                        _ => Err(error),
-                    };
-                }
-            }
+            // The program gets black while the permission alert is open.
+            Err(error) if is_timeout(&error) => stream.write_all(&black)?,
             Err(error) => return Err(error),
         }
     }
@@ -505,8 +467,9 @@ mod tests {
             source: "test-pattern".into(),
             name: format!("A very long phone name with Unicode 漢字 {kind}"),
         });
-        let catalog = encode_catalog(&devices, Quality::default(), false);
-        let labels: Vec<_> = catalog[10..]
+        let list = encode_list(&devices);
+        assert_eq!(&list[..5], b"VFC\x03\x03");
+        let labels: Vec<_> = list[5..]
             .chunks_exact(LABEL_BYTES)
             .map(|field| std::str::from_utf8(field).unwrap().trim_end_matches('\0'))
             .collect();
@@ -519,7 +482,10 @@ mod tests {
     #[test]
     fn pictures_keep_the_chosen_rate_whatever_the_camera_delivers() {
         for camera in [15, 24, 30, 60] {
-            for fps in [10, 15] {
+            for fps in [5, 10, 15, 20, 30] {
+                if i64::from(fps) > camera {
+                    continue;
+                }
                 let mut pacer = Pacer::default();
                 let sent = (0..camera * 10)
                     .filter(|picture| {
@@ -541,22 +507,26 @@ mod tests {
         assert!(!pacer.is_due(5_033_000_000, 10));
     }
 
-    #[test]
-    fn test_pattern_streams_until_the_guest_closes() {
+    fn stream_test_pattern(request: [u8; 5]) -> (UnixStream, JoinHandle<io::Result<()>>) {
         let (host, mut guest) = UnixStream::pair().unwrap();
+        guest.write_all(&request).unwrap();
         let worker = thread::spawn(move || {
-            stream_camera(
-                host,
-                "test-pattern",
-                Quality::default(),
-                None,
-                None,
-                &AtomicBool::new(false),
-            )
+            stream_camera(host, "test-pattern", None, &AtomicBool::new(false))
         });
-        let mut frame = vec![0; Quality::default().frame_bytes()];
+        (guest, worker)
+    }
+
+    #[test]
+    fn a_program_gets_the_size_it_asks_for_until_it_closes_the_camera() {
+        let (mut guest, worker) = stream_test_pattern([0x40, 1, 240, 0, 15]);
+        let mut frame = vec![0; 320 * 240 * 3];
+        let mut last = 0;
         for _ in 0..3 {
             guest.read_exact(&mut frame).unwrap();
+            // Each picture has its number, and its bars go down to the last row.
+            assert!(frame[0] > last);
+            last = frame[0];
+            assert_eq!(frame[3..320 * 3], frame[239 * 320 * 3 + 3..]);
         }
         assert!(frame.contains(&255));
         drop(guest);
@@ -564,14 +534,19 @@ mod tests {
     }
 
     #[test]
-    fn live_catalog_keeps_the_same_guest_format_for_every_quality() {
-        let devices = [Device {
-            source: "test-pattern".into(),
-            name: "Test".into(),
-        }];
-        let high = encode_catalog(&devices, Quality::HIGH, true);
-        let low = encode_catalog(&devices, Quality::parse("low").unwrap(), true);
-        assert_eq!(high, low);
-        assert_eq!(&high[..10], b"VFC\x02\x01\x0f\x90\x01\x2c\x01");
+    fn sizes_and_rates_have_limits() {
+        assert!(Picture::decode([0x20, 3, 0x58, 2, 30]).is_some()); // 800 x 600
+        for request in [
+            [0x21, 3, 0x58, 2, 30],
+            [0x20, 3, 0x59, 2, 30],
+            [0x20, 3, 0x58, 2, 31],
+            [0x20, 3, 0x58, 2, 0],
+            [0, 0, 0x58, 2, 30],
+            [0xff; 5],
+        ] {
+            assert_eq!(Picture::decode(request), None);
+        }
+        let (_guest, worker) = stream_test_pattern([0xff; 5]);
+        assert!(worker.join().unwrap().is_err());
     }
 }
