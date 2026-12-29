@@ -1750,10 +1750,11 @@ The microphone's field shows the pitches from low to high, and how loud each one
 middle, after a picture from the owner (`SoundBars`).
 
 - **31 bars**, 6 points wide. Silence is a row of gray dots.
-- **Each bar is green with a thin white one inside** (requested by the owner, 2026-12-29). There are two transforms, over 43 ms and over 171 ms. The louder one is the green bar and
-  the other the white one, 2 points wide, with green all around it. The long transform rises and falls later, so the white is shortest while a sound comes or goes.
+- **White bars over green ones** (requested by the owner, 2026-12-29). There are two transforms: over 43 ms for the white bars, and over 171 ms for the green ones behind them, as wide.
+  The long one rises and falls later, so green shows over and under the white when a sound gets weaker, and stays for a moment after it. When a sound starts, the white covers it.
 - **A pitch sounds over −70 dBFS.** Under it there is no bar but a gray dot, without steps between.
-- Tried on the same day: 44 to 113 bars, 3 points to one pixel wide; the short transform in white over the long one in gray, green and blue; and white bars with a blue core, long and short.
+- Tried on the same day: 44 to 113 bars, 3 points to one pixel wide; gray and blue in place of green; white bars with a blue core, long and short; plain green bars; and
+  green bars with a thin white one inside, which was always the shorter of the two (9405c0c).
 - While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (commit 6ef32ad).
 - **The height is not a scale.** It goes from −80 to −15 dBFS with an exponent of 1.8, and a bar's difference from the two at each side counts 1.8 times. Without
   that, speech was one smooth hill and not like the picture. The colors use the real levels.
