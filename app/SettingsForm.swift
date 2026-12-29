@@ -1292,11 +1292,7 @@ struct SettingsForm: View {
     private var liveSections: some View {
         Section("Microphone") {
             ForEach(MicrophoneEffect.allCases) { effect in
-                Toggle(isOn: $draft.audio[dynamicMember: effect.setting]) {
-                    Text(effect.title)
-                    Text(effect.caption)
-                }
-                .help(effect.help)
+                Toggle(effect.title, isOn: $draft.audio[dynamicMember: effect.setting]).help(effect.help)
             }
         }
         .onChange(of: draft.audio) { Task { await draft.saveLive() } }

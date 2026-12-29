@@ -27,15 +27,6 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
         }
     }
 
-    /// Under its title in Settings.
-    var caption: String {
-        switch self {
-        case .echoSuppression: "Keeps the game’s sound out of your microphone."
-        case .voiceIsolation: "Removes the noise around you."
-        case .automaticGain: "Keeps your voice at an even volume."
-        }
-    }
-
     var help: String {
         switch self {
         case .echoSuppression:
