@@ -831,11 +831,8 @@ struct SettingsForm: View {
             }
         }
         Section("Camera") {
-            LabeledContent {
+            LabeledContent("Quality") {
                 MenuPicker(title: "Camera quality", choices: CameraQuality.choices, selection: $draft.cameraQuality)
-            } label: {
-                Text("Quality")
-                Text("High doesn’t mean the best tracking.").lineLimit(1)
             }
         }
     }
