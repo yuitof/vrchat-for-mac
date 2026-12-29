@@ -24,7 +24,7 @@ final class GuestDisks: ObservableObject {
 
     /// The installer writes to the log itself, so it finishes the disk even if the launcher quits.
     func add(_ disk: NewGuestDisk) throws {
-        let process = Installer.process(["--disk-only", "--capacity", String(disk.capacityGiB)], instance: disk.name,
+        let process = Installer.process(["--disk-only", "--capacity", String(disk.capacityGB)], instance: disk.name,
                                         repository: ReleaseCheck.repository)
         try Installer.createLog(log)
         let reader = try FileHandle(forReadingFrom: log)
@@ -35,7 +35,7 @@ final class GuestDisks: ObservableObject {
         try? writer.close()
         stopped = false
         installer = process
-        download = .init(name: disk.name, capacityGiB: disk.capacityGiB)
+        download = .init(name: disk.name, capacityGB: disk.capacityGB)
         Task { await follow(process, reader, adding: disk.name) }
     }
 

@@ -21,7 +21,7 @@ mod pointer;
 struct Args {
     kernel: String,
     disk: String,
-    disk_capacity_gib: Option<u64>,
+    disk_capacity: Option<u64>,
     shared_directory: Option<String>,
     screenshots_directory: Option<String>,
     cpus: u8,
@@ -60,7 +60,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --ssh-authorized-key FILE  OpenSSH public key the guest authorizes for user vfm, passed on
                      the kernel command line (prebuilt images carry no key)
   --update-image FILE  attach a newer system.img read-only as /dev/vdb, for updating the root disk
-  --disk-capacity-gib N  extend the sparse root disk to at least N GiB before boot
+  --disk-capacity BYTES  extend the sparse root disk to at least BYTES before boot
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
   --screenshots DIRECTORY  expose the Mac screenshot folder as virtio-fs tag vfm-screenshots
   --camera SOURCE  Mac webcam (default, device index, or uid:<device ID>); test-pattern for development
@@ -78,14 +78,15 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
 /// VNC port on the Mac for the development desktop (guest 5900).
 const INPUT_PORT: u32 = 7002;
 const VNC_HOST_PORT: u16 = 5905;
-const BYTES_PER_GIB: u64 = 1 << 30;
+/// The root disk ends on a whole MiB, so that its last file system block is complete.
+const DISK_ALIGNMENT: u64 = 1 << 20;
 
 fn parse_args() -> Args {
     let host = Host::current();
     let mut a = Args {
         kernel: String::new(),
         disk: String::new(),
-        disk_capacity_gib: None,
+        disk_capacity: None,
         shared_directory: None,
         screenshots_directory: None,
         cpus: host.default_cpus(),
@@ -121,14 +122,14 @@ fn parse_args() -> Args {
         match arg.as_str() {
             "--kernel" => a.kernel = value("--kernel"),
             "--disk" => a.disk = value("--disk"),
-            "--disk-capacity-gib" => {
-                let capacity: u64 = value("--disk-capacity-gib")
+            "--disk-capacity" => {
+                let capacity: u64 = value("--disk-capacity")
                     .parse()
-                    .unwrap_or_else(|_| bad("--disk-capacity-gib"));
-                if !(1..=i64::MAX as u64 / BYTES_PER_GIB).contains(&capacity) {
-                    bad("--disk-capacity-gib");
+                    .unwrap_or_else(|_| bad("--disk-capacity"));
+                if !(1..=i64::MAX as u64 - DISK_ALIGNMENT).contains(&capacity) {
+                    bad("--disk-capacity");
                 }
-                a.disk_capacity_gib = Some(capacity);
+                a.disk_capacity = Some(capacity);
             }
             "--share" => a.shared_directory = Some(value("--share")),
             "--screenshots" => a.screenshots_directory = Some(value("--screenshots")),
@@ -492,16 +493,16 @@ fn main() {
 
     let mut devices = krun::MmioDeviceManager::new();
 
-    if let Some(capacity_gib) = args.disk_capacity_gib {
+    if let Some(capacity) = args.disk_capacity {
         let metadata = disk_lock.metadata().unwrap_or_else(|e| fail("inspect root disk", e));
         if !metadata.is_file() {
             fail("expand root disk", "expected a raw disk image file");
         }
-        let bytes = capacity_gib * BYTES_PER_GIB;
+        let bytes = capacity.next_multiple_of(DISK_ALIGNMENT);
         if bytes > metadata.len() {
             disk_lock.set_len(bytes).unwrap_or_else(|e| fail("expand root disk", e));
             disk_lock.sync_all().unwrap_or_else(|e| fail("sync expanded root disk", e));
-            eprintln!("vfm-vmm: expanded raw root disk to {capacity_gib} GiB");
+            eprintln!("vfm-vmm: expanded raw root disk to {bytes} bytes");
         }
     }
     let disk = krun::BlockDevice::new("root", &args.disk, krun::DiskFormat::Raw)

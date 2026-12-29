@@ -1,6 +1,6 @@
 #!/bin/sh
-# Let the guest's files take up to CAPACITY GiB of its disk. A larger disk (vfm-vmm
-# --disk-capacity-gib) gets a larger file system. ext4 cannot shrink while it is mounted, so for a
+# Let the guest's files take up to CAPACITY bytes of its disk. A larger disk (vfm-vmm
+# --disk-capacity) gets a larger file system. ext4 cannot shrink while it is mounted, so for a
 # smaller capacity a file takes the rest: its blocks are reserved and never written, so they use no
 # space on the Mac, and the file can give them back at any time. No data is moved.
 #
@@ -9,11 +9,11 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 case "${1:-}" in
-  ''|0*|*[!0-9]*|???????*) printf 'Usage: %s CAPACITY_GIB\n' "$0" >&2; exit 2 ;;
+  ''|0*|*[!0-9]*|???????????????????*) printf 'Usage: %s BYTES\n' "$0" >&2; exit 2 ;;
 esac
 exec "$root/scripts/guest-ssh.sh" "sudo -n sh -s -- $1" <<'GUEST'
 set -eu
-wanted=$(($1 << 30))
+wanted=$1
 # Linux and Steam need some space to run, whatever the capacity is.
 least=$((2 << 30))
 file=/var/lib/vfm/capacity-reserve
