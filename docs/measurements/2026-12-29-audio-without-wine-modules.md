@@ -3,8 +3,8 @@
 
 Can VRChat have microphones without "Monitor of …" while Wine's files stay Valve's? Two ways were tried against Valve's modules
 and ours (ADR-0067). M1 Max, a copy of a disk in a VM of 3 vCPUs and 6 GB without Steam running, Proton `experimental-11.0-20261221`. The
-program was started as Steam starts a game: FEX, the Steam Linux Runtime 4 container, `proton runinprefix`. VRChat was running in
-another VM on the same Mac all the time.
+program was started as Steam starts a game: FEX, the Steam Linux Runtime 4 container, `proton runinprefix`. Another VM
+with the app was in use on the same Mac, and was restarted once meanwhile, so the load was not the same in all rounds.
 
 - **ALSA**: Wine's own ALSA driver, chosen with `HKCU\Software\Wine\Drivers`, `Audio`=`alsa`. Proton has it, and the runtime has ALSA's
   PulseAudio plugin.
