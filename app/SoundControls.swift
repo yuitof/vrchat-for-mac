@@ -7,7 +7,7 @@ import SwiftUI
 
 /// What the VMM can do to the microphone's sound, in the order of Settings.
 enum MicrophoneEffect: CaseIterable, Identifiable {
-    case echoSuppression, voiceIsolation, noiseGate, automaticGain
+    case echoSuppression, voiceIsolation, automaticGain
 
     var id: Self { self }
 
@@ -15,7 +15,6 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
         switch self {
         case .echoSuppression: \.echoSuppression
         case .voiceIsolation: \.isolation
-        case .noiseGate: \.gate
         case .automaticGain: \.automaticGain
         }
     }
@@ -24,7 +23,6 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
         switch self {
         case .echoSuppression: "Echo suppression"
         case .voiceIsolation: "Voice isolation"
-        case .noiseGate: "Noise gate"
         case .automaticGain: "Automatic gain"
         }
     }
@@ -35,8 +33,6 @@ enum MicrophoneEffect: CaseIterable, Identifiable {
             "Removes the game’s sound from the microphone, so that others do not hear themselves through your speakers."
         case .voiceIsolation:
             "Removes background noise such as fans and typing, and makes distant voices quieter. Your voice reaches the game about 0.06 seconds later."
-        case .noiseGate:
-            "Silences the microphone while it is quieter than the gate level."
         case .automaticGain:
             "Makes a quiet voice louder and a loud one quieter, so that others always hear you about as loud."
         }
@@ -55,7 +51,6 @@ struct MicrophoneEffectSymbol: View {
                 bars([3.5, 7.5, 4.5]).opacity(0.5)
             }
         case .voiceIsolation: Image(systemName: "person.wave.2.fill").font(.system(size: 12, weight: .semibold))
-        case .noiseGate: Image(systemName: "door.left.hand.closed")
         case .automaticGain: Image(systemName: "waveform")
         }
     }
@@ -85,33 +80,5 @@ struct Slash: ViewModifier {
                 $0.addLine(to: CGPoint(x: rect.midX + 6.5, y: rect.midY + 6.5))
             }
         }
-    }
-}
-
-extension AudioSettings {
-    /// Below the lowest level is a place where the gate is off.
-    static let offStep = 6.0, off = levelRange.lowerBound - offStep
-
-    /// Where the gate's slider is, in dBFS.
-    var gatePlace: Double { gate ? gateLevel : Self.off }
-
-    /// Moves the slider to PLACE. KEPT is the level for when it is off, halfway to the place under all levels.
-    mutating func moveGate(to place: Double, keeping kept: Double) {
-        gate = place > Self.levelRange.lowerBound - Self.offStep / 2
-        gateLevel = gate ? min(max(place, Self.levelRange.lowerBound), Self.levelRange.upperBound) : kept
-    }
-}
-
-/// What assistive apps get in place of the drawn slider.
-struct GateRepresentation: View {
-    @Binding var audio: AudioSettings
-
-    var body: some View {
-        Slider(value: Binding { audio.gateLevel } set: { audio.moveGate(to: $0, keeping: $0) }, in: AudioSettings.levelRange, step: 1) {
-            Text("Gate level")
-        }
-        .accessibilityValue(AudioSettings.text(audio.gateLevel))
-        .disabled(!audio.gate)
-        Toggle(MicrophoneEffect.noiseGate.title, isOn: $audio.gate)
     }
 }

@@ -16,8 +16,8 @@ VRChat's sound plays on the Mac. The development app starts the VM and VRChat an
 native Steam sign-in window when needed. The microphone needs macOS permission for the app that starts the VM (System Settings →
 Privacy & Security → Microphone). The game's sound from the Mac's speakers is cancelled from the
 microphone, so other players do not hear it back; other apps' audio is left as it is. The
-microphone's gain follows how loud you speak. Its noise gate, voice isolation and echo suppression are under the
-speaker button in the game window.
+microphone's gain follows how loud you speak. Voice isolation and echo suppression are under the
+speaker button in the game window, and the threshold is in VRChat's own microphone settings.
 Start with the [documentation index](docs/README.md).
 
 ## Installing
@@ -239,8 +239,7 @@ the pointer is over it. Changes are saved as you make them.
 **Applies next launch** beside a section's title marks what the running session does not use yet. To
 close the panel, click the gear again or beside the panel, press Escape, or swipe to the right with two fingers on the
 trackpad. Drag from the gear to the speaker, or back, to change between their panels. For the camera's quality,
-hold the camera button, slide to the left, then up or down to a quality, and let go. For the noise gate, swipe up or down with two
-fingers while the speaker's panel is open. All the way down, the gate is off. Press the
+hold the camera button, slide to the left, then up or down to a quality, and let go. Press the
 disk or the screenshots location for a list of the others, and drag to one or click it. **New
 Disk…** and **Add Location…** are at the end of the lists. Hold **−** or **+** to change the number
 of CPU cores faster and faster. Drag a slider to change the guest's memory or the disk's maximum

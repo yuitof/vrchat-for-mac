@@ -7,8 +7,7 @@
 const TARGET: f32 = -18.0;
 /// As far as the slider for a fixed gain goes. More would bring up what is not the voice.
 const MOST: f32 = 20.0;
-/// Quieter sound is not taken for a voice. The noise gate's level does not matter here: it is for
-/// the sound after the gain, so a voice that the gate silences must still be able to come up.
+/// Quieter sound is not taken for a voice.
 const FLOOR: f32 = -50.0;
 /// The same after voice isolation, which leaves little else. A quiet voice at a Mac's own
 /// microphone is mostly under the other one.

@@ -29,12 +29,12 @@ final class AudioLevels {
 
     deinit { munmap(page, Self.byteCount) }
 
-    /// Nil while the game does not listen. The input is what the noise gate compares with its level.
+    /// Nil while the game does not listen.
     var microphone: Meter? { meter(at: 0) }
     /// Nil while nothing plays.
     var game: Meter? { meter(at: 16) }
 
-    /// How loud each band is in the microphone's sound before the noise gate, in dBFS. Nil while the game does not listen.
+    /// How loud each band is in the microphone's sound as the game gets it, in dBFS. Nil while the game does not listen.
     var spectrum: [Double]? {
         guard microphone != nil else { return nil }
         return (0..<Self.bandCount).map {

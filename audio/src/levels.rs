@@ -23,7 +23,7 @@ const FALL_PER_PERIOD: f32 = 0.3;
 /// dBFS as the bits of an `f32`, and when they were written, in ns of `CLOCK_UPTIME_RAW`.
 #[repr(C)]
 struct Meter {
-    /// For the microphone, what the gate compares with its level.
+    /// Before the volume. For the microphone it is the same as the output.
     input: AtomicU32,
     /// What the guest gets from the microphone, or the Mac from the game.
     output: AtomicU32,
@@ -34,7 +34,7 @@ struct Meter {
 struct Page {
     microphone: Meter,
     game: Meter,
-    /// Of the microphone's sound before the gate, as dBFS. Written with that meter.
+    /// Of the microphone's sound after its processing, as dBFS. Written with that meter.
     spectrum: [AtomicU32; BANDS],
 }
 

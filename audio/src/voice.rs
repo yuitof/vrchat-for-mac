@@ -1,8 +1,8 @@
-//! Voice isolation, gain and a noise gate for the guest's microphones (ADR-0050).
+//! Voice isolation and gain for the guest's microphones (ADR-0050).
 //!
-//! Three of Apple's effect units run in order on each captured period, after the echo
-//! canceller: AUSoundIsolation keeps voices and removes other sound, AUPeakLimiter applies
-//! the gain without clipping, and AUDynamicsProcessor's expander is the gate. The gain is
+//! Two of Apple's effect units run in order on each captured period, after the echo
+//! canceller: AUSoundIsolation keeps voices and removes other sound, and AUPeakLimiter applies
+//! the gain without clipping. VRChat has a threshold of its own (ADR-0068). The gain is
 //! fixed, or follows how loud the voice is (see `loudness`, ADR-0055). Each can be
 //! off, and all can change while a microphone is in use. The units own no audio device, so
 //! unlike Apple's voice-processing I/O unit they do not change other apps' audio.
@@ -21,22 +21,6 @@ const SOUND_ISOLATION: &[u8; 4] = b"vois";
 const SOUND_TO_ISOLATE: u32 = 1;
 /// The standard model. The "high quality" one adds 36 ms and keeps more of a distant voice.
 const VOICE: f32 = 1.0;
-
-const DYNAMICS_PROCESSOR: &[u8; 4] = b"dcmp";
-const COMPRESSION_THRESHOLD: u32 = 0;
-const EXPANSION_RATIO: u32 = 2;
-const EXPANSION_THRESHOLD: u32 = 3;
-/// The highest threshold there is, above full scale: no compression.
-const NO_COMPRESSION: f32 = 20.0;
-const GATE_RATIO: f32 = 10.0;
-/// The gate opens and closes by moving the expander's threshold between its limits: all
-/// sound is above the one and below the other. The expander looks 5 ms ahead, opens at once
-/// and closes over about 100 ms. Its own detector follows peaks and has no hold, so with the
-/// threshold at the gate's level it would cut the quiet parts out of words.
-const GATE_OPEN: f32 = -120.0;
-const GATE_CLOSED: f32 = 0.0;
-/// How long the gate stays open after the last period above its level.
-const GATE_HOLD_PERIODS: u32 = 20;
 
 /// A step's unit, created when the step is first turned on.
 #[derive(Default)]
@@ -66,13 +50,9 @@ impl Step {
 struct Chain {
     isolation: Step,
     limiter: Step,
-    gate: Step,
-    /// What the gate's and limiter's units were last set to.
-    threshold: f32,
+    /// What the limiter's unit was last set to.
     gain: f32,
     loudness: Loudness,
-    /// Periods until the gate closes.
-    hold: u32,
     levels: Levels,
     spectrum: Spectrum,
     reported: bool,
@@ -108,16 +88,6 @@ impl Voice {
                 &[(SOUND_TO_ISOLATE, VOICE)],
             );
             chain().isolation = step;
-        }
-        if settings.gate.is_some() && chain().gate.unused() {
-            let parameters = [
-                (COMPRESSION_THRESHOLD, NO_COMPRESSION),
-                (EXPANSION_RATIO, GATE_RATIO),
-                (EXPANSION_THRESHOLD, GATE_CLOSED),
-            ];
-            let step = create("noise gate", DYNAMICS_PROCESSOR, &parameters);
-            let mut chain = chain();
-            (chain.gate, chain.threshold) = (step, GATE_CLOSED);
         }
         if settings.gain != Some(0.0) && chain().limiter.unused() {
             let gain = settings.gain.unwrap_or(0.0);
@@ -167,29 +137,10 @@ impl Chain {
             }
             status = status.min(unit.run(samples, frames));
         }
-        let input = level_db(&samples[0][..frames]);
+        let level = level_db(&samples[0][..frames]);
         self.spectrum.follow(&samples[0][..frames]);
-        if let Some(unit) = self.gate.active(settings.gate.is_some()) {
-            let above = settings.gate.is_some_and(|gate| input > gate);
-            self.hold = if above {
-                GATE_HOLD_PERIODS
-            } else {
-                self.hold.saturating_sub(1)
-            };
-            let threshold = if self.hold > 0 {
-                GATE_OPEN
-            } else {
-                GATE_CLOSED
-            };
-            if threshold != self.threshold {
-                unit.set(EXPANSION_THRESHOLD, threshold);
-                self.threshold = threshold;
-            }
-            status = status.min(unit.run(samples, frames));
-        }
-        let output = level_db(&samples[0][..frames]);
         levels::show(&self.spectrum.bands);
-        self.levels.update(Source::Microphone, input, output);
+        self.levels.update(Source::Microphone, level, level);
         if status != 0 && !self.reported {
             self.reported = true;
             eprintln!("vfm-audio: microphone processing failed (OSStatus {status})");
@@ -333,47 +284,20 @@ mod tests {
     }
 
     #[test]
-    fn the_gate_silences_only_what_stays_below_its_level() {
-        let settings = Settings {
-            gate: Some(-40.0),
-            ..OFF
-        };
-        with(settings, |voice| {
-            let (quiet, _) = play(voice, 50, tone(-46.0));
-            assert!(quiet[15..].iter().all(|&l| l < -90.0), "{quiet:?}");
-            let (loud, _) = play(voice, 50, tone(-30.0));
-            assert!(loud[1..].iter().all(|l| (l + 30.0).abs() < 0.5), "{loud:?}");
-            // The end of a word passes until the hold ends.
-            let (tail, _) = play(voice, 50, tone(-46.0));
-            assert!(
-                tail[1..18].iter().all(|l| (l + 46.0).abs() < 0.5),
-                "{tail:?}"
-            );
-            assert!(tail[35..].iter().all(|&l| l < -90.0), "{tail:?}");
-        });
-    }
-
-    #[test]
-    fn the_gate_follows_the_gain_which_does_not_clip() {
+    fn the_gain_does_not_clip_and_can_change() {
         let boost = Settings {
-            gate: Some(-40.0),
             gain: Some(12.0),
             ..OFF
         };
         with(boost, |voice| {
             let (levels, _) = play(voice, 50, tone(-30.0));
             assert!((levels[40] + 18.0).abs() < 0.5, "{levels:?}");
-            let (loud, peak) = play(voice, 50, tone(-6.0));
-            assert!(loud[40] > -6.0 && peak < i16::MAX, "{} {peak}", loud[40]);
-            // Only with the gain is this above the gate's level.
-            let (raised, _) = play(voice, 50, tone(-46.0));
-            assert!((raised[40] + 34.0).abs() < 0.5, "{raised:?}");
-            let (quiet, _) = play(voice, 50, tone(-56.0));
-            assert!(quiet[40] < -90.0, "{quiet:?}");
-            // The spectrum still shows what the gate silences.
+            // The spectrum has the gain.
             let bands = voice.0.lock().unwrap().spectrum.bands;
             let loudest = bands.into_iter().fold(f32::MIN, f32::max);
-            assert!((loudest + 44.0).abs() < 2.0, "{loudest}");
+            assert!((loudest + 18.0).abs() < 2.0, "{loudest}");
+            let (loud, peak) = play(voice, 50, tone(-6.0));
+            assert!(loud[40] > -6.0 && peak < i16::MAX, "{} {peak}", loud[40]);
             // Changes while the microphone is in use.
             change(
                 voice,
@@ -392,7 +316,6 @@ mod tests {
         let loudest = |level: f32| {
             let settings = Settings {
                 isolation: true,
-                gate: Some(-50.0),
                 gain: None,
                 ..OFF
             };
@@ -406,20 +329,6 @@ mod tests {
         let (quiet, loud) = (loudest(-26.0), loudest(-14.0));
         eprintln!("quiet {quiet:.1} dBFS, loud {loud:.1} dBFS");
         assert!((quiet - loud).abs() < 2.0, "{quiet:.1} {loud:.1}");
-    }
-
-    #[test]
-    fn automatic_gain_brings_a_quiet_voice_over_the_gate() {
-        let settings = Settings {
-            gate: Some(-30.0),
-            gain: None,
-            ..OFF
-        };
-        with(settings, |voice| {
-            let (levels, _) = play(voice, 800, tone(-36.0));
-            assert!(levels[100] < -90.0, "{}", levels[100]);
-            assert!((levels[799] + 18.0).abs() < 0.5, "{}", levels[799]);
-        });
     }
 
     #[test]

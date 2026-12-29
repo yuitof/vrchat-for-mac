@@ -1442,6 +1442,8 @@ Signing in to Steam and starting VRChat on an added disk were not tested.
 The project owner wants the microphone to carry only the player's voice, without background noise
 or other people talking, and to set its gain. They asked for Apple's frameworks.
 
+**[V]** Since 2026-12-29 there is no noise gate any more (ADR-0068). The rest of this record is as it was.
+
 **[V]** Three effect units run on the host after the echo canceller: `AUSoundIsolation`,
 `AUDynamicsProcessor` as a noise gate and `AUPeakLimiter` for the gain. They are plain effects
 that own no audio device. Apple's voice-processing I/O unit, which made other apps 16 dB quieter
@@ -1682,25 +1684,13 @@ guest's pointer is free. They are gone during mouse-look.
   The system's materials add a gray of their own. A Core Animation filter has the same strength everywhere, which showed
   where it ended, took in light from beside the window, and left dark dashes at the glass while that moved.
 - **The microphone's field** has no title. It is 326 points wide (400 and 350 points were too wide for the owner and 304 too narrow,
-  2026-12-27 and 2026-12-29), so its left edge is no longer level with that of the settings' field. At the top left is the noise gate's threshold as a
-  number, and the switches for echo suppression, voice isolation and the automatic gain are side by side at the top right (requested
-  by the owner, 2026-12-27). The sound is under them, as bars (ADR-0056).
-- **The threshold is a number that is dragged** (requested by the owner, 2026-12-29): to the right it goes up and to the left down, 1 dB for
-  each 3 points. Held, it is a drop of clear glass like that around a pressed button. The number rolls like a counter. All the way down it says Off, and the
-  gate is off. The trackpad ticks at each 5 dB, which is enough for a drag over many.
-- **A click on the number opens it for typing** (requested by the owner, 2026-12-29), like the numbers in the settings. The minus and dB stay, so only digits are typed. Return or a click
-  elsewhere takes it, and Escape does not. The button is only brighter meanwhile, as the owner did not like the blue edge that the settings' numbers have. A number under the scale becomes −88. While the gate is off, the field starts empty and an empty one leaves it off.
-- **It goes over the whole scale,** from −88 to 0 dBFS (requested by the owner, 2026-12-27), in steps of 1 dB. They were 0.5 dB while the
-  slider had a mark for each. A saved level in between is rounded.
-- **The bars are only a guide.** The gate compares the loudness of the whole sound, while the bars show single pitches, which
-  are quieter. Both are after the gain and before the gate. So the gate can be open while most bars are gray.
-- **Two fingers** that swipe up or down on the field move the threshold too, 20 points for each dB. Up is a
-  higher level also with natural scrolling. It has the inertia of macOS's scrolling, also down to off (requested by the owner,
-  2026-12-27; it was left out at first).
+  2026-12-27 and 2026-12-29), so its left edge is no longer level with that of the settings' field. The switches for echo suppression, voice isolation
+  and the automatic gain are side by side at the top right (requested by the owner, 2026-12-27). The sound is under them, as bars (ADR-0056).
 - **The game's volume and a fixed gain** are only in the Settings window, which does not open over a running game on
   macOS 26. The gain is automatic by default (ADR-0055). Without it, the gain is the one that was set there.
 
-**Tried before:** until 2026-12-29, a slider at the left with a mark for each half dB, whose gray line went through the sound; then a slider of the system's glass that came out of the
+**Tried before:** a noise gate with a threshold in this field, until ADR-0068 removed it. On 2026-12-29 the threshold was a number at the top left that could be
+dragged, typed after a click and swiped (commit 6ef32ad). Before that there was a slider at the left with a mark for each half dB, whose gray line went through the sound; then a slider of the system's glass that came out of the
 number while that was held, with the thumb under the pointer and the level in a row over it, in the slider itself or in a drop of its own (commit f681ed6 has it without
 the level). There are only 17 points over the number, and a number that is dragged needs none of it. Before those: a dial for the threshold, whose red line stayed in the middle while the marks turned under it, and before
 that a white pin with the number in its head; a field of its own for the camera; dots one above the other; a threshold line that moved along a
@@ -1760,8 +1750,7 @@ The microphone's field shows the pitches from low to high, and how loud each one
 middle, after a picture from the owner (`SoundBars`).
 
 - **60 bars**, 2 points wide (the owner wanted more than 40, and thinner ones). Silence is a row of gray dots.
-- **White is over the threshold and gray is under it.** Bars within 7 dB of it are split: white in the middle and gray at both ends, more white the louder they are (requested
-  by the owner). While the gate is off, all but silence is white.
+- **All sound is white.** While there was a noise gate, pitches under its threshold were gray and those near it were split into white and gray (requested by the owner; commit 6ef32ad).
 - **The height is not a scale.** It goes from −80 to −15 dBFS with an exponent of 1.8, and a bar's difference from its neighbours counts 1.8 times. Without
   that, speech was one smooth hill and not like the picture. The colors use the real levels.
 - **A bar rises within about 0.03 s and sinks within about 0.13 s.**
@@ -1770,8 +1759,7 @@ middle, after a picture from the owner (`SoundBars`).
 picture of the owner's, 55 columns of up to 12, linear in dB; and from 2026-12-28 the same dots as a fountain with gravity and air resistance, which the pointer, clicks and the
 threshold's line could push (712c8ae).
 
-**Decision.** The VMM works them out from the sound after the gain and before the noise gate (requested by the owner,
-2026-12-27; it was what the guest gets), with Accelerate's Fourier transform
+**Decision.** The VMM works them out from the sound after the gain, which is what the guest gets, with Accelerate's Fourier transform
 (`audio/src/spectrum.rs`), and writes them to the file that already has the levels (`docs/audio.md`).
 
 - 60 bands (40 until 2026-12-29) of the same musical width from 80 Hz to 10 kHz, each 10 ms, from the last 43 ms. The lowest are narrower
@@ -2066,3 +2054,19 @@ pages, a search field and a table of contents over the page was too much. The ow
 
 **Consequences.** What changes in the app also has to change in the guide. **[V]** The camera is not in the releases up to v0.1.5
 ([milestones](measurements/2026-12-28-milestones.md)), and Help and more says so. Change that with the release that has it.
+
+## ADR-0068 — No noise gate of our own (requested by the project owner, 2026-12-29)
+
+**Context.** ADR-0050 added a noise gate, which silenced the microphone below a level. VRChat has an activation threshold in its microphone settings that does the same,
+later in the same chain. With both, a player who is cut off cannot tell which one does it, and has to set two levels.
+
+**Decision.** The gate, its settings and its number in the game window are gone. Echo suppression, voice isolation and the automatic gain stay.
+
+**Consequences.**
+- One of Apple's three units is no longer needed, and the microphone reaches the game 5 ms sooner.
+- What isolation leaves of noise, and people farther away, reach VRChat. Its threshold has to silence them.
+- The automatic gain comes before VRChat's threshold, as it did before the gate, so one setting there fits quiet and loud voices **[I]**.
+- Saved levels (`noiseGate`, `noiseGateLevel`) stay in the preferences and are not read.
+- The last commit with the gate is 6ef32ad.
+
+(0066 and 0067 are on branches that are not merged yet.)

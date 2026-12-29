@@ -614,7 +614,7 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         saveSoon()
     }
     let tone = PanelTone()
-    enum NumberField { case memory, capacity, gate }
+    enum NumberField { case memory, capacity }
 
     /// The number whose text field is open, and what is in that.
     @Published var typing: (field: NumberField, text: String)? {
@@ -735,14 +735,6 @@ private final class SidebarModel: ObservableObject, SettingsActions {
 
     func openWebsite() { Task { await send(SettingsRequest(action: .openWebsite)) } }
 
-    let gateMotion = GateMotion()
-
-    /// Two fingers on the sound's field move the noise gate's level.
-    func scrollGate(_ event: NSEvent) {
-        guard let draft, typing == nil else { return }
-        gateMotion.scroll(event, in: &draft.audio)
-    }
-
     func measured(header: CGFloat? = nil, rows: CGFloat? = nil) {
         // An error or a note makes an open sidebar higher.
         withAnimation(expanded ? .smooth(duration: 0.25) : nil) {
@@ -787,10 +779,6 @@ private final class SidebarModel: ObservableObject, SettingsActions {
         case .capacity:
             draft.shownCapacityText = String(value)
             isPossible = chooseCapacity()
-        case .gate:
-            // Typed without its minus. The lowest level is not off.
-            draft.audio.moveGate(to: max(-Double(value), AudioSettings.levelRange.lowerBound), keeping: draft.audio.gateLevel)
-            isPossible = true
         }
         if !isPossible { correctedTyping = .now }
     }
@@ -1285,15 +1273,14 @@ private struct CornerIcon<Symbol: View>: View {
     }
 }
 
-/// The microphone's sound under the noise gate's level and the switches for what else changes it.
+/// The microphone's sound under the switches for what changes it.
 @available(macOS 26.0, *)
 private struct SoundPanel: View {
     @ObservedObject var model: SidebarModel
     @ObservedObject var draft: SettingsDraft
 
     var body: some View {
-        SoundField(audio: draft.audio, levels: model.levels, isOpen: model.expanded, motion: model.gateMotion) {
-            GateNumber(model: model, motion: model.gateMotion, audio: $draft.audio)
+        SoundField(levels: model.levels, isOpen: model.expanded) {
             Spacer(minLength: 0)
             FieldSwitch(model: model, effect: .echoSuppression, isOn: $draft.audio.echoSuppression)
             FieldSwitch(model: model, effect: .voiceIsolation, isOn: $draft.audio.isolation)
@@ -1304,107 +1291,6 @@ private struct SoundPanel: View {
     }
 }
 
-/// The noise gate's level, in the field's top left corner. A drag to the right raises it and one to the left lowers it. Under the
-/// press it is a drop of glass. A click turns it into a text field.
-@available(macOS 26.0, *)
-private struct GateNumber: View {
-    /// For the longest number.
-    private static let width: CGFloat = 70
-    /// Around it, for the drop, which is larger.
-    private static let room: CGFloat = 12
-    /// How far the pointer goes before a click is a drag.
-    private static let slack: CGFloat = 3
-
-    @ObservedObject var model: SidebarModel
-    @ObservedObject var motion: GateMotion
-    @Binding var audio: AudioSettings
-    @State private var move: GateMove?
-    @GestureState private var isHeld = false
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
-
-    private var isTyping: Bool { model.typing?.field == .gate }
-
-    var body: some View {
-        let size = CGSize(width: Self.width, height: SidebarLayout.buttonSize)
-        Animated(isHeld ? 1.0 : 0) { lift in
-            let strength = min(max(lift, 0), 1)
-            number
-                .opacity(isTyping ? 0 : 1)
-                .frame(width: size.width, height: size.height)
-                .background { Capsule().fill(.white.opacity(isTyping ? 0.26 : 0.14)) }
-                .padding(Self.room)
-                .modifier(GlassLens(center: CGPoint(x: size.width / 2 + Self.room, y: size.height / 2 + Self.room),
-                                    size: CGSize(width: size.width + 4 * lift, height: size.height + 4 * lift), strength: strength))
-                .padding(-Self.room)
-        }
-        .animation(reducesMotion ? nil : isHeld ? GlassTrack.lift : GlassTrack.settle, value: isHeld)
-        .modifier(PointerLight(shape: Capsule(), isOn: !isHeld && !isTyping))
-        // Over the glass, whose shader cannot draw a text field.
-        .overlay { if isTyping { input } }
-        .contentShape(Capsule())
-        .gesture(DragGesture(minimumDistance: 0)
-            .updating($isHeld) { _, isHeld, _ in isHeld = true }
-            .onChanged { follow($0.translation.width) }
-            .onEnded {
-                follow($0.translation.width)
-                if move == nil, abs($0.translation.height) < Self.slack { type() }
-            }, including: isTyping ? .subviews : .all)
-        .onChange(of: isHeld) { if !isHeld { (move, _) = (nil, move?.rest()) } }
-        .focusable(interactions: .activate)
-        .onMoveCommand { if !isTyping { GateMove(motion, audio).step(up: $0 == .up || $0 == .right, in: &audio) } }
-        .help("""
-            Threshold of the noise gate. Drag the number to the right or left, click it to type, or swipe up or down with two fingers.
-
-            While you are quieter than this, others do not hear you. Pitches under it are gray. Raise it if others hear \
-            people around you. Lower it if your own words are cut off. All the way down, the gate is off.
-            """)
-        .accessibilityRepresentation { VStack { GateRepresentation(audio: $audio) } }
-    }
-
-    private var number: some View {
-        ZStack {
-            if audio.gate {
-                // Closer to the pointer than numbers that a click changes.
-                Counter(value: Int(audio.gateLevel.rounded()), unit: "dB", duration: 0.15).transition(.blurReplace)
-            } else {
-                Text("Off").transition(.blurReplace)
-            }
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(.white)
-        .animation(reducesMotion ? nil : .smooth(duration: 0.2), value: audio.gate)
-    }
-
-    /// All levels are under 0, so the minus is not typed.
-    private var input: some View {
-        HStack(spacing: 3) {
-            // The text field has a margin of its own.
-            HStack(spacing: -3) {
-                Text(verbatim: "\u{2212}")
-                NumberInput(model: model, field: .gate, title: "Gate level", digits: 2).frame(minWidth: 8)
-            }
-            Text(verbatim: "dB")
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    /// While the gate is off there is no number yet, and it stays off without one.
-    private func type() { model.typing = (.gate, audio.gate ? String(Int(-audio.gateLevel.rounded())) : "") }
-
-    /// Back from beyond an end, it goes on from the same place.
-    private func follow(_ distance: CGFloat) {
-        guard move != nil || abs(distance) >= Self.slack else { return }
-        // A tick of the trackpad at each dB would be too much.
-        let current = move ?? GateMove(motion, audio, feel: 5)
-        move = current
-        current.move(by: current.start + distance / GateMotion.dragSpeed - current.place, in: &audio)
-    }
-}
-
-/// A round button on a field that turns something on and off. It is white with a blue icon while it is on. While it is
-/// off, there is a line through the icon.
 @available(macOS 26.0, *)
 private struct FieldSwitch: View {
     let model: SidebarModel
@@ -1437,11 +1323,7 @@ private struct FieldSwitch: View {
 private extension AudioSettings {
     /// For the sound's button.
     var summary: String {
-        let effects = MicrophoneEffect.allCases.map { effect in
-            let isOn = self[keyPath: effect.setting]
-            let level = effect == .noiseGate && isOn ? ", \(Self.text(gateLevel))" : ""
-            return "\(effect.title): \(isOn ? "on" : "off")\(level)"
-        }
+        let effects = MicrophoneEffect.allCases.map { "\($0.title): \(self[keyPath: $0.setting] ? "on" : "off")" }
         let fixed = automaticGain ? [] : ["Gain: \(Self.text(gain, isChange: true))"]
         return (["Game volume: \(Self.text(volume, isChange: true))"] + effects + fixed)
             .joined(separator: "\n")
@@ -2104,50 +1986,6 @@ private struct SliderRow<Number: View, Slider: View>: View {
     }
 }
 
-/// The text field for the number that is being typed. It takes only digits.
-@available(macOS 26.0, *)
-private struct NumberInput: View {
-    @ObservedObject var model: SidebarModel
-    let field: SidebarModel.NumberField
-    let title: String
-    var digits = 6
-    @FocusState private var isFocused: Bool
-
-    private var isTyping: Bool { model.typing?.field == field }
-
-    var body: some View {
-        // Without a prompt, the field shows its title while it goes, because it is empty then.
-        TextField(title, text: Binding { isTyping ? model.typing?.text ?? "" : "" } set: {
-            // SwiftUI also sets the text while it takes the field away.
-            if isTyping { model.typing?.text = $0 }
-        }, prompt: Text(verbatim: ""))
-            .textFieldStyle(.plain)
-            .labelsHidden()
-            .monospacedDigit()
-            .multilineTextAlignment(.trailing)
-            .fixedSize()
-            .focused($isFocused)
-            .onAppear { isFocused = true }
-            .onSubmit { model.finishTyping() }
-            .onExitCommand { model.typing = nil }
-            .onChange(of: isFocused) { if !isFocused, isTyping { model.finishTyping() } }
-            // Other keys never reach the field.
-            .onKeyPress(phases: [.down, .repeat]) { press in
-                guard press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
-                let isText = press.characters.contains {
-                    $0.isLetter || $0.isPunctuation || $0.isSymbol || $0 == " "
-                }
-                return isText ? .handled : .ignored
-            }
-            // For what is pasted. Not in the binding: the field would go on showing it.
-            .onChange(of: model.typing?.text) { _, typed in
-                guard isTyping, let typed else { return }
-                let number = String(typed.filter(\.isWholeNumber).prefix(digits))
-                if number != typed { model.typing?.text = number }
-            }
-    }
-}
-
 /// A slider's number. A click turns it into a text field.
 @available(macOS 26.0, *)
 private struct TypedNumber: View {
@@ -2160,6 +1998,7 @@ private struct TypedNumber: View {
     var name: String?
     let isEditable: Bool
     @State private var isHovered = false
+    @FocusState private var isFocused: Bool
 
     private var isTyping: Bool { model.typing?.field == field }
 
@@ -2170,8 +2009,36 @@ private struct TypedNumber: View {
     var body: some View {
         HStack(spacing: 4) {
             if isTyping {
-                NumberInput(model: model, field: field, title: title)
+                // Without a prompt, the field shows its title while it goes, because it is empty then.
+                TextField(title, text: Binding { isTyping ? model.typing?.text ?? "" : "" } set: {
+                    // SwiftUI also sets the text while it takes the field away.
+                    if isTyping { model.typing?.text = $0 }
+                }, prompt: Text(verbatim: ""))
+                    .textFieldStyle(.plain)
+                    .labelsHidden()
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize()
                     .frame(minWidth: 30, alignment: .trailing)
+                    .focused($isFocused)
+                    .onAppear { isFocused = true }
+                    .onSubmit { model.finishTyping() }
+                    .onExitCommand { model.typing = nil }
+                    .onChange(of: isFocused) { if !isFocused, isTyping { model.finishTyping() } }
+                    // Other keys never reach the field.
+                    .onKeyPress(phases: [.down, .repeat]) { press in
+                        guard press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+                        let isText = press.characters.contains {
+                            $0.isLetter || $0.isPunctuation || $0.isSymbol || $0 == " "
+                        }
+                        return isText ? .handled : .ignored
+                    }
+                    // For what is pasted. Not in the binding: the field would go on showing it.
+                    .onChange(of: model.typing?.text) { _, typed in
+                        guard isTyping, let typed else { return }
+                        let digits = String(typed.filter(\.isWholeNumber).prefix(6))
+                        if digits != typed { model.typing?.text = digits }
+                    }
                 Text(unit)
             } else {
                 ZStack(alignment: .trailing) {
@@ -3131,10 +2998,6 @@ private final class SidebarOverlay: NSView {
             model.endBarHold()
             model.mouse.up()
             super.mouseUp(with: event)
-        }
-
-        override func scrollWheel(with event: NSEvent) {
-            if model.expanded, model.presented == .sound { model.scrollGate(event) } else { super.scrollWheel(with: event) }
         }
     }
 

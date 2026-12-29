@@ -152,7 +152,7 @@ struct QueueState {
     underruns: AtomicU32,
     /// This queue's playback is the echo canceller's reference, or its capture is cancelled.
     echo: Option<echo::Claim>,
-    /// Voice isolation, noise gate and gain, for capture.
+    /// Voice isolation and gain, for capture.
     voice: Option<voice::Voice>,
     /// The game's volume, for playback.
     volume: Option<volume::Volume>,
