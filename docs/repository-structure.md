@@ -8,16 +8,6 @@ vrchat-for-mac/
 ├── README.md, LICENSE, CLAUDE.md, .gitignore, .gitattributes
 ├── install.sh                   installer (curl … | sh): download the release, install VRChat.app;
 │                                --in-place for the Homebrew cask (ADR-0032), --disk-only for
-│                                guest disks added in Settings (ADR-0049)                   [exists]
-├── uninstall.sh                 uninstaller (curl … | sh): remove the app and, after asking, its data [exists]
-├── installer/                   what the installer package shows and runs (ADR-0047)   [exists]
-├── deps/sources.lock            pinned upstreams (ADR-0001)                        [exists]
-├── scripts/                     fetch-deps.sh, build, release and install scripts     [exists]
-├── tools/hwprobe/               host capability probe (Swift)                      [exists]
-├── tools/guide-screenshots/     captures the launcher windows for site/guide.html (ADR-0037) [exists]
-├── tools/camera-probe/          Windows program that opens cameras as VRChat does, and a relay for tests [exists]
-├── tools/audio-probe/           Windows program that lists and measures audio devices in Wine [exists]
-├── docs/                        architecture, decisions, roadmap, risks, specs     [exists]
 │                                guest disks added in Settings (ADR-0049)
 ├── uninstall.sh                 uninstaller (curl … | sh): remove the app and, after asking, its data
 ├── installer/                   what the installer package shows and runs (ADR-0047)
@@ -25,6 +15,8 @@ vrchat-for-mac/
 ├── scripts/                     fetch-deps.sh, build, release and install scripts
 ├── tools/hwprobe/               host capability probe (Swift)
 ├── tools/guide-screenshots/     captures the launcher windows for site/guide.html (ADR-0037)
+├── tools/camera-probe/          Windows program that opens cameras as VRChat does
+├── tools/audio-probe/           Windows program that lists and measures audio devices in Wine
 ├── docs/                        architecture, decisions, roadmap, risks, specs
 │   ├── research/                upstream studies (DXMT, libkrun, ARM64EC/EAC, SteamAC)
 │   └── measurements/            dated benchmark and test results (from M5)
@@ -42,7 +34,7 @@ vrchat-for-mac/
 │   ├── kernel/                  kernel config fragment
 │   ├── rootfs/                  files laid over the Fedora image, and their tests
 │   ├── airconv-helper/          vfm-airconv, the shader compiler (ADR-0014)
-│   ├── audio/, camera/          the guest's side of sound and the camera (C)
+│   ├── audio/, camera/          the guest's side of sound and the camera, with the Windows camera (C)
 │   ├── input-agent/             keyboard, mouse, clipboard and display size (C)
 │   ├── discord/                 Discord Rich Presence relay and Wine pipe bridge (C)
 │   └── buildroot/               configuration and boot probe for the minimal guest (M16)

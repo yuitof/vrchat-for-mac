@@ -6,8 +6,9 @@
 # modified: every file we change is unlinked and written anew. Re-run after
 # Proton Experimental updates (the steam launcher does this automatically).
 #
-# Steam runs the tool through vfm-proton (toolmanifest.vdf), which also starts
-# the Discord pipe bridge in the game's session (docs/discord.md).
+# Steam runs the tool through vfm-proton (toolmanifest.vdf), which also registers
+# the Mac's cameras (docs/camera.md) and starts the Discord pipe bridge
+# (docs/discord.md) in the game's session.
 #
 # Before Proton Experimental is installed, the tool is registered as a
 # placeholder (its Steam manifests only) so that Steam, which reads
@@ -26,7 +27,6 @@ steam="$HOME/.local/share/Steam"
 src="$steam/steamapps/common/Proton - Experimental"
 dst="$steam/compatibilitytools.d/proton-dxmt"
 launcher=/usr/libexec/vfm/vfm-proton
-discord=/usr/share/vfm/discord/vfm-discord-bridge.exe
 # Steam reads the manifest with the tool list when it starts, so the placeholder already
 # names vfm-proton. A guest without it keeps Proton's own command.
 command=/proton
@@ -35,12 +35,15 @@ install_launcher() {
   cp "$launcher" "$dst/vfm-proton.new.$$"
   chmod 755 "$dst/vfm-proton.new.$$"
   mv -f "$dst/vfm-proton.new.$$" "$dst/vfm-proton"
-  if [ -f "$discord" ]; then
-    cp "$discord" "$dst/vfm-discord-bridge.exe.new.$$"
-    mv -f "$dst/vfm-discord-bridge.exe.new.$$" "$dst/vfm-discord-bridge.exe"
-  else
-    rm -f "$dst/vfm-discord-bridge.exe"
-  fi
+  for file in discord/vfm-discord-bridge.exe camera/vfm-webcam.dll; do
+    name=${file#*/}
+    if [ -f "/usr/share/vfm/$file" ]; then
+      cp "/usr/share/vfm/$file" "$dst/$name.new.$$"
+      mv -f "$dst/$name.new.$$" "$dst/$name"
+    else
+      rm -f "$dst/$name"
+    fi
+  done
 }
 tool_vdf() {
   cat > "$dst/compatibilitytool.vdf" <<VDF
@@ -116,23 +119,11 @@ update_module() {
     mv -f "$2.new.$$" "$2"
   fi
 }
-# Our Wine modules are used with every build of the Proton series that they were made for, such as
-# experimental-11.0, and only in this derived tool. scripts/check-proton.py tells when Valve changes their source.
-series() { sed -n '1s/^[0-9]* \([a-z]*-[0-9.]*\)-.*/\1/p' "$1" 2>/dev/null || true; }
-made_for() { [ -n "$(series "$src/version")" ] && [ "$(series "$1/proton-version")" = "$(series "$src/version")" ]; }
-# Earlier versions replaced Wine's audio modules. vfm-pulse-filter does without that, so put Valve's back.
-for file in x86_64-windows/mmdevapi.dll x86_64-unix/winepulse.so; do
+# Earlier versions replaced Wine's audio and camera modules. vfm-pulse-filter and vfm-webcam.dll do without that, so put
+# Valve's back.
+for file in x86_64-windows/mmdevapi.dll x86_64-unix/winepulse.so x86_64-windows/qcap.dll; do
   update_module "$src/files/lib/wine/$file" "$dst/files/lib/wine/$file"
 done
-# The camera filter calls Proton's own Unix side, qcap.so (docs/camera.md).
-camera=/usr/share/vfm/wine-camera
-file=x86_64-windows/qcap.dll
-if grep -Fqw vfm.camera /proc/cmdline && [ -f "$camera/qcap.dll" ] && made_for "$camera"; then
-  from="$camera/qcap.dll"
-else
-  from="$src/files/lib/wine/$file"
-fi
-update_module "$from" "$dst/files/lib/wine/$file"
 lib="$dst/files/lib/wine"
 # Proton copies these into each prefix and loads them as native DLLs (n override)
 for f in d3d11 dxgi d3d10core; do
@@ -148,7 +139,7 @@ put "$dxmt/winemetal.so" "$lib/x86_64-unix/winemetal.so"
 put "$dxmt/vfm-airconv" "$lib/x86_64-unix/vfm-airconv"
 chmod 755 "$lib/x86_64-unix/vfm-airconv"
 # Proton's manifest with vfm-proton as the command. Without a match the tool keeps
-# Proton's own command and runs without Rich Presence.
+# Proton's own command and runs without cameras and Rich Presence.
 sed "s|\"/proton %verb%\"|\"$command %verb%\"|" "$src/toolmanifest.vdf" > "$dst/toolmanifest.vdf.new.$$"
 if [ "$command" = /proton ]; then
   mv -f "$dst/toolmanifest.vdf.new.$$" "$dst/toolmanifest.vdf"
@@ -157,7 +148,7 @@ elif grep -q '"/vfm-proton %verb%"' "$dst/toolmanifest.vdf.new.$$"; then
   mv -f "$dst/toolmanifest.vdf.new.$$" "$dst/toolmanifest.vdf"
 else
   rm -f "$dst/toolmanifest.vdf.new.$$"
-  echo "install-proton-dxmt: unexpected Proton manifest; Discord Rich Presence is off" >&2
+  echo "install-proton-dxmt: unexpected Proton manifest; cameras and Discord Rich Presence are off" >&2
 fi
 tool_vdf "$ver"
 echo "install-proton-dxmt: $dst ($ver)"

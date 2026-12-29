@@ -2,11 +2,10 @@
 // A DirectShow camera for Windows programs in the guest. It offers RGB32 and RGB24 on a capture and a preview pin of
 // its own, so that Wine needs no conversion between its capture filter and the game (docs/camera.md).
 //
-// Each camera is an instance in the registry's category of video inputs, with its name and the value VfmPort. While a
-// program streams, the filter is connected to that port on 127.0.0.1 and reads pictures: width and height as
-// little-endian 16-bit numbers, then rows of BGR from the top.
-//   x86_64-w64-mingw32-gcc -std=gnu11 -O2 -Wall -Wextra -shared -s vfm-webcam.c vfm-webcam.def -o vfm-webcam.dll
-//     -lstrmiids -luuid -lole32 -loleaut32 -ladvapi32 -lws2_32
+// vfm-proton registers it with regsvr32 at each start of the game. That also reads the list of the Mac's cameras and
+// makes each one an instance in the registry's category of video inputs, with its name and the value VfmPort. While a
+// program streams, the filter is connected to that port on 127.0.0.1 (vfm-camera.c) and reads pictures: width and
+// height as little-endian 16-bit numbers, then rows of BGR from the top.
 #define COBJMACROS
 #define INITGUID
 #include <winsock2.h>
@@ -26,6 +25,7 @@
 DEFINE_GUID(CLSID_VfmWebcam, 0x5d1a6a0e, 0x37c4, 0x4d5b, 0x9c, 0x2e, 0x71, 0x0b, 0x4e, 0x86, 0xf3, 0x5a);
 
 enum { WIDTH = 400, HEIGHT = 300, FPS = 15, TYPES = 2, PINS = 2 };
+enum { LIST_PORT = 4109, FIRST_CAMERA_PORT = 4110, MAX_CAMERAS = 10, LABEL_BYTES = 32 };
 static const REFERENCE_TIME FRAME = 10000000 / FPS;
 
 static HINSTANCE instance;
@@ -201,7 +201,9 @@ static DWORD WINAPI stream(void *data) {
     struct filter *filter = data;
     BYTE *picture = calloc(WIDTH * HEIGHT, 3);
     SOCKET link = INVALID_SOCKET;
+    WSADATA wsa;
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    WSAStartup(MAKEWORD(2, 2), &wsa);
     while (picture && WaitForSingleObject(filter->stop, 0) == WAIT_TIMEOUT) {
         BYTE header[4];
         if (link == INVALID_SOCKET) link = connect_port(filter->port);
@@ -222,6 +224,7 @@ static DWORD WINAPI stream(void *data) {
     }
     if (link != INVALID_SOCKET) closesocket(link);
     free(picture);
+    WSACleanup();
     CoUninitialize();
     return 0;
 }
@@ -739,14 +742,65 @@ STDAPI DllCanUnloadNow(void) { return objects ? S_FALSE : S_OK; }
 static LONG write_string(const WCHAR *key, const WCHAR *name, const WCHAR *value) {
     return RegSetKeyValueW(HKEY_LOCAL_MACHINE, key, name, REG_SZ, value, (DWORD)((wcslen(value) + 1) * sizeof(WCHAR)));
 }
-#define CLASS L"Software\\Classes\\CLSID\\{5D1A6A0E-37C4-4D5B-9C2E-710B4E86F35A}"
+#define CLASS_ID L"{5D1A6A0E-37C4-4D5B-9C2E-710B4E86F35A}"
+#define CLASS L"Software\\Classes\\CLSID\\" CLASS_ID
+#define VIDEO_INPUTS L"Software\\Classes\\CLSID\\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\\Instance"
+
+static void remove_cameras(void) {
+    for (int slot = 0; slot < MAX_CAMERAS; slot++) {
+        WCHAR key[160];
+        _snwprintf(key, ARRAYSIZE(key), VIDEO_INPUTS L"\\vfm-%d", slot);
+        RegDeleteTreeW(HKEY_LOCAL_MACHINE, key);
+    }
+}
+
+// Read the names of the Mac's cameras (docs/camera.md) and return their number, 0 without cameras.
+static int read_list(char labels[MAX_CAMERAS][LABEL_BYTES]) {
+    BYTE head[10];
+    int count = 0;
+    SOCKET link = connect_port(LIST_PORT);
+    if (link == INVALID_SOCKET) return 0;
+    if (receive_all(link, head, sizeof(head)) && !memcmp(head, "VFC\2", 4) && head[4] <= MAX_CAMERAS && head[5] == FPS &&
+        (head[6] | head[7] << 8) == WIDTH && (head[8] | head[9] << 8) == HEIGHT &&
+        receive_all(link, labels, head[4] * LABEL_BYTES)) count = head[4];
+    closesocket(link);
+    return count;
+}
+
+static LONG add_cameras(void) {
+    char labels[MAX_CAMERAS][LABEL_BYTES];
+    LONG error = 0;
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    int count = read_list(labels);
+    // The relay may just be starting again.
+    for (int i = 0; i < 2 && !count; i++) { Sleep(1000); count = read_list(labels); }
+    WSACleanup();
+    for (int slot = 0; slot < count && !error; slot++) {
+        WCHAR key[160], path[32], name[LABEL_BYTES];
+        DWORD port = (DWORD)(FIRST_CAMERA_PORT + slot);
+        labels[slot][LABEL_BYTES - 1] = 0;
+        if (!MultiByteToWideChar(CP_UTF8, 0, labels[slot], -1, name, ARRAYSIZE(name))) continue;
+        _snwprintf(key, ARRAYSIZE(key), VIDEO_INPUTS L"\\vfm-%d", slot);
+        _snwprintf(path, ARRAYSIZE(path), L"vfm-webcam-%d", slot);
+        error = write_string(key, L"CLSID", CLASS_ID);
+        if (!error) error = write_string(key, L"FriendlyName", name);
+        if (!error) error = write_string(key, L"DevicePath", path);
+        if (!error) error = RegSetKeyValueW(HKEY_LOCAL_MACHINE, key, L"VfmPort", REG_DWORD, &port, sizeof(port));
+    }
+    return error;
+}
+
 STDAPI DllRegisterServer(void) {
     WCHAR path[MAX_PATH];
     if (!GetModuleFileNameW(instance, path, MAX_PATH)) return SELFREG_E_CLASS;
-    return write_string(CLASS, NULL, L"VRChat for Mac camera") || write_string(CLASS L"\\InprocServer32", NULL, path) ||
-           write_string(CLASS L"\\InprocServer32", L"ThreadingModel", L"Both") ? SELFREG_E_CLASS : S_OK;
+    if (write_string(CLASS, NULL, L"VRChat for Mac camera") || write_string(CLASS L"\\InprocServer32", NULL, path) ||
+        write_string(CLASS L"\\InprocServer32", L"ThreadingModel", L"Both")) return SELFREG_E_CLASS;
+    remove_cameras();
+    return add_cameras() ? SELFREG_E_CLASS : S_OK;
 }
 STDAPI DllUnregisterServer(void) {
+    remove_cameras();
     LONG error = RegDeleteTreeW(HKEY_LOCAL_MACHINE, CLASS);
     return error && error != ERROR_FILE_NOT_FOUND ? SELFREG_E_CLASS : S_OK;
 }
@@ -754,10 +808,8 @@ STDAPI DllUnregisterServer(void) {
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, void *reserved) {
     (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
-        WSADATA data;
         instance = module;
         DisableThreadLibraryCalls(module);
-        return WSAStartup(MAKEWORD(2, 2), &data) == 0;
     }
     return TRUE;
 }
