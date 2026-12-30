@@ -42,7 +42,7 @@ docker_volumes="vfm-kernel-build vfm-fex-build vfm-wine-build-arm64"
 # runs ROOTFS_BUILDER_IMAGE for both platforms.
 builder_pairs="KERNEL_BUILDER_IMAGE:linux/arm64 FEX_ROOTFS_BUILDER_IMAGE:linux/amd64
     FEX_BUILDER_IMAGE:linux/arm64 WINE_BUILDER_IMAGE:linux/arm64 ROOTFS_BUILDER_IMAGE:linux/arm64
-    ROOTFS_BUILDER_IMAGE:linux/amd64 WINE_AUDIO_BUILDER_IMAGE:linux/amd64 AIRCONV_BUILDER_IMAGE:linux/arm64"
+    ROOTFS_BUILDER_IMAGE:linux/amd64 AIRCONV_BUILDER_IMAGE:linux/arm64"
 # Images the installer pulls get a tag in this repository and volumes it creates get this label.
 # Cleanup selects by them, so it also finds what an interrupted run left behind.
 ephemeral_repository=vfm-ephemeral

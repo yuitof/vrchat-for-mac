@@ -78,7 +78,6 @@ audio="$root/build/guest/vfm-audio"
 pulse_filter="$root/build/guest/vfm-pulse-filter"
 discord="$root/build/guest/vfm-discord"
 discord_bridge="$root/build/guest/vfm-discord-bridge.exe"
-wine_audio="$root/build/wine-audio"
 airconv="$root/build/airconv-helper/linux-aarch64/vfm-airconv"
 [ -f "$pe/d3d11.dll" ] || "$root/scripts/build-dxmt-pe.sh"
 [ -f "$so" ] || "$root/gpu/client/guest/build.sh"
@@ -93,18 +92,12 @@ for source in "$root"/guest/discord/*; do
     break
   fi
 done
-if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] || [ ! -f "$wine_audio/winepulse.so" ] ||
-   [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ] ||
-   [ "$root/patches/wine/0003-valve-audio-20261221.patch" -nt "$wine_audio/proton-version" ]; then
-  "$root/scripts/build-wine-audio.sh"
-fi
 [ -f "$airconv" ] || "$root/guest/airconv-helper/build.sh"
 install_steam_launcher
 "$ssh" 'rm -rf /tmp/vfm-dev && mkdir -p /tmp/vfm-dev'
 for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" "$so" "$agent" "$audio" "$pulse_filter" "$airconv" \
          "$discord" "$discord_bridge" "$root/guest/rootfs/overlay/usr/libexec/vfm/vfm-proton" \
          "$root/guest/rootfs/overlay/etc/systemd/system/vfm-discord.service" \
-         "$wine_audio/mmdevapi.dll" "$wine_audio/winepulse.so" "$wine_audio/proton-version" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/install-proton-dxmt" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/desktop" \
          "$root/guest/rootfs/overlay/usr/libexec/vfm/audio-session" \
@@ -119,10 +112,9 @@ for f in "$pe/d3d11.dll" "$pe/dxgi.dll" "$pe/d3d10core.dll" "$pe/winemetal.dll" 
   "$ssh" "cat > /tmp/vfm-dev/$(basename "$f")" < "$f"
 done
 "$ssh" 'set -e; cd /tmp/vfm-dev
-  sudo -n mkdir -p /usr/share/vfm/dxmt /usr/share/vfm/wine-audio /usr/share/vfm/discord
+  sudo -n mkdir -p /usr/share/vfm/dxmt /usr/share/vfm/discord
   sudo -n install -m 644 vfm-discord-bridge.exe /usr/share/vfm/discord/
   sudo -n install -m 644 d3d11.dll dxgi.dll d3d10core.dll winemetal.dll winemetal.so /usr/share/vfm/dxmt/
-  sudo -n install -m 644 mmdevapi.dll winepulse.so proton-version /usr/share/vfm/wine-audio/
   sudo -n install -m 755 vfm-airconv /usr/share/vfm/dxmt/
   if ! rpm -q pipewire pipewire-pulseaudio wireplumber >/dev/null; then
     sudo -n dnf -y install pipewire pipewire-pulseaudio wireplumber

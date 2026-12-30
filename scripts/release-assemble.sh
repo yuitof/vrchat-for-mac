@@ -24,7 +24,7 @@ cp "$artifacts/system-image/guest-packages.tsv" "$artifacts/system-image/fex-mes
 git -C "$root" archive --format=tar.gz --prefix="vrchat-for-mac-$version/" HEAD > "$dist/vrchat-for-mac-$version-source.tar.gz"
 
 # Upstream sources at the pinned versions of the shipped binaries.
-"$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx libkrun libkrunfw linux wine wine-release webrtc-apm
+"$root/scripts/fetch-deps.sh" dxmt dxmt/include/native/directx libkrun libkrunfw linux wine-release webrtc-apm
 up="$work/upstream-sources"
 mkdir -p "$up"
 for name in dxmt libkrun libkrunfw webrtc-apm; do
@@ -32,8 +32,7 @@ for name in dxmt libkrun libkrunfw webrtc-apm; do
 done
 git -C "$root/external/dxmt/include/native/directx" archive --format=tar.gz --prefix=mingw-directx-headers/ HEAD \
   > "$up/mingw-directx-headers.tar.gz"
-awk '$2 == "file" && ($1 == "wine" || $1 == "wine-release") { print $3 }' "$root/deps/sources.lock" |
-  while read -r url; do cp "$root/external/archives/$(basename "$url")" "$up/"; done
+cp "$root/external/archives/$(basename "$(awk '$1 == "wine-release" { print $3 }' "$root/deps/sources.lock")")" "$up/"
 cp "$root/external/archives/linux-$(awk '$1 == "linux" { print $4 }' "$root/deps/sources.lock").tar.gz" "$up/"
 # Abseil, linked into vfm-audio with WebRTC: the archive that WebRTC's Meson wrap pins.
 wrap="$root/external/webrtc-apm/subprojects/abseil-cpp.wrap"
@@ -121,7 +120,7 @@ contains \`VRChat.app\` and \`system.img\`, so everything below applies to it as
 | \`vfm-airconv\` and \`winemetal.so\` (our code with DXMT's) | \`system.img\` | LGPL-2.1-or-later as a combined work | project source; relinkable objects in \`vfm-airconv-objects.tar.gz\` |
 | LLVM 15.0.7 (Ubuntu \`llvm-15-dev\`) | \`vfm-airconv\` | Apache-2.0 WITH LLVM-exception | see \`vfm-airconv-objects.tar.gz\` (\`licenses/\`, \`ubuntu-packages.tsv\`) |
 | GNU C Library (Ubuntu) | \`vfm-airconv\` (static) | LGPL-2.1-or-later | \`ubuntu-sources.tar\`; objects in \`vfm-airconv-objects.tar.gz\` |
-| Wine (\`libwinecrt0\`, \`libntdll\`, \`libdbghelp\`; audio modules) | \`system.img\` | LGPL-2.1-or-later | \`upstream-sources.tar\` (WineHQ 11.0 and Valve Wine archives), project source (\`patches/wine\`) |
+| Wine (\`libwinecrt0\`, \`libntdll\`, \`libdbghelp\`) | \`system.img\` | LGPL-2.1-or-later | \`upstream-sources.tar\` (WineHQ 11.0 archive) |
 | Linux kernel (libkrun's tree) | \`VRChat.app\` (\`Contents/Resources/Runtime/build/guest/Image\`) | GPL-2.0-only WITH Linux-syscall-note | \`upstream-sources.tar\` (linux archive, libkrunfw base config), project source (\`guest/kernel\`) |
 | libkrun | \`VRChat.app\` | Apache-2.0 | \`upstream-sources.tar\`, project source (\`patches/libkrun\`) |
 | WebRTC audio processing (freedesktop.org fork) with Abseil | \`VRChat.app\` (\`vfm-vmm\`, static: echo cancellation) | BSD-3-Clause with WebRTC's patent grant; Abseil Apache-2.0 | \`upstream-sources.tar\` (webrtc-apm, abseil-cpp archive) |

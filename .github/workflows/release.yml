@@ -107,15 +107,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - *clone
-      - *archives
       - name: Build the x86-64 graphics runtime for FEX
         run: scripts/build-fex-rootfs.sh 2>&1 | tee -a "$LOG"
-      - name: Compare Proton's source with the one that our Wine modules were made for
-        run: python3 scripts/check-proton.py 2>&1 | tee -a "$LOG"
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - name: Build the Wine audio modules
-        run: scripts/build-wine-audio.sh 2>&1 | tee -a "$LOG"
       - run: sudo chown -R "$(id -u):$(id -g)" build
       - uses: actions/upload-artifact@v4
         with:
@@ -124,7 +117,6 @@ jobs:
           path: |
             build/guest/fex-mesa.tar
             build/guest/fex-mesa-packages.tsv
-            build/wine-audio
       - *report
 
   guest:
@@ -166,7 +158,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: fex-eac, path: build/guest }
       - uses: actions/download-artifact@v4
-        with: { name: x86, path: build }
+        with: { name: x86, path: build/guest }
       - uses: actions/download-artifact@v4
         with: { name: guest, path: build }
       - name: Lay out the downloaded pieces
@@ -174,8 +166,6 @@ jobs:
           find build -maxdepth 3 | sort
           # Artifacts do not keep file modes.
           chmod +x build/guest/vfm-input-agent build/airconv-helper/linux-aarch64/vfm-airconv
-          # Wine's modules are built again when a patch is newer than they are.
-          touch build/wine-audio/*
       - name: Build the system image
         run: |
           mkdir -p dist

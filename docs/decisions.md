@@ -2109,6 +2109,8 @@ never gave access, unplugging a camera during use, and a build from GitHub Actio
 
 ## ADR-0067 — The audio modules with the whole Proton 11.0 series (approved by the project owner, 2026-12-29)
 
+*Replaced by ADR-0083: the modules are Valve's again.*
+
 **Context.** `install-proton-dxmt` used our `mmdevapi.dll` and `winepulse.so` with exactly one build of Proton Experimental,
 20261209. With 20261221 the app silently went back to Valve's modules. Windows programs then see no device that is
 connected later, and the microphones include a "Monitor of …" for each output **[V]**. Choosing one would send the
@@ -2423,3 +2425,24 @@ proposed upstream (merge requests 10269 and 10377) and closed without a merge.
 **Consequences.** The camera no longer depends on the Proton series. It depends on DirectShow, on `regsvr32` in the prefix and on the game's use of DirectShow for webcams.
 Two programs cannot use one camera at the same time, which the driver allowed. **[V]** VRChat used the camera
 for 17 minutes with Easy Anti-Cheat running ([measurements](measurements/2026-12-29-windows-camera.md)).
+
+## ADR-0083 — Valve's audio modules, with a filter for the microphones (requested by the project owner, 2026-12-29)
+
+**Context.** ADR-0067 replaced Wine's `mmdevapi.dll` and `winepulse.so` to keep "Monitor of …" out of the microphones and to show devices that
+are connected later. The pair fits one Proton series. With the next one the monitors would come back until we built it again.
+
+**Decision.**
+
+- **`vfm-pulse-filter`** stands between the game and the guest's sound server and leaves the monitors out of the list of sources. Everything else passes
+  unchanged, and so does a list that it cannot read. `audio-session` starts it, and Steam and the game use its socket.
+- **The modules are Valve's again.** `install-proton-dxmt` puts them back on disks that have ours. The patches, their build, the pin of Valve's Wine
+  source and `scripts/check-proton.py` are removed, and releases no longer contain the modules (2026-12-30).
+
+**Rejected.** Wine's ALSA driver, which needs no program of ours: it lists only "In: default" unless a list of names is written at each start of the
+game, and recorded sound comes later and in larger lumps.
+
+**Consequences.** Nothing in Wine depends on the Proton series any more. Windows programs see no device that is connected later. That changes nothing for
+VRChat's microphones, because VRChat reads its list once ([audio](audio.md)). A program that records what an output plays finds no monitor.
+
+**[V]** VRChat listed five microphones and no monitor, and its sound was the same with the filter and without
+([measurements](measurements/2026-12-29-audio-without-wine-modules.md)). **[U]** Not tried: a busy world, and how others hear the voice.

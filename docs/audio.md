@@ -9,16 +9,10 @@ Audio/Sink or Audio/Source per Mac endpoint. A stream is opened when the PipeWir
 processing audio. An inactive input does not open a Core Audio capture queue. macOS may request
 microphone permission for the app that starts the VM.
 
-The Valve Wine snapshot at `957ac7cf` enumerates the PulseAudio devices during startup and keeps the
-results in memory **[V]**. The local [Wine patch](../patches/wine/0001-vfm-audio-hotplug.patch) refreshes
-the inventory and reports endpoint state changes to Windows applications. It also leaves the monitors of
-the outputs out of the microphones; Valve's modules list them as "Monitor of …". The two built modules
-are installed into the derived Proton tool for every build of the series `experimental-11.0` (ADR-0067). The
-original Steam tool stays on Valve's modules.
-
-**On this branch** the derived tool has Valve's modules too. Steam and the game connect to the sound server through `vfm-pulse-filter`
-(`/run/vfm-audio/pulse/game`), which leaves the monitors out of the list of sources. Windows programs then see no device that is
-connected later ([measurement](measurements/2026-12-29-audio-without-wine-modules.md)).
+Wine's audio modules are Valve's (ADR-0083). They would list the monitors of the outputs as microphones, "Monitor of …". So Steam
+and the game connect to the sound server through `vfm-pulse-filter` (`/run/vfm-audio/pulse/game`), which leaves the monitors out
+of the list of sources and passes everything else on unchanged. Valve's modules read the devices when a program starts, so Windows
+programs see no device that is connected later ([measurement](measurements/2026-12-29-audio-without-wine-modules.md)).
 
 VRChat itself reads its microphone list once, so a microphone connected later is not in it until
 VRChat starts again. That is [VRChat's own bug](https://feedback.vrchat.com/bug-reports/p/9a833b), still "tracked"
@@ -164,16 +158,18 @@ recording (mono, signed 16-bit, 48 kHz, no header):
 ## Development and verification
 
 Use `scripts/build-vmm.sh`, `scripts/guest-install-dev.sh`, and `scripts/vm-restart.sh` to update
-the existing guest. The installer builds the native PipeWire client and the patch for the pinned
-Wine audio modules as needed. It installs the PipeWire packages into an existing guest if required.
+the existing guest. The installer builds the native PipeWire client and the filter as needed. It installs the PipeWire
+packages into an existing guest if required.
 
 Run PulseAudio tools in the guest with `PULSE_SERVER=unix:/run/vfm-audio/pulse/native`. Compare
 `pactl list short sinks` and `pactl list short sources` before connecting a device, after connecting
 it, and after removing it. Then repeat those changes with VRChat running and verify its output and
-microphone menus, playback, and capture. The output monitor sources shown by PulseAudio are not
-published as microphones by the patched Wine backend.
+microphone menus, playback, and capture. The game's socket, `/run/vfm-audio/pulse/game`, must list the same sources without the
+outputs' monitors.
 
 ## Observed on the development VM, 2026-12-14
+
+With our own Wine audio modules, which ADR-0083 removed. With Valve's, a device added while a program runs does not reach that program.
 
 - **[V]** Built-in, USB and virtual endpoints reached PipeWire and Proton under the same names
   reported by macOS. A Core Audio aggregate device added and removed during a single Windows

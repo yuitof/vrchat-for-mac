@@ -62,18 +62,12 @@ if [ -f "$root/build/dxmt-pe/x86_64-windows/d3d11.dll" ] && [ -f "$root/build/gu
   [ -f "$root/build/airconv-helper/linux-aarch64/vfm-airconv" ] || "$root/guest/airconv-helper/build.sh"
   cp "$root/build/airconv-helper/linux-aarch64/vfm-airconv" "$out/dxmt/"
 fi
-wine_audio="$root/build/wine-audio"
-if [ ! -f "$wine_audio/proton-version" ] || [ ! -f "$wine_audio/mmdevapi.dll" ] || [ ! -f "$wine_audio/winepulse.so" ] ||
-   [ "$root/patches/wine/0001-vfm-audio-hotplug.patch" -nt "$wine_audio/proton-version" ] ||
-   [ "$root/patches/wine/0003-valve-audio-20261221.patch" -nt "$wine_audio/proton-version" ]; then
-  "$root/scripts/build-wine-audio.sh"
-fi
 # Keep the builder release aligned with --releasever below.
 image=${ROOTFS_BUILDER_IMAGE:-fedora:45}
 
 docker run --rm --platform linux/arm64 \
   -v "$root/guest:/in:ro" \
-  -v "$out:/out:ro" -v "$stage/disk:/disk" -v "$wine_audio:/wine-audio:ro" \
+  -v "$out:/out:ro" -v "$stage/disk:/disk" \
   -e SIZE="$size" \
   -e DEV_KEY="$dev_key" -e OWNER="$(id -u):$(id -g)" \
   "$image" sh -euc '
@@ -102,8 +96,6 @@ docker run --rm --platform linux/arm64 \
     gcc -std=gnu11 -O2 -Wall -Wextra /in/audio/vfm-audio.c -o $R/usr/libexec/vfm/vfm-audio \
       $(pkg-config --cflags --libs libpipewire-0.3)
     gcc -std=gnu11 -O2 -Wall -Wextra /in/audio/vfm-pulse-filter.c -o $R/usr/libexec/vfm/vfm-pulse-filter
-    install -d $R/usr/share/vfm/wine-audio
-    install -m 644 /wine-audio/mmdevapi.dll /wine-audio/winepulse.so /wine-audio/proton-version $R/usr/share/vfm/wine-audio/
     # Discord Rich Presence (docs/discord.md): the guest relay and the pipe bridge that
     # install-proton-dxmt puts in the game'"'"'s compatibility tool
     gcc -std=gnu11 -O2 -Wall -Wextra -pthread /in/discord/vfm-discord.c -o $R/usr/libexec/vfm/vfm-discord
