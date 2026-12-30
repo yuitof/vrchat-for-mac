@@ -76,18 +76,21 @@ grabber for 6 s, twice each. A copy of the disk, VRChat not running, 6 vCPUs, th
 2026-12-30, VRChat in its home world on a copy of the disk, app and DLL of branch `camera-800x600`. For each run VRChat's own preferences were set on the disk while VRChat was closed:
 Selfie Expression on, automatic quality off, and `VRC_TRACKING_SELFIE_FACE_TRACKING_QUALITY_LEVEL`. The VMM's log shows what VRChat asked for.
 
-| VRChat's quality level | Size | Pictures per second |
-|---|---|---:|
-| 1 | 176 × 144 | 30 |
-| 2 | 320 × 240 | 30 |
-| 3 | 640 × 480 | 30 |
-| 4 | 800 × 600 | 30 |
-| 0 | camera not opened | |
+| VRChat's quality level | Size | Pictures per second at the start | After a change in VRChat |
+|---|---|---:|---:|
+| 1, Performance | 176 × 144 | 30 | 5 |
+| 2, Balanced | 320 × 240 | 30 | 15 |
+| 3, High Quality | 640 × 480 | 30 | 20 |
+| 4, Best Quality | 800 × 600 | 30 | not seen |
+| 0 | camera not opened | | |
 
 - **[V]** VRChat chooses the size from its own quality, one of the four offered sizes for each level.
-- **[V]** It asks for 30 pictures per second at every level, the rate that each size is offered with. **[I]** The lower rates in VRChat's wiki are how often it looks at a picture.
+- **[V]** The owner changed the quality from Best Quality down to Performance while Selfie Expression was on. VRChat opened the camera again by itself at each step, with the size and the rate
+  that its wiki gives for that quality. Selfie Expression did not have to be turned off and on.
+- **[V]** When Selfie Expression is on at VRChat's start, it asks for the size of the quality too, but for 30 pictures per second at every level.
+- **[V]** The FaceTime HD Camera ran, at 640 × 480 for the smaller sizes.
 
 ## Not tried
 
 **[U]** The avatar's face was not looked at. Hours of use, choosing another camera in VRChat's menu, the iPhone's cameras, unplugging a camera, a new prefix,
-a real camera with the chosen sizes, a change of VRChat's quality while Selfie Expression is on, and a whole system image from `scripts/build-rootfs.sh`.
+and a whole system image from `scripts/build-rootfs.sh`.
