@@ -81,11 +81,11 @@ Selfie Expression on, automatic quality off, and `VRC_TRACKING_SELFIE_FACE_TRACK
 | 1, Performance | 176 × 144 | 30 | 5 |
 | 2, Balanced | 320 × 240 | 30 | 15 |
 | 3, High Quality | 640 × 480 | 30 | 20 |
-| 4, Best Quality | 800 × 600 | 30 | not seen |
+| 4, Best Quality | 800 × 600 | 30 | 30 |
 | 0 | camera not opened | | |
 
 - **[V]** VRChat chooses the size from its own quality, one of the four offered sizes for each level.
-- **[V]** The owner changed the quality from Best Quality down to Performance while Selfie Expression was on. VRChat opened the camera again by itself at each step, with the size and the rate
+- **[V]** The owner changed the quality from Best Quality down to Performance and back while Selfie Expression was on. VRChat opened the camera again by itself at each step, with the size and the rate
   that its wiki gives for that quality. Selfie Expression did not have to be turned off and on.
 - **[V]** When Selfie Expression is on at VRChat's start, it asks for the size of the quality too, but for 30 pictures per second at every level.
 - **[V]** The FaceTime HD Camera ran, at 640 × 480 for the smaller sizes.
