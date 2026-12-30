@@ -607,6 +607,7 @@ update_guest() {
     vm_started=yes
     run_step "Starting the virtual machine to update it" scripts/vm-restart.sh --cmdline vfm.launcher
     run_step "Updating the system files on the virtual disk" scripts/guest-install-dev.sh
+    run_step "Updating the camera's files on the virtual disk" scripts/guest-install-camera.sh
     step "Shutting down the virtual machine"
     stop_guest || exit 1
 }
