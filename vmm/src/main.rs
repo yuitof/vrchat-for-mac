@@ -60,8 +60,8 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --disk-capacity BYTES  extend the sparse root disk to at least BYTES before boot
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
   --screenshots DIRECTORY  expose the Mac screenshot folder as virtio-fs tag vfm-screenshots
-  --camera-device SOURCE NAME  give the guest a Mac camera (default, device index, or uid:<device ID>) under a name;
-                               repeat per camera; test-pattern for development
+  --camera-device SOURCE NAME  give the guest a Mac camera (uid:<device ID>) under a name; repeat per camera;
+                               test-pattern for development
   --camera-permission SOCKET  request camera authorization from the macOS launcher
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
@@ -183,8 +183,7 @@ fn camera_source(source: String, arg: &str) -> String {
     let named = source.strip_prefix("uid:").is_some_and(|id| {
         !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)
     });
-    let indexed = source.bytes().all(|byte| byte.is_ascii_digit()) && source.parse::<i32>().is_ok();
-    if !named && !indexed && !matches!(source.as_str(), "default" | "test-pattern") {
+    if !named && source != "test-pattern" {
         bad(arg);
     }
     source

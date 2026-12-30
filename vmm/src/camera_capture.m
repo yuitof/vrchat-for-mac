@@ -55,15 +55,8 @@ static void *refuse(char *error, size_t capacity, NSString *reason) {
 }
 
 static AVCaptureDevice *find_device(NSString *source) {
-    if ([source hasPrefix:@"uid:"]) return [AVCaptureDevice deviceWithUniqueID:[source substringFromIndex:4]];
-    if ([source isEqualToString:@"default"]) return [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
-    NSArray<AVCaptureDevice *> *devices = [AVCaptureDeviceDiscoverySession
-        discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternal,
-                                          AVCaptureDeviceTypeContinuityCamera, AVCaptureDeviceTypeDeskViewCamera]
-                              mediaType:AVMediaTypeVideo
-                               position:AVCaptureDevicePositionUnspecified].devices;
-    NSUInteger index = (NSUInteger)source.integerValue;
-    return index < devices.count ? devices[index] : nil;
+    if (![source hasPrefix:@"uid:"]) return nil;
+    return [AVCaptureDevice deviceWithUniqueID:[source substringFromIndex:4]];
 }
 
 /// The fastest of the frame rates that a format has.
