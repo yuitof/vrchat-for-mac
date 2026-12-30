@@ -2399,7 +2399,8 @@ MediaPipe. A change of the size also needed Selfie Expression to be turned off a
 ([bug report](https://feedback.vrchat.com/bug-reports/p/turning-selfie-expression-on-and-off-repeatedly-causes-major-vram-and-ram-leak)) **[R]**.
 One fixed size of 800 × 600: a program that needs 5 small pictures per second would get 30 large ones.
 
-**Consequences.** **[U]** That VRChat chooses the size of its quality is not seen yet. If it chooses nothing, it gets 800 × 600 at 30. Someone far from the camera could have gained from a larger picture.
+**Consequences.** **[V]** VRChat asks for one size at each level of its own quality, always at 30 pictures per second
+([measurements](measurements/2026-12-29-windows-camera.md)). Someone far from the camera could have gained from a larger picture.
 
 ## ADR-0082 — A Windows camera of our own, with unchanged Wine (tried at the project owner's request, 2026-12-29)
 

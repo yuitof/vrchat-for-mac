@@ -22,12 +22,13 @@ second, and the Mac sends what the program chooses:
 
 | Size | VRChat's quality for Selfie Expression |
 |---|---|
-| 800 × 600 | Best Quality, 30 pictures per second |
-| 640 × 480 | High Quality, 20 |
-| 320 × 240 | Balanced, 15 |
-| 176 × 144 | Performance, 5 |
+| 800 × 600 | Best Quality |
+| 640 × 480 | High Quality |
+| 320 × 240 | Balanced |
+| 176 × 144 | Performance |
 
-The second column is what VRChat's wiki says **[R]**. A program that chooses nothing gets 800 × 600 at 30.
+VRChat asks for these sizes at the four levels of its quality, always at 30 pictures per second **[V]**. The names are those of VRChat's wiki, which gives 177 × 144 for the
+smallest **[R]**. A program that chooses nothing gets 800 × 600 at 30.
 
 See [Selfie Expression](https://wiki.vrchat.com/wiki/Selfie_Expression) and
 [macOS Camera authorization](https://developer.apple.com/documentation/bundleresources/requesting-authorization-for-media-capture-on-macos).
