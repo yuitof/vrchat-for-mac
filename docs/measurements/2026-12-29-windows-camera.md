@@ -89,6 +89,8 @@ Selfie Expression on, automatic quality off, and `VRC_TRACKING_SELFIE_FACE_TRACK
   that its wiki gives for that quality. Selfie Expression did not have to be turned off and on.
 - **[V]** When Selfie Expression is on at VRChat's start, it asks for the size of the quality too, but for 30 pictures per second at every level.
 - **[V]** The FaceTime HD Camera ran, at 640 × 480 for the smaller sizes.
+- **[V]** VRChat ran for 41 minutes with the camera on and Easy Anti-Cheat running, most of the time at 800 × 600 and 30, using about 3.3 cores. The relay was stopped for 38 s twice, the second time 18 minutes in, as
+  before the crash at 1920 × 1080. VRChat went on both times and opened the camera again at 800 × 600 within 5 s.
 
 ## Not tried
 
