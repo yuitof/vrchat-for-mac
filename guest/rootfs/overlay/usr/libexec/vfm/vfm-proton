@@ -1,16 +1,19 @@
 #!/bin/sh
 # Steam runs this from the proton-dxmt tool in place of Proton's own script
 # (install-proton-dxmt names it in toolmanifest.vdf). It runs Proton with the same
-# arguments and, for the game, also starts vfm-discord-bridge.exe in the game's Wine
-# session, so that the game's Discord Rich Presence reaches Discord on the Mac.
+# arguments. For the game, it also does two things in the game's Wine session:
+# - It registers vfm-webcam.dll, which lists the Mac's cameras of now (docs/camera.md).
+# - It starts vfm-discord-bridge.exe, so that the game's Discord Rich Presence reaches
+#   Discord on the Mac (docs/discord.md).
 #
 # Proton first waits for an earlier session of the prefix to end, then starts its
-# steam.exe. The bridge joins once steam.exe runs and leaves with the session; it is
+# steam.exe. The two join once steam.exe runs. The bridge leaves with the session; it is
 # a Wine system process and never keeps the game "running" in Steam.
 # SPDX-License-Identifier: MIT
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 bridge="$here/vfm-discord-bridge.exe"
-if [ "${1:-}" = waitforexitandrun ] && [ -f "$bridge" ]; then
+webcam="$here/vfm-webcam.dll"
+if [ "${1:-}" = waitforexitandrun ] && { [ -f "$bridge" ] || [ -f "$webcam" ]; }; then
   (
     tries=0
     # By process name: a command line search would find this grep's own.
@@ -19,6 +22,8 @@ if [ "${1:-}" = waitforexitandrun ] && [ -f "$bridge" ]; then
       [ "$tries" -lt 240 ] || exit 0
       sleep 0.5
     done
+    [ ! -f "$webcam" ] || "$here/proton" runinprefix regsvr32.exe /s "Z:$webcam"
+    [ -f "$bridge" ] || exit 0
     # Through start.exe without /wait: Wine's loader would otherwise run the 64-bit
     # bridge from its 32-bit loader through "start.exe /exec", a user process that waits
     # for the bridge and so kept the session open after the game exited.

@@ -16,6 +16,10 @@ the outputs out of the microphones; Valve's modules list them as "Monitor of …
 are installed into the derived Proton tool for every build of the series `experimental-11.0` (ADR-0067). The
 original Steam tool stays on Valve's modules.
 
+**On this branch** the derived tool has Valve's modules too. Steam and the game connect to the sound server through `vfm-pulse-filter`
+(`/run/vfm-audio/pulse/game`), which leaves the monitors out of the list of sources. Windows programs then see no device that is
+connected later ([measurement](measurements/2026-12-29-audio-without-wine-modules.md)).
+
 VRChat itself reads its microphone list once, so a microphone connected later is not in it until
 VRChat starts again. That is [VRChat's own bug](https://feedback.vrchat.com/bug-reports/p/9a833b), still "tracked"
 on 2026-12-29 **[R]**. Mac System Default follows macOS without it.

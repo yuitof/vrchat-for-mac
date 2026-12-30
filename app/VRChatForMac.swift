@@ -142,9 +142,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     private var deletionAlert: NSAlert?
 
     @Published private(set) var savedConfiguration: VMConfiguration
-    static let defaultCameraQuality = "balanced"
-    private static let cameraQualities: Set = ["low", "balanced", "high"]
-    @Published private(set) var savedCameraQuality: String
     @Published private(set) var savedAudio: AudioSettings
     // Each launch uses the saved configuration at the time it starts.
     private var launchConfiguration: VMConfiguration
@@ -271,7 +268,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         )
         launchConfiguration = configuration
         savedConfiguration = configuration
-        savedCameraQuality = preferences.string(forKey: "cameraQuality") ?? Self.defaultCameraQuality
         savedAudio = .load(from: preferences)
         super.init()
         adoptSharedCapacity()
@@ -403,7 +399,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             newDisk: guestDisk(""),
             download: guestDisks.download,
             saved: saved,
-            cameraQuality: savedCameraQuality,
             audio: savedAudio,
             active: activeConfiguration,
             canReopen: canReopen,
@@ -425,9 +420,8 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
         return nil
     }
 
-    func apply(_ configuration: VMConfiguration, cameraQuality: String, audio: AudioSettings) -> String? {
+    func apply(_ configuration: VMConfiguration, audio: AudioSettings) -> String? {
         if let message = settingsError(configuration) { return message }
-        guard Self.cameraQualities.contains(cameraQuality) else { return "Choose a camera quality." }
         guard audio.isValid else { return "Choose a sound level in its range." }
         // First, because only this can fail.
         if configuration.diskCapacity != savedCapacity(configuration.instance) {
@@ -443,16 +437,6 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             } else {
                 preferences.set(value, forKey: key)
             }
-        }
-        if cameraQuality != savedCameraQuality {
-            // Write the live setting before saving any preferences so a failure leaves the draft intact.
-            do {
-                try cameraPermission?.setQuality(cameraQuality)
-            } catch {
-                return "Could not change camera quality. \(error.localizedDescription)"
-            }
-            store("cameraQuality", cameraQuality, default: Self.defaultCameraQuality)
-            savedCameraQuality = cameraQuality
         }
         if audio != savedAudio {
             do {
@@ -698,10 +682,9 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
     }
 
     /// Save the first-run settings and start VRChat with them.
-    func completeFirstRunSetup(_ configuration: VMConfiguration, cameraQuality: String,
-                               audio: AudioSettings) -> String? {
+    func completeFirstRunSetup(_ configuration: VMConfiguration, audio: AudioSettings) -> String? {
         guard firstRunSetup else { return nil }
-        if let message = apply(configuration, cameraQuality: cameraQuality, audio: audio) { return message }
+        if let message = apply(configuration, audio: audio) { return message }
         UserDefaults.standard.set(true, forKey: Self.completedFirstRunSetupKey)
         launchConfiguration = savedConfiguration
         firstRunSetup = false
@@ -887,9 +870,7 @@ final class Runtime: NSObject, ObservableObject, NSWindowDelegate, SettingsActio
             ).devices.filter(\.isConnected)
             let cameraPermission = cameras.isEmpty ? nil : try CameraPermission()
             if let cameraPermission {
-                try cameraPermission.setQuality(savedCameraQuality)
-                arguments += ["--camera-permission", cameraPermission.socketPath,
-                              "--camera-settings", cameraPermission.qualityPath]
+                arguments += ["--camera-permission", cameraPermission.socketPath]
                 for camera in cameras.prefix(10) {
                     arguments += ["--camera-device", "uid:\(camera.uniqueID)", camera.localizedName]
                 }
@@ -2200,7 +2181,7 @@ struct RuntimeSettings: View {
 
     private var launch: SettingsForm.Launch? {
         guard runtime.firstRunSetup else { return nil }
-        return { runtime.completeFirstRunSetup($0, cameraQuality: $1, audio: $2) }
+        return { runtime.completeFirstRunSetup($0, audio: $1) }
     }
 }
 

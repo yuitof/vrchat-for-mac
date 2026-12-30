@@ -21,9 +21,8 @@ fi
 # (Re)create the proton-dxmt compatibility tool after Proton updates (M11).
 [ -f /usr/share/vfm/dxmt/d3d11.dll ] && /usr/libexec/vfm/install-proton-dxmt || true
 cd "$root"
-if [ -S /run/vfm-audio/pulse/native ]; then
-  export PULSE_SERVER=unix:/run/vfm-audio/pulse/native
-  export VFM_AUDIO_HOTPLUG=1
+if [ -S /run/vfm-audio/pulse/game ]; then
+  export PULSE_SERVER=unix:/run/vfm-audio/pulse/game
 fi
 export LIBGL_ALWAYS_SOFTWARE=1   # diagnostic desktop: llvmpipe, no virgl
 export LD_LIBRARY_PATH="$root/steamrtarm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

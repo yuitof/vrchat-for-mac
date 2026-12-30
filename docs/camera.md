@@ -7,9 +7,8 @@ stops when VRChat closes the stream. The Mac needs no other software (ADR-0066).
 
 ## The parts in the guest
 
-The system image carries the receiver (`vfm-camera`), the v4l2loopback driver for the app's kernel and
-Wine's patched capture filter (`qcap.dll`). `scripts/build-rootfs.sh` stops without the driver. Disks
-from v0.1.5 and earlier lack them and get them with an update of the app. In development,
+The system image carries the relay (`vfm-camera`) and a Windows camera (`vfm-webcam.dll`). Nothing in Wine or in the kernel
+is changed for them (ADR-0082). Disks from v0.1.5 and earlier lack them and get them with an update of the app. In development,
 `scripts/guest-install-camera.sh` installs them in a running guest over SSH.
 
 ## Use
@@ -18,74 +17,61 @@ In VRChat, go to **Settings → Tracking & IK → Change Webcam Device**, select
 **Mac:** name, and enable **Selfie Expression**. Grant the launcher camera access when macOS
 prompts. To revisit a denial, use **System Settings → Privacy & Security → Camera**.
 
-Choose the capture quality in **VRChat → Settings → Camera** on the Mac. It is saved at once and takes effect
-during the current session. The game keeps the selected webcam open, and the Mac's camera keeps running.
+The app has no setting for the camera's quality, because VRChat has one (ADR-0080). As a webcam does, each camera offers these sizes, at up to 30 pictures per
+second, and the Mac sends what the program chooses:
 
-| Quality | Resolution | Frames per second |
-|---|---|---:|
-| Low | 240 × 180 | 10 |
-| Balanced | 320 × 240 | 15 |
-| High | 400 × 300 | 15 |
+| Size | VRChat's quality for Selfie Expression |
+|---|---|
+| 800 × 600 | Best Quality, 30 pictures per second |
+| 640 × 480 | High Quality, 20 |
+| 320 × 240 | Balanced, 15 |
+| 176 × 144 | Performance, 5 |
 
-The standalone development command `scripts/vm-restart.sh --camera default` still publishes a single
-**VFM Webcam**.
+A change of VRChat's quality takes effect at once: VRChat opens the camera again with that size and rate **[V]**. When Selfie Expression is on at VRChat's start, it asks for 30 pictures
+per second at every quality **[V]**. A program that chooses nothing gets 800 × 600 at 30.
 
 See [Selfie Expression](https://wiki.vrchat.com/wiki/Selfie_Expression) and
 [macOS Camera authorization](https://developer.apple.com/documentation/bundleresources/requesting-authorization-for-media-capture-on-macos).
 
 ## Host and guest
 
-The VMM publishes a camera inventory on vsock port 4109 when started by the launcher.
-The guest creates one v4l2loopback device per inventory entry and receive ports start at 4110.
-The guest validates the inventory before configuring devices. The pinned Wine enumerator
-scans `/dev/video0` through `/dev/video9`, so the launcher publishes up to ten cameras
-(`dlls/devenum/createdevenum.c:728` in the Valve Wine archive at `957ac7cf`) **[V]**.
-With the standalone `--camera` option, port 4109 carries the single camera stream directly.
+The VMM publishes a list of the cameras on vsock port 4109 when started by the launcher, and each camera on a port from
+4110 on, up to ten. Windows programs cannot open a vsock connection. So `vfm-camera` listens on the same port numbers of 127.0.0.1
+and passes each connection on to the VMM. It does not look at the data.
+
+At each start of the game, `vfm-proton` runs `regsvr32` for `vfm-webcam.dll` in the game's Wine session. The DLL reads the list, and writes
+each camera with its name and port into the registry's category of video inputs, as the driver of a USB camera does on Windows. Cameras
+that are gone are removed. The list has the cameras that the Mac had when the VM started.
+
+`vfm-webcam.dll` is a DirectShow filter with a capture and a preview pin, which offer the sizes above in RGB32 and RGB24.
+Wine puts its Smart Tee filter in front of a preview only for a camera without a preview pin (`dlls/qcap/capturegraph.c`, `match_smart_tee_pin`, Valve's
+`experimental_11.0`), and that filter cannot give VRChat the RGB32 it needs **[V]**. While a program streams, the filter is connected to
+the camera's port. It sends the chosen width, height and rate, and gives each picture that it receives to the program. While no picture comes, the program gets
+black, and when the connection ends, the filter tries again every second.
+One program at a time gets a camera's pictures.
+
 The launcher also passes a separate private host socket to the VMM. When the guest starts a
 video stream, the VMM asks the launcher for the camera permission decision over that socket.
 The guest receives black frames while the macOS prompt is pending and physical capture begins
 after approval. A denial closes the stream.
 The VMM captures with AVFoundation (`vmm/src/camera_capture.m`). It sets the camera to its smallest format
-that covers 400×300, such as 640×480, unless another app is using the camera, because the format counts
-for all of them. The capture queue keeps only the newest picture. The bridge sends the pictures whose
+that covers the size and the rate, such as 640×480 for 320×240, unless another app is using the camera, because the format counts
+for all of them. Formats with the shape 4:3 go before the others, which would leave wide black bars. The capture queue keeps only the newest picture. The bridge sends the pictures whose
 time is due for the chosen rate, whatever rate the camera delivers. VideoToolbox scales them, with black bars when
 the shape differs, and the bridge packs them as BGR. Until the first picture comes, the guest receives black frames.
-The launcher publishes quality changes through a private host file. For live changes the VMM
-sends only complete frames and prefixes each with its width and height. The guest validates
-those dimensions, reads three bytes per pixel, and scales to a fixed 400×300 V4L2 surface.
-The Windows capture handle stays open throughout, and earlier catalogs and the standalone
-camera path still use fixed-size raw frames.
-The receiver uses a pinned v4l2loopback module and subscribes to its capture-usage event. It
-connects only while a client is streaming and discards a partial frame on disconnect. On an idle
-transition, the receiver closes the connection and clears the last image from the virtual
-camera. The host stops the camera when the guest disconnects. Camera frames stay on
-the host-to-guest connection and are never recorded by the forwarding service.
-
-The pinned driver publishes the event when the capture stream starts or stops
-(`external/v4l2loopback/v4l2loopback.c:2079`, `:2124`, `:2147`) **[V]**.
-Wine in the pinned Proton build implements DirectShow capture through V4L2
-(`dlls/qcap/v4l.c:463`, Valve Wine archive at `957ac7cf`). The Media Foundation enumeration
-function returns zero camera sources (`dlls/mf/main.c:946` at the same pin) **[V]**.
-The camera installer builds zhineng cao's
-[DirectShow Smart Tee preview fix](https://github.com/SpookySkeletons/wine/commit/5f187cd7e5e5b9de82376e501a31661c567a409b)
-as a replacement for `qcap.dll`. The derived `proton-dxmt` tool uses it on camera-enabled boots
-with every build of the Proton series that it was made for (`experimental-11.0`), because Steam updates
-Proton often and the filter depends only on its own Unix side, `qcap.so`. Compare `dlls/qcap` and
-`include/wine/unixlib.h` when the series changes. The patch negotiates RGB32 for the preview pin
-and gives it a separate allocator **[V]**.
+The VMM accepts sizes from 16×16 to 800×600 and rates from 1 to 30, and sends only complete frames, three bytes per pixel. Between two reads of a large
+picture the DLL waits 1 ms, because each read costs a request to Wine's server. The VMM stops the camera when the connection
+ends. Camera frames stay on the connection between the Mac and the game and are never recorded by the forwarding service.
 
 ## Test without a physical camera
 
-Boot with `scripts/vm-restart.sh --camera test-pattern` and run the following in the guest
-with `ffmpeg-free` installed. The frame hashes should vary.
-
-```sh
-ffmpeg -f v4l2 -video_size 320x240 -framerate 15 -i /dev/video0 -frames:v 45 -f framehash -
-```
+Start the VMM with `--camera-device test-pattern NAME`. The pattern has 30 pictures per second, and a number in the first pixel, which counts them.
+`tools/camera-probe` opens each camera in Wine as VRChat does and counts the pictures.
 
 ## Development checks, 2026-12-14
 
-With FFmpeg as the capture program, before ADR-0066. Later checks: [2026-12-28](measurements/2026-12-28-camera.md).
+With FFmpeg as the capture program and a video driver in the guest, before ADR-0066 and ADR-0082. Later checks:
+[2026-12-28](measurements/2026-12-28-camera.md) and [2026-12-29](measurements/2026-12-29-windows-camera.md).
 
 - The Linux guest received 45 frames from the Mac's physical camera at 320×240. The last 20 frames
   arrived at consecutive 1/15-second timestamps. The Mac capture process exited after the guest

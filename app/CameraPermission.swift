@@ -9,7 +9,6 @@ import Network
 @MainActor
 final class CameraPermission {
     let socketPath: String
-    var qualityPath: String { directory + "/quality" }
     private let directory: String
     private let listener: NWListener
     private var prompt: Task<Bool, Never>?
@@ -50,10 +49,6 @@ final class CameraPermission {
     deinit {
         listener.cancel()
         try? FileManager.default.removeItem(atPath: directory)
-    }
-
-    func setQuality(_ value: String) throws {
-        try Data(value.utf8).write(to: URL(fileURLWithPath: qualityPath), options: .atomic)
     }
 
     private func authorize() async -> Bool {

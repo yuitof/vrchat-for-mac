@@ -44,10 +44,7 @@ including when we carry patches against it.
 
 ## 3. Implications by artifact
 
-Webcam forwarding uses the v4l2loopback module, licensed GPL-2.0-or-later
-(`external/v4l2loopback/v4l2loopback.c:11` at the pin) **[V]**. The system image includes the compiled
-module, so a release provides its license and corresponding source (`scripts/release-assemble.sh`). The
-image also includes Wine's `qcap.dll` (LGPL-2.1-or-later) with `patches/wine/0002`. The Mac's side uses only Apple frameworks.
+Webcam forwarding is our own code in the guest (`guest/camera/`, MIT). The Mac's side uses only Apple frameworks.
 
 1. **Source repository (MIT).** It contains only our code, documentation, manifests and patch files.
    Patch files against an upstream are derivative works of that upstream and carry that upstream's
@@ -82,7 +79,7 @@ adds the items below to every release.
       `rust-crates.tsv`, generated from `Cargo.lock`.
 - [x] DXMT source at the pinned commit (`upstream-sources.tar`), our patches and build scripts
       (`vrchat-for-mac-<version>-source.tar.gz`).
-- [x] Kernel source (libkrun's tree), base config (libkrunfw), our config fragment, v4l2loopback.
+- [x] Kernel source (libkrun's tree), base config (libkrunfw), our config fragment.
 - [x] Wine sources for the static Wine libraries in `winemetal.dll` and the audio modules.
 - [x] Fedora 45 package manifests (`guest-packages.tsv`, `fex-mesa-packages.tsv`) and their
       source RPMs (`fedora-sources.tar.part*`).

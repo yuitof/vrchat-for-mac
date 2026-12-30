@@ -33,10 +33,7 @@ struct Args {
     snd: bool,
     audio_settings: Option<String>,
     discord: bool,
-    camera: Option<String>,
     camera_devices: Vec<camera::Device>,
-    camera_quality: Option<camera::Quality>,
-    camera_settings: Option<String>,
     camera_permission: Option<String>,
     forwards: Vec<String>,
     vnc: bool,
@@ -51,7 +48,7 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
                [--selftest] [--no-net] [--no-gpu] [--no-snd] [--no-discord] [--cmdline 'extra kernel args']
                [--forward GUEST_PORT:HOST_PORT]... [--vnc] [--geometry WxH] [--dev-ssh]
                [--ssh-authorized-key FILE] [--update-image FILE]
-               [--share DIRECTORY] [--screenshots DIRECTORY] [--camera SOURCE]
+               [--share DIRECTORY] [--screenshots DIRECTORY] [--camera-device SOURCE NAME]
 
   --vnc  start the development desktop; VNC on the Mac at 127.0.0.1:5905 with a
          random per-boot password (printed below)
@@ -63,10 +60,8 @@ const USAGE: &str = "usage: vfm-vmm --kernel IMAGE --disk system.img [--cpus N] 
   --disk-capacity BYTES  extend the sparse root disk to at least BYTES before boot
   --share DIRECTORY  expose an explicit host directory read/write as virtio-fs tag vfm-share
   --screenshots DIRECTORY  expose the Mac screenshot folder as virtio-fs tag vfm-screenshots
-  --camera SOURCE  Mac webcam (default, device index, or uid:<device ID>); test-pattern for development
-  --camera-device SOURCE NAME  expose a named device in the guest camera list; repeat per device
-  --camera-quality LEVEL  low, balanced, or high for the guest camera list
-  --camera-settings FILE  read live quality changes from the macOS launcher
+  --camera-device SOURCE NAME  give the guest a Mac camera (default, device index, or uid:<device ID>) under a name;
+                               repeat per camera; test-pattern for development
   --camera-permission SOCKET  request camera authorization from the macOS launcher
   --gpu-provider LIB  vfm-gpu context provider (default: libvfm_gpu_provider.dylib
                       next to vfm-vmm, if present)
@@ -99,10 +94,7 @@ fn parse_args() -> Args {
         snd: true,
         audio_settings: None,
         discord: true,
-        camera: None,
         camera_devices: Vec::new(),
-        camera_quality: None,
-        camera_settings: None,
         camera_permission: None,
         forwards: Vec::new(),
         vnc: false,
@@ -143,7 +135,6 @@ fn parse_args() -> Args {
             "--no-snd" => a.snd = false,
             "--audio-settings" => a.audio_settings = Some(value("--audio-settings")),
             "--no-discord" => a.discord = false,
-            "--camera" => a.camera = Some(camera_source(value("--camera"), "--camera")),
             "--camera-device" => {
                 let source = camera_source(value("--camera-device"), "--camera-device");
                 let name = value("--camera-device");
@@ -152,11 +143,6 @@ fn parse_args() -> Args {
                 }
                 a.camera_devices.push(camera::Device { source, name });
             }
-            "--camera-quality" => {
-                a.camera_quality = Some(camera::Quality::parse(&value("--camera-quality"))
-                    .unwrap_or_else(|| bad("--camera-quality")));
-            }
-            "--camera-settings" => a.camera_settings = Some(value("--camera-settings")),
             "--camera-permission" => a.camera_permission = Some(value("--camera-permission")),
             "--forward" => a.forwards.push(value("--forward")),
             "--vnc" => a.vnc = true,
@@ -181,15 +167,6 @@ fn parse_args() -> Args {
     }
     if a.audio_settings.is_some() && !a.snd {
         bad("--audio-settings");
-    }
-    if a.camera.is_some() && !a.camera_devices.is_empty() {
-        bad("--camera-device");
-    }
-    if a.camera_quality.is_some() && a.camera_devices.is_empty() {
-        bad("--camera-quality");
-    }
-    if a.camera_settings.is_some() && a.camera_devices.is_empty() {
-        bad("--camera-settings");
     }
     if !host.cpus().contains(&(a.cpus as u64)) {
         eprintln!("--cpus must be between 1 and {}, the processors of this Mac", host.cpus().end());
@@ -439,12 +416,8 @@ fn main() {
     if args.discord {
         cmdline.push("vfm.discord".into());
     }
-    let camera_catalog = !args.camera_devices.is_empty();
-    if args.camera.is_some() || camera_catalog {
+    if !args.camera_devices.is_empty() {
         cmdline.push("vfm.camera".into());
-    }
-    if camera_catalog {
-        cmdline.push("vfm.camera.catalog".into());
     }
     if let Some(path) = &args.ssh_authorized_key {
         cmdline.push(format!("vfm.ssh_key={}", ssh_key_parameter(path)));
@@ -603,14 +576,9 @@ fn main() {
             unmute_audio_on(format!("{}.show", event.to_string_lossy()));
         }
     }
-    let mut camera_devices = args.camera_devices;
-    if let Some(source) = args.camera {
-        camera_devices.push(camera::Device { source, name: "VFM Webcam".into() });
-    }
+    let camera_devices = args.camera_devices;
     let camera_bridge = (!camera_devices.is_empty()).then(|| {
-        camera::Bridge::start(camera_devices, args.camera_quality.unwrap_or_default(),
-                              args.camera_permission.map(Into::into), camera_catalog,
-                              args.camera_settings.map(Into::into))
+        camera::Bridge::start(camera_devices, args.camera_permission.map(Into::into))
             .unwrap_or_else(|e| fail("start camera service", e))
     });
     // Rich Presence is optional: the VM starts without it.

@@ -230,8 +230,7 @@ The first game window opens at 16:9, about 80% of the display, centered on the s
 After that, the game window remembers its size, position, and fullscreen mode between launches.
 To open Settings during the game, choose **Settings…** in the game's app menu (Command-comma). It is a window of its
 own, in front of the game, which gets no keyboard or mouse input meanwhile. Each change is saved at once, and a typed
-number with Return or when you leave its field. The microphone's switches and the camera's quality change the running
-game too. The other settings are used when VRChat reopens. **Quit & Reopen** appears while the
+number with Return or when you leave its field. The microphone's switches change the running game too. The other settings are used when VRChat reopens. **Quit & Reopen** appears while the
 running session has older ones. Guest memory is a limit: the VM takes only what VRChat uses, and macOS
 gets back what it frees. If the Mac does not have the space for a disk's capacity, a message says how much fits.
 Before the first launch, Settings has only the disk's capacity, CPU cores, memory and screenshots folder. The
@@ -267,8 +266,7 @@ copy of the app if the guest disk is free. If the disk is open, the alert asks y
 the previous VM. Choose **Open Settings** to review your configuration. Closing Settings brings
 the alert back. **Quit** closes the app.
 
-You can change all settings during a session. The microphone's and the camera's apply to it at once, and the others
-when VRChat reopens.
+You can change all settings during a session. The microphone's apply to it at once, and the others when VRChat reopens.
 **Maximum data capacity** is how much Steam, VRChat and its cache can take on the chosen disk. Each guest
 disk has its own. It applies at startup. The disk only takes space on
 the Mac as data is written. The capacity is at least 16 GB, or what the files on the disk need, and at
